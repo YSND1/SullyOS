@@ -102,6 +102,56 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(liveNode.embedded).toBe(false);
     });
 
+    it('导出导入会保留世代隔离字段、事件盒范围和原始来源时间', async () => {
+        const src = 'char_src_worldline';
+        await seedChar(src);
+        const scope = {
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            generationLabel: '第二世',
+            confidence: 'user_confirmed' as const,
+        };
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            messageId: 28,
+            originMessageId: 12,
+            originBranchId: 'mainline',
+            originConfidence: 'stable' as const,
+            recordedAt: 1_790_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' as const },
+        };
+        const originalNodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(originalNodes.map(node => ({
+            ...node,
+            storyScope: scope,
+            sourceRefs: [sourceRef],
+        })));
+        const [originalBox] = await EventBoxDB.getByCharId(src);
+        await EventBoxDB.save({ ...originalBox, storyScope: scope });
+
+        const file = await exportMemoryPalace([{ id: src, name: '苏予' }], { includeVectors: true });
+        const dst = 'char_dst_worldline';
+        await importMemoryPalace(file, dst);
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        expect(importedNodes).toHaveLength(2);
+        expect(importedNodes.every(node => node.storyScope?.generationId === 'second-life')).toBe(true);
+        expect(importedNodes[0].sourceRefs?.[0]).toMatchObject({
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            originMessageId: 12,
+            recordedAt: 1_790_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
+        });
+        const [importedBox] = await EventBoxDB.getByCharId(dst);
+        expect(importedBox.storyScope).toEqual(scope);
+    });
+
     it('不带向量导出：vectors 字段省略，导入后节点 embedded=false', async () => {
         const src = 'char_src_2';
         await seedChar(src);
