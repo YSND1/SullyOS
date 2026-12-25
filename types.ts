@@ -2630,6 +2630,7 @@ export interface StoryBranchWorldConfig {
     endControl: 'user' | 'character' | 'either';
     exitCarryover: 'none' | 'review';
     entryRequest: string;
+    entryRequestSent?: boolean;
     status?: 'active' | 'paused' | 'returned';
     returnedAt?: number;
     returnSummary?: string;
