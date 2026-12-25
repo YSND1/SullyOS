@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
+import { manuallyBindMemories } from './eventBox';
 import { buildMemoryEventGraphElements } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
@@ -171,6 +172,53 @@ describe('audited EventBox relationship edits', () => {
         expect((await EventBoxDB.getById(a.id))?.relationHistory?.[0]?.undoneAt).toBeUndefined();
     });
 
+
+describe('EventBox summary coverage across merges', () => {
+    it('inherits coverage from a demoted legacy secondary summary without using story timestamps', async () => {
+        const charId = `event_box_merge_coverage_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const primary: EventBox = {
+            id: `${charId}-primary`, charId, name: '主盒', tags: [], summaryNodeId: `${charId}-primary-summary`,
+            liveMemoryIds: [`${charId}-primary-live`], archivedMemoryIds: [`${charId}-primary-old`],
+            summaryCoveredMemoryIds: [`${charId}-primary-old`],
+            compressionCount: 3, createdAt: 1, updatedAt: 1, lastCompressedAt: 10,
+        };
+        const secondary: EventBox = {
+            id: `${charId}-secondary`, charId, name: '副盒', tags: [], summaryNodeId: `${charId}-secondary-summary`,
+            liveMemoryIds: [`${charId}-secondary-live`], archivedMemoryIds: [`${charId}-secondary-old`],
+            compressionCount: 1, createdAt: 2, updatedAt: 2, lastCompressedAt: 20,
+        };
+        const pSummary = makeNode(primary.summaryNodeId!, '主盒摘要');
+        pSummary.isBoxSummary = true;
+        pSummary.eventBoxId = primary.id;
+        const sSummary = makeNode(secondary.summaryNodeId!, '副盒旧摘要');
+        sSummary.isBoxSummary = true;
+        sSummary.eventBoxId = secondary.id;
+        const pLive = makeNode(primary.liveMemoryIds[0], '主盒新成员');
+        pLive.eventBoxId = primary.id;
+        const pOld = makeNode(primary.archivedMemoryIds[0], '主盒摘要覆盖成员');
+        pOld.eventBoxId = primary.id;
+        pOld.archived = true;
+        const sLive = makeNode(secondary.liveMemoryIds[0], '副盒活动成员');
+        sLive.eventBoxId = secondary.id;
+        const sOld = makeNode(secondary.archivedMemoryIds[0], '副盒摘要覆盖成员');
+        sOld.eventBoxId = secondary.id;
+        sOld.archived = true;
+        for (const item of [pSummary, sSummary, pLive, pOld, sLive, sOld]) await MemoryNodeDB.save(item);
+        await EventBoxDB.save(primary);
+        await EventBoxDB.save(secondary);
+
+        const merged = await manuallyBindMemories(charId, pLive.id, sLive.id);
+        expect(merged?.id).toBe(primary.id);
+        expect(merged?.summaryNodeId).toBe(pSummary.id);
+        expect(merged?.summaryCoveredMemoryIds).toEqual(expect.arrayContaining([
+            pOld.id, sOld.id, sLive.id,
+        ]));
+        expect(merged?.summaryCoveredMemoryIds).not.toContain(pLive.id);
+        expect(merged?.liveMemoryIds).toEqual(expect.arrayContaining([pLive.id, sLive.id, sSummary.id]));
+        expect(await EventBoxDB.getById(secondary.id)).toBeUndefined();
+        expect(await MemoryNodeDB.getById(sSummary.id)).toMatchObject({ eventBoxId: primary.id, isBoxSummary: false });
+    });
+});
 
 describe('audited EventBox member moves', () => {
     const owner = () => `event_graph_member_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;

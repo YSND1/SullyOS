@@ -187,6 +187,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(savedBox.compressionCount).toBe(4);
         expect(savedBox.liveMemoryIds).toEqual([]);
         expect(savedBox.archivedMemoryIds).toEqual(['archived-1', 'live-1']);
+        expect(savedBox.summaryCoveredMemoryIds).toEqual(['archived-1', 'live-1']);
         expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(true);
         expect(savedBox.name).toBe('干净盒名');
         expect(savedBox.tags).toEqual(['人物甲', '地点乙']);
@@ -232,6 +233,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(first.sourceCount).toBe(12);
         expect(first.box).toMatchObject({ liveMemoryIds: [], sealed: true, compressionCount: 2 });
         expect(first.box.archivedMemoryIds).toHaveLength(12);
+        expect(first.box.summaryCoveredMemoryIds).toHaveLength(12);
         expect((await Promise.all(sources.map(n => MemoryNodeDB.getById(n.id)))).every(n => n?.archived)).toBe(true);
         expect(bulkSetArchived).toHaveBeenCalledWith(remote, expect.arrayContaining(sources.map(n => n.id)), true);
         const second = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色');

@@ -1224,6 +1224,7 @@ function mergeEventBoxAuditHistory(snapshot: EventBox, existing?: EventBox): Eve
             sealed: existing.sealed,
             predecessorBoxId: existing.predecessorBoxId,
             storyScope: existing.storyScope,
+            summaryCoveredMemoryIds: existing.summaryCoveredMemoryIds ? [...existing.summaryCoveredMemoryIds] : undefined,
         } : {}),
         updatedAt: Math.max(snapshot.updatedAt, existing.updatedAt),
         ...(relationHistory ? { relationHistory } : {}),
@@ -1322,11 +1323,17 @@ export const EventBoxDB = {
                     const archived = current.map(node => ({ ...node!, archived: true }));
                     const hasNewArchive = current.some(node => !node!.archived) || fresh.liveMemoryIds.some(id => included.has(id));
                     const archivedMemoryIds = [...new Set([...fresh.archivedMemoryIds, ...included, ...retired])];
+                    // Keep previous summary coverage (including revived members), then add exactly
+                    // the sources used by this regeneration. Late arrivals are intentionally excluded.
+                    const previouslyCovered = fresh.summaryCoveredMemoryIds
+                        ?? (fresh.summaryNodeId ? fresh.archivedMemoryIds : []);
+                    const summaryCoveredMemoryIds = [...new Set([...previouslyCovered, ...included])];
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
                         // Members added while the API was running were not summarized: leave them live.
                         liveMemoryIds: fresh.liveMemoryIds.filter(id => !included.has(id) && !dropped.has(id)),
                         archivedMemoryIds,
+                        summaryCoveredMemoryIds,
                         compressionCount: fresh.compressionCount + (hasNewArchive ? 1 : 0),
                         sealed: fresh.sealed || archivedMemoryIds.length >= EVENT_BOX_SEAL_THRESHOLD,
                         updatedAt: now, lastCompressedAt: now,
@@ -1393,9 +1400,11 @@ export const EventBoxDB = {
                     if (memory.isBoxSummary || source.summaryNodeId === memoryNodeId) {
                         throw new Error('事件盒摘要不能单独移动或解绑');
                     }
-                    if (source.summaryNodeId && source.lastCompressedAt !== null
-                        && memory.createdAt <= source.lastCompressedAt) {
-                        throw new Error('这条记忆已纳入当前事件摘要；请先重新整理摘要，再移动或解绑');
+                    if (source.summaryNodeId && source.summaryCoveredMemoryIds === undefined) {
+                        throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整理摘要，再移动或解绑');
+                    }
+                    if (source.summaryCoveredMemoryIds?.includes(memoryNodeId)) {
+                        throw new Error('这条记忆已纳入事件盒摘要；请先重新整理摘要，再移动或解绑');
                     }
                     if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
                         throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');

@@ -293,6 +293,12 @@ export interface EventBox {
     createdAt: number;
     updatedAt: number;
     lastCompressedAt: number | null;
+    /**
+     * Member IDs whose facts are already represented in a current or inherited summary.
+     * Kept separate from archivedMemoryIds because revived nodes may remain in a summary.
+     * Missing on legacy summarized boxes means coverage is unknown until re-summarized.
+     */
+    summaryCoveredMemoryIds?: string[];
     /** 是否已封盒。封盒后不再接收新成员，新相关记忆会另建一个盒。召回仍正常。 */
     sealed?: boolean;
     /** 封盒后若有新相关记忆，新建盒会把旧盒 id 记在这里供追溯（非召回路径使用）。 */

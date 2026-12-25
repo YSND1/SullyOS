@@ -127,10 +127,11 @@ export default function MemoryEventGraphPanel({
     const selectedMemories = selectedBox ? [...new Set([
         ...selectedBox.liveMemoryIds, ...selectedBox.archivedMemoryIds, ...(selectedBox.summaryNodeId ? [selectedBox.summaryNodeId] : []),
     ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
+    const summaryCoverageUnknown = Boolean(selectedBox?.summaryNodeId && selectedBox.summaryCoveredMemoryIds === undefined);
     const movableMemories = selectedMemories.filter(node => {
-        const coveredBySummary = Boolean(selectedBox?.summaryNodeId && selectedBox.lastCompressedAt !== null
-            && node.createdAt <= selectedBox.lastCompressedAt);
-        return node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary && !coveredBySummary;
+        const coveredBySummary = Boolean(selectedBox?.summaryCoveredMemoryIds?.includes(node.id));
+        return node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary
+            && !summaryCoverageUnknown && !coveredBySummary;
     });
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
     const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
@@ -331,7 +332,7 @@ export default function MemoryEventGraphPanel({
                     <span style={{ flexShrink: 0, fontSize: 9, color: node.id === selectedBox?.summaryNodeId ? '#7c3aed' : node.archived ? '#b45309' : '#0f766e' }}>
                         {node.id === selectedBox?.summaryNodeId ? '事件摘要' : node.archived ? '已归档成员' : '活跃成员'}
                     </span>
-                    {node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary
+                    {movableMemories.some(item => item.id === node.id)
                         && <button type="button" onClick={() => setSelectedMemoryId(node.id)}
                             style={{ marginLeft: 'auto', border: '1px solid #cbd5e1', borderRadius: 7, padding: '4px 7px', background: selectedMemoryId === node.id ? '#eef2ff' : '#fff', color: selectedMemoryId === node.id ? '#4338ca' : '#475569', fontSize: 9 }}>
                             {selectedMemoryId === node.id ? '已选中整理' : '选择整理'}
@@ -346,6 +347,9 @@ export default function MemoryEventGraphPanel({
             </article>)}
             {selectedMemories.length === 0 && <div style={{ marginTop: 8, fontSize: 11, color: '#94a3b8' }}>这个事件盒的原始记忆不在当前筛选范围内。</div>}
 
+            {summaryCoverageUnknown && <div style={{ marginTop: 12, padding: 10, border: '1px solid #e2e8f0', borderRadius: 10, background: '#f8fafc', color: '#64748b', fontSize: 10, lineHeight: 1.6 }}>
+                这是旧版压缩事件盒，尚未记录摘要覆盖范围。为避免把摘要中仍包含的事实移到另一个事件盒，暂不开放单条移动或解绑；重新整合摘要后会建立成员覆盖索引。
+            </div>}
             {movableMemories.length > 0 && <div style={{ marginTop: 12, padding: 10, border: '1px solid #dbeafe', borderRadius: 10, background: '#f8fbff' }}>
                 <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>整理事件盒成员</div>
                 <div style={{ marginTop: 4, fontSize: 10, color: '#64748b', lineHeight: 1.55 }}>

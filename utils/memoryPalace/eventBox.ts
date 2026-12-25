@@ -123,6 +123,17 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     });
     const primary = sorted[0];
     const others = sorted.slice(1);
+    // A secondary summary is demoted to a live member, not discarded. Keep the
+    // IDs it covered in the merged primary box so those facts cannot be moved
+    // out while the demoted summary still carries them.
+    const primaryCovered = new Set(primary.summaryCoveredMemoryIds
+        ?? (primary.summaryNodeId ? [...primary.archivedMemoryIds, ...primary.liveMemoryIds] : []));
+    for (const other of others) {
+        const inheritedCoverage = other.summaryCoveredMemoryIds
+            ?? (other.summaryNodeId ? [...other.archivedMemoryIds, ...other.liveMemoryIds] : []);
+        for (const id of inheritedCoverage) primaryCovered.add(id);
+    }
+    if (primaryCovered.size) primary.summaryCoveredMemoryIds = [...primaryCovered];
 
     // 合并副盒的 archivedMemoryIds 之前，先固化主盒旧摘要原本覆盖的事件日期区间，
     // 避免主摘要在尚未重新整合前被副盒的归档日期拉宽。
