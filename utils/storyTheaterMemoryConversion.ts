@@ -1,6 +1,9 @@
 import type {CharacterProfile,Message,StoryTheaterArchive,StoryTheaterEntry} from '../types';
 import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
+import {storyTheaterThreadId} from './storyTheater';
+import {storyArchiveFloorTimes} from './storyChronology';
+import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {storySummaryBoxes} from './storySummaryBoxes';
 import {extractMemoriesFromBuffer} from './memoryPalace/extraction';
 import {buildAutoArchiveFragments,mergePalaceFragmentsIntoMemories,type LightLLMConfig} from './memoryPalace/pipeline';
@@ -107,7 +110,19 @@ export async function convertStoryArchiveToMemory(options:{
   const extracted=await extractMemoriesFromBuffer(messages,char.id,char.name,{...llm,deferPlateMaintenance:true},context,options.userName,[],[]);
   if(!extracted.memories.length||extracted.memories.some(node=>typeof node.content!=='string'||!node.content.trim()))throw new Error('没有提取出可用记忆，本事件盒未标记为已转化，可稍后重试');
   const timestamp=storyMemoryDate(date);
-  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
+  // Keep a verifiable pointer to every source floor covered by this archive.
+  // A legacy archive may no longer have its original floors; in that case the
+  // empty list is intentional and the UI must show that provenance is unavailable.
+  const history=await DB.getMessagesByCharId(storyTheaterThreadId(entry.id),true);
+  const sourceMessages=history.filter(message =>
+   message.id>=archive.fromMessageId && message.id<=archive.toMessageId &&
+   !message.groupId && message.metadata?.source==='story_theater' &&
+   (!message.metadata?.theaterId || message.metadata.theaterId===entry.id)
+  ).sort((a,b)=>a.id-b.id);
+  const resolvedStoryTimes=sourceMessages.length
+   ?storyArchiveFloorTimes(entry,history,sourceMessages):new Map<number,string>();
+  const sourceRefs=buildStoryMemorySourceRefs(entry,sourceMessages,resolvedStoryTimes);
+  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs,createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){
    options.onProgress?.('正在写入记忆宫殿并关联神经链接…');
