@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
 import type { MemoryStoryScope } from './types';
-import { canGroupStoryScopedMemories, canShareMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { canGroupStoryScopedMemories, canRecallMemoryStoryScope, canShareMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -40,6 +40,15 @@ describe('story memory isolation scope', () => {
 
     it('allows grouping when every memory has the same complete scope', () => {
         expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
+    });
+
+    it('allows explicitly listed ancestors but rejects sibling branches in recall', () => {
+        const current = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['white-tower', 'mainline'] };
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
+        expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
     });
 
     it('splits extraction buffers at real-time companion generation boundaries without reordering messages', () => {
