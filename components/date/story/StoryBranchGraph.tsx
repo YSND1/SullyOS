@@ -71,6 +71,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
     const [query, setQuery] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [graphReady, setGraphReady] = useState(false);
     const [matchCount, setMatchCount] = useState<number | null>(null);
     selectRef.current = onSelect;
 
@@ -87,7 +88,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
                 data: {
                     id: entry.id,
                     label: branchName,
-                    detail: `${forkText}\\n${archiveCount} 个归档批次`,
+                    displayLabel: [branchName, forkText, `${archiveCount} 个归档批次`].join(' · '),
                     searchText: makeSearchText(entry),
                 },
                 classes: entry.id === activeEntryId ? 'active-branch' : '',
@@ -111,12 +112,13 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
         let cancelled = false;
         let resizeObserver: ResizeObserver | undefined;
         setLoading(true);
+        setGraphReady(false);
         setError('');
         void loadCytoscape().then(cytoscape => {
             if (cancelled || !containerRef.current) return;
             const roots = entries.filter(entry => !entry.branch?.parentId || !entryById.has(entry.branch.parentId))
                 .map(entry => entry.id);
-            const orientation = window.innerWidth > window.innerHeight ? 'LR' : 'TB';
+
             const cy = cytoscape({
                 container: containerRef.current,
                 elements,
@@ -132,14 +134,14 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
                             'border-color': '#a78bfa',
                             'border-width': 2,
                             'shape': 'round-rectangle',
-                            'width': 156,
-                            'height': 68,
-                            'label': 'data(label)',
+                            'width': 220,
+                            'height': 82,
+                            'label': 'data(displayLabel)',
                             'color': '#312e81',
                             'font-size': 12,
                             'font-weight': 700,
                             'text-wrap': 'wrap',
-                            'text-max-width': 140,
+                            'text-max-width': 205,
                             'text-valign': 'center',
                             'text-halign': 'center',
                         },
@@ -183,7 +185,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
                     avoidOverlap: true,
                     nodeDimensionsIncludeLabels: true,
                     animate: false,
-                    rankDir: orientation,
+
                 },
             });
             cyRef.current = cy;
@@ -200,6 +202,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
                 resizeObserver.observe(containerRef.current);
             }
             setLoading(false);
+            setGraphReady(true);
             cy.fit(undefined, 26);
         }).catch(reason => {
             if (!cancelled) {
@@ -212,13 +215,14 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
             resizeObserver?.disconnect();
             cyRef.current?.destroy();
             cyRef.current = null;
+            setGraphReady(false);
         };
     }, [elements, entries, entryById, activeEntryId]);
 
     useEffect(() => {
         const cy = cyRef.current;
-        if (!cy) return;
-        const fragments = [...new Set(query.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean))];
+        if (!cy || !graphReady) return;
+        const fragments = [...new Set(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))];
         let matches = 0;
         cy.nodes().forEach(node => {
             node.removeClass('search-hit search-dim');
@@ -233,7 +237,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
             }
         });
         setMatchCount(fragments.length ? matches : null);
-    }, [query, elements]);
+    }, [query, elements, graphReady]);
 
     const changeZoom = (delta: number) => {
         const cy = cyRef.current;

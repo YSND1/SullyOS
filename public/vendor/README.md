@@ -47,3 +47,11 @@ must ship it:
     node scripts/fetch-live2d-core.mjs --force  # download again
 
 Any build made while the file is present copies it into the output.
+
+
+## Third-party graph runtime
+
+- \`sullyos-cytoscape.min.js\`: Cytoscape.js 3.26.0 browser distribution, vendored for the Story Theater branch graph.
+- Original project: https://github.com/cytoscape/cytoscape.js
+- Copyright: The Cytoscape Consortium. MIT License; the original license header is retained in the vendored file.
+- The branch graph adapts the interactive graph-navigation approach from https://github.com/SillyTavern/SillyTavern-Timelines and uses SullyOS-native Story Theater data and navigation APIs.
