@@ -191,4 +191,40 @@ describe('fictional story branches', () => {
         expect((await MemoryNodeDB.getById(restoredId))?.charId).toBe(storyTheaterThreadId(fork.id));
         expect(Array.from((await MemoryVectorDB.getByMemoryId(restoredId))!.vector)).toEqual([1, 2]);
     });
+    it('remaps source references to the copied child floor while preserving the original floor identity', async () => {
+        const { entry, ids, memories } = await seed();
+        const parentRows = await floors(entry);
+        const sourceRow = parentRows.find(row => row.id === ids[2])!;
+        await MemoryNodeDB.save({
+            ...memories[0],
+            sourceRefs: [{
+                kind: 'story_theater',
+                storyId: entry.id,
+                branchId: entry.id,
+                messageId: ids[2],
+                originMessageId: ids[2],
+                originConfidence: 'stable',
+                recordedAt: sourceRow.timestamp,
+                storyTime: { label: '上元节', confidence: 'inherited' },
+            }],
+        });
+
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '溯源分支' });
+        const childRows = await floors(fork);
+        const childNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(fork.id));
+        const copied = childNodes.find(node => node.content === 'shared')!;
+        const [source] = copied.sourceRefs!;
+
+        expect(source).toMatchObject({
+            storyId: entry.id,
+            branchId: fork.id,
+            messageId: childRows[2].id,
+            originMessageId: ids[2],
+            originConfidence: 'stable',
+            recordedAt: sourceRow.timestamp,
+            storyTime: { label: '上元节', confidence: 'inherited' },
+        });
+        expect((await MemoryNodeDB.getById(memories[0].id))?.sourceRefs?.[0].messageId).toBe(ids[2]);
+    });
+
 });
