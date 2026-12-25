@@ -7,7 +7,10 @@ import { getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
 
 interface SearchHit {
     entry: StoryTheaterEntry;
-    message: Message;
+    floorId: number;
+    content: string;
+    recordedAt: number;
+    sourceLabel: string;
 }
 interface Props {
     currentEntry: StoryTheaterEntry;
@@ -39,9 +42,37 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
         setError('');
         void Promise.all(family.map(async entry => {
             const messages = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
-            return messages
+            const messageHits = messages
                 .filter(message => !message.groupId && message.metadata?.source === 'story_theater')
-                .map(message => ({ entry, message }));
+                .map(message => ({
+                    entry,
+                    floorId: message.id,
+                    content: message.content,
+                    recordedAt: message.timestamp,
+                    sourceLabel: '原始楼层',
+                }));
+            const archiveHits = (entry.archives || []).flatMap((archive, index) => {
+                const rows: SearchHit[] = [];
+                if (archive.summary?.trim()) rows.push({
+                    entry,
+                    floorId: archive.toMessageId,
+                    content: archive.summary,
+                    recordedAt: archive.createdAt,
+                    sourceLabel: '事件盒摘要',
+                });
+                for (const item of archive.reviewItems || []) {
+                    if (!item.content?.trim()) continue;
+                    rows.push({
+                        entry,
+                        floorId: archive.toMessageId,
+                        content: item.content,
+                        recordedAt: archive.createdAt,
+                        sourceLabel: item.storyDate ? `校对事件 · ${item.storyDate}` : '校对事件',
+                    });
+                }
+                return rows;
+            });
+            return [...messageHits, ...archiveHits];
         })).then(rows => {
             if (active) setHits(rows.flat());
         }).catch(reason => {
@@ -54,7 +85,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
         const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
         if (!terms.length) return [];
         return hits.filter(hit => {
-            const text = hit.message.content.toLocaleLowerCase();
+            const text = hit.content.toLocaleLowerCase();
             return terms.every(term => text.includes(term));
         }).sort((a,b) => b.message.timestamp - a.message.timestamp).slice(0,100);
     }, [hits, query]);
@@ -76,10 +107,10 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
                         : error ? <p role='alert' className='py-8 text-center text-xs text-rose-600'>{error}</p>
                         : !query.trim() ? <p className='py-8 text-center text-[10px] leading-5 text-slate-400'>例如搜索“白塔 圣子”“图书馆 期末”“失忆”。<br/>点击结果会打开相应分支并定位到原始楼层。</p>
                         : results.length === 0 ? <p className='py-8 text-center text-xs text-slate-400'>没有找到同时包含这些关键词的楼层。</p>
-                        : <div className='space-y-2'>{results.map(hit => <button key={hit.entry.id + ':' + hit.message.id} type='button' onClick={()=>onJump(hit.entry,hit.message.id)} className='w-full rounded-xl border border-slate-200 bg-white p-3 text-left'>
-                            <div className='flex items-center gap-2'><strong className='min-w-0 flex-1 truncate text-[10px] text-violet-700'>{hit.entry.branch?.name || '主线'}</strong><span className='shrink-0 text-[9px] text-slate-400'>第 #{hit.message.id} 层</span></div>
-                            <p className='mt-1.5 text-[11px] leading-5 text-slate-700'>{snippetFor(hit.message.content,query)}</p>
-                            <div className='mt-2 flex items-center justify-between text-[9px] text-slate-400'><span>{new Date(hit.message.timestamp).toLocaleString('zh-CN',{hour12:false})}</span><span className='inline-flex items-center gap-1 text-violet-600'>跳到原文 <ArrowRight size={12}/></span></div>
+                        : <div className='space-y-2'>{results.map(hit => <button key={hit.entry.id + ':' + hit.floorId + ':' + hit.sourceLabel + ':' + hit.recordedAt} type='button' onClick={()=>onJump(hit.entry,hit.floorId)} className='w-full rounded-xl border border-slate-200 bg-white p-3 text-left'>
+                            <div className='flex items-center gap-2'><strong className='min-w-0 flex-1 truncate text-[10px] text-violet-700'>{hit.entry.branch?.name || '主线'}</strong><span className='shrink-0 text-[9px] text-slate-400'>{hit.sourceLabel} · 第 #{hit.floorId} 层</span></div>
+                            <p className='mt-1.5 text-[11px] leading-5 text-slate-700'>{snippetFor(hit.content,query)}</p>
+                            <div className='mt-2 flex items-center justify-between text-[9px] text-slate-400'><span>{new Date(hit.recordedAt).toLocaleString('zh-CN',{hour12:false})}</span><span className='inline-flex items-center gap-1 text-violet-600'>跳到原文 <ArrowRight size={12}/></span></div>
                         </button>)}</div>}
                 </div>
                 <footer className='shrink-0 border-t border-slate-200 px-5 py-3 text-[9px] text-slate-400'>搜索只读取本地 IndexedDB 剧情记录，不会将搜索内容发送给第三方服务。</footer>
