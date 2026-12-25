@@ -832,6 +832,7 @@ export const MemoryLinkDB = {
                         if (matching.length) { result = { changed: false }; return; }
                         const sourceNodeId = sourceBox.summaryNodeId || sourceBox.liveMemoryIds[0] || sourceBox.archivedMemoryIds[0];
                         const targetNodeId = targetBox.summaryNodeId || targetBox.liveMemoryIds[0] || targetBox.archivedMemoryIds[0];
+                        if (!sourceNodeId || !targetNodeId) throw new Error('事件盒没有可用的代表记忆');
                         const sourceNodeReq = nodes.get(sourceNodeId);
                         const targetNodeReq = nodes.get(targetNodeId);
                         let sourceNodeReady = false;
@@ -912,6 +913,9 @@ export const MemoryLinkDB = {
                     } else if (audit.action === 'remove') {
                         for (const link of audit.removedLinks || []) {
                             if (existingById.has(link.id)) continue;
+                            const equivalent = allLinks.some(current => current.sourceId === link.sourceId
+                                && current.targetId === link.targetId && current.type === link.type);
+                            if (equivalent) continue;
                             links.put(compactMemoryLink(link));
                             result.restored++;
                         }
