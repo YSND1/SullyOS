@@ -33,7 +33,7 @@ import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
-import { createDefaultBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
     onSwitchCompanion: () => void;
@@ -125,6 +125,18 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setActiveEntry(saved);
         setView('session');
     }, []);
+
+    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, kind: import('../../../types').StoryBranchWorldKind) => {
+        if (!entry.branch) return;
+        const saved = await saveStoryTheaterPreservingArchives({
+            ...entry,
+            branch: { ...entry.branch, world: createLegacyBranchWorldConfig(entry, kind) },
+            updatedAt: Date.now(),
+        });
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        addToast('旧分支已加入世界索引；详细身份和记忆规则可在后续编辑', 'success');
+    }, [addToast]);
 
     const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
         const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
@@ -339,6 +351,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         onBack={() => setView('list')}
         onOpen={item => { setActiveEntry(item); setView('session'); }}
         onSaveRootTriggerConfig={saveRootWorldTriggers}
+        onClassifyLegacyBranch={classifyLegacyBranch}
     />;
 
     if ((view === 'session' || view === 'review') && activeEntry) {
