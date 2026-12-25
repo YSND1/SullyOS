@@ -87,6 +87,7 @@ export interface MemoryStoryTime {
 export interface MemorySourceRef {
     kind: 'story_theater';
     storyId: string;
+    generationId?: string;
     branchId: string;
     messageId: number;
     originMessageId: number;
