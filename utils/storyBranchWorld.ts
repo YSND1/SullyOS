@@ -78,7 +78,6 @@ const authorLabel = (value: string) => value === 'user' ? '用户' : value === '
 function participantPrompt(world: StoryBranchWorldConfig): string {
     return world.participants.map(person => {
         const lines = [`#### ${person.participantName}（participantId: ${person.participantId}）`];
-        const creatorName = world.characterAuthorId ? world.participants.find(item => item.participantId === world.characterAuthorId)?.participantName : undefined;
         lines.push(person.identityAuthor === 'character'
             ? '身份：由角色自主随机创作，结合新世界观生成独立且自洽的身份，不向用户追问。'
             : person.identityAuthor === 'preserve'
@@ -98,7 +97,8 @@ function participantPrompt(world: StoryBranchWorldConfig): string {
         ] as const) {
             lines.push(mode === 'character' ? `${label}：由角色根据世界观自行随机设定。`
                 : mode === 'preserve' ? `${label}：沿用主线，不作改变。`
-                    : `${label}（${authorLabel(mode)}）：${text?.trim() || '如无明确要求则保持合理一致。'}`);
+                    : mode === 'shared' ? `${label}方向：${text?.trim() || '由角色补全'}。用户提供方向，角色补齐细节。`
+                        : `${label}（由用户设定）：${text?.trim() || '必须保留当前原始设定，不得自行改写。'}`);
         }
         return lines.join('\n');
     }).join('\n\n');
@@ -123,9 +123,9 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
         `世界类型：${BRANCH_WORLD_KIND_LABELS[world.kind]}`,
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
-        `造世主导者：${authorLabel(world.creator)}`,
+        `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,
         `世界观设定作者：${authorLabel(world.settingAuthor)}`,
-        world.settingAuthor === 'character' ? '世界观：请角色自主随机构思，建立新颖且自洽的时代、地点、社会制度和核心冲突。' : `世界观：${world.setting.trim() || '由用户输入的起始要求发展。'}`,
+        world.settingAuthor === 'character' ? '世界观：请角色自主随机构思，建立新颖且自洽的时代、地点、社会制度和核心冲突。' : world.settingAuthor === 'shared' ? `世界观方向：${world.setting.trim() || '由角色补全'}。用户提供约束，角色负责补齐时代、地点、制度和冲突细节。` : `世界观：${world.setting.trim() || '由用户输入的起始要求发展。'}`,
         `时代：${world.eraAuthor === 'character' ? '由角色随机构思' : world.eraAuthor === 'shared' ? `用户方向：${world.era.trim() || '角色补全'}；角色补全背景细节` : world.era.trim() || '由故事自然确定'}`,
         `初始场景：${world.sceneAuthor === 'character' ? '由角色随机构思' : world.sceneAuthor === 'shared' ? `用户方向：${world.scene.trim() || '角色补全'}；角色补全场景细节` : world.scene.trim() || '由故事自然确定'}`,
         `世界规则作者：${authorLabel(world.rulesAuthor)}`,
