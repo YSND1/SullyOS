@@ -45,6 +45,7 @@ describe('story memory provenance', () => {
             branchId: 'branch-child',
             messageId: 900,
             originMessageId: 42,
+            originBranchId: 'source-root',
             originConfidence: 'stable',
             recordedAt: message.timestamp,
             storyTime: { label: '登基前夜', confidence: 'explicit' },
