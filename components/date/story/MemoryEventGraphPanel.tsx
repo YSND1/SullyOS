@@ -117,6 +117,12 @@ export default function MemoryEventGraphPanel({
     const [relationType, setRelationType] = useState<LinkType>('causal');
     const [selectedMemoryId, setSelectedMemoryId] = useState('');
     const [memberTargetBoxId, setMemberTargetBoxId] = useState('');
+    const [pendingMemberChange, setPendingMemberChange] = useState<{
+        kind: 'move' | 'detach';
+        sourceBoxId: string;
+        memoryNodeId: string;
+        targetBoxId: string | null;
+    } | null>(null);
     const [busyKey, setBusyKey] = useState('');
     const [feedback, setFeedback] = useState('');
     const elements = useMemo(() => buildMemoryEventGraphElements(boxes, memories, links), [boxes, memories, links]);
@@ -144,6 +150,9 @@ export default function MemoryEventGraphPanel({
         && sameStoryScope(selectedBox?.storyScope, box.storyScope)
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, selectedBox?.storyScope))
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
+    const pendingMemory = pendingMemberChange ? memoryById.get(pendingMemberChange.memoryNodeId) : undefined;
+    const pendingSourceBox = pendingMemberChange ? boxById.get(pendingMemberChange.sourceBoxId) : undefined;
+    const pendingTargetBox = pendingMemberChange?.targetBoxId ? boxById.get(pendingMemberChange.targetBoxId) : undefined;
     const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
     const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
         .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
@@ -206,6 +215,7 @@ export default function MemoryEventGraphPanel({
             cyRef.current = cy;
             cy.on('tap', 'node', event => {
                 const id = String(event.target.data('boxId'));
+                setPendingMemberChange(null);
                 setSourceBoxId(id);
                 setTargetBoxId(current => current && current !== id ? current : boxes.find(box => box.id !== id)?.id || '');
             });
@@ -358,26 +368,65 @@ export default function MemoryEventGraphPanel({
                 <div style={{ marginTop: 4, fontSize: 10, color: '#64748b', lineHeight: 1.55 }}>
                     移动会把记忆从当前事件盒移出，并作为目标事件盒的活跃成员；解绑会让它恢复为独立记忆。两种操作都可在下方历史中撤销。摘要节点不能单独移动；已经纳入压缩摘要的旧成员需先重新整理摘要。
                 </div>
-                <select aria-label="选择要整理的成员" value={selectedMemoryId} onChange={event => setSelectedMemoryId(event.target.value)}
+                <select aria-label="选择要整理的成员" value={selectedMemoryId} disabled={Boolean(busyKey) || Boolean(pendingMemberChange)} onChange={event => setSelectedMemoryId(event.target.value)}
                     style={{ width: '100%', marginTop: 8, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}>
                     {movableMemories.map(node => <option key={node.id} value={node.id}>{node.archived ? '已归档 · ' : ''}{node.content.slice(0, 54) || node.id}</option>)}
                 </select>
-                <select aria-label="目标事件盒" value={memberTargetBoxId} onChange={event => setMemberTargetBoxId(event.target.value)}
+                <select aria-label="目标事件盒" value={memberTargetBoxId} disabled={Boolean(busyKey) || Boolean(pendingMemberChange)} onChange={event => setMemberTargetBoxId(event.target.value)}
                     style={{ width: '100%', marginTop: 7, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}>
                     {compatibleMemberTargets.map(box => <option key={box.id} value={box.id}>{box.name}</option>)}
                 </select>
-                <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
+                {!pendingMemberChange && <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
                     <button type="button" disabled={!selectedMemory || !memberTargetBoxId || Boolean(busyKey)}
-                        onClick={() => void runAction('move-memory', () => onMoveMemory(sourceBoxId, selectedMemory!.id, memberTargetBoxId), '记忆已移动到目标事件盒')}
+                        onClick={() => selectedMemory && setPendingMemberChange({
+                            kind: 'move', sourceBoxId, memoryNodeId: selectedMemory.id, targetBoxId: memberTargetBoxId,
+                        })}
                         style={{ flex: 1, padding: 8, borderRadius: 8, background: '#1d4ed8', color: '#fff', fontSize: 10, fontWeight: 700, opacity: busyKey ? 0.6 : 1 }}>
-                        {busyKey === 'move-memory' ? '移动中…' : '移至目标事件'}
+                        移动预览
                     </button>
                     <button type="button" disabled={!selectedMemory || Boolean(busyKey)}
-                        onClick={() => void runAction('detach-memory', () => onMoveMemory(sourceBoxId, selectedMemory!.id, null), '记忆已解除绑定，可在历史中撤销')}
+                        onClick={() => selectedMemory && setPendingMemberChange({
+                            kind: 'detach', sourceBoxId, memoryNodeId: selectedMemory.id, targetBoxId: null,
+                        })}
                         style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontSize: 10, opacity: busyKey ? 0.6 : 1 }}>
-                        {busyKey === 'detach-memory' ? '解绑中…' : '解除绑定'}
+                        解绑预览
                     </button>
-                </div>
+                </div>}
+                {pendingMemberChange && <div style={{ marginTop: 10, padding: 10, border: '1px solid #c4b5fd', borderRadius: 10, background: '#faf8ff' }}>
+                    <div style={{ fontSize: 11, fontWeight: 750, color: '#4c1d95' }}>写入前预览</div>
+                    {pendingMemory && <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: '#fff', fontSize: 10, lineHeight: 1.55, color: '#334155' }}>
+                        <div style={{ fontWeight: 700 }}>{pendingMemory.content.slice(0, 180) || pendingMemory.id}</div>
+                        <div style={{ marginTop: 4, color: '#64748b' }}>
+                            当前：{pendingSourceBox?.name || '来源事件盒'} · {pendingMemory.archived ? '已归档成员' : '活跃成员'}
+                        </div>
+                        <div style={{ marginTop: 3, color: '#64748b' }}>
+                            变更后：{pendingMemberChange.kind === 'detach'
+                                ? '独立记忆（解除事件盒绑定）'
+                                : `${pendingTargetBox?.name || '目标事件盒'} · 活跃成员`}
+                        </div>
+                    </div>}
+                    <div style={{ marginTop: 6, fontSize: 9, lineHeight: 1.5, color: '#64748b' }}>
+                        只有点击下方确认后才会写入。确认时数据库会重新检查故事范围、成员状态、摘要覆盖和容量；若期间发生变化，操作会拒绝并保留原数据。
+                    </div>
+                    <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
+                        <button type="button" disabled={Boolean(busyKey) || !pendingMemory || (pendingMemberChange.kind === 'move' && !pendingTargetBox)}
+                            onClick={() => void runAction('apply-member-change', async () => {
+                                await onMoveMemory(
+                                    pendingMemberChange.sourceBoxId,
+                                    pendingMemberChange.memoryNodeId,
+                                    pendingMemberChange.targetBoxId,
+                                );
+                                setPendingMemberChange(null);
+                            }, pendingMemberChange.kind === 'move' ? '记忆已移动到目标事件盒' : '记忆已解除绑定，可在历史中撤销')}
+                            style={{ flex: 1, padding: 8, borderRadius: 8, background: '#4f46e5', color: '#fff', fontSize: 10, fontWeight: 750, opacity: busyKey ? 0.6 : 1 }}>
+                            {busyKey === 'apply-member-change' ? '写入中…' : pendingMemberChange.kind === 'move' ? '确认移动' : '确认解绑'}
+                        </button>
+                        <button type="button" disabled={Boolean(busyKey)} onClick={() => setPendingMemberChange(null)}
+                            style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontSize: 10 }}>
+                            取消
+                        </button>
+                    </div>
+                </div>}
                 {compatibleMemberTargets.length === 0 && <div style={{ marginTop: 6, fontSize: 9, color: '#92400e' }}>没有同时满足故事范围、未封盒和活成员容量限制的目标事件；仍可解除绑定。</div>}
             </div>}
 
