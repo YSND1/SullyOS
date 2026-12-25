@@ -138,6 +138,37 @@ export function findVerifiedStoryCommonPrefix(
     };
 }
 
+/**
+ * Stable idempotency key for a complete source window. The hash includes each
+ * proven original-floor identity plus role/name/content, so copied common
+ * history maps to the same key while edited or divergent text does not.
+ * Legacy branches without verifiable origin IDs return undefined (quarantine).
+ */
+export function buildStorySourceBatchId(entry: StoryTheaterEntry, messages: Message[]): string | undefined {
+    if (!Array.isArray(messages) || messages.length === 0) return undefined;
+    const storyId = familyId(entry);
+    const rows: string[] = [];
+    for (const message of [...messages].sort((a, b) => a.id - b.id)) {
+        if (message.groupId || message.metadata?.source !== 'story_theater'
+            || (message.metadata?.theaterId && message.metadata.theaterId !== entry.id)) return undefined;
+        const origin = getStoryFloorOrigin(message, entry);
+        const key = storyFloorOriginKey(storyId, origin);
+        if (!key) return undefined;
+        const content = String(message.content || '').normalize('NFC').replace(/\\r\\n?/g, '\\n');
+        rows.push(JSON.stringify([key, message.role, message.name || '', content]));
+    }
+    const input = JSON.stringify([storyId, rows]);
+    const hash = (seed: number) => {
+        let value = seed >>> 0;
+        for (let index = 0; index < input.length; index++) {
+            value ^= input.charCodeAt(index);
+            value = Math.imul(value, 16777619) >>> 0;
+        }
+        return value.toString(16).padStart(8, '0');
+    };
+    return `story-window-v1-${hash(2166136261)}${hash(0x9e3779b9)}`;
+}
+
 /** True only when the source reference belongs to a proven shared prefix. */
 export function sourceRefBelongsToVerifiedPrefix(
     source: { storyId: string; originBranchId?: string; originMessageId: number; originConfidence: 'stable' | 'legacy_fallback' },

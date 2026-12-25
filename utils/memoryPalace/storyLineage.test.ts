@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
-import { findVerifiedStoryCommonPrefix, getStoryFloorOrigin, sourceRefBelongsToVerifiedPrefix } from './storyLineage';
+import { buildStorySourceBatchId, findVerifiedStoryCommonPrefix, getStoryFloorOrigin, sourceRefBelongsToVerifiedPrefix } from './storyLineage';
 
 const root = (): StoryTheaterEntry => ({ ...createStoryTheaterDraft(1), id: 'root', title: '长篇主线' });
 const child = (parentId = 'root'): StoryTheaterEntry => ({
@@ -59,6 +59,19 @@ describe('verified Story Theater lineage', () => {
         const prefix = findVerifiedStoryCommonPrefix(parent, grandchild, parentRows, grandchildRows);
         expect(prefix).toMatchObject({ verified: true, commonPrefixLength: 3 });
         expect(prefix.originKeys[2]).toBe(JSON.stringify(['root', 'child', 103]));
+    });
+
+    it('assigns the same source-window key to an unchanged copied prefix', () => {
+        const parent = root();
+        const fork = child();
+        const parentRows = [floor(parent, 1), floor(parent, 2)];
+        const childRows = [
+            { ...floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }), content: parentRows[0].content },
+            { ...floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }), content: parentRows[1].content },
+        ];
+        expect(buildStorySourceBatchId(parent, parentRows)).toBe(buildStorySourceBatchId(fork, childRows));
+        expect(buildStorySourceBatchId(fork, childRows.map((row, index) => index === 1 ? { ...row, content: '编辑过的楼层' } : row)))
+            .not.toBe(buildStorySourceBatchId(parent, parentRows));
     });
 
     it('quarantines an old branch prefix without origin markers rather than guessing', () => {

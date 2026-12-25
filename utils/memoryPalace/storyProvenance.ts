@@ -1,6 +1,6 @@
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemorySourceRef, MemoryStoryScope } from './types';
-import { getStoryFloorOrigin } from './storyLineage';
+import { buildStorySourceBatchId, getStoryFloorOrigin } from './storyLineage';
 
 /**
  * Build stable source references for one archived story range.
@@ -15,6 +15,7 @@ export function buildStoryMemorySourceRefs(
     resolvedStoryTimes: Map<number, string> = new Map(),
 ): MemorySourceRef[] {
     const storyId = entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id;
+    const sourceBatchId = buildStorySourceBatchId(entry, messages);
     const byMessage = new Map<string, MemorySourceRef>();
 
     for (const message of [...messages].sort((a, b) => a.id - b.id)) {
@@ -42,6 +43,7 @@ export function buildStoryMemorySourceRefs(
             originMessageId: origin.originMessageId,
             ...(originBranchId ? { originBranchId } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
+            ...(sourceBatchId ? { sourceBatchId } : {}),
             recordedAt: message.timestamp,
             ...(storyTime ? {
                 storyTime: {

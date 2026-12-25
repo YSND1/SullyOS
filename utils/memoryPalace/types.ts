@@ -93,6 +93,8 @@ export interface MemorySourceRef {
     originMessageId: number;
     originBranchId?: string;
     originConfidence: 'stable' | 'legacy_fallback';
+    /** Stable fingerprint of the complete archived source window; identical inherited windows dedupe across branches. */
+    sourceBatchId?: string;
     recordedAt: number;
     storyTime?: MemoryStoryTime;
 }
