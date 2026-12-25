@@ -2581,6 +2581,82 @@ export interface StoryTheaterMask {
     updatedAt: number;
 }
 
+export type StoryBranchWorldKind = 'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other';
+export type StoryBranchAuthor = 'user' | 'character' | 'shared';
+export type StoryBranchIdentityAuthor = StoryBranchAuthor | 'preserve';
+export type StoryBranchMemoryMode = 'retain' | 'sealed' | 'custom';
+
+export interface StoryBranchParticipantSetup {
+    participantId: string;
+    participantName: string;
+    identityAuthor: StoryBranchIdentityAuthor;
+    identityText?: string;
+    memoryMode: StoryBranchMemoryMode;
+    memoryText?: string;
+    appearanceAuthor: StoryBranchIdentityAuthor;
+    appearanceText?: string;
+    personalityAuthor: StoryBranchIdentityAuthor;
+    personalityText?: string;
+    genderAuthor: StoryBranchIdentityAuthor;
+    genderText?: string;
+}
+
+export interface StoryBranchWorldConfig {
+    version: 1;
+    kind: StoryBranchWorldKind;
+    worldName: string;
+    worldNameAuthor: 'user' | 'character';
+    creator: StoryBranchAuthor;
+    settingAuthor: StoryBranchAuthor;
+    setting: string;
+    eraAuthor: StoryBranchAuthor;
+    era: string;
+    sceneAuthor: StoryBranchAuthor;
+    scene: string;
+    rulesAuthor: StoryBranchAuthor;
+    rules: string;
+    participants: StoryBranchParticipantSetup[];
+    allowMidCourseChanges: boolean;
+    allowedChanges: {
+        cognition: boolean;
+        hypnosis: boolean;
+        appearance: boolean;
+        personality: boolean;
+        gender: boolean;
+        compulsions: boolean;
+        worldRules: boolean;
+    };
+    worldEditor: 'user' | 'character' | 'shared';
+    endControl: 'user' | 'character' | 'either';
+    exitCarryover: 'none' | 'review';
+    entryRequest: string;
+    createdAt: number;
+}
+
+export interface StoryBranchTriggerKeyword {
+    id: string;
+    phrase: string;
+    kind: StoryBranchWorldKind;
+}
+
+export interface StoryBranchTriggerConfig {
+    enabled: boolean;
+    keywords: StoryBranchTriggerKeyword[];
+    allowNestedWorlds: boolean;
+}
+
+export interface StoryBranchStatusTag {
+    id: string;
+    participantId: string;
+    participantName: string;
+    label: string;
+    detail?: string;
+    source: 'user' | 'ai';
+    active: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
 /**
  * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
@@ -2595,7 +2671,13 @@ export interface StoryTheaterEntry {
         storyDate?: string;
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
+        /** 明确分类的分支世界；旧分支缺省时归入“未分类”，不擅自判定为罗盘世界。 */
+        world?: StoryBranchWorldConfig;
     };
+    /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
+    branchWorldTriggerConfig?: StoryBranchTriggerConfig;
+    /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
+    branchWorldStatusTags?: StoryBranchStatusTag[];
     id: string;
     title: string;
     premise: string;
