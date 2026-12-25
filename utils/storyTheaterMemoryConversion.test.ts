@@ -85,6 +85,7 @@ describe('story box → character memory',()=>{
   const saved=await MemoryNodeDB.getById(node().id);
   expect(saved?.storyScope).toEqual({
    storyId:'suyu-mainline',
+   storyLabel:'苏予主线',
    generationId:'second-life',
    branchId:entry.id,
    generationLabel:'第二世',
