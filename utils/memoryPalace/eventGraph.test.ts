@@ -215,6 +215,7 @@ describe('audited EventBox member moves', () => {
         // A stale editor snapshot must not erase the audit produced by the atomic move.
         await EventBoxDB.save({ ...source, name: '旧界面快照' });
         expect((await EventBoxDB.getById(source.id))?.membershipHistory).toHaveLength(1);
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([first, last]);
 
         const undone = await EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id);
         expect(undone.undone).toBe(true);

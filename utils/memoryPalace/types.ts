@@ -255,6 +255,9 @@ export interface MemoryMembershipAudit {
     sourceCollection: 'live' | 'archived';
     sourceIndex: number;
     previousArchived?: boolean;
+    sourceWasSealed: boolean;
+    sourceLiveMemoryIdsAfterMove: string[];
+    sourceArchivedMemoryIdsAfterMove: string[];
     undoneAt?: number;
 }
 

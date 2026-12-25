@@ -1210,8 +1210,22 @@ function mergeEventBoxAuditHistory(snapshot: EventBox, existing?: EventBox): Eve
     if (!existing || existing.charId !== snapshot.charId) return snapshot;
     const relationHistory = mergeAuditHistory(snapshot.relationHistory, existing.relationHistory);
     const membershipHistory = mergeAuditHistory(snapshot.membershipHistory, existing.membershipHistory);
+    const staleStructuralSnapshot = snapshot.updatedAt < existing.updatedAt;
     return {
         ...snapshot,
+        // A stale editor may still save presentation fields (name/tags), but it
+        // cannot resurrect removed members or roll back a newer compression.
+        ...(staleStructuralSnapshot ? {
+            summaryNodeId: existing.summaryNodeId,
+            liveMemoryIds: [...existing.liveMemoryIds],
+            archivedMemoryIds: [...existing.archivedMemoryIds],
+            compressionCount: existing.compressionCount,
+            lastCompressedAt: existing.lastCompressedAt,
+            sealed: existing.sealed,
+            predecessorBoxId: existing.predecessorBoxId,
+            storyScope: existing.storyScope,
+        } : {}),
+        updatedAt: Math.max(snapshot.updatedAt, existing.updatedAt),
         ...(relationHistory ? { relationHistory } : {}),
         ...(membershipHistory ? { membershipHistory } : {}),
     };
@@ -1417,19 +1431,22 @@ export const EventBoxDB = {
                         }
                     }
 
-                    const at = Date.now();
+                    const at = Math.max(Date.now(), source.updatedAt + 1, target?.updatedAt ? target.updatedAt + 1 : 0);
+                    if (sourceCollection === 'live') {
+                        source.liveMemoryIds = source.liveMemoryIds.filter(id => id !== memoryNodeId);
+                    } else {
+                        source.archivedMemoryIds = source.archivedMemoryIds.filter(id => id !== memoryNodeId);
+                    }
                     const audit: MemoryMembershipAudit = {
                         id: `mma_${at}_${Math.random().toString(36).slice(2, 9)}`,
                         at, action: target ? 'move' : 'detach',
                         sourceBoxId, targetBoxId: target?.id || null, memoryNodeId,
                         sourceCollection, sourceIndex,
                         ...(memory.archived !== undefined ? { previousArchived: memory.archived } : {}),
+                        sourceWasSealed: Boolean(source.sealed),
+                        sourceLiveMemoryIdsAfterMove: [...source.liveMemoryIds],
+                        sourceArchivedMemoryIdsAfterMove: [...source.archivedMemoryIds],
                     };
-                    if (sourceCollection === 'live') {
-                        source.liveMemoryIds = source.liveMemoryIds.filter(id => id !== memoryNodeId);
-                    } else {
-                        source.archivedMemoryIds = source.archivedMemoryIds.filter(id => id !== memoryNodeId);
-                    }
                     source.membershipHistory = [...(source.membershipHistory || []), audit].slice(-100);
                     source.updatedAt = at;
                     boxes.put(source);
@@ -1505,7 +1522,13 @@ export const EventBoxDB = {
                     }
                     const sourceAlreadyContains = source.liveMemoryIds.includes(memory.id)
                         || source.archivedMemoryIds.includes(memory.id);
-                    if (sourceAlreadyContains) throw new Error('来源事件盒已经重新包含这条记忆，无法安全撤销');
+                    const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+                    if (sourceAlreadyContains
+                        || !sameIds(source.liveMemoryIds, audit.sourceLiveMemoryIdsAfterMove)
+                        || !sameIds(source.archivedMemoryIds, audit.sourceArchivedMemoryIdsAfterMove)
+                        || Boolean(source.sealed) !== audit.sourceWasSealed) {
+                        throw new Error('来源事件盒在移动后又发生了成员或封盒变化，本次撤销已停止');
+                    }
                     const target = targetBox;
                     if (memory.archived !== false) {
                         throw new Error('这条记忆已被归档，当前状态不再匹配本次移动，无法撤销');
@@ -1528,19 +1551,14 @@ export const EventBoxDB = {
                         throw new Error('这条记忆当前并非独立记忆，无法安全撤销解绑');
                     }
 
-                    if (source.sealed) throw new Error('来源事件盒已封盒，不能安全恢复成员');
-                    if (audit.sourceCollection === 'live' && source.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP) {
-                        throw new Error('来源事件盒的活记忆已达到容量上限，不能安全恢复成员');
-                    }
-
-                    const at = Date.now();
+                    const at = Math.max(Date.now(), source.updatedAt + 1, target?.updatedAt ? target.updatedAt + 1 : 0);
                     const restoredList = audit.sourceCollection === 'live' ? source.liveMemoryIds : source.archivedMemoryIds;
                     const restored = [...restoredList];
                     restored.splice(Math.max(0, Math.min(audit.sourceIndex, restored.length)), 0, memory.id);
                     if (audit.sourceCollection === 'live') source.liveMemoryIds = restored;
                     else source.archivedMemoryIds = restored;
                     const restoredTotal = source.liveMemoryIds.length + source.archivedMemoryIds.length;
-                    source.sealed = source.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
+                    source.sealed = audit.sourceWasSealed || source.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
                         || restoredTotal >= EVENT_BOX_SEAL_THRESHOLD;
                     audit.undoneAt = at;
                     source.membershipHistory = (source.membershipHistory || []).map(item => item.id === audit!.id ? audit! : item);
