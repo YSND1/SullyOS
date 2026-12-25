@@ -166,6 +166,7 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
     const lines = [
         '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
         `世界类型：${BRANCH_WORLD_KIND_LABELS[world.kind]}`,
+        ...(world.kind === 'compass' ? ['造梦罗盘的设定：这是天道赠予苏予的礼物，是他开启、管理和修改分支世界的凭证。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
         `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,
         `世界观设定作者：${authorLabel(world.settingAuthor)}`,
