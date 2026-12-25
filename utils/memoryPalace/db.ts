@@ -1460,21 +1460,23 @@ export const EventBoxDB = {
                         sourceLiveMemoryIdsAfterMove: [...source.liveMemoryIds],
                         sourceArchivedMemoryIdsAfterMove: [...source.archivedMemoryIds],
                     };
-                    source.membershipHistory = [...(source.membershipHistory || []), audit].slice(-100);
-                    source.updatedAt = at;
-                    boxes.put(source);
-
                     if (target) {
                         target.liveMemoryIds = [...target.liveMemoryIds, memoryNodeId];
                         const totalMembers = target.liveMemoryIds.length + target.archivedMemoryIds.length;
                         target.sealed = Boolean(target.sealed) || target.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
                             || totalMembers >= EVENT_BOX_SEAL_THRESHOLD;
                         target.updatedAt = at;
+                        // Capture target state before the source audit is cloned by IndexedDB.put().
                         audit.targetWasSealed = Boolean(target.sealed);
                         audit.targetLiveMemoryIdsAfterMove = [...target.liveMemoryIds];
                         audit.targetArchivedMemoryIdsAfterMove = [...target.archivedMemoryIds];
                         boxes.put(target);
                     }
+
+                    // Store the complete audit only after every post-move snapshot is populated.
+                    source.membershipHistory = [...(source.membershipHistory || []), audit].slice(-100);
+                    source.updatedAt = at;
+                    boxes.put(source);
                     memory.eventBoxId = target?.id || null;
                     memory.archived = false;
                     nodes.put(memory);
