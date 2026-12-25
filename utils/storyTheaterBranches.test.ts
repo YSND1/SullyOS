@@ -202,9 +202,17 @@ describe('fictional story branches', () => {
         const sourceRow = parentRows.find(row => row.id === ids[2])!;
         await MemoryNodeDB.save({
             ...memories[0],
+            storyScope: {
+                storyId: entry.id,
+                generationId: 'second-life',
+                branchId: entry.id,
+                generationLabel: '第二世',
+                confidence: 'user_confirmed',
+            },
             sourceRefs: [{
                 kind: 'story_theater',
                 storyId: entry.id,
+                generationId: 'second-life',
                 branchId: entry.id,
                 messageId: ids[2],
                 originMessageId: ids[2],
@@ -220,6 +228,13 @@ describe('fictional story branches', () => {
         const copied = childNodes.find(node => node.content === 'shared')!;
         const [source] = copied.sourceRefs!;
 
+        expect(copied.storyScope).toEqual({
+            storyId: entry.id,
+            generationId: 'second-life',
+            branchId: fork.id,
+            generationLabel: '第二世',
+            confidence: 'user_confirmed',
+        });
         expect(source).toMatchObject({
             storyId: entry.id,
             branchId: fork.id,
