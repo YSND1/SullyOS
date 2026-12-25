@@ -79,7 +79,7 @@ describe('story box → character memory',()=>{
   expect(saved?.sourceRefs).toHaveLength(2);
   expect(saved?.sourceRefs?.[0]).toMatchObject({
    kind:'story_theater',storyId:entry.id,branchId:entry.id,messageId:first,originMessageId:first,
-   originConfidence:'legacy_fallback',recordedAt,storyTime:{label:'上元节',confidence:'explicit'},
+   originConfidence:'stable',recordedAt,storyTime:{label:'上元节',confidence:'explicit'},
   });
   expect(saved?.sourceRefs?.[1]).toMatchObject({
    messageId:second,recordedAt:recordedAt+60_000,
