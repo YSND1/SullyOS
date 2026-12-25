@@ -4,9 +4,9 @@
  * 85% 向量 + 15% BM25 融合，然后按房间特性调整评分。
  */
 
-import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryStoryScope, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
+import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryStoryRecallScope, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
 import { resolveMemoryScoringRoom } from './types';
-import { canShareMemoryStoryScope } from './storyScope';
+import { canRecallMemoryStoryScope } from './storyScope';
 import { MemoryNodeDB } from './db';
 import { getEmbedding } from './embedding';
 import { vectorSearch } from './vectorSearch';
@@ -91,7 +91,7 @@ export interface HybridSearchPrefetch {
     /** 角色全量 MemoryVector；仅用于本地向量路径，远程路径不消费 */
     allVectors?: MemoryVector[];
     /** Optional hard boundary applied before BM25/vector score fusion. */
-    storyScope?: MemoryStoryScope;
+    storyScope?: MemoryStoryRecallScope;
 }
 
 /**
@@ -127,7 +127,7 @@ export async function hybridSearch(
     // 3. BM25 搜索（排除 archived 节点 —— 它们已被压入 EventBox summary）
     const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
     const scopedNodes = prefetch?.storyScope
-        ? allNodes.filter(node => canShareMemoryStoryScope(prefetch.storyScope, node.storyScope))
+        ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope))
         : allNodes;
     const searchableNodes = scopedNodes.filter(n => n.embedded && !n.archived);
 
@@ -162,7 +162,7 @@ export async function hybridSearch(
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
         // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
         // nodes are intentionally excluded when a user has selected a specific generation.
-        if (prefetch?.storyScope && !canShareMemoryStoryScope(prefetch.storyScope, fullNode.storyScope)) continue;
+        if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope)) continue;
         // 二次保险：本地态显示 archived → 跳过（远程刚被 archive 但 RPC 未及时反映的情况）
         if (fullNode.archived) continue;
         scoreMap.set(vr.node.id, {
