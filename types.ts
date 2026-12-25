@@ -2674,6 +2674,16 @@ export interface StoryBranchStatusTag {
  * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
  */
+/** User-confirmed identity for narrative memories; absent on old entries until classified. */
+export interface StoryTheaterMemoryIdentity {
+    storyId: string;
+    storyLabel?: string;
+    generationId: string;
+    generationLabel: string;
+    confirmedBy: 'user';
+    updatedAt: number;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
@@ -2687,6 +2697,8 @@ export interface StoryTheaterEntry {
         /** 明确分类的分支世界；旧分支缺省时归入“未分类”，不擅自判定为罗盘世界。 */
         world?: StoryBranchWorldConfig;
     };
+    /** 用户确认的故事连续性与世代；旧剧情未设置时保持未分类，不自动猜测。 */
+    memoryIdentity?: StoryTheaterMemoryIdentity;
     /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
     branchWorldTriggerConfig?: StoryBranchTriggerConfig;
     /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
