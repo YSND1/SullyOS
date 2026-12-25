@@ -51,6 +51,14 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
             theaterFollowingAnchor: metadata?.theaterFollowingAnchor,
         } });
         const nextMetadata = { ...metadata, theaterId: entryId, theaterInheritedFloor: true };
+        // Keep the first-ever message identity through every later fork. The local
+        // message id changes in a child thread, but the original source id does not.
+        const originMessageId = Number.isInteger(metadata?.theaterOriginMessageId)
+            ? metadata.theaterOriginMessageId : id;
+        const originBranchId = typeof metadata?.theaterOriginBranchId === 'string'
+            ? metadata.theaterOriginBranchId : parent.id;
+        nextMetadata.theaterOriginMessageId = originMessageId;
+        nextMetadata.theaterOriginBranchId = originBranchId;
         if (parent.branch?.storyDate && index + 1 === parent.branch.forkFloor && metadata?.theaterInheritedFloor) {
             nextMetadata.theaterFollowingAnchor = parent.branch.storyDate;
         }
