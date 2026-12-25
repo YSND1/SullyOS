@@ -115,16 +115,15 @@ describe('audited EventBox relationship edits', () => {
         const history = (await EventBoxDB.getById(a.id))?.relationHistory;
         expect(history?.[0]?.undoneAt).toBeTypeOf('number');
     });
-    it('loads links for multiple member nodes in one batched IndexedDB read and deduplicates them', async () => {
+    it('loads links across bounded batches and both indexes without duplicates', async () => {
         const owner = `event_graph_batch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const [a, b, c] = ['a', 'b', 'c'].map(id => `${owner}-${id}`);
+        const ids = Array.from({ length: 252 }, (_, index) => `${owner}-${index}`);
         const links: MemoryLink[] = [
-            { id: `${owner}-ab`, sourceId: a, targetId: b, type: 'person', strength: 0.5 },
-            { id: `${owner}-ca`, sourceId: c, targetId: a, type: 'causal', strength: 0.7 },
-            { id: `${owner}-ac`, sourceId: a, targetId: c, type: 'temporal', strength: 0.6 },
+            { id: `${owner}-first-last`, sourceId: ids[0], targetId: ids[251], type: 'person', strength: 0.5 },
+            { id: `${owner}-last-first`, sourceId: ids[250], targetId: ids[1], type: 'causal', strength: 0.7 },
         ];
         await MemoryLinkDB.saveMany(links);
-        const found = await MemoryLinkDB.getByNodeIds([a, c, a]);
+        const found = await MemoryLinkDB.getByNodeIds([...ids, ids[0]]);
         expect(found.map(link => link.id).sort()).toEqual(links.map(link => link.id).sort());
         expect(await MemoryLinkDB.getByNodeIds([])).toEqual([]);
     });

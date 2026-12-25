@@ -156,13 +156,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     const refreshGraphData = async () => {
         const freshBoxes = await EventBoxDB.getByCharId(charId);
         setEventBoxes(freshBoxes);
-        const memberIds = [...new Set(visibleEventBoxes.flatMap(box => [
+        const storyNodeIds = new Set(storyNodes.map(node => node.id));
+        const freshVisibleBoxes = freshBoxes.filter(box => [
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
-        ]))].slice(0, 1000);
-        const rows = await Promise.all(memberIds.map(id => MemoryLinkDB.getByNodeId(id)));
-        const unique = new Map<string, MemoryLink>();
-        for (const link of rows.flat()) unique.set(link.id, link);
-        setEventLinks([...unique.values()]);
+        ].some(id => storyNodeIds.has(id)));
+        const memberIds = [...new Set(freshVisibleBoxes.flatMap(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ]))];
+        setEventLinks(await MemoryLinkDB.getByNodeIds(memberIds));
     };
 
     useEffect(() => {
@@ -170,13 +171,11 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         let active = true;
         const memberIds = [...new Set(visibleEventBoxes.flatMap(box => [
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
-        ]))].slice(0, 1000);
+        ]))];
         setGraphLoading(true);
-        void Promise.all(memberIds.map(id => MemoryLinkDB.getByNodeId(id))).then(rows => {
+        void MemoryLinkDB.getByNodeIds(memberIds).then(rows => {
             if (!active) return;
-            const unique = new Map<string, MemoryLink>();
-            for (const link of rows.flat()) unique.set(link.id, link);
-            setEventLinks([...unique.values()]);
+            setEventLinks(rows);
         }).catch(reason => {
             if (active) setError(reason instanceof Error ? reason.message : '读取事件关联失败');
         }).finally(() => { if (active) setGraphLoading(false); });

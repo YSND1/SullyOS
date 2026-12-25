@@ -11,26 +11,80 @@ type CytoscapeInstance = {
     resize: () => void;
 };
 type CytoscapeFactory = (options: Record<string, unknown>) => CytoscapeInstance;
-const CYTOSCAPE_SCRIPT = `${import.meta.env.BASE_URL}vendor/sullyos-cytoscape.min.js`;
+const VENDOR_ROOT = `${import.meta.env.BASE_URL}vendor/`;
+const CYTOSCAPE_SCRIPT = `${VENDOR_ROOT}sullyos-cytoscape.min.js`;
+const DAGRE_SCRIPT = `${VENDOR_ROOT}sullyos-dagre.js`;
+const CYTOSCAPE_DAGRE_SCRIPT = `${VENDOR_ROOT}sullyos-cytoscape-dagre.min.js`;
 let cytoscapePromise: Promise<CytoscapeFactory> | null = null;
 
-function loadCytoscape(): Promise<CytoscapeFactory> {
-    const getFactory = () => (window as unknown as { cytoscape?: CytoscapeFactory }).cytoscape;
-    if (typeof window !== 'undefined' && getFactory()) return Promise.resolve(getFactory()!);
-    if (!cytoscapePromise) {
-        cytoscapePromise = new Promise<CytoscapeFactory>((resolve, reject) => {
-            const existing = document.querySelector<HTMLScriptElement>('script[data-sully-cytoscape]');
-            const script = existing || document.createElement('script');
-            const fail = () => reject(new Error('事件图谱引擎加载失败'));
-            script.addEventListener('error', fail, { once: true });
-            script.addEventListener('load', () => getFactory() ? resolve(getFactory()!) : fail(), { once: true });
-            if (!existing) {
-                script.src = CYTOSCAPE_SCRIPT;
-                script.async = true;
-                script.dataset.sullyCytoscape = 'true';
-                document.head.appendChild(script);
+function ensureVendorScript(
+    src: string,
+    markerAttribute: string,
+    isReady: () => boolean,
+    failureMessage: string,
+): Promise<void> {
+    if (isReady()) return Promise.resolve();
+    const selector = `script[${markerAttribute}]`;
+    let script = document.querySelector<HTMLScriptElement>(selector);
+    if (script?.dataset.sullyLoaded === 'true' && !isReady()) {
+        script.remove();
+        script = null;
+    }
+    const shouldAppend = !script;
+    if (!script) {
+        script = document.createElement('script');
+        script.async = false;
+        script.setAttribute(markerAttribute, 'true');
+    }
+    return new Promise<void>((resolve, reject) => {
+        script!.addEventListener('load', () => {
+            script!.dataset.sullyLoaded = 'true';
+            if (isReady()) resolve();
+            else {
+                script!.remove();
+                reject(new Error(failureMessage));
             }
-        }).catch(error => { cytoscapePromise = null; throw error; });
+        }, { once: true });
+        script!.addEventListener('error', () => {
+            script!.remove();
+            reject(new Error(failureMessage));
+        }, { once: true });
+        if (shouldAppend) {
+            script!.src = src;
+            document.head.appendChild(script!);
+        }
+    });
+}
+
+function loadCytoscape(): Promise<CytoscapeFactory> {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return Promise.reject(new Error('事件图谱只能在浏览器环境中加载'));
+    }
+    const globals = window as unknown as {
+        cytoscape?: CytoscapeFactory;
+        dagre?: unknown;
+        cytoscapeDagre?: unknown;
+    };
+    if (!cytoscapePromise) {
+        cytoscapePromise = (async () => {
+            await ensureVendorScript(
+                CYTOSCAPE_SCRIPT, 'data-sully-memory-graph-cytoscape',
+                () => Boolean(globals.cytoscape), 'Cytoscape 图谱引擎加载失败',
+            );
+            await ensureVendorScript(
+                DAGRE_SCRIPT, 'data-sully-memory-graph-dagre',
+                () => Boolean(globals.dagre), 'Dagre 布局引擎加载失败',
+            );
+            await ensureVendorScript(
+                CYTOSCAPE_DAGRE_SCRIPT, 'data-sully-memory-graph-cytoscape-dagre',
+                () => Boolean(globals.cytoscapeDagre), 'Cytoscape Dagre 布局插件加载失败',
+            );
+            if (!globals.cytoscape) throw new Error('Cytoscape 图谱引擎不可用');
+            return globals.cytoscape;
+        })().catch(error => {
+            cytoscapePromise = null;
+            throw error;
+        });
     }
     return cytoscapePromise;
 }
@@ -83,7 +137,7 @@ export default function MemoryEventGraphPanel({
         setFeedback('');
         void loadCytoscape().then(cytoscape => {
             if (cancelled || !containerRef.current) return;
-            const roots = elements.nodes.filter(node => !elements.edges.some(edge => edge.data.target === node.data.id)).map(node => node.data.id);
+            const isWideCanvas = containerRef.current.clientWidth >= containerRef.current.clientHeight * 1.15;
             const cy = cytoscape({
                 container: containerRef.current,
                 elements: [...elements.nodes, ...elements.edges],
@@ -110,7 +164,11 @@ export default function MemoryEventGraphPanel({
                     { selector: 'node.search-hit', style: { 'border-color': '#0f766e', 'border-width': 4 } },
                     { selector: 'node.search-dim', style: { opacity: 0.18 } },
                 ],
-                layout: { name: 'breadthfirst', directed: true, roots, padding: 28, spacingFactor: 1.2, animate: false },
+                layout: {
+                    name: 'dagre', rankDir: isWideCanvas ? 'LR' : 'TB',
+                    ranker: 'network-simplex', nodeSep: 36, rankSep: 92, edgeSep: 18,
+                    padding: 28, animate: false, fit: false,
+                },
             });
             cyRef.current = cy;
             cy.on('tap', 'node', event => {

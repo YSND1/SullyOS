@@ -1043,27 +1043,33 @@ export const MemoryLinkDB = {
         const ids = [...new Set(nodeIds.filter(Boolean))];
         if (!ids.length) return [];
         const db = await openDB();
-        return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_MEMORY_LINKS, 'readonly');
-            const store = tx.objectStore(STORE_MEMORY_LINKS);
-            const sourceIndex = store.index('sourceId');
-            const targetIndex = store.index('targetId');
-            const found = new Map<string, MemoryLink>();
-            let failure: unknown;
-            tx.oncomplete = () => resolve([...found.values()]);
-            tx.onerror = () => reject(failure || tx.error);
-            tx.onabort = () => reject(failure || tx.error || new Error('读取批量事件关系失败'));
-            const collect = (request: IDBRequest<MemoryLink[]>) => {
-                request.onsuccess = () => {
-                    for (const link of request.result || []) found.set(link.id, link);
+        const found = new Map<string, MemoryLink>();
+        // Keep each transaction bounded (500 index requests at most) so very large
+        // event graphs do not monopolize IndexedDB with thousands of queued reads.
+        for (let offset = 0; offset < ids.length; offset += 250) {
+            const batch = ids.slice(offset, offset + 250);
+            await new Promise<void>((resolve, reject) => {
+                const tx = db.transaction(STORE_MEMORY_LINKS, 'readonly');
+                const store = tx.objectStore(STORE_MEMORY_LINKS);
+                const sourceIndex = store.index('sourceId');
+                const targetIndex = store.index('targetId');
+                let failure: unknown;
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(failure || tx.error);
+                tx.onabort = () => reject(failure || tx.error || new Error('读取批量事件关系失败'));
+                const collect = (request: IDBRequest<MemoryLink[]>) => {
+                    request.onsuccess = () => {
+                        for (const link of request.result || []) found.set(link.id, link);
+                    };
+                    request.onerror = () => { failure = new Error('读取批量事件关系失败'); tx.abort(); };
                 };
-                request.onerror = () => { failure = new Error('读取批量事件关系失败'); tx.abort(); };
-            };
-            for (const id of ids) {
-                collect(sourceIndex.getAll(IDBKeyRange.only(id)));
-                collect(targetIndex.getAll(IDBKeyRange.only(id)));
-            }
-        });
+                for (const id of batch) {
+                    collect(sourceIndex.getAll(IDBKeyRange.only(id)));
+                    collect(targetIndex.getAll(IDBKeyRange.only(id)));
+                }
+            });
+        }
+        return [...found.values()];
     },
 
     /** 获取与某节点相关的所有链接（source 或 target） */
