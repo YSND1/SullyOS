@@ -103,6 +103,8 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
     const nodeIds = new Map<string, string>();
     if (!vectorArchives.length) return nodeIds;
     const nodes = tx.objectStore('memory_nodes'), vectors = tx.objectStore('memory_vectors');
+    const targetBranchId = targetThread.startsWith('story-theater:')
+        ? targetThread.slice('story-theater:'.length) : targetThread;
     const boxes = tx.objectStore('event_boxes'), links = tx.objectStore('memory_links');
     const legacyTip = atTip && vectorArchives.some(archive => !archive.memoryNodeIds);
     const sharedIds = new Set(vectorArchives.flatMap(archive => archive.memoryNodeIds ?? []));
@@ -131,7 +133,9 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
     for (const box of sourceBoxes) {
         const id = boxIds.get(box.id);
         if (!id) continue;
-        boxes.add({ ...box, id, charId: targetThread, predecessorBoxId: boxIds.get(box.predecessorBoxId || '') || null,
+        boxes.add({ ...box, id, charId: targetThread,
+            ...(box.storyScope ? { storyScope: { ...box.storyScope, branchId: targetBranchId } } : {}),
+            predecessorBoxId: boxIds.get(box.predecessorBoxId || '') || null,
             summaryNodeId: nodeIds.get(box.summaryNodeId || '') || null,
             liveMemoryIds: box.liveMemoryIds.map(member => nodeIds.get(member)!),
             archivedMemoryIds: box.archivedMemoryIds.map(member => nodeIds.get(member)!),
@@ -143,8 +147,6 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
         const hasVector = !!vector && (!vector.charId || vector.charId === sourceThread);
         const boxId = boxIds.get(node.eventBoxId || '') || null;
         const anchor = node.relativeTimeAnchor;
-        const targetBranchId = targetThread.startsWith('story-theater:')
-            ? targetThread.slice('story-theater:'.length) : targetThread;
         const sourceRefs = node.sourceRefs?.flatMap(source => {
             const messageId = messages.get(source.messageId);
             // Only retain references whose source floor is part of the copied prefix.
@@ -153,6 +155,7 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
         });
         const next: MemoryNode = { ...node, id, charId: targetThread, embedded: hasVector,
             sourceId: nodeIds.get(node.sourceId || '') || null, eventBoxId: boxId,
+            ...(node.storyScope ? { storyScope: { ...node.storyScope, branchId: targetBranchId } } : {}),
             archived: !!boxId && !!node.archived, isBoxSummary: !!boxId && !!node.isBoxSummary,
             relativeTimeAnchor: anchor && { ...anchor, messageId: messages.get(anchor.messageId ?? 0) },
             ...(sourceRefs ? { sourceRefs } : {}),
