@@ -1,0 +1,221 @@
+import type {
+    StoryBranchStatusTag,
+    StoryBranchTriggerConfig,
+    StoryBranchTriggerKeyword,
+    StoryBranchWorldConfig,
+    StoryBranchWorldKind,
+} from '../types';
+
+export const BRANCH_WORLD_KIND_LABELS: Record<StoryBranchWorldKind, string> = {
+    compass: '造梦罗盘世界',
+    natural_dream: '自然梦境',
+    roleplay: '临时角色扮演',
+    hypothesis: '假设体验',
+    other: '其他分支世界',
+};
+
+/** High precision by default: generic words such as “做梦” are deliberately excluded. */
+export const DEFAULT_BRANCH_WORLD_TRIGGERS: StoryBranchTriggerKeyword[] = [
+    { id: 'compass-open-1', phrase: '打开造梦罗盘', kind: 'compass' },
+    { id: 'compass-open-2', phrase: '开启造梦罗盘', kind: 'compass' },
+    { id: 'compass-open-3', phrase: '使用造梦罗盘', kind: 'compass' },
+    { id: 'compass-enter-1', phrase: '进入罗盘世界', kind: 'compass' },
+    { id: 'compass-enter-2', phrase: '通过造梦罗盘进入', kind: 'compass' },
+    { id: 'branch-world-1', phrase: '进入一个平行世界', kind: 'compass' },
+    { id: 'branch-world-2', phrase: '开启一个新世界', kind: 'compass' },
+];
+
+export function createDefaultBranchWorldTriggerConfig(): StoryBranchTriggerConfig {
+    return {
+        enabled: true,
+        keywords: DEFAULT_BRANCH_WORLD_TRIGGERS.map(item => ({ ...item })),
+        allowNestedWorlds: false,
+    };
+}
+
+export function normalizeBranchWorldTriggerConfig(
+    value?: Partial<StoryBranchTriggerConfig> | null,
+): StoryBranchTriggerConfig {
+    const source = Array.isArray(value?.keywords) ? value!.keywords! : DEFAULT_BRANCH_WORLD_TRIGGERS;
+    const keywords = source.flatMap((item, index) => {
+        const phrase = String(item?.phrase || '').trim().slice(0, 80);
+        if (!phrase) return [];
+        const kind = (['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other'] as string[]).includes(item.kind)
+            ? item.kind : 'compass';
+        return [{ id: String(item.id || `world-trigger-${index + 1}`), phrase, kind }];
+    }).slice(0, 40);
+    return {
+        enabled: value?.enabled !== false,
+        keywords,
+        allowNestedWorlds: value?.allowNestedWorlds === true,
+    };
+}
+
+function isNegatedOccurrence(text: string, index: number): boolean {
+    const prefix = text.slice(Math.max(0, index - 12), index);
+    return /(?:不|不要|别|无需|不用|不想|暂时不|取消|停止)\s*$/.test(prefix);
+}
+
+/** Return the first configured high-precision trigger in a user message. */
+export function matchBranchWorldTrigger(
+    message: string,
+    config?: Partial<StoryBranchTriggerConfig> | null,
+    currentlyInWorld = false,
+): StoryBranchTriggerKeyword | undefined {
+    const normalized = normalizeBranchWorldTriggerConfig(config);
+    if (!normalized.enabled || (currentlyInWorld && !normalized.allowNestedWorlds)) return undefined;
+    const text = String(message || '');
+    for (const keyword of normalized.keywords) {
+        const at = text.toLocaleLowerCase().indexOf(keyword.phrase.toLocaleLowerCase());
+        if (at < 0 || isNegatedOccurrence(text, at)) continue;
+        return keyword;
+    }
+    return undefined;
+}
+
+const authorLabel = (value: string) => value === 'user' ? '用户' : value === 'character' ? '角色' : value === 'shared' ? '双方共同' : '沿用主线';
+
+function participantPrompt(world: StoryBranchWorldConfig): string {
+    return world.participants.map(person => {
+        const lines = [`#### ${person.participantName}（participantId: ${person.participantId}）`];
+        lines.push(person.identityAuthor === 'character'
+            ? '身份：由角色自主随机创作，结合新世界观生成独立且自洽的身份，不向用户追问。'
+            : person.identityAuthor === 'preserve'
+                ? '身份：沿用进入前的稳定身份，不擅自改写。'
+                : `身份（由${authorLabel(person.identityAuthor)}决定）：${person.identityText?.trim() || '由当前创建设定补全'}`);
+        lines.push(person.memoryMode === 'retain'
+            ? '记忆：保留主线记忆。'
+            : person.memoryMode === 'sealed'
+                ? '记忆：进入时封存主线记忆；角色只能使用本分支明确允许的记忆。'
+                : `记忆：自定义规则。${person.memoryText?.trim() || '严格按用户给出的记忆规则执行。'}`);
+        for (const [label, mode, text] of [
+            ['外貌', person.appearanceAuthor, person.appearanceText],
+            ['性格', person.personalityAuthor, person.personalityText],
+            ['性别/身体设定', person.genderAuthor, person.genderText],
+        ] as const) {
+            lines.push(mode === 'character' ? `${label}：由角色根据世界观自行随机设定。`
+                : mode === 'preserve' ? `${label}：沿用主线，不作改变。`
+                    : `${label}（${authorLabel(mode)}）：${text?.trim() || '如无明确要求则保持合理一致。'}`);
+        }
+        return lines.join('\n');
+    }).join('\n\n');
+}
+
+/** A compact, explicit system block for the active branch only. */
+export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTags: StoryBranchStatusTag[] = []): string {
+    if (!world) return '';
+    const allowed = [
+        ['认知/记忆认知变化', world.allowedChanges.cognition],
+        ['催眠或精神影响', world.allowedChanges.hypnosis],
+        ['外貌变化', world.allowedChanges.appearance],
+        ['性格变化', world.allowedChanges.personality],
+        ['性别或身体形态变化', world.allowedChanges.gender],
+        ['习惯、执念或上瘾倾向变化', world.allowedChanges.compulsions],
+        ['世界法则修改', world.allowedChanges.worldRules],
+    ].filter(([, yes]) => yes).map(([label]) => label as string);
+    const state = statusTags.filter(item => item.active)
+        .map(item => `- ${item.participantName}｜${item.label}${item.detail ? '：' + item.detail : ''}（${item.source === 'ai' ? 'AI识别' : '用户标注'}）`)
+        .join('\n');
+    const lines = [
+        '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
+        `世界类型：${BRANCH_WORLD_KIND_LABELS[world.kind]}`,
+        `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
+        `造世主导者：${authorLabel(world.creator)}`,
+        `世界观设定作者：${authorLabel(world.settingAuthor)}`,
+        world.settingAuthor === 'character' ? '世界观：请角色自主随机构思，建立新颖且自洽的时代、地点、社会制度和核心冲突。' : `世界观：${world.setting.trim() || '由用户输入的起始要求发展。'}`,
+        `时代：${world.eraAuthor === 'character' ? '由角色随机构思' : world.era.trim() || '由故事自然确定'}`,
+        `初始场景：${world.sceneAuthor === 'character' ? '由角色随机构思' : world.scene.trim() || '由故事自然确定'}`,
+        `世界规则作者：${authorLabel(world.rulesAuthor)}`,
+        world.rulesAuthor === 'character' ? '世界规则：由角色自主补全，前后一致。' : `世界规则：${world.rules.trim() || '遵循用户后续明确设定。'}`,
+        '### 参与者身份、外貌与记忆',
+        participantPrompt(world),
+        `造世控制权：${authorLabel(world.worldEditor)}；允许中途修改世界：${world.allowMidCourseChanges ? '是' : '否'}。`,
+        `允许的变化范围：${allowed.length ? allowed.join('、') : '未授权任何认知、身体或世界规则修改；保持当前设定。'}。`,
+        `结束权：${world.endControl === 'user' ? '仅用户' : world.endControl === 'character' ? '角色' : '用户或角色'}。`,
+        `返回主线时的后果：${world.exitCarryover === 'review' ? '先列出候选记忆、关系、身体或现实状态变化，等待用户确认后才带回主线。' : '不自动带回任何分支身份、记忆或状态。'}`,
+        world.entryRequest.trim() ? `用户此次开启分支的原始要求：${world.entryRequest.trim()}` : '',
+        state ? `### 本分支当前状态标签\n${state}` : '',
+        '严格隔离规则：本分支人物的身份、记忆、认知、身体与状态都属于本分支。除非返回主线并经用户确认，否则不得把本分支变化写入主线。不要把未授权的变化当作既定事实。',
+        '### 隐藏状态更新协议',
+        '如果本轮确实出现角色状态变化，请在回复末尾附加一个 <STORY_STATE_UPDATE>{JSON}</STORY_STATE_UPDATE> 块。JSON 只允许包含 add 与 resolve 两个数组。add 项格式为 {"participantId":"参与者ID","label":"短标签","detail":"可选说明"}；resolve 项格式为 {"participantId":"参与者ID","label":"要结束的现有标签"}。只记录正文中明确发生的变化，不要推测；没有变化就不要输出该块。该块是控制元数据，不是故事正文。',
+    ].filter(Boolean);
+    return lines.join('\n');
+}
+
+export interface ParsedBranchStateUpdate {
+    participantId: string;
+    label: string;
+    detail?: string;
+}
+export interface ParsedBranchStateUpdates {
+    add: ParsedBranchStateUpdate[];
+    resolve: ParsedBranchStateUpdate[];
+}
+
+export function extractBranchStateUpdates(content: string): { content: string; updates: ParsedBranchStateUpdates } {
+    const pattern = /<STORY_STATE_UPDATE>\s*([\s\S]*?)\s*<\/STORY_STATE_UPDATE>/gi;
+    let updates: ParsedBranchStateUpdates = { add: [], resolve: [] };
+    const clean = String(content || '').replace(pattern, (_whole, raw: string) => {
+        try {
+            const parsed = JSON.parse(raw);
+            const normalize = (rows: unknown): ParsedBranchStateUpdate[] => Array.isArray(rows)
+                ? rows.flatMap((row: any) => {
+                    const participantId = String(row?.participantId || '').trim().slice(0, 128);
+                    const label = String(row?.label || '').trim().slice(0, 32);
+                    if (!participantId || !label) return [];
+                    return [{ participantId, label, ...(row.detail ? { detail: String(row.detail).trim().slice(0, 160) } : {}) }];
+                }).slice(0, 20)
+                : [];
+            updates = { add: normalize(parsed?.add), resolve: normalize(parsed?.resolve) };
+        } catch {
+            // A malformed control block is removed from the visible reply but never applied.
+        }
+        return '';
+    }).trim();
+    return { content: clean, updates };
+}
+
+export function applyBranchStateUpdates(
+    existing: StoryBranchStatusTag[] = [],
+    updates: ParsedBranchStateUpdates,
+    participants: { id: string; name: string }[],
+    now = Date.now(),
+): StoryBranchStatusTag[] {
+    const allowed = new Map(participants.map(person => [person.id, person.name]));
+    const next = existing.map(item => ({ ...item }));
+    for (const update of updates.add) {
+        const participantName = allowed.get(update.participantId);
+        if (!participantName) continue;
+        const current = next.find(item => item.active && item.participantId === update.participantId
+            && item.label.toLocaleLowerCase() === update.label.toLocaleLowerCase());
+        if (current) {
+            // Manual labels remain user-owned; the AI may update its supporting detail but not remove or rename them.
+            if (current.source === 'ai') {
+                current.detail = update.detail || current.detail;
+                current.updatedAt = now;
+            }
+            continue;
+        }
+        next.push({
+            id: `ai-${now}-${Math.random().toString(36).slice(2, 8)}`,
+            participantId: update.participantId,
+            participantName,
+            label: update.label,
+            ...(update.detail ? { detail: update.detail } : {}),
+            source: 'ai',
+            active: true,
+            createdAt: now,
+            updatedAt: now,
+        });
+    }
+    for (const update of updates.resolve) {
+        const existingTag = next.find(item => item.active && item.source === 'ai'
+            && item.participantId === update.participantId
+            && item.label.toLocaleLowerCase() === update.label.toLocaleLowerCase());
+        if (existingTag) {
+            existingTag.active = false;
+            existingTag.updatedAt = now;
+        }
+    }
+    return next.slice(-100);
+}
