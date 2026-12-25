@@ -165,7 +165,7 @@ export interface ParsedStoryWorldControl {
 }
 
 export function extractStoryWorldControl(content: string): { content: string; control?: ParsedStoryWorldControl } {
-    const pattern = /<STORY_WORLD_CONTROL>\\s*([\\s\\S]*?)\\s*<\\/STORY_WORLD_CONTROL>/gi;
+    const pattern = /<STORY_WORLD_CONTROL>\s*([\s\S]*?)\s*<\/STORY_WORLD_CONTROL>/gi;
     let control: ParsedStoryWorldControl | undefined;
     const clean = String(content || '').replace(pattern, (_whole, raw: string) => {
         try {
