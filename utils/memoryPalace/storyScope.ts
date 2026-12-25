@@ -1,5 +1,5 @@
 import type { Message } from '../../types';
-import type { MemoryStoryScope } from './types';
+import type { MemoryStoryRecallScope, MemoryStoryScope } from './types';
 
 /**
  * Legacy/unclassified memories may still be linked to each other by the existing
@@ -78,4 +78,24 @@ export function resolveMemoryStoryScopeFromMessages(messages: Pick<Message, 'met
     const first = scopes[0];
     if (!first || scopes.some(scope => !scope || !canShareMemoryStoryScope(first, scope))) return undefined;
     return { ...first };
+}
+
+
+/**
+ * Retrieval may include an explicitly permitted ancestor branch, but never a
+ * sibling branch. Event-box binding continues to use canShareMemoryStoryScope
+ * and therefore remains exact-branch only.
+ */
+export function canRecallMemoryStoryScope(
+    requested?: MemoryStoryRecallScope,
+    candidate?: MemoryStoryScope,
+): boolean {
+    if (!requested) return true;
+    if (!candidate) return false;
+    const required = [requested.storyId, requested.generationId, requested.branchId,
+        candidate.storyId, candidate.generationId, candidate.branchId];
+    if (required.some(value => typeof value !== 'string' || !value.trim())) return false;
+    if (requested.storyId !== candidate.storyId || requested.generationId !== candidate.generationId) return false;
+    const allowed = new Set([requested.branchId, ...(requested.allowedBranchIds || [])]);
+    return allowed.has(candidate.branchId);
 }
