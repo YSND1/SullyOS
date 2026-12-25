@@ -63,6 +63,20 @@ describe('story memory provenance', () => {
         expect(refs[0].originConfidence).toBe('stable');
     });
 
+    it('does not claim an original floor id for a legacy branch without provenance markers', () => {
+        const entry = {
+            ...makeEntry('legacy-child'),
+            branch: { rootId: 'source-root', parentId: 'source-root', name: '旧分支', forkFloor: 4 },
+        };
+        const message = makeMessage(entry, 77);
+
+        const [ref] = buildStoryMemorySourceRefs(entry, [message]);
+
+        expect(ref.originMessageId).toBe(77);
+        expect(ref.originConfidence).toBe('legacy_fallback');
+        expect(ref.originBranchId).toBeUndefined();
+    });
+
     it('excludes unrelated threads and returns source floors in narrative message order', () => {
         const entry = makeEntry();
         const first = makeMessage(entry, 8);
