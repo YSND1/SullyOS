@@ -1306,7 +1306,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             </nav>}
             {!entry.writesToCharacterMemory && <div className='flex items-center gap-2 border-t border-slate-200 px-5 py-2.5'>
                 <span className='shrink-0 text-[9px] font-bold text-slate-400'><Tag size={12} className='mr-1 inline'/>状态</span>
-                {entry.branch?.world?.allowMidCourseChanges && <button type='button' disabled={sessionBusy} onClick={() => setShowCompassEditor(true)} className='shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[9px] font-semibold text-amber-800'><Compass size={12} className='mr-1 inline'/>罗盘设置</button>}
+                {entry.branch?.world?.allowMidCourseChanges && entry.branch.world.worldEditor !== 'character' && <button type='button' disabled={sessionBusy} onClick={() => setShowCompassEditor(true)} className='shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[9px] font-semibold text-amber-800'><Compass size={12} className='mr-1 inline'/>罗盘设置</button>}
                 <div className='flex min-w-0 flex-1 flex-wrap gap-1.5'>
                     {activeStatusTags.length ? activeStatusTags.slice(0,6).map(tag => <button type='button' key={tag.id} disabled={sessionBusy} onClick={() => openStatusTagEditor(tag)} className={`rounded-full px-2 py-1 text-[9px] ${tag.source === 'ai' ? 'bg-violet-50 text-violet-700' : 'bg-amber-50 text-amber-800'}`}>{tag.participantName} · {tag.label}</button>) : <span className='py-1 text-[9px] text-slate-400'>还没有状态标签</span>}
                 </div>
