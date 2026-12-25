@@ -12,6 +12,9 @@ on:
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/typecheck.yml'
+      - '.github/workflows/upstream-sync.yml'
+      - '.github/upstream-base.json'
+      - 'scripts/**/*.mjs'
 
 permissions:
   contents: read
@@ -43,6 +46,9 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
+
+      - name: 检查上游同步脚本语法
+        run: node --check scripts/upstream-sync.mjs
 
       - name: 剧情分支与记忆来源回归测试
         run: >-
