@@ -1,4 +1,4 @@
-import type { Message, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { Message, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { runMemoryTransaction, txRequest as read } from './memoryPalace/db';
 import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
@@ -176,6 +176,7 @@ export async function forkStoryBranch(options: {
     afterMessageId: number | null;
     name: string;
     storyDate?: string;
+    world?: StoryBranchWorldConfig;
 }): Promise<StoryTheaterEntry> {
     const name = options.name.trim();
     if (!name) throw new Error('请填写分支名称');
@@ -210,7 +211,10 @@ export async function forkStoryBranch(options: {
         child = {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
-                ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}) },
+                ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
+                ...(options.world ? { world: options.world } : {}),
+            },
+            branchWorldStatusTags: [],
             archives: shared.map(archive => ({
                 ...archive, id: makeStoryTheaterId(), fromMessageId: messages.get(archive.fromMessageId)!,
                 toMessageId: messages.get(archive.toMessageId)!,
