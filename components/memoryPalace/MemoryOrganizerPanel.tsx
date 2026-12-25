@@ -24,6 +24,7 @@ const formatDateTime = (value: number) => {
 export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
     const [query, setQuery] = useState('');
+    const [branchFilter, setBranchFilter] = useState('all');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -41,17 +42,24 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         return () => { active = false; };
     }, [charId]);
 
+    const availableBranches = useMemo(() => {
+        const ids = new Set<string>();
+        for (const node of nodes) for (const source of node.sourceRefs || []) ids.add(source.branchId);
+        return [...ids].sort((a, b) => a.localeCompare(b));
+    }, [nodes]);
+
     const storyNodes = useMemo(() => {
         const needle = query.trim().toLocaleLowerCase();
         return nodes
             .filter(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+            .filter(node => branchFilter === 'all' || node.sourceRefs?.some(source => source.branchId === branchFilter))
             .filter(node => !needle || node.content.toLocaleLowerCase().includes(needle)
                 || node.sourceRefs?.some(source => source.storyTime?.label.toLocaleLowerCase().includes(needle)
                     || source.storyId.toLocaleLowerCase().includes(needle)
                     || source.branchId.toLocaleLowerCase().includes(needle)))
             .sort((a, b) => Math.max(...(b.sourceRefs || []).map(source => source.recordedAt))
                 - Math.max(...(a.sourceRefs || []).map(source => source.recordedAt)));
-    }, [nodes, query]);
+    }, [nodes, query, branchFilter]);
 
     return (
         <div style={{ height: '100%', minHeight: 0, overflowY: 'auto', padding: 'max(16px, env(safe-area-inset-top)) 16px 24px', background: '#f8fafc', color: '#1f2937' }}>
@@ -77,8 +85,17 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                 onChange={event => setQuery(event.target.value)}
                 placeholder="搜索记忆内容、剧情日期或分支 ID"
                 aria-label="搜索剧情记忆"
-                style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: 11, border: '1px solid #cbd5e1', background: '#fff', fontSize: 13, marginBottom: 12 }}
+                style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: 11, border: '1px solid #cbd5e1', background: '#fff', fontSize: 13, marginBottom: 8 }}
             />
+            <select
+                value={branchFilter}
+                onChange={event => setBranchFilter(event.target.value)}
+                aria-label="按剧情分支筛选"
+                style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12, marginBottom: 12 }}
+            >
+                <option value="all">全部剧情分支</option>
+                {availableBranches.map(id => <option key={id} value={id}>分支 {id}</option>)}
+            </select>
 
             {loading ? (
                 <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取带来源的剧情记忆…</div>
