@@ -724,6 +724,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}): Promise<number> => {
         const now = Date.now();
         const centralId = await DB.saveMessage({ charId: threadId, role, type: 'text', content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
+        // Stamp every newly-created floor with its stable first-origin identity.
+        // Forked inherited floors already carry their ancestor identity; new
+        // branch-local floors use their own branch + id for future nested forks.
+        await DB.updateMessageMetadata(centralId, previous => ({
+            ...previous,
+            theaterOriginMessageId: centralId,
+            theaterOriginBranchId: entry.id,
+            theaterOriginConfidence: 'stable',
+            theaterInheritedFloor: false,
+        })).catch(error => console.warn('[StoryTheater] 楼层来源标记写入失败', { messageId: centralId, error }));
         if (!entry.writesToCharacterMemory) return centralId;
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of memoryActors) {

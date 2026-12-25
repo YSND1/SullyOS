@@ -50,10 +50,10 @@ export function getStoryFloorOrigin(
 
     // Original, non-branched threads are authoritative sources for their own
     // floors. An old branch without copied origin markers is not.
-    if (!explicitlyUncertain && validOriginId(message.id)
-        && (!entry.branch || metadata?.theaterInheritedFloor !== true)) {
-        // A new floor created inside a branch is its own stable origin.
-        // Only inherited legacy floors without markers remain ambiguous.
+    if (!explicitlyUncertain && !entry.branch && validOriginId(message.id)) {
+        // Root-thread floors are authoritative. New floors in child branches
+        // are explicitly stamped at creation; old child floors without stamps
+        // are ambiguous and must remain legacy fallbacks.
         return { originMessageId: message.id, originBranchId: entry.id, confidence: 'stable' };
     }
 

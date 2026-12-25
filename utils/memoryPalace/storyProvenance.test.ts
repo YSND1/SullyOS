@@ -39,7 +39,7 @@ describe('story memory provenance', () => {
 
         const [ref] = buildStoryMemorySourceRefs(entry, [message]);
 
-        expect(ref).toEqual({
+        expect(ref).toMatchObject({
             kind: 'story_theater',
             storyId: 'source-root',
             branchId: 'branch-child',
@@ -50,6 +50,7 @@ describe('story memory provenance', () => {
             recordedAt: message.timestamp,
             storyTime: { label: '登基前夜', confidence: 'explicit' },
         });
+        expect(ref.sourceBatchId).toMatch(/^story-window-v1-/);
     });
 
     it('marks propagated story dates as inherited without changing the real record time', () => {
