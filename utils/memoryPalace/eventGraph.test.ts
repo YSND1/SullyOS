@@ -343,6 +343,7 @@ describe('audited EventBox member moves', () => {
         const laterId = `${charId}-later`;
         source.summaryNodeId = `${charId}-summary`;
         source.lastCompressedAt = 100;
+        source.summaryCoveredMemoryIds = [compressedId];
         source.archivedMemoryIds = [compressedId];
         const compressed = node(compressedId, charId);
         compressed.eventBoxId = source.id;
@@ -358,13 +359,33 @@ describe('audited EventBox member moves', () => {
         await MemoryNodeDB.save(later);
 
         await expect(EventBoxDB.moveMemory(charId, source.id, compressedId, target.id))
-            .rejects.toThrow('已纳入当前事件摘要');
+            .rejects.toThrow('已纳入事件盒摘要');
         expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([compressedId]);
 
         const moved = await EventBoxDB.moveMemory(charId, source.id, laterId, target.id);
         expect(moved.changed).toBe(true);
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
         expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([laterId]);
+    });
+
+    it('blocks member moves from legacy summarized boxes until their coverage is rebuilt', async () => {
+        const charId = owner();
+        const source = storedBox(`${charId}-source`, charId);
+        const target = storedBox(`${charId}-target`, charId);
+        const memberId = `${charId}-legacy-member`;
+        source.summaryNodeId = `${charId}-legacy-summary`;
+        source.liveMemoryIds = [memberId];
+        const member = storedNode(memberId, charId);
+        member.eventBoxId = source.id;
+        member.createdAt = Date.now() + 100000; // Date is not evidence that the summary excludes it.
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(member);
+
+        await expect(EventBoxDB.moveMemory(charId, source.id, memberId, target.id))
+            .rejects.toThrow('尚未记录摘要覆盖范围');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([memberId]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([]);
     });
 
     it('refuses to move a summary and rejects undo if its destination box was deleted', async () => {
@@ -382,7 +403,9 @@ describe('audited EventBox member moves', () => {
 
         const target = box(`${charId}-target`, charId);
         const movingId = `${charId}-moving`;
+        source.summaryCoveredMemoryIds = [];
         source.liveMemoryIds = [movingId];
+        source.updatedAt += 1;
         const moving = node(movingId, charId);
         moving.eventBoxId = source.id;
         await EventBoxDB.save(source);
