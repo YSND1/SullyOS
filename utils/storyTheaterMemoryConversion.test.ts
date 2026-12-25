@@ -66,6 +66,33 @@ describe('story box → character memory',()=>{
   expect(result.entry.writesToCharacterMemory).toBe(false);expect(result.entry.archives[0].summary).toBe(entry.archives[0].summary);
   expect((await call()).alreadyConverted).toBe(true);expect(extractMemoriesFromBuffer).toHaveBeenCalledTimes(1);
  });
+ it('keeps user-confirmed story generations on converted memories and provenance',async()=>{
+  const thread=storyTheaterThreadId(entry.id);
+  const recordedAt=1_710_000_000_000;
+  const floor=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'第二世的剧情楼层。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterStoryDate:'兰历三十二年'}});
+
+  entry={...entry,memoryIdentity:{
+   storyId:'suyu-mainline',
+   storyLabel:'苏予主线',
+   generationId:'second-life',
+   generationLabel:'第二世',
+   confirmedBy:'user',
+   updatedAt:123,
+  },archives:[{...entry.archives[0],fromMessageId:floor,toMessageId:floor,messageCount:1}]};
+  await DB.saveStoryTheater(entry);
+
+  await call();
+  const saved=await MemoryNodeDB.getById(node().id);
+  expect(saved?.storyScope).toEqual({
+   storyId:'suyu-mainline',
+   generationId:'second-life',
+   branchId:entry.id,
+   generationLabel:'第二世',
+   confidence:'user_confirmed',
+  });
+  expect(saved?.sourceRefs?.[0]).toMatchObject({generationId:'second-life',storyId:'suyu-mainline'});
+ });
+
  it('attaches source floor ids and both clocks when converting an archive',async()=>{
   const thread=storyTheaterThreadId(entry.id);
   const recordedAt=1_710_000_000_000;
