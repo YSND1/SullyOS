@@ -107,6 +107,11 @@ export interface MemoryStoryScope {
     confidence: 'user_confirmed' | 'source_verified';
 }
 
+/** A retrieval scope may explicitly allow ancestor branches while keeping event-box binding strict. */
+export interface MemoryStoryRecallScope extends MemoryStoryScope {
+    allowedBranchIds?: string[];
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
