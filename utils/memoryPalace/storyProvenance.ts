@@ -13,7 +13,7 @@ export function buildStoryMemorySourceRefs(
     messages: Message[],
     resolvedStoryTimes: Map<number, string> = new Map(),
 ): MemorySourceRef[] {
-    const storyId = entry.branch?.rootId || entry.id;
+    const storyId = entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id;
     const byMessage = new Map<string, MemorySourceRef>();
 
     for (const message of [...messages].sort((a, b) => a.id - b.id)) {
