@@ -86,10 +86,10 @@ function participantPrompt(world: StoryBranchWorldConfig): string {
                     ? `身份方向：${person.identityText?.trim() || '由角色补全'}。用户提供方向，角色需要补齐具体姓名、经历、社会身份和关系细节。`
                     : `身份（由用户设定）：${person.identityText?.trim() || '由当前创建设定补全'}`);
         lines.push(person.memoryMode === 'retain'
-            ? '记忆：保留主线记忆。'
+            ? '记忆：保留主线记忆。可使用本人进入前的长期记忆和共同经历。'
             : person.memoryMode === 'sealed'
-                ? '记忆：进入时封存主线记忆；角色只能使用本分支明确允许的记忆。'
-                : `记忆：自定义规则。${person.memoryText?.trim() || '严格按用户给出的记忆规则执行。'}`);
+                ? '记忆：进入时封存主线记忆。即使叙事上下文中出现过往楼层，该参与者也不知情、不能回忆、不能据此作出反应；只允许使用本分支中亲身经历或明确告知的内容。'
+                : `记忆：自定义规则。${person.memoryText?.trim() || '不自动读取主线记忆，只允许使用用户明确列出的记忆内容。'}`);
         for (const [label, mode, text] of [
             ['外貌', person.appearanceAuthor, person.appearanceText],
             ['性格', person.personalityAuthor, person.personalityText],
@@ -138,7 +138,7 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         `返回主线时的后果：${world.exitCarryover === 'review' ? '先列出候选记忆、关系、身体或现实状态变化，等待用户确认后才带回主线。' : '不自动带回任何分支身份、记忆或状态。'}`,
         world.entryRequest.trim() && !world.entryRequestSent ? `用户此次开启分支的原始要求：${world.entryRequest.trim()}` : '',
         state ? `### 本分支当前状态标签\n${state}` : '',
-        '严格隔离规则：本分支人物的身份、记忆、认知、身体与状态都属于本分支。除非返回主线并经用户确认，否则不得把本分支变化写入主线。不要把未授权的变化当作既定事实。',
+        '严格隔离规则：叙事上下文中保留的共同前情是供叙述者理解因果的资料，不等于每位参与者都记得这些内容。必须逐人遵守 memoryMode：retain 可回忆；sealed 角色视为不知道且不能暗示知道；custom 只使用用户列明的记忆白名单。人物只能按自己被允许知道的内容说话和行动。分支身份、记忆、认知、身体与状态都属于本分支；除非返回主线并经用户确认，否则不得写回主线。不要把未授权变化当作既定事实。',
         '### 隐藏状态更新协议',
         '如果本轮确实出现角色状态变化，请在回复末尾附加一个 <STORY_STATE_UPDATE>{JSON}</STORY_STATE_UPDATE> 块。JSON 只允许包含 add 与 resolve 两个数组。add 项格式为 {"participantId":"参与者ID","label":"短标签","detail":"可选说明"}；resolve 项格式为 {"participantId":"参与者ID","label":"要结束的现有标签"}。只记录正文中明确发生的变化，不要推测；没有变化就不要输出该块。该块是控制元数据，不是故事正文。',
         ...(world.endControl === 'character' || world.endControl === 'either' ? [
