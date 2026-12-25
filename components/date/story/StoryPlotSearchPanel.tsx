@@ -87,7 +87,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
         return hits.filter(hit => {
             const text = hit.content.toLocaleLowerCase();
             return terms.every(term => text.includes(term));
-        }).sort((a,b) => b.message.timestamp - a.message.timestamp).slice(0,100);
+        }).sort((a,b) => b.recordedAt - a.recordedAt).slice(0,100);
     }, [hits, query]);
 
     return (
