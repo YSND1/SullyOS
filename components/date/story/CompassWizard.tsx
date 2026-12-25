@@ -61,6 +61,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
     })), [participants]);
     const [kind, setKind] = useState<StoryBranchWorldKind>(defaultKind);
     const [creator, setCreator] = useState<StoryBranchAuthor>('character');
+    const [characterAuthorId, setCharacterAuthorId] = useState(participants.find(person => person.id !== 'user')?.id || '');
     const [worldName, setWorldName] = useState('');
     const [worldNameAuthor, setWorldNameAuthor] = useState<'user' | 'character'>('character');
     const [settingAuthor, setSettingAuthor] = useState<StoryBranchAuthor>('character');
@@ -92,6 +93,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
             worldName: worldName.trim(),
             worldNameAuthor,
             creator,
+            characterAuthorId: creator === 'character' ? characterAuthorId : undefined,
             settingAuthor,
             setting: setting.trim(),
             eraAuthor,
@@ -142,7 +144,9 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                             <label className={labelStyle}>世界类型<select value={kind} onChange={event => setKind(event.target.value as StoryBranchWorldKind)} className={selectClass}>{Object.entries(BRANCH_WORLD_KIND_LABELS).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                             <label className={labelStyle}>造世主导者<select value={creator} onChange={event => setCreator(event.target.value as StoryBranchAuthor)} className={selectClass}>{authorOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
                         </div>
+                        {creator === 'character' && <label className={labelStyle}>哪位角色掌握创世权？<select value={characterAuthorId} onChange={event => setCharacterAuthorId(event.target.value)} className={selectClass}>{participants.filter(person => person.id !== 'user').map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
                         <div className='grid grid-cols-2 gap-2'>
+
                             <label className={labelStyle}>世界名称由谁决定？<select value={worldNameAuthor} onChange={event => setWorldNameAuthor(event.target.value as 'user' | 'character')} className={selectClass}><option value='user'>用户命名</option><option value='character'>角色随机命名</option></select></label>
                             <label className={labelStyle}>世界名称<input value={worldName} onChange={event => setWorldName(event.target.value)} disabled={worldNameAuthor === 'character'} placeholder={worldNameAuthor === 'character' ? '由角色生成' : '例如：白塔与恶魔'} className={fieldStyle + (worldNameAuthor === 'character' ? ' opacity-50' : '')} /></label>
                         </div>
