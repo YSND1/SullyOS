@@ -1,0 +1,149 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Compass, GitBranch, Plus, Search, Settings, Sparkle } from '@phosphor-icons/react';
+import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
+import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+
+interface Props {
+    entries: StoryTheaterEntry[];
+    activeEntryId?: string;
+    onBack: () => void;
+    onOpen: (entry: StoryTheaterEntry) => void;
+    onSaveRootTriggerConfig: (entry: StoryTheaterEntry, config: StoryBranchTriggerConfig) => Promise<void> | void;
+}
+
+const triggerKinds: { value: StoryBranchWorldKind; label: string }[] = [
+    { value: 'compass', label: '造梦罗盘世界' },
+    { value: 'natural_dream', label: '自然梦境' },
+    { value: 'roleplay', label: '临时角色扮演' },
+    { value: 'hypothesis', label: '假设体验' },
+    { value: 'other', label: '其他分支' },
+];
+
+const statusText = (entry: StoryTheaterEntry) => {
+    const status = entry.branch?.world?.status || 'active';
+    return status === 'returned' ? '已返回主线' : status === 'paused' ? '已暂停' : '进行中';
+};
+
+export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig }: Props) {
+    const [query, setQuery] = useState('');
+    const [kindFilter, setKindFilter] = useState<'all' | StoryBranchWorldKind | 'unclassified'>('all');
+    const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
+    const [rootId, setRootId] = useState(activeEntryId && roots.some(entry => entry.id === activeEntryId) ? activeEntryId : roots[0]?.id || '');
+    const root = roots.find(entry => entry.id === rootId) || roots[0];
+    const [config, setConfig] = useState<StoryBranchTriggerConfig>(() => createDefaultBranchWorldTriggerConfig());
+    const [phrase, setPhrase] = useState('');
+    const [phraseKind, setPhraseKind] = useState<StoryBranchWorldKind>('compass');
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (!root) return;
+        setConfig(normalizeBranchWorldTriggerConfig(root.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()));
+    }, [root?.id, root?.branchWorldTriggerConfig]);
+
+    const branches = useMemo(() => {
+        const needle = query.trim().toLocaleLowerCase();
+        return entries.filter(entry => !!entry.branch)
+            .filter(entry => kindFilter === 'all'
+                || (kindFilter === 'unclassified' ? !entry.branch?.world : entry.branch?.world?.kind === kindFilter))
+            .filter(entry => {
+                if (!needle) return true;
+                const world = entry.branch?.world;
+                const haystack = [
+                    entry.title, entry.branch?.name, world?.worldName, world?.setting, world?.era, world?.scene,
+                    ...(world?.participants || []).flatMap(person => [person.participantName, person.identityText, person.memoryText]),
+                    ...(entry.branchWorldStatusTags || []).flatMap(tag => [tag.label, tag.detail, tag.participantName]),
+                ].join(' ').toLocaleLowerCase();
+                return haystack.includes(needle);
+            })
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+    }, [entries, query, kindFilter]);
+
+    const grouped = useMemo(() => {
+        const ids: Array<'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other' | 'unclassified'> =
+            ['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other', 'unclassified'];
+        return ids.map(id => ({
+            id,
+            label: id === 'unclassified' ? '尚未分类的旧分支' : BRANCH_WORLD_KIND_LABELS[id],
+            items: branches.filter(entry => (entry.branch?.world?.kind || 'unclassified') === id),
+        })).filter(group => group.items.length > 0);
+    }, [branches]);
+
+    function addTrigger() {
+        const text = phrase.trim();
+        if (!text || config.keywords.some(item => item.phrase.toLocaleLowerCase() === text.toLocaleLowerCase())) return;
+        setConfig(current => ({
+            ...current,
+            keywords: [...current.keywords, { id: `trigger-${Date.now()}`, phrase: text, kind: phraseKind }].slice(0, 40),
+        }));
+        setPhrase('');
+    }
+
+    async function saveTriggers() {
+        if (!root || saving) return;
+        setSaving(true);
+        try {
+            await onSaveRootTriggerConfig(root, { ...config, keywords: config.keywords.map(item => ({ ...item })) });
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    return (
+        <div className='h-full min-h-0 overflow-y-auto bg-stone-100 px-5 pt-[max(16px,env(safe-area-inset-top))] pb-8 text-slate-800'>
+            <div className='mx-auto max-w-2xl'>
+                <header className='mb-5 flex items-center gap-3'>
+                    <button type='button' onClick={onBack} aria-label='返回剧情列表' className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-slate-600'><ArrowLeft size={19} /></button>
+                    <div className='min-w-0 flex-1'><div className='text-[9px] font-bold uppercase tracking-[.22em] text-violet-500'>Branch world index</div><h1 className='mt-1 text-xl font-serif font-semibold'>分支世界索引</h1><p className='mt-1 text-[10px] text-slate-400'>主线之外的世界分别记录、分别检索、分别管理。</p></div>
+                    <div className='grid h-10 w-10 place-items-center rounded-2xl bg-violet-100 text-violet-600'><GitBranch size={21} /></div>
+                </header>
+
+                <section className='mb-5 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm'>
+                    <div className='flex items-center gap-2'><Settings size={15} className='text-violet-600' /><h2 className='text-xs font-bold'>主线入口触发词</h2></div>
+                    <p className='mt-1 text-[10px] leading-5 text-slate-500'>当你在主线输入触发词时，系统先提示是否进入世界，不会直接创建分支。普通提到“梦境”或“罗盘”不会默认触发。</p>
+                    {roots.length > 1 && <label className='mt-3 block text-[10px] font-bold text-slate-500'>应用到哪条主线<select value={root?.id || ''} onChange={event => setRootId(event.target.value)} className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2 text-xs'>{roots.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
+                    <label className='mt-3 flex items-center gap-2 text-[11px] font-semibold text-slate-700'><input type='checkbox' checked={config.enabled} onChange={event => setConfig(current => ({ ...current, enabled: event.target.checked }))} className='accent-violet-600' />启用入口提示</label>
+                    <label className='mt-2 flex items-center gap-2 text-[11px] font-semibold text-slate-700'><input type='checkbox' checked={config.allowNestedWorlds} onChange={event => setConfig(current => ({ ...current, allowNestedWorlds: event.target.checked }))} className='accent-violet-600' />允许在分支世界里继续开启嵌套世界</label>
+                    <div className='mt-3 space-y-2'>
+                        {config.keywords.map(keyword => <div key={keyword.id} className='flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2'>
+                            <span className='min-w-0 flex-1 text-[11px] text-slate-700'>{keyword.phrase}</span>
+                            <span className='shrink-0 text-[9px] text-violet-600'>{BRANCH_WORLD_KIND_LABELS[keyword.kind]}</span>
+                            <button type='button' onClick={() => setConfig(current => ({ ...current, keywords: current.keywords.filter(item => item.id !== keyword.id) }))} className='shrink-0 text-[10px] text-rose-500'>删除</button>
+                        </div>)}
+                    </div>
+                    <div className='mt-3 grid grid-cols-[1fr_1.1fr_auto] gap-2'>
+                        <select value={phraseKind} onChange={event => setPhraseKind(event.target.value as StoryBranchWorldKind)} className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]'>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+                        <input value={phrase} onChange={event => setPhrase(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTrigger(); } }} placeholder='新增触发词或短语' className='min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px]' />
+                        <button type='button' onClick={addTrigger} disabled={!phrase.trim()} className='rounded-xl bg-violet-100 px-3 text-[10px] font-bold text-violet-700 disabled:opacity-30'><Plus size={14} /></button>
+                    </div>
+                    <button type='button' disabled={!root || saving} onClick={() => void saveTriggers()} className='mt-3 h-10 w-full rounded-xl bg-violet-600 text-[11px] font-bold text-white disabled:opacity-40'>{saving ? '保存中…' : '保存主线触发词设置'}</button>
+                </section>
+
+                <section className='mb-4'>
+                    <div className='mb-2 flex items-center justify-between'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div>
+                    <div className='flex gap-2'>
+                        <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><Search size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
+                        <select value={kindFilter} onChange={event => setKindFilter(event.target.value as typeof kindFilter)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部类型</option><option value='unclassified'>未分类</option>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+                    </div>
+                </section>
+
+                {grouped.length === 0 ? <div className='rounded-2xl border border-dashed border-slate-300 p-8 text-center'><Compass size={28} className='mx-auto text-slate-300' /><p className='mt-2 text-xs font-semibold text-slate-600'>{query ? '没有匹配的分支世界' : '还没有分支世界档案'}</p><p className='mt-1 text-[10px] leading-5 text-slate-400'>当主线触发词命中并确认创建后，世界会自动出现在这里。旧分支可以稍后手动分类。</p></div> : grouped.map(group => <section key={group.id} className='mb-5'>
+                    <h3 className='mb-2 flex items-center gap-2 text-[10px] font-bold text-slate-500'><span className='h-1.5 w-1.5 rounded-full bg-violet-400' />{group.label}<span className='font-normal text-slate-400'>({group.items.length})</span></h3>
+                    <div className='space-y-2'>
+                        {group.items.map(item => {
+                            const world = item.branch?.world;
+                            const tags = (item.branchWorldStatusTags || []).filter(tag => tag.active);
+                            return <button key={item.id} type='button' onClick={() => onOpen(item)} className='w-full rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm active:scale-[.995]'>
+                                <div className='flex items-start gap-2'><span className='mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600'><Compass size={17} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs text-slate-800'>{world?.worldName || item.branch?.name || item.title}</strong><span className='mt-1 block truncate text-[9px] text-slate-400'>{item.title} · 分支「{item.branch?.name}」· {world ? `创建者：${world.creator === 'user' ? '用户' : world.creator === 'character' ? '角色' : '双方'}` : '旧分支，尚未分类'}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${statusText(item) === '已返回主线' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>{statusText(item)}</span></div>
+                                {world?.setting && <p className='mt-2 line-clamp-2 text-[10px] leading-5 text-slate-500'>{world.setting}</p>}
+                                {tags.length > 0 && <div className='mt-2 flex flex-wrap gap-1.5'>{tags.slice(0,5).map(tag => <span key={tag.id} className='rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-800'>{tag.participantName}：{tag.label}</span>)}</div>}
+                                <div className='mt-2 flex items-center justify-between text-[9px] text-slate-400'><span>{world?.participants.length || 0} 位参与者 · 第 {item.branch?.forkFloor || 0} 层后分出</span><span className='inline-flex items-center gap-1 text-violet-600'><Sparkle size={12} />打开世界</span></div>
+                            </button>;
+                        })}
+                    </div>
+                </section>)}
+
+                {roots.length > 0 && <section className='mt-6 border-t border-slate-200 pt-4'><h2 className='mb-2 text-xs font-bold text-slate-600'>主线世界</h2>{roots.map(item => <button key={item.id} type='button' onClick={() => onOpen(item)} className='mb-2 flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left'><span className='grid h-8 w-8 place-items-center rounded-lg bg-slate-100 text-slate-500'><GitBranch size={16} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs'>{item.title}</strong><span className='text-[9px] text-slate-400'>主线 · {item.characterIds.length} 位角色</span></span><span className='text-[10px] text-violet-600'>返回主线</span></button>)}</section>}
+            </div>
+        </div>
+    );
+}
