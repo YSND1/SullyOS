@@ -124,6 +124,7 @@ export async function convertStoryArchiveToMemory(options:{
   const sourceRefs=buildStoryMemorySourceRefs(entry,sourceMessages,resolvedStoryTimes);
   const storyScope=entry.memoryIdentity?{
    storyId:entry.memoryIdentity.storyId,
+   storyLabel:entry.memoryIdentity.storyLabel,
    generationId:entry.memoryIdentity.generationId,
    branchId:entry.id,
    generationLabel:entry.memoryIdentity.generationLabel,
