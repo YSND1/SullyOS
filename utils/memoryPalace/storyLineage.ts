@@ -155,7 +155,7 @@ export function buildStorySourceBatchId(entry: StoryTheaterEntry, messages: Mess
         const key = storyFloorOriginKey(storyId, origin);
         if (!key) return undefined;
         const content = String(message.content || '').normalize('NFC').replace(/\r\n?/g, '\n');
-        rows.push(JSON.stringify([key, message.role, message.name || '', content]));
+        rows.push(JSON.stringify([key, message.role, content]));
     }
     const input = JSON.stringify([storyId, rows]);
     const hash = (seed: number) => {

@@ -8,7 +8,7 @@ import {storySummaryBoxes} from './storySummaryBoxes';
 import {extractMemoriesFromBuffer} from './memoryPalace/extraction';
 import {buildAutoArchiveFragments,mergePalaceFragmentsIntoMemories,type LightLLMConfig} from './memoryPalace/pipeline';
 import {vectorizeAndStore} from './memoryPalace/vectorStore';
-import {ensureFloat32} from './memoryPalace/db';
+import {ensureFloat32, MemoryNodeDB} from './memoryPalace/db';
 import {bm25Index} from './memoryPalace/bm25Index';
 import {notifyMemoryNodesChanged} from './memoryPalace/nodeChanges';
 import {MEMORY_AUTO_ARCHIVE_SYNC_EVENT} from './memoryPalace/autoArchive';
@@ -131,9 +131,9 @@ export async function convertStoryArchiveToMemory(options:{
   const sourceBatchId=sourceRefs.find(source=>source.sourceBatchId)?.sourceBatchId;
   if(char.memoryPalaceEnabled&&sourceBatchId){
    const existing=await MemoryNodeDB.getByCharId(char.id);
-   const reusedIds=[...new Set(existing
-    .filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===sourceBatchId))
-    .map(node=>node.id))];
+   const reusedIds: string[] = Array.from(new Set<string>(existing
+    .filter((node: MemoryNode)=>node.sourceRefs?.some((source)=>source.sourceBatchId===sourceBatchId))
+    .map((node: MemoryNode)=>node.id)));
    if(reusedIds.length){
     const reused=await commitStoryMemoryConversion(entry,archive,char,date,[],[],0,reusedIds);
     return {...reused,alreadyConverted:true,sharedSourceReused:true};
