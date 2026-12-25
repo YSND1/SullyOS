@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
 import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
 
@@ -139,6 +140,7 @@ export default function MemoryEventGraphPanel({
         return a.storyId === b.storyId && a.generationId === b.generationId && a.branchId === b.branchId;
     };
     const compatibleMemberTargets = boxes.filter(box => box.id !== sourceBoxId && !box.sealed
+        && box.liveMemoryIds.length < EVENT_BOX_LIVE_HARD_CAP
         && sameStoryScope(selectedBox?.storyScope, box.storyScope)
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, selectedBox?.storyScope))
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
@@ -376,7 +378,7 @@ export default function MemoryEventGraphPanel({
                         {busyKey === 'detach-memory' ? '解绑中…' : '解除绑定'}
                     </button>
                 </div>
-                {compatibleMemberTargets.length === 0 && <div style={{ marginTop: 6, fontSize: 9, color: '#92400e' }}>没有同故事、同世代、同分支且未封盒的目标事件；仍可解除绑定。</div>}
+                {compatibleMemberTargets.length === 0 && <div style={{ marginTop: 6, fontSize: 9, color: '#92400e' }}>没有同时满足故事范围、未封盒和活成员容量限制的目标事件；仍可解除绑定。</div>}
             </div>}
 
             <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid #e2e8f0' }}>
@@ -386,6 +388,9 @@ export default function MemoryEventGraphPanel({
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 10, color: '#334155' }}>
                                 {sourceName} · {audit.action === 'detach' ? '解除绑定' : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
+                            </div>
+                            <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
+                                {memoryById.get(audit.memoryNodeId)?.content?.slice(0, 72) || audit.memoryNodeId}
                             </div>
                             <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
                                 {new Date(audit.at).toLocaleString('zh-CN')} · {audit.sourceCollection === 'archived' ? '原为已归档成员' : '原为活跃成员'}
