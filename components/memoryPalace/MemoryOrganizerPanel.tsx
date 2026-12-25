@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Clock, GitBranch, LinkSimple } from '@phosphor-icons/react';
+import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
 import type { MemoryNode, MemorySourceRef } from '../../utils/memoryPalace/types';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
 
@@ -8,6 +8,7 @@ interface Props {
     charName: string;
     onBack: () => void;
     onOpenSource: (source: MemorySourceRef) => void;
+    onEdit: (node: MemoryNode) => void;
 }
 
 const formatDateTime = (value: number) => {
@@ -20,7 +21,7 @@ const formatDateTime = (value: number) => {
  * provenance, keep both clocks visible, and jump into the exact Story Theater
  * branch/floor that produced a memory.
  */
-export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource }: Props) {
+export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
     const [query, setQuery] = useState('');
     const [loading, setLoading] = useState(true);
@@ -95,7 +96,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>找到 {storyNodes.length} 条有来源的剧情记忆</div>
                     {storyNodes.map(node => (
                         <article key={node.id} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 14, padding: 12, marginBottom: 10 }}>
-                            <div style={{ fontSize: 13, lineHeight: 1.65, color: '#1e293b', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.65, color: '#1e293b', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+                                <button type="button" onClick={() => onEdit(node)} aria-label="编辑这条记忆"
+                                    style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', color: '#475569', fontSize: 10, cursor: 'pointer' }}>
+                                    <PencilSimple size={12} /> 编辑
+                                </button>
+                            </div>
                             <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>
                                 角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}
                             </div>
