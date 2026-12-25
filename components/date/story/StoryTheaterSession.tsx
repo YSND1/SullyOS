@@ -982,6 +982,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     };
 
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
+        if (sendLock.current || !canStart) return;
         const preflightText = input.trim();
         if (!rerollTarget && !continueRequested && preflightText && !compassTrigger && preflightText !== ignoredCompassTriggerText) {
             const trigger = matchBranchWorldTrigger(
@@ -994,7 +995,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 return;
             }
         }
-        if (sendLock.current || !canStart) return;
         if (archiveLock.current) return;
         sendLock.current = true;
         failedArchiveThisTurn.current = false;
