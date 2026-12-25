@@ -220,12 +220,6 @@ export async function bindMemoriesIntoEventBox(
         const newNode = await MemoryNodeDB.getById(newId);
         if (!newNode) continue;
 
-        // 故事世代是硬边界：缺少 scope 的旧节点不能自动混入已分类的剧情记忆。
-        if (existingNodes.some(node => !canShareMemoryStoryScope(newNode.storyScope, node.storyScope))) {
-            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支关联：${newId}`);
-            continue;
-        }
-
         // 收集所有相关 box ID（含 newNode 自己的）
         const boxIds = new Set<string>();
         if (newNode.eventBoxId) boxIds.add(newNode.eventBoxId);
@@ -236,6 +230,12 @@ export async function bindMemoriesIntoEventBox(
                 existingNodes.push(n);
                 if (n.eventBoxId) boxIds.add(n.eventBoxId);
             }
+        }
+
+        // 故事世代是硬边界：缺少 scope 的旧节点不能自动混入已分类的剧情记忆。
+        if (existingNodes.some(node => !canShareMemoryStoryScope(newNode.storyScope, node.storyScope))) {
+            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支关联：${newId}`);
+            continue;
         }
 
         // 加载候选 box，区分"可写（未封盒且未满活节点硬上限）"和"已封盒/满员"
