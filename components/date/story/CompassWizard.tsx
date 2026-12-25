@@ -81,12 +81,32 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
     const [worldEditor, setWorldEditor] = useState<'user' | 'character' | 'shared'>('character');
     const [endControl, setEndControl] = useState<'user' | 'character' | 'either'>('either');
     const [exitCarryover, setExitCarryover] = useState<'none' | 'review'>('review');
+    const [formError, setFormError] = useState('');
 
     function patchPerson(id: string, patch: Partial<StoryBranchParticipantSetup>) {
         setPeople(current => current.map(person => person.participantId === id ? { ...person, ...patch } : person));
     }
 
     function submit() {
+        const missing: string[] = [];
+        if (worldNameAuthor === 'user' && !worldName.trim()) missing.push('世界名称');
+        if (creator === 'character' && !characterAuthorId) missing.push('造世角色');
+        if (settingAuthor === 'user' && !setting.trim()) missing.push('世界观设定');
+        if (eraAuthor === 'user' && !era.trim()) missing.push('时代与背景');
+        if (sceneAuthor === 'user' && !scene.trim()) missing.push('初始场景');
+        if (rulesAuthor === 'user' && !rules.trim()) missing.push('核心法则');
+        for (const person of people) {
+            if (person.identityAuthor === 'user' && !person.identityText?.trim()) missing.push(`${person.participantName}的身份`);
+            if (person.memoryMode === 'custom' && !person.memoryText?.trim()) missing.push(`${person.participantName}的记忆规则`);
+            if (person.appearanceAuthor === 'user' && !person.appearanceText?.trim()) missing.push(`${person.participantName}的外貌`);
+            if (person.personalityAuthor === 'user' && !person.personalityText?.trim()) missing.push(`${person.participantName}的性格`);
+            if (person.genderAuthor === 'user' && !person.genderText?.trim()) missing.push(`${person.participantName}的性别/身体设定`);
+        }
+        if (missing.length) {
+            setFormError(`请先填写：${missing.join('、')}`);
+            return;
+        }
+        setFormError('');
         const world: StoryBranchWorldConfig = {
             version: 1,
             kind,
@@ -214,6 +234,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                     </section>
                 </div>
                 <footer className='shrink-0 border-t border-slate-200 bg-stone-100 px-5 py-3 pb-[max(12px,env(safe-area-inset-bottom))]'>
+                    {formError && <p role='alert' className='mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] leading-5 text-rose-700'>{formError}</p>}
                     <div className='flex gap-2'>
                         <button type='button' disabled={busy} onClick={onCancel} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40'>取消，留在主线</button>
                         <button type='button' disabled={busy} onClick={submit} className='h-11 flex-[1.4] rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{busy ? '正在开启世界…' : '创建并进入分支世界'}</button>
