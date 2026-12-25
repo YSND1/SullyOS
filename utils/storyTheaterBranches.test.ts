@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
-import type { StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { DB, openDB } from './db';
 import { encodeVectorsForBackup, EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
@@ -230,6 +230,53 @@ describe('fictional story branches', () => {
             storyTime: { label: '上元节', confidence: 'inherited' },
         });
         expect((await MemoryNodeDB.getById(memories[0].id))?.sourceRefs?.[0].messageId).toBe(ids[2]);
+    });
+
+    it('keeps a confirmed compass world config on its own child branch without changing the parent', async () => {
+        const { entry, ids } = await seed();
+        const world: StoryBranchWorldConfig = {
+            version: 1,
+            kind: 'compass',
+            worldName: '白塔与恶魔',
+            worldNameAuthor: 'user',
+            creator: 'character',
+            characterAuthorId: 'actor-su',
+            settingAuthor: 'user',
+            setting: '白塔由圣子守护，恶魔试图进入。',
+            eraAuthor: 'character',
+            era: '',
+            sceneAuthor: 'user',
+            scene: '白塔的藏书室。',
+            rulesAuthor: 'character',
+            rules: '',
+            participants: [
+                { participantId: 'actor-su', participantName: '苏予', identityAuthor: 'character', memoryMode: 'sealed', appearanceAuthor: 'preserve', personalityAuthor: 'preserve', genderAuthor: 'preserve' },
+                { participantId: 'user', participantName: '谢寻', identityAuthor: 'user', identityText: '白塔守夜骑士', memoryMode: 'retain', appearanceAuthor: 'preserve', personalityAuthor: 'preserve', genderAuthor: 'preserve' },
+            ],
+            allowMidCourseChanges: true,
+            allowedChanges: {
+                cognition: true, hypnosis: true, appearance: true, personality: true,
+                gender: true, compulsions: true, worldRules: true,
+            },
+            worldEditor: 'character',
+            endControl: 'either',
+            exitCarryover: 'review',
+            entryRequest: '打开造梦罗盘，进入白塔与恶魔的世界。',
+            status: 'active',
+            createdAt: 99,
+        };
+        const branch = await forkStoryBranch({
+            entryId: entry.id,
+            afterMessageId: ids[3],
+            name: '白塔与恶魔',
+            world,
+        });
+
+        expect(branch.branch?.world).toEqual(world);
+        expect(branch.branchWorldStatusTags).toEqual([]);
+        expect(branch.openingMode).toBe('assistant');
+        expect((await DB.getStoryTheaters()).find(item => item.id === entry.id)?.branch).toBeUndefined();
+        expect(branch.id).not.toBe(entry.id);
     });
 
 });
