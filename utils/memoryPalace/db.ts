@@ -1345,7 +1345,7 @@ export const EventBoxDB = {
             throw new Error('请选择有效的记忆和不同的目标事件盒');
         }
         const db = await openDB();
-        return new Promise((resolve, reject) => {
+        return new Promise<{ changed: boolean; audit?: MemoryMembershipAudit }>((resolve, reject) => {
             const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
             const nodes = tx.objectStore(STORE_MEMORY_NODES);
@@ -1473,7 +1473,7 @@ export const EventBoxDB = {
     ): Promise<{ undone: boolean }> => {
         const db = await openDB();
         let changedMemoryId: string | undefined;
-        return new Promise((resolve, reject) => {
+        return new Promise<{ undone: boolean }>((resolve, reject) => {
             const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
             const nodes = tx.objectStore(STORE_MEMORY_NODES);
