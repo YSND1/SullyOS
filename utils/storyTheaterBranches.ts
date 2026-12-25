@@ -210,6 +210,7 @@ export async function forkStoryBranch(options: {
         const openingDate = currentStoryAnchor(parent, []);
         child = {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
+            openingMode: options.world ? 'assistant' : parent.openingMode,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
                 ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
                 ...(options.world ? { world: options.world } : {}),
