@@ -1504,7 +1504,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: traceContext?.storyScope },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: traceContext?.storyScope || char.memoryPalaceRecallScope },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
