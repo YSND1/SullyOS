@@ -818,12 +818,14 @@ export const MemoryLinkDB = {
 
             const commit = () => {
                 if (!sourceLoaded || !targetLoaded || !linkSearchComplete || !sourceBox || !targetBox) return;
+                const sourceBoxForWrite = sourceBox;
+                const targetBoxForWrite = targetBox;
                 try {
                     const members = (box: EventBox) => [...new Set([
                         ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
                     ])];
-                    const sourceIds = new Set(members(sourceBox));
-                    const targetIds = new Set(members(targetBox));
+                    const sourceIds = new Set(members(sourceBoxForWrite));
+                    const targetIds = new Set(members(targetBoxForWrite));
                     if (!sourceIds.size || !targetIds.size) throw new Error('事件盒没有可关联的记忆节点');
                     const matching = sourceLinks.filter(link => sourceIds.has(link.sourceId)
                         && targetIds.has(link.targetId) && link.type === relationType);
@@ -833,8 +835,8 @@ export const MemoryLinkDB = {
                     };
                     if (action === 'add') {
                         if (matching.length) { result = { changed: false }; return; }
-                        const sourceNodeId = sourceBox.summaryNodeId || sourceBox.liveMemoryIds[0] || sourceBox.archivedMemoryIds[0];
-                        const targetNodeId = targetBox.summaryNodeId || targetBox.liveMemoryIds[0] || targetBox.archivedMemoryIds[0];
+                        const sourceNodeId = sourceBoxForWrite.summaryNodeId || sourceBoxForWrite.liveMemoryIds[0] || sourceBoxForWrite.archivedMemoryIds[0];
+                        const targetNodeId = targetBoxForWrite.summaryNodeId || targetBoxForWrite.liveMemoryIds[0] || targetBoxForWrite.archivedMemoryIds[0];
                         if (!sourceNodeId || !targetNodeId) throw new Error('事件盒没有可用的代表记忆');
                         const sourceNodeReq = nodes.get(sourceNodeId);
                         const targetNodeReq = nodes.get(targetNodeId);
@@ -855,9 +857,9 @@ export const MemoryLinkDB = {
                                 };
                                 links.put(compactMemoryLink(link));
                                 audit.addedLink = link;
-                                sourceBox.relationHistory = [...(sourceBox.relationHistory || []), audit].slice(-100);
-                                sourceBox.updatedAt = audit.at;
-                                boxes.put(sourceBox);
+                                sourceBoxForWrite.relationHistory = [...(sourceBoxForWrite.relationHistory || []), audit].slice(-100);
+                                sourceBoxForWrite.updatedAt = audit.at;
+                                boxes.put(sourceBoxForWrite);
                                 result = { changed: true, audit };
                             } catch (error) { failure = error; tx.abort(); }
                         };
@@ -869,9 +871,9 @@ export const MemoryLinkDB = {
                     if (!matching.length) { result = { changed: false }; return; }
                     audit.removedLinks = matching;
                     for (const link of matching) links.delete(link.id);
-                    sourceBox.relationHistory = [...(sourceBox.relationHistory || []), audit].slice(-100);
-                    sourceBox.updatedAt = audit.at;
-                    boxes.put(sourceBox);
+                    sourceBoxForWrite.relationHistory = [...(sourceBoxForWrite.relationHistory || []), audit].slice(-100);
+                    sourceBoxForWrite.updatedAt = audit.at;
+                    boxes.put(sourceBoxForWrite);
                     result = { changed: true, audit };
                 } catch (error) { failure = error; tx.abort(); }
             };
