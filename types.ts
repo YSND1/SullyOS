@@ -2607,6 +2607,7 @@ export interface StoryBranchWorldConfig {
     worldName: string;
     worldNameAuthor: 'user' | 'character';
     creator: StoryBranchAuthor;
+    characterAuthorId?: string;
     settingAuthor: StoryBranchAuthor;
     setting: string;
     eraAuthor: StoryBranchAuthor;
