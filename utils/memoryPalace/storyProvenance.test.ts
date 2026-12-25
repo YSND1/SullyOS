@@ -60,7 +60,7 @@ describe('story memory provenance', () => {
         expect(refs[0].recordedAt).toBe(message.timestamp);
         expect(refs[0].storyTime).toEqual({ label: '上元节', confidence: 'inherited' });
         expect(refs[0].originMessageId).toBe(7);
-        expect(refs[0].originConfidence).toBe('legacy_fallback');
+        expect(refs[0].originConfidence).toBe('stable');
     });
 
     it('excludes unrelated threads and returns source floors in narrative message order', () => {
