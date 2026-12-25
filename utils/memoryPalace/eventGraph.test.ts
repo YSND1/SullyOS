@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { buildMemoryEventGraphElements } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
@@ -50,5 +51,68 @@ describe('Memory EventBox graph projection', () => {
         );
         expect(result.nodes[0].data.searchText).toContain('谢府宴');
         expect(result.nodes[0].data.searchText).toContain('谢寻');
+    });
+});
+
+
+describe('audited EventBox relationship edits', () => {
+    const charId = () => `event_graph_relation_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const storedBox = (id: string, owner: string): EventBox => ({
+        id, charId: owner, name: id, tags: [], summaryNodeId: `${id}-summary`,
+        liveMemoryIds: [`${id}-live`], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null,
+    });
+    const storedNode = (id: string, owner: string): MemoryNode => ({
+        id, charId: owner, content: id, room: 'living_room', tags: [], importance: 5,
+        mood: 'neutral', embedded: false, createdAt: 1, lastAccessedAt: 1, accessCount: 0,
+    });
+
+    it('stores an added directed relation and undo removes only that relation', async () => {
+        const owner = charId();
+        const a = storedBox(`${owner}-a`, owner);
+        const b = storedBox(`${owner}-b`, owner);
+        for (const box of [a, b]) await EventBoxDB.save(box);
+        for (const id of [a.summaryNodeId!, b.summaryNodeId!]) await MemoryNodeDB.save(storedNode(id, owner));
+
+        const added = await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'causal', 'add');
+        expect(added.changed).toBe(true);
+        const savedLinks = await MemoryLinkDB.getByNodeId(a.summaryNodeId!);
+        expect(savedLinks).toMatchObject([{ sourceId: a.summaryNodeId, targetId: b.summaryNodeId, type: 'causal' }]);
+        const withHistory = await EventBoxDB.getById(a.id);
+        expect(withHistory?.relationHistory?.[0]).toMatchObject({
+            action: 'add', sourceBoxId: a.id, targetBoxId: b.id, relationType: 'causal',
+        });
+
+        const undone = await MemoryLinkDB.undoEventBoxRelation(owner, a.id, added.audit!.id);
+        expect(undone.undone).toBe(true);
+        expect(await MemoryLinkDB.getByNodeId(a.summaryNodeId!)).toEqual([]);
+        expect((await EventBoxDB.getById(a.id))?.relationHistory?.[0]?.undoneAt).toBeTypeOf('number');
+    });
+
+    it('removes every matching member-level link and restores them on undo', async () => {
+        const owner = charId();
+        const a = storedBox(`${owner}-a`, owner);
+        const b = storedBox(`${owner}-b`, owner);
+        a.liveMemoryIds = [`${a.id}-live-1`, `${a.id}-live-2`];
+        b.liveMemoryIds = [`${b.id}-live-1`, `${b.id}-live-2`];
+        for (const box of [a, b]) await EventBoxDB.save(box);
+        for (const id of [...a.liveMemoryIds, ...b.liveMemoryIds]) await MemoryNodeDB.save(storedNode(id, owner));
+        const original: MemoryLink[] = [
+            { id: `${owner}-l1`, sourceId: a.liveMemoryIds[0], targetId: b.liveMemoryIds[0], type: 'person', strength: 0.5 },
+            { id: `${owner}-l2`, sourceId: a.liveMemoryIds[1], targetId: b.liveMemoryIds[1], type: 'person', strength: 0.8 },
+        ];
+        for (const link of original) await MemoryLinkDB.save(link);
+
+        const removed = await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'person', 'remove');
+        expect(removed.changed).toBe(true);
+        expect(await MemoryLinkDB.getByNodeId(a.liveMemoryIds[0])).toEqual([]);
+        expect(removed.audit?.removedLinks).toHaveLength(2);
+
+        const undone = await MemoryLinkDB.undoEventBoxRelation(owner, a.id, removed.audit!.id);
+        expect(undone).toMatchObject({ undone: true, restored: 2 });
+        const restored = await MemoryLinkDB.getByNodeId(a.liveMemoryIds[0]);
+        expect(restored.map(link => link.id).sort()).toEqual(original.map(link => link.id).sort());
+        const history = (await EventBoxDB.getById(a.id))?.relationHistory;
+        expect(history?.[0]?.undoneAt).toBeTypeOf('number');
     });
 });
