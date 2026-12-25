@@ -410,3 +410,4 @@ describe('audited EventBox member moves', () => {
     });
 
 });
+});
