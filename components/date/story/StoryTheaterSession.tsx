@@ -330,6 +330,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
     const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
+    const [showCompassEditor, setShowCompassEditor] = useState(false);
     const [showPlotSearch, setShowPlotSearch] = useState(false);
     const [editingStatusTag, setEditingStatusTag] = useState<StoryBranchStatusTag | null>(null);
     const [showStatusEditor, setShowStatusEditor] = useState(false);
@@ -939,6 +940,33 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
     };
 
+    const saveCompassWorld = async (world: StoryBranchWorldConfig) => {
+        if (!entry.branch?.world) return;
+        setCreatingBranchWorld(true);
+        try {
+            await onEntryChange({
+                ...entry,
+                branch: {
+                    ...entry.branch,
+                    world: {
+                        ...world,
+                        status: entry.branch.world.status || 'active',
+                        returnedAt: entry.branch.world.returnedAt,
+                        returnSummary: entry.branch.world.returnSummary,
+                        entryRequestSent: entry.branch.world.entryRequestSent ?? true,
+                    },
+                },
+                updatedAt: Date.now(),
+            });
+            setShowCompassEditor(false);
+            addToast('本分支的造梦罗盘设定已更新', 'success');
+        } catch (error) {
+            addToast('保存罗盘设定失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setCreatingBranchWorld(false);
+        }
+    };
+
     const confirmReturnToMainline = async () => {
         if (!onReturnToMainline || !entry.branch?.world || returningToMainline) return;
         setReturningToMainline(true);
@@ -1278,6 +1306,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             </nav>}
             {!entry.writesToCharacterMemory && <div className='flex items-center gap-2 border-t border-slate-200 px-5 py-2.5'>
                 <span className='shrink-0 text-[9px] font-bold text-slate-400'><Tag size={12} className='mr-1 inline'/>状态</span>
+                {entry.branch?.world?.allowMidCourseChanges && <button type='button' disabled={sessionBusy} onClick={() => setShowCompassEditor(true)} className='shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[9px] font-semibold text-amber-800'><Compass size={12} className='mr-1 inline'/>罗盘设置</button>}
                 <div className='flex min-w-0 flex-1 flex-wrap gap-1.5'>
                     {activeStatusTags.length ? activeStatusTags.slice(0,6).map(tag => <button type='button' key={tag.id} disabled={sessionBusy} onClick={() => openStatusTagEditor(tag)} className={`rounded-full px-2 py-1 text-[9px] ${tag.source === 'ai' ? 'bg-violet-50 text-violet-700' : 'bg-amber-50 text-amber-800'}`}>{tag.participantName} · {tag.label}</button>) : <span className='py-1 text-[9px] text-slate-400'>还没有状态标签</span>}
                 </div>
@@ -1465,6 +1494,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             busy={creatingBranchWorld}
             onCancel={() => { setIgnoredCompassTriggerText(compassTrigger.text); setCompassTrigger(null); }}
             onCreate={world => void createCompassBranch(world)}
+        />}
+        {showCompassEditor && entry.branch?.world && <CompassWizard
+            promptText=''
+            defaultKind={entry.branch.world.kind}
+            participants={statusParticipants}
+            initialWorld={entry.branch.world}
+            mode='edit'
+            busy={creatingBranchWorld}
+            onCancel={() => setShowCompassEditor(false)}
+            onCreate={world => void saveCompassWorld(world)}
         />}
         {showPlotSearch && <StoryPlotSearchPanel
             currentEntry={entry}
