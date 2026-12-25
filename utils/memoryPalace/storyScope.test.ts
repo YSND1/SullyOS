@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import type { MemoryStoryScope } from './types';
+import { canGroupStoryScopedMemories, canShareMemoryStoryScope } from './storyScope';
+
+const firstLife: MemoryStoryScope = {
+    storyId: 'suyu-main',
+    generationId: 'first-life',
+    branchId: 'mainline',
+    generationLabel: '第一世',
+    confidence: 'user_confirmed',
+};
+const secondLife: MemoryStoryScope = {
+    storyId: 'suyu-main',
+    generationId: 'second-life',
+    branchId: 'mainline',
+    generationLabel: '第二世',
+    confidence: 'user_confirmed',
+};
+
+describe('story memory isolation scope', () => {
+    it('keeps First Life and Second Life separate even when they share one story continuity', () => {
+        expect(canShareMemoryStoryScope(firstLife, secondLife)).toBe(false);
+        expect(canGroupStoryScopedMemories([firstLife, secondLife])).toBe(false);
+    });
+
+    it('requires the same branch as well as the same generation', () => {
+        expect(canShareMemoryStoryScope(firstLife, { ...firstLife, branchId: 'white-tower' })).toBe(false);
+    });
+
+    it('does not silently mix scoped memories with legacy/unclassified memories', () => {
+        expect(canShareMemoryStoryScope(firstLife, undefined)).toBe(false);
+        expect(canShareMemoryStoryScope(undefined, secondLife)).toBe(false);
+        expect(canShareMemoryStoryScope(undefined, undefined)).toBe(true);
+    });
+
+    it('rejects incomplete scope keys', () => {
+        expect(canShareMemoryStoryScope({ ...firstLife, generationId: ' ' }, firstLife)).toBe(false);
+    });
+
+    it('allows grouping when every memory has the same complete scope', () => {
+        expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
+    });
+});
