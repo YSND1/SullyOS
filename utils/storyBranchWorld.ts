@@ -135,7 +135,7 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         `允许的变化范围：${allowed.length ? allowed.join('、') : '未授权任何认知、身体或世界规则修改；保持当前设定。'}。`,
         `结束权：${world.endControl === 'user' ? '仅用户' : world.endControl === 'character' ? '角色' : '用户或角色'}。`,
         `返回主线时的后果：${world.exitCarryover === 'review' ? '先列出候选记忆、关系、身体或现实状态变化，等待用户确认后才带回主线。' : '不自动带回任何分支身份、记忆或状态。'}`,
-        world.entryRequest.trim() ? `用户此次开启分支的原始要求：${world.entryRequest.trim()}` : '',
+        world.entryRequest.trim() && !world.entryRequestSent ? `用户此次开启分支的原始要求：${world.entryRequest.trim()}` : '',
         state ? `### 本分支当前状态标签\n${state}` : '',
         '严格隔离规则：本分支人物的身份、记忆、认知、身体与状态都属于本分支。除非返回主线并经用户确认，否则不得把本分支变化写入主线。不要把未授权的变化当作既定事实。',
         '### 隐藏状态更新协议',
