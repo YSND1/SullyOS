@@ -11,6 +11,7 @@ vi.mock('./embedding', () => ({ getEmbeddings: mocks.getEmbeddings, cosineSimila
 
 vi.mock('./supabaseVector', () => ({
     bulkSetArchived: vi.fn(async () => true),
+    syncLatestLocalVectors: vi.fn(async () => true),
     upsertVector: vi.fn(async () => true),
 }));
 
