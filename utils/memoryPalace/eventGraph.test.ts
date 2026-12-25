@@ -392,6 +392,7 @@ describe('audited EventBox member moves', () => {
         const charId = owner();
         const source = storedBox(`${charId}-source`, charId);
         const target = storedBox(`${charId}-target`, charId);
+        target.liveMemoryIds = [];
         const memberId = `${charId}-legacy-member`;
         source.summaryNodeId = `${charId}-legacy-summary`;
         source.liveMemoryIds = [memberId];
