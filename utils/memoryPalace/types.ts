@@ -96,6 +96,15 @@ export interface MemorySourceRef {
     storyTime?: MemoryStoryTime;
 }
 
+/** Hard isolation key for narrative memories. Unclassified legacy nodes intentionally omit this field. */
+export interface MemoryStoryScope {
+    storyId: string;
+    generationId: string;
+    branchId: string;
+    generationLabel?: string;
+    confidence: 'user_confirmed' | 'source_verified';
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -120,6 +129,8 @@ export interface MemoryNode {
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
     sourceRefs?: MemorySourceRef[];
+    /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
+    storyScope?: MemoryStoryScope;
     origin?: 'extraction' | 'digestion' | 'system'; // 记忆来源：extraction=聊天提取, digestion=认知消化衍生, system=系统生成
     /**
      * 消化已消费标记：synthesize_user / internalize / self_insight / self_confuse
@@ -222,6 +233,8 @@ export interface MemoryLink {
  * 原活节点全部 archived=true 不再参与召回，box.compressionCount++
  */
 export interface EventBox {
+    /** All members of a scoped box must share the same narrative isolation key. */
+    storyScope?: MemoryStoryScope;
     id: string;                     // eb_xxx
     charId: string;
     name: string;                   // 盒名（LLM 生成，首次创建时给）
