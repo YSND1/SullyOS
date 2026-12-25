@@ -8,6 +8,7 @@ import {getEmbeddings} from './memoryPalace/embedding';
 import {convertStoryArchiveToMemory,storyArchiveExtractionMessages,storyMemoryDate} from './storyTheaterMemoryConversion';
 import {storySummaryBoxes,storyArchiveRecipientIds} from './storySummaryBoxes';
 import {getLocalDateKey} from './localDate';
+import {storyTheaterThreadId} from './storyTheater';
 import {mergePalaceFragmentsIntoMemories} from './memoryPalace/pipeline';
 vi.mock('./memoryPalace/extraction',()=>({extractMemoriesFromBuffer:vi.fn()}));
 vi.mock('./memoryPalace/embedding',async original=>({...await original<any>(),getEmbeddings:vi.fn()}));
@@ -65,6 +66,27 @@ describe('story box → character memory',()=>{
   expect(result.entry.writesToCharacterMemory).toBe(false);expect(result.entry.archives[0].summary).toBe(entry.archives[0].summary);
   expect((await call()).alreadyConverted).toBe(true);expect(extractMemoriesFromBuffer).toHaveBeenCalledTimes(1);
  });
+ it('attaches source floor ids and both clocks when converting an archive',async()=>{
+  const thread=storyTheaterThreadId(entry.id);
+  const recordedAt=1_710_000_000_000;
+  const first=await DB.saveMessage({charId:thread,role:'user',type:'text',content:'她在上元节收下玉佩。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterStoryDate:'上元节'}});
+  const second=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'他答应会一直记得。',timestamp:recordedAt+60_000,metadata:{source:'story_theater',theaterId:entry.id}});
+  entry={...entry,archives:[{...entry.archives[0],fromMessageId:first,toMessageId:second,messageCount:2}]};
+  await DB.saveStoryTheater(entry);
+
+  await call();
+  const saved=await MemoryNodeDB.getById(node().id);
+  expect(saved?.sourceRefs).toHaveLength(2);
+  expect(saved?.sourceRefs?.[0]).toMatchObject({
+   kind:'story_theater',storyId:entry.id,branchId:entry.id,messageId:first,originMessageId:first,
+   originConfidence:'legacy_fallback',recordedAt,storyTime:{label:'上元节',confidence:'explicit'},
+  });
+  expect(saved?.sourceRefs?.[1]).toMatchObject({
+   messageId:second,recordedAt:recordedAt+60_000,
+   storyTime:{label:'上元节',confidence:'inherited'},
+  });
+ });
+
  it('writes neural-only memories without embedding and does not merge or duplicate them on runtime sync',async()=>{
   char.memoryPalaceEnabled=false;await DB.saveCharacter(char);
   await call();const saved=await DB.getCharacter(char.id);
