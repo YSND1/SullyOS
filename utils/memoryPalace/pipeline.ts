@@ -739,8 +739,9 @@ export async function retrieveMemories(
             const rerankPoolPromise: Promise<ScoredMemory[]> = doRerank
                 ? hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                     queryVector: queryVectors[queriesToEmbed.length - 1],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
                 }).catch(e => {
                     console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
                     return [] as ScoredMemory[];
@@ -864,12 +865,16 @@ export async function retrieveMemories(
             // 冷启动兜底：仅用 fallback 单 query
             const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
-            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig);
+            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
+                storyScope: recallOptions?.storyScope,
+            });
             if (doRerank) {
                 rerankApiPromise = (async (): Promise<RerankApiResult | null> => {
                     const rrT0 = performance.now();
                     try {
-                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, undefined);
+                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
+                            storyScope: recallOptions?.storyScope,
+                        });
                         if (pool.length === 0) {
                             console.log(`🎯 [Rerank] 独立检索候选池为空，跳过 rerank`);
                             retrieveTimings.push({ label: 'rerankDocuments(skip)', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
@@ -1154,12 +1159,21 @@ export async function retrieveMemories(
                 // 不改 finalScore：保留 rerank pick 自己 hybridSearch 里的原始分，
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
-                    results = [...results, ...rerankPicks.map(p => p.sm)];
-                    formatterCap = Math.max(formatterCap, 15 + rerankPicks.length);
+                    const safeRerankPicks = recallOptions?.storyScope
+                        ? rerankPicks.filter(p => canShareMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
+                        : rerankPicks;
+                    results = [...results, ...safeRerankPicks.map(p => p.sm)];
+                    formatterCap = Math.max(formatterCap, 15 + safeRerankPicks.length);
                 }
             }
             // rerank_tail = 等 rerankApiPromise 落地 + dedup + touch，理想值接近 0
             retrieveTimings.push({ label: 'rerank_tail', kind: 'NET', ms: Math.round(performance.now() - rerankTailT0) });
+        }
+
+        // Final hard boundary: every search path (main, fallback, date, entity and rerank)
+        // must remain within the selected story generation.
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
 
         // 9. 获取期盼
