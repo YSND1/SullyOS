@@ -133,7 +133,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <h2 className='mt-1 text-lg font-semibold'>这段剧情属于哪一世</h2>
                 <p className='mt-1 text-[10px] leading-5 text-slate-500'>只有你明确确认后，剧情归档写入记忆宫殿时才会带上世代隔离 ID。未分类的旧剧情不会被系统猜测成第一世或第二世。</p>
                 <label className='mt-3 flex items-center gap-2 text-xs font-semibold text-slate-700'>
-                    <input type='checkbox' checked={generationIdentityEnabled} disabled={hasConvertedMemory && !generationIdentityEnabled}
+                    <input type='checkbox' checked={generationIdentityEnabled} disabled={hasConvertedMemory}
                         onChange={event => { setGenerationIdentityEnabled(event.target.checked); setIdentityError(''); if (!event.target.checked) { setGenerationIdDraft(''); setGenerationLabelDraft(''); } }}
                         className='accent-violet-600' />
                     为本剧情明确设置世代归属
