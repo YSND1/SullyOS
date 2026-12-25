@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Compass, GitBranch, MagnifyingGlass, Plus, Settings as GearSettings, Sparkle } from '@phosphor-icons/react';
+import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
@@ -98,7 +98,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 </header>
 
                 <section className='mb-5 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm'>
-                    <div className='flex items-center gap-2'><GearSettings size={15} className='text-violet-600' /><h2 className='text-xs font-bold'>主线入口触发词</h2></div>
+                    <div className='flex items-center gap-2'><GearSix size={15} className='text-violet-600' /><h2 className='text-xs font-bold'>主线入口触发词</h2></div>
                     <p className='mt-1 text-[10px] leading-5 text-slate-500'>当你在主线输入触发词时，系统先提示是否进入世界，不会直接创建分支。普通提到“梦境”或“罗盘”不会默认触发。</p>
                     {roots.length > 1 && <label className='mt-3 block text-[10px] font-bold text-slate-500'>应用到哪条主线<select value={root?.id || ''} onChange={event => setRootId(event.target.value)} className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2 text-xs'>{roots.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
                     <label className='mt-3 flex items-center gap-2 text-[11px] font-semibold text-slate-700'><input type='checkbox' checked={config.enabled} onChange={event => setConfig(current => ({ ...current, enabled: event.target.checked }))} className='accent-violet-600' />启用入口提示</label>
