@@ -78,6 +78,7 @@ const authorLabel = (value: string) => value === 'user' ? '用户' : value === '
 function participantPrompt(world: StoryBranchWorldConfig): string {
     return world.participants.map(person => {
         const lines = [`#### ${person.participantName}（participantId: ${person.participantId}）`];
+        const creatorName = world.characterAuthorId ? world.participants.find(item => item.participantId === world.characterAuthorId)?.participantName : undefined;
         lines.push(person.identityAuthor === 'character'
             ? '身份：由角色自主随机创作，结合新世界观生成独立且自洽的身份，不向用户追问。'
             : person.identityAuthor === 'preserve'
@@ -140,6 +141,10 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         '严格隔离规则：本分支人物的身份、记忆、认知、身体与状态都属于本分支。除非返回主线并经用户确认，否则不得把本分支变化写入主线。不要把未授权的变化当作既定事实。',
         '### 隐藏状态更新协议',
         '如果本轮确实出现角色状态变化，请在回复末尾附加一个 <STORY_STATE_UPDATE>{JSON}</STORY_STATE_UPDATE> 块。JSON 只允许包含 add 与 resolve 两个数组。add 项格式为 {"participantId":"参与者ID","label":"短标签","detail":"可选说明"}；resolve 项格式为 {"participantId":"参与者ID","label":"要结束的现有标签"}。只记录正文中明确发生的变化，不要推测；没有变化就不要输出该块。该块是控制元数据，不是故事正文。',
+        ...(world.endControl === 'character' || world.endControl === 'either' ? [
+            '### 世界结束协议',
+            '当故事确实走到结束、且角色决定使用自己的结束权时，在回复末尾附加 <STORY_WORLD_CONTROL>{"action":"end","summary":"可选的候选回归摘要"}</STORY_WORLD_CONTROL>。不得仅因用户提到结束、暂停或返回就自动输出；必须是剧情中真实发生的结束决定。若用户没有确认，系统会先向用户展示返回审核。',
+        ] : []),
     ].filter(Boolean);
     return lines.join('\n');
 }
@@ -152,6 +157,28 @@ export function buildBranchWorldReturnContext(notes: { worldName: string; summar
         ...notes.slice(-12).map(note => `- 世界「${note.worldName || '未命名'}」：${note.summary}`),
         '请在必要时承认这些共同经历带来的记忆和关系影响，但不要把分支身份或临时身体规则误当成主线设定。',
     ].join('\n');
+}
+
+export interface ParsedStoryWorldControl {
+    action: 'end';
+    summary?: string;
+}
+
+export function extractStoryWorldControl(content: string): { content: string; control?: ParsedStoryWorldControl } {
+    const pattern = /<STORY_WORLD_CONTROL>\\s*([\\s\\S]*?)\\s*<\\/STORY_WORLD_CONTROL>/gi;
+    let control: ParsedStoryWorldControl | undefined;
+    const clean = String(content || '').replace(pattern, (_whole, raw: string) => {
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed?.action === 'end') {
+                control = { action: 'end', ...(parsed.summary ? { summary: String(parsed.summary).trim().slice(0, 4000) } : {}) };
+            }
+        } catch {
+            // Invalid control metadata never causes world state changes.
+        }
+        return '';
+    }).trim();
+    return { content: clean, control };
 }
 
 export interface ParsedBranchStateUpdate {
