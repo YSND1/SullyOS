@@ -16,6 +16,7 @@ import {
 } from './worldbook';
 import { shareOrDownloadFile } from './shareExport';
 import { isOutputLimitReason } from './outputLimit';
+import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from './storyBranchWorld';
 import { IS_IOS_PACKAGE } from './iosPackage';
 import { hasReliableMessageTimestamp } from './storyTheaterTimeline';
 import { storyFloorDate } from './storyChronology';
@@ -233,6 +234,8 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         archiveStrategy: entry.archiveStrategy === 'vector' ? 'vector' : 'summary',
         archives: Array.isArray(entry.archives) ? entry.archives : [],
         selectedWorldbookIds: Array.isArray(entry.selectedWorldbookIds) ? entry.selectedWorldbookIds.filter(Boolean) : [],
+        branchWorldTriggerConfig: normalizeBranchWorldTriggerConfig(entry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()),
+        branchWorldStatusTags: Array.isArray(entry.branchWorldStatusTags) ? entry.branchWorldStatusTags.filter(tag => tag && typeof tag.id === 'string' && typeof tag.label === 'string') : [],
         presetId: /^builtin-night-screening-v\d/i.test(String(entry.presetId || '')) ? 'builtin-night-screening' : entry.presetId,
         presetOverride: entry.presetOverride?.schema === 'sullyos.story-preset' && Array.isArray(entry.presetOverride.prompts) ? entry.presetOverride : undefined,
         forceUserLastMessage: entry.forceUserLastMessage === true,
