@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
+import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
 import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
 
 type CytoscapeInstance = {
@@ -100,10 +100,13 @@ interface Props {
     onAddRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
     onRemoveRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
     onUndoRelation: (sourceBoxId: string, auditId: string) => Promise<void>;
+    onMoveMemory: (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => Promise<void>;
+    onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
 }
 
 export default function MemoryEventGraphPanel({
     boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
+    onMoveMemory, onUndoMemoryMove,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
@@ -111,6 +114,8 @@ export default function MemoryEventGraphPanel({
     const [sourceBoxId, setSourceBoxId] = useState(boxes[0]?.id || '');
     const [targetBoxId, setTargetBoxId] = useState(boxes[1]?.id || '');
     const [relationType, setRelationType] = useState<LinkType>('causal');
+    const [selectedMemoryId, setSelectedMemoryId] = useState('');
+    const [memberTargetBoxId, setMemberTargetBoxId] = useState('');
     const [busyKey, setBusyKey] = useState('');
     const [feedback, setFeedback] = useState('');
     const elements = useMemo(() => buildMemoryEventGraphElements(boxes, memories, links), [boxes, memories, links]);
@@ -122,14 +127,33 @@ export default function MemoryEventGraphPanel({
     const selectedMemories = selectedBox ? [...new Set([
         ...selectedBox.liveMemoryIds, ...selectedBox.archivedMemoryIds, ...(selectedBox.summaryNodeId ? [selectedBox.summaryNodeId] : []),
     ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
+    const movableMemories = selectedMemories.filter(node => node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary);
+    const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
+    const compatibleMemberTargets = boxes.filter(box => box.id !== sourceBoxId && !box.sealed
+        && ((!selectedBox?.storyScope && !box.storyScope)
+            || (selectedBox?.storyScope && box.storyScope
+                && selectedBox.storyScope.storyId === box.storyScope.storyId
+                && selectedBox.storyScope.generationId === box.storyScope.generationId
+                && selectedBox.storyScope.branchId === box.storyScope.branchId)));
     const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
     const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
+        .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
+    const membershipAudits = boxes.flatMap(box => (box.membershipHistory || []).map(audit => ({ audit, sourceName: box.name })))
         .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
 
     useEffect(() => {
         if (!boxById.has(sourceBoxId)) setSourceBoxId(boxes[0]?.id || '');
         if (!boxById.has(targetBoxId)) setTargetBoxId(boxes.find(box => box.id !== sourceBoxId)?.id || '');
     }, [boxes, boxById, sourceBoxId, targetBoxId]);
+
+    useEffect(() => {
+        if (!movableMemories.some(node => node.id === selectedMemoryId)) {
+            setSelectedMemoryId(movableMemories[0]?.id || '');
+        }
+        if (!compatibleMemberTargets.some(box => box.id === memberTargetBoxId)) {
+            setMemberTargetBoxId(compatibleMemberTargets[0]?.id || '');
+        }
+    }, [sourceBoxId, movableMemories, compatibleMemberTargets, selectedMemoryId, memberTargetBoxId]);
 
     useEffect(() => {
         let cancelled = false;
@@ -298,7 +322,17 @@ export default function MemoryEventGraphPanel({
         <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: 13, fontWeight: 750, color: '#1e293b' }}>{selectedBox?.name || '事件详情'}</div>
             {selectedMemories.map(node => <article key={node.id} style={{ marginTop: 8, border: '1px solid #e2e8f0', borderRadius: 10, padding: 9 }}>
-                <div style={{ whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.55 }}>{node.content}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <span style={{ flexShrink: 0, fontSize: 9, color: node.id === selectedBox?.summaryNodeId ? '#7c3aed' : node.archived ? '#b45309' : '#0f766e' }}>
+                        {node.id === selectedBox?.summaryNodeId ? '事件摘要' : node.archived ? '已归档成员' : '活跃成员'}
+                    </span>
+                    {node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary
+                        && <button type="button" onClick={() => setSelectedMemoryId(node.id)}
+                            style={{ marginLeft: 'auto', border: '1px solid #cbd5e1', borderRadius: 7, padding: '4px 7px', background: selectedMemoryId === node.id ? '#eef2ff' : '#fff', color: selectedMemoryId === node.id ? '#4338ca' : '#475569', fontSize: 9 }}>
+                            {selectedMemoryId === node.id ? '已选中整理' : '选择整理'}
+                        </button>}
+                </div>
+                <div style={{ marginTop: 5, whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.55 }}>{node.content}</div>
                 {(node.sourceRefs || []).map((source, index) => <button key={source.branchId + ':' + source.messageId + ':' + index}
                     type="button" onClick={() => onOpenSource(source)}
                     style={{ margin: '7px 6px 0 0', borderRadius: 8, padding: '6px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10 }}>
@@ -306,6 +340,55 @@ export default function MemoryEventGraphPanel({
                 </button>)}
             </article>)}
             {selectedMemories.length === 0 && <div style={{ marginTop: 8, fontSize: 11, color: '#94a3b8' }}>这个事件盒的原始记忆不在当前筛选范围内。</div>}
+
+            {movableMemories.length > 0 && <div style={{ marginTop: 12, padding: 10, border: '1px solid #dbeafe', borderRadius: 10, background: '#f8fbff' }}>
+                <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>整理事件盒成员</div>
+                <div style={{ marginTop: 4, fontSize: 10, color: '#64748b', lineHeight: 1.55 }}>
+                    移动会把记忆从当前事件盒移出，并作为目标事件盒的活跃成员；解绑会让它恢复为独立记忆。两种操作都可在下方历史中撤销。摘要节点不能单独移动。
+                </div>
+                <select aria-label="选择要整理的成员" value={selectedMemoryId} onChange={event => setSelectedMemoryId(event.target.value)}
+                    style={{ width: '100%', marginTop: 8, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}>
+                    {movableMemories.map(node => <option key={node.id} value={node.id}>{node.archived ? '已归档 · ' : ''}{node.content.slice(0, 54) || node.id}</option>)}
+                </select>
+                <select aria-label="目标事件盒" value={memberTargetBoxId} onChange={event => setMemberTargetBoxId(event.target.value)}
+                    style={{ width: '100%', marginTop: 7, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}>
+                    {compatibleMemberTargets.map(box => <option key={box.id} value={box.id}>{box.name}</option>)}
+                </select>
+                <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
+                    <button type="button" disabled={!selectedMemory || !memberTargetBoxId || Boolean(busyKey)}
+                        onClick={() => void runAction('move-memory', () => onMoveMemory(sourceBoxId, selectedMemory!.id, memberTargetBoxId), '记忆已移动到目标事件盒')}
+                        style={{ flex: 1, padding: 8, borderRadius: 8, background: '#1d4ed8', color: '#fff', fontSize: 10, fontWeight: 700, opacity: busyKey ? 0.6 : 1 }}>
+                        {busyKey === 'move-memory' ? '移动中…' : '移至目标事件'}
+                    </button>
+                    <button type="button" disabled={!selectedMemory || Boolean(busyKey)}
+                        onClick={() => void runAction('detach-memory', () => onMoveMemory(sourceBoxId, selectedMemory!.id, null), '记忆已解除绑定，可在历史中撤销')}
+                        style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontSize: 10, opacity: busyKey ? 0.6 : 1 }}>
+                        {busyKey === 'detach-memory' ? '解绑中…' : '解除绑定'}
+                    </button>
+                </div>
+                {compatibleMemberTargets.length === 0 && <div style={{ marginTop: 6, fontSize: 9, color: '#92400e' }}>没有同故事、同世代、同分支且未封盒的目标事件；仍可解除绑定。</div>}
+            </div>}
+
+            <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid #e2e8f0' }}>
+                <div style={{ fontSize: 12, fontWeight: 750, color: '#334155' }}>成员修改历史</div>
+                {membershipAudits.length === 0 ? <div style={{ padding: 8, color: '#94a3b8', fontSize: 10 }}>还没有移动或解绑记录。</div> :
+                    membershipAudits.map(({ audit, sourceName }) => <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid #f1f5f9' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 10, color: '#334155' }}>
+                                {sourceName} · {audit.action === 'detach' ? '解除绑定' : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
+                            </div>
+                            <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
+                                {new Date(audit.at).toLocaleString('zh-CN')} · {audit.sourceCollection === 'archived' ? '原为已归档成员' : '原为活跃成员'}
+                                {audit.undoneAt ? ' · 已撤销' : ''}
+                            </div>
+                        </div>
+                        {!audit.undoneAt && <button type="button" disabled={Boolean(busyKey)}
+                            onClick={() => void runAction('undo-memory-' + audit.id, () => onUndoMemoryMove(audit.sourceBoxId, audit.id), '已恢复原事件盒成员关系')}
+                            style={{ border: '1px solid #c7d2fe', borderRadius: 7, padding: '5px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10 }}>
+                            撤销
+                        </button>}
+                    </div>)}
+            </div>
         </div>
     </section>;
 }

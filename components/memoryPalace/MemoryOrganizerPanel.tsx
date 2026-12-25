@@ -154,7 +154,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     }, [eventBoxes, storyNodes]);
 
     const refreshGraphData = async () => {
-        const freshBoxes = await EventBoxDB.getByCharId(charId);
+        const [freshNodes, freshBoxes] = await Promise.all([
+            MemoryNodeDB.getByCharId(charId), EventBoxDB.getByCharId(charId),
+        ]);
+        setNodes(freshNodes);
         setEventBoxes(freshBoxes);
         const storyNodeIds = new Set(storyNodes.map(node => node.id));
         const freshVisibleBoxes = freshBoxes.filter(box => [
@@ -197,6 +200,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     const undoEventRelation = async (sourceBoxId: string, auditId: string) => {
         const result = await MemoryLinkDB.undoEventBoxRelation(charId, sourceBoxId, auditId);
         if (!result.undone) throw new Error('这条历史记录不存在或已经撤销');
+        await refreshGraphData();
+    };
+
+    const moveEventMemory = async (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => {
+        const result = await EventBoxDB.moveMemory(charId, sourceBoxId, memoryNodeId, targetBoxId);
+        if (!result.changed) throw new Error('记忆成员没有发生变化，请刷新后重试');
+        await refreshGraphData();
+    };
+
+    const undoEventMemoryMove = async (sourceBoxId: string, auditId: string) => {
+        const result = await EventBoxDB.undoMemoryMove(charId, sourceBoxId, auditId);
+        if (!result.undone) throw new Error('这条成员修改记录不存在或已经撤销');
         await refreshGraphData();
     };
 
@@ -342,6 +357,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                             onAddRelation={addEventRelation}
                             onRemoveRelation={removeEventRelation}
                             onUndoRelation={undoEventRelation}
+                            onMoveMemory={moveEventMemory}
+                            onUndoMemoryMove={undoEventMemoryMove}
                         />
                     </>
                 )

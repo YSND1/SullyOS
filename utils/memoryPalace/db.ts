@@ -1382,8 +1382,7 @@ export const EventBoxDB = {
                     if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
                         throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');
                     }
-                    if (memory.storyScope && source.storyScope
-                        && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                    if (memory.storyScope && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
                         throw new Error('记忆与来源事件盒的剧情范围不一致，已阻止修改');
                     }
                     const liveIndex = source.liveMemoryIds.indexOf(memoryNodeId);
@@ -1405,8 +1404,7 @@ export const EventBoxDB = {
                         if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
                             throw new Error('只能在相同故事、世代和分支范围的事件盒之间移动记忆');
                         }
-                        if (memory.storyScope && target.storyScope
-                            && !sameMemoryStoryScope(memory.storyScope, target.storyScope)) {
+                        if (memory.storyScope && !sameMemoryStoryScope(memory.storyScope, target.storyScope)) {
                             throw new Error('目标事件盒的剧情范围与这条记忆不一致');
                         }
                         if (target.summaryNodeId === memoryNodeId
@@ -1475,6 +1473,7 @@ export const EventBoxDB = {
         charId: string, sourceBoxId: string, auditId: string,
     ): Promise<{ undone: boolean }> => {
         const db = await openDB();
+        let changedMemoryId: string | undefined;
         return new Promise((resolve, reject) => {
             const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
@@ -1547,13 +1546,19 @@ export const EventBoxDB = {
                         ? (audit.previousArchived ?? true)
                         : (audit.previousArchived ?? false);
                     nodes.put(memory);
+                    changedMemoryId = memory.id;
                     result.undone = true;
                 } catch (error) { failure = error; tx.abort(); }
             };
 
             const loadDetails = () => {
-                if (!sourceLoaded || detailRequestsStarted || !sourceBox) return;
+                if (!sourceLoaded || detailRequestsStarted) return;
                 detailRequestsStarted = true;
+                if (!sourceBox) {
+                    failure = new Error('来源事件盒已不存在，无法撤销');
+                    tx.abort();
+                    return;
+                }
                 audit = (sourceBox.membershipHistory || []).find(item => item.id === auditId);
                 if (!audit || audit.undoneAt) {
                     targetLoaded = true;
@@ -1577,10 +1582,12 @@ export const EventBoxDB = {
             sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; loadDetails(); };
             sourceReq.onerror = () => { failure = new Error('读取来源事件盒失败'); tx.abort(); };
         }).then(async result => {
-            if (result.undone) {
-                const latest = await getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'charId', charId);
-                const updated = latest.find(node => node.eventBoxId === sourceBoxId && node.id);
-                if (updated) bm25Index.onNodeSaved(updated);
+            if (result.undone && changedMemoryId) {
+                const updated = await getByKey<MemoryNode>(STORE_MEMORY_NODES, changedMemoryId);
+                if (updated) {
+                    bm25Index.onNodeSaved(updated);
+                    syncNodeMetadataToRemote(updated);
+                }
                 notifyMemoryNodesChanged(charId);
             }
             return result;
