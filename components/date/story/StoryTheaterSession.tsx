@@ -1246,7 +1246,20 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     <ArrowBendDownRight size={16} /><strong className='shrink-0'>分支时间轴</strong><span className='truncate text-slate-500'>{entry.branch?.name || '主线'}</span>
                 </button>
                 {entry.pendingArchiveReview && <button type='button' disabled={sessionBusy} onClick={onOpenArchiveReview} className='min-h-11 shrink-0 text-xs font-semibold text-violet-700 disabled:opacity-40'>校对归档（{entry.pendingArchiveReview.items.length}）</button>}
+                <button type='button' disabled={sessionBusy} onClick={() => setShowPlotSearch(true)} className='inline-flex min-h-11 shrink-0 items-center gap-1.5 text-xs font-semibold text-violet-700 disabled:opacity-40'><MagnifyingGlass size={15}/>搜剧情</button>
             </nav>}
+            {!entry.writesToCharacterMemory && <div className='flex items-center gap-2 border-t border-slate-200 px-5 py-2.5'>
+                <span className='shrink-0 text-[9px] font-bold text-slate-400'><Tag size={12} className='mr-1 inline'/>状态</span>
+                <div className='flex min-w-0 flex-1 flex-wrap gap-1.5'>
+                    {activeStatusTags.length ? activeStatusTags.slice(0,6).map(tag => <button type='button' key={tag.id} disabled={sessionBusy} onClick={() => openStatusTagEditor(tag)} className={`rounded-full px-2 py-1 text-[9px] ${tag.source === 'ai' ? 'bg-violet-50 text-violet-700' : 'bg-amber-50 text-amber-800'}`}>{tag.participantName} · {tag.label}</button>) : <span className='py-1 text-[9px] text-slate-400'>还没有状态标签</span>}
+                </div>
+                <button type='button' disabled={sessionBusy} onClick={() => openStatusTagEditor()} className='shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[9px] font-semibold text-slate-600'>+ 标签</button>
+                {entry.branch?.world && entry.branch.world.status !== 'returned' && onReturnToMainline && (
+                    entry.branch.world.endControl === 'character'
+                        ? <button type='button' disabled={sessionBusy} onClick={() => { setInput('请根据当前世界的设定，由角色主动结束这个分支世界，并说明返回主线时哪些经历值得保留。'); addToast('已填入结束世界的请求，请发送给角色', 'info'); }} className='shrink-0 text-[9px] font-semibold text-amber-700'>请求角色结束</button>
+                        : <button type='button' disabled={sessionBusy} onClick={() => setShowReturnReview(true)} className='shrink-0 text-[9px] font-semibold text-amber-700'>结束世界</button>
+                )}
+            </div>}
         </header>
 
         <main className='meeting-reading-page story-page-scroll flex-1 overflow-y-auto px-5 py-7'>
@@ -1416,6 +1429,45 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='text-[9px] tracking-[.18em] font-bold text-rose-500'>删除楼层</div><h2 className='mt-1 text-lg font-semibold'>只删除选中的这一层？</h2><p className='mt-3 text-[10px] leading-5 text-slate-500'>相邻楼层会保留。{entry.writesToCharacterMemory ? '尚未归档的角色陪伴记录会一并删除；已经整理进长期记忆的旧内容不受影响。' : '本剧情已生成的事件盒或归档记忆不受影响。'}</p>
                 <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={mutatingMessage} onClick={() => setDeletingMessage(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={mutatingMessage} onClick={() => void deleteStoryMessage()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-30'>{mutatingMessage ? '正在删除…' : '确认删除'}</button></div>
             </div>
+        </div>}
+        {compassTrigger && <CompassWizard
+            promptText={compassTrigger.text}
+            defaultKind={compassTrigger.kind}
+            participants={statusParticipants}
+            busy={creatingBranchWorld}
+            onCancel={() => setCompassTrigger(null)}
+            onCreate={world => void createCompassBranch(world)}
+        />}
+        {showPlotSearch && <StoryPlotSearchPanel
+            currentEntry={entry}
+            familyEntries={familyEntries}
+            onClose={() => setShowPlotSearch(false)}
+            onJump={(target, floorId) => {
+                setShowPlotSearch(false);
+                if (onOpenBranchFloor) onOpenBranchFloor(target, floorId);
+                else onOpenTimeline?.(floorId);
+            }}
+        />}
+        {showStatusEditor && <div className='fixed inset-0 z-[88] flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-5' onClick={() => setShowStatusEditor(false)}>
+            <section className='story-safe-sheet w-full max-w-lg rounded-t-3xl bg-stone-100 p-5 shadow-2xl sm:rounded-3xl' onClick={event => event.stopPropagation()}>
+                <div className='flex items-center justify-between'><div><div className='text-[9px] font-bold uppercase tracking-[.2em] text-violet-500'>Branch state</div><h2 className='mt-1 text-base font-semibold'>{editingStatusTag ? '编辑状态标签' : '新增状态标签'}</h2></div><button type='button' onClick={() => setShowStatusEditor(false)} className='grid h-9 w-9 place-items-center rounded-full text-slate-400'><X size={17}/></button></div>
+                <label className='mt-4 block text-[10px] font-bold text-slate-500'>属于谁？<select value={statusParticipantId} onChange={event => setStatusParticipantId(event.target.value)} className='mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs'>{statusParticipants.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+                <label className='mt-3 block text-[10px] font-bold text-slate-500'>状态标签<input value={statusLabelDraft} onChange={event => setStatusLabelDraft(event.target.value)} maxLength={32} placeholder='例如：失忆、身份封印、记忆恢复' className='mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs'/></label>
+                <label className='mt-3 block text-[10px] font-bold text-slate-500'>补充说明（可选）<textarea value={statusDetailDraft} onChange={event => setStatusDetailDraft(event.target.value)} maxLength={160} rows={3} placeholder='记录这个状态的具体表现或触发条件…' className='mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5'/></label>
+                <div className='mt-4 flex gap-2'>
+                    {editingStatusTag && <button type='button' onClick={() => void removeStatusTag(editingStatusTag)} className='h-11 rounded-xl border border-rose-200 bg-rose-50 px-4 text-xs font-semibold text-rose-600'>移除</button>}
+                    <button type='button' onClick={() => setShowStatusEditor(false)} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600'>取消</button>
+                    <button type='button' disabled={!statusLabelDraft.trim()} onClick={() => void saveManualStatusTag()} className='h-11 flex-1 rounded-xl bg-violet-600 text-xs font-bold text-white disabled:opacity-30'>保存状态</button>
+                </div>
+            </section>
+        </div>}
+        {showReturnReview && entry.branch?.world && <div className='fixed inset-0 z-[88] flex items-end justify-center bg-slate-950/50 sm:items-center sm:p-5' onClick={() => !returningToMainline && setShowReturnReview(false)}>
+            <section className='story-safe-sheet w-full max-w-lg rounded-t-3xl bg-stone-100 p-5 shadow-2xl sm:rounded-3xl' onClick={event => event.stopPropagation()}>
+                <div className='text-[9px] font-bold uppercase tracking-[.2em] text-amber-700'>Return to mainline</div><h2 className='mt-1 text-lg font-serif font-semibold'>结束「{entry.branch.world.worldName || entry.branch.name}」并返回主线？</h2>
+                <p className='mt-2 text-[10px] leading-5 text-slate-500'>当前分支会被标记为已返回，原文和分支状态仍保留在世界索引中。主线不会自动继承分支身份。</p>
+                {entry.branch.world.exitCarryover === 'review' && <label className='mt-4 block text-[10px] font-bold text-slate-600'>确认带回主线的记忆、关系或后果<textarea value={returnSummaryDraft} onChange={event => setReturnSummaryDraft(event.target.value)} rows={4} placeholder='只填写你明确希望主线保留的部分；留空表示不带回任何变化。' className='mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5'/></label>}
+                <div className='mt-4 flex gap-2'><button type='button' disabled={returningToMainline} onClick={() => setShowReturnReview(false)} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600'>继续留在世界中</button><button type='button' disabled={returningToMainline} onClick={() => void confirmReturnToMainline()} className='h-11 flex-1 rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{returningToMainline ? '正在返回…' : '结束并返回主线'}</button></div>
+            </section>
         </div>}
         {confirmDialog}
     </div>;
