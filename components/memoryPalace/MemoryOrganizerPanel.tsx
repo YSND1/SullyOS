@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
 import type { StoryTheaterEntry } from '../../types';
 import { DB } from '../../utils/db';
-import type { MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
-import { MemoryNodeDB } from '../../utils/memoryPalace/db';
+import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
+import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 
 interface Props {
     charId: string;
@@ -15,7 +16,7 @@ interface Props {
     onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
 }
 
-type TimelineMode = 'list' | 'recorded' | 'story';
+type TimelineMode = 'list' | 'recorded' | 'story' | 'graph';
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
 
@@ -35,6 +36,9 @@ const localDateKey = (value: number) => {
 
 export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
+    const [eventBoxes, setEventBoxes] = useState<EventBox[]>([]);
+    const [eventLinks, setEventLinks] = useState<MemoryLink[]>([]);
+    const [graphLoading, setGraphLoading] = useState(false);
     const [storyEntries, setStoryEntries] = useState<StoryTheaterEntry[]>([]);
     const [query, setQuery] = useState('');
     const [branchFilter, setBranchFilter] = useState('all');
@@ -49,8 +53,11 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         let active = true;
         setLoading(true);
         setError('');
-        void MemoryNodeDB.getByCharId(charId).then(result => {
-            if (active) setNodes(result);
+        void Promise.all([MemoryNodeDB.getByCharId(charId), EventBoxDB.getByCharId(charId)]).then(([memoryRows, boxes]) => {
+            if (active) {
+                setNodes(memoryRows);
+                setEventBoxes(boxes);
+            }
         }).catch(reason => {
             if (active) setError(reason instanceof Error ? reason.message : '读取记忆失败');
         }).finally(() => {
@@ -138,6 +145,61 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
             : 'all';
         setRecallScopeKey(key);
     }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
+
+    const visibleEventBoxes = useMemo(() => {
+        const storyNodeIds = new Set(storyNodes.map(node => node.id));
+        return eventBoxes.filter(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ].some(id => storyNodeIds.has(id)));
+    }, [eventBoxes, storyNodes]);
+
+    const refreshGraphData = async () => {
+        const freshBoxes = await EventBoxDB.getByCharId(charId);
+        setEventBoxes(freshBoxes);
+        const memberIds = [...new Set(visibleEventBoxes.flatMap(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ]))].slice(0, 1000);
+        const rows = await Promise.all(memberIds.map(id => MemoryLinkDB.getByNodeId(id)));
+        const unique = new Map<string, MemoryLink>();
+        for (const link of rows.flat()) unique.set(link.id, link);
+        setEventLinks([...unique.values()]);
+    };
+
+    useEffect(() => {
+        if (timelineMode !== 'graph') return;
+        let active = true;
+        const memberIds = [...new Set(visibleEventBoxes.flatMap(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ]))].slice(0, 1000);
+        setGraphLoading(true);
+        void Promise.all(memberIds.map(id => MemoryLinkDB.getByNodeId(id))).then(rows => {
+            if (!active) return;
+            const unique = new Map<string, MemoryLink>();
+            for (const link of rows.flat()) unique.set(link.id, link);
+            setEventLinks([...unique.values()]);
+        }).catch(reason => {
+            if (active) setError(reason instanceof Error ? reason.message : '读取事件关联失败');
+        }).finally(() => { if (active) setGraphLoading(false); });
+        return () => { active = false; };
+    }, [timelineMode, visibleEventBoxes]);
+
+    const addEventRelation = async (sourceBoxId: string, targetBoxId: string, type: LinkType) => {
+        const result = await MemoryLinkDB.changeEventBoxRelation(charId, sourceBoxId, targetBoxId, type, 'add');
+        if (!result.changed) throw new Error('这两个事件之间已经存在相同方向的关系');
+        await refreshGraphData();
+    };
+
+    const removeEventRelation = async (sourceBoxId: string, targetBoxId: string, type: LinkType) => {
+        const result = await MemoryLinkDB.changeEventBoxRelation(charId, sourceBoxId, targetBoxId, type, 'remove');
+        if (!result.changed) throw new Error('没有找到这条关系，可能已经被删除');
+        await refreshGraphData();
+    };
+
+    const undoEventRelation = async (sourceBoxId: string, auditId: string) => {
+        const result = await MemoryLinkDB.undoEventBoxRelation(charId, sourceBoxId, auditId);
+        if (!result.undone) throw new Error('这条历史记录不存在或已经撤销');
+        await refreshGraphData();
+    };
 
     const timelineRows = useMemo<TimelineRow[]>(() => storyNodes.flatMap(node =>
         (node.sourceRefs || []).map(source => ({ node, source }))
@@ -252,6 +314,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     ['list', '记忆列表'],
                     ['recorded', '现实时间轴'],
                     ['story', '剧情时间轴'],
+                    ['graph', '事件关系图'],
                 ] as const).map(([mode, label]) => (
                     <button key={mode} type="button" onClick={() => { setTimelineMode(mode); setSelectedTimelineGroup(null); }}
                         style={{ flex: 1, border: 0, borderRadius: 9, padding: '9px 6px', background: timelineMode === mode ? '#fff' : 'transparent', color: timelineMode === mode ? '#4338ca' : '#64748b', fontSize: 11, fontWeight: 700 }}>
@@ -264,6 +327,25 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                 <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取带来源的剧情记忆…</div>
             ) : error ? (
                 <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{error}</div>
+            ) : timelineMode === 'graph' ? (
+                visibleEventBoxes.length === 0 ? (
+                    <div style={{ padding: 28, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 13, background: '#fff', color: '#64748b', fontSize: 12 }}>
+                        当前筛选范围内没有与剧情来源关联的事件盒。
+                    </div>
+                ) : (
+                    <>
+                        {graphLoading && <div role="status" style={{ padding: 8, color: '#64748b', fontSize: 10 }}>正在读取事件盒之间的记忆关联…</div>}
+                        <MemoryEventGraphPanel
+                            boxes={visibleEventBoxes}
+                            memories={storyNodes}
+                            links={eventLinks}
+                            onOpenSource={onOpenSource}
+                            onAddRelation={addEventRelation}
+                            onRemoveRelation={removeEventRelation}
+                            onUndoRelation={undoEventRelation}
+                        />
+                    </>
+                )
             ) : timelineMode === 'list' ? (
                 storyNodes.length === 0 ? (
                     <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
