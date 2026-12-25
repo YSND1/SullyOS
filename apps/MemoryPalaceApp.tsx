@@ -906,7 +906,7 @@ export default function MemoryPalaceApp() {
         organizer: 0,
     });
     useEffect(() => {
-        scrollPositionsRef.current = { palace: 0, room: 0, all: 0, boxes: 0 };
+        scrollPositionsRef.current = { palace: 0, room: 0, all: 0, boxes: 0, organizer: 0 };
     }, [char?.id]);
     // 列表与详情通过条件分支切换，进入详情会卸载列表 DOM；
     // 在绘制前恢复来源列表的 scrollTop，返回时停在刚才查看的位置。
