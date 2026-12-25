@@ -9,6 +9,7 @@ import { listStoryVectorMemories, storyVectorTimelineItems } from '../../../util
 import type { MemoryNode } from '../../../utils/memoryPalace/types';
 import { useLocalBackHandler } from '../../../hooks/useLocalBackHandler';
 import { trackEvent } from '../../../utils/analytics';
+import StoryBranchGraph from './StoryBranchGraph';
 
 interface Props {
     entry: StoryTheaterEntry;
@@ -43,6 +44,7 @@ export default function StoryTimelinePanel({ entry, entries, initialFloorId, onB
     const [error, setError] = useState('');
     const [working, setWorking] = useState(false);
     const [vectorNodes, setVectorNodes] = useState<Map<string, MemoryNode>>(() => new Map());
+    const [branchDisplay, setBranchDisplay] = useState<'graph' | 'list'>('graph');
     const lock = useRef(false);
     const floorInput = useRef<HTMLInputElement>(null);
     const nameInput = useRef<HTMLInputElement>(null);
@@ -155,15 +157,33 @@ export default function StoryTimelinePanel({ entry, entries, initialFloorId, onB
         <main className="story-page-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-24">
           <fieldset disabled={working} className="min-w-0 mx-auto max-w-xl">
             <section className="py-5 border-b border-slate-200">
-                <h3 className="mb-2 font-semibold">故事分支</h3>
-                {family.map(({ entry: item, depth, parent }) => <button key={item.id} type="button" disabled={working || item.id === entry.id} aria-current={item.id === entry.id ? 'true' : undefined}
-                    onClick={() => void switchBranch(item)} style={{ paddingLeft: Math.min(depth, 4) * 12 }}
-                    className="flex min-h-12 w-full items-center gap-2 text-left">
-                    <GitBranch className="shrink-0 text-violet-600" size={18} />
-                    <span className="min-w-0 flex-1"><strong className="block text-sm break-words">{item.branch?.name || '主线'}</strong>
-                        {item.branch && <span className="text-xs text-slate-500">从{parent ? parent.branch?.name || '主线' : '已删除的分支'} · {item.branch.forkFloor ? '第 ' + item.branch.forkFloor + ' 层后' : '开场前'}分出</span>}</span>
-                    <span className="shrink-0 text-xs text-violet-700">{item.id === entry.id ? '当前' : '切换'}</span>
-                </button>)}
+                <div className="mb-3 flex items-center justify-between gap-3">
+                    <h3 className="font-semibold">故事分支</h3>
+                    <div className="flex rounded-lg bg-slate-200 p-1" role="group" aria-label="分支视图">
+                        <button type="button" aria-pressed={branchDisplay === 'graph'} onClick={() => setBranchDisplay('graph')}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold ${branchDisplay === 'graph' ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-600'}`}>关系图</button>
+                        <button type="button" aria-pressed={branchDisplay === 'list'} onClick={() => setBranchDisplay('list')}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold ${branchDisplay === 'list' ? 'bg-white text-violet-700 shadow-sm' : 'text-slate-600'}`}>列表</button>
+                    </div>
+                </div>
+                {branchDisplay === 'graph' ? (
+                    <StoryBranchGraph
+                        entries={family.map(row => row.entry)}
+                        activeEntryId={entry.id}
+                        onSelect={target => void switchBranch(target)}
+                    />
+                ) : (
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white px-3">
+                        {family.map(({ entry: item, depth, parent }) => <button key={item.id} type="button" disabled={working || item.id === entry.id} aria-current={item.id === entry.id ? 'true' : undefined}
+                            onClick={() => void switchBranch(item)} style={{ paddingLeft: Math.min(depth, 4) * 12 }}
+                            className="flex min-h-12 w-full items-center gap-2 text-left disabled:opacity-70">
+                            <GitBranch className="shrink-0 text-violet-600" size={18} />
+                            <span className="min-w-0 flex-1"><strong className="block text-sm break-words">{item.branch?.name || '主线'}</strong>
+                                {item.branch && <span className="text-xs text-slate-500">从{parent ? parent.branch?.name || '主线' : '已删除的分支'} · {item.branch.forkFloor ? '第 ' + item.branch.forkFloor + ' 层后' : '开场前'}分出</span>}</span>
+                            <span className="shrink-0 text-xs text-violet-700">{item.id === entry.id ? '当前' : '切换'}</span>
+                        </button>)}
+                    </div>
+                )}
             </section>
             <section className="py-5 border-b border-slate-200">
                 <h3 className="font-semibold">{entry.branch?.name || '主线'}的剧情节点</h3>
