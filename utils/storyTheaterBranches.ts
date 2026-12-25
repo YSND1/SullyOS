@@ -53,12 +53,16 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
         const nextMetadata = { ...metadata, theaterId: entryId, theaterInheritedFloor: true };
         // Keep the first-ever message identity through every later fork. The local
         // message id changes in a child thread, but the original source id does not.
-        const originMessageId = Number.isInteger(metadata?.theaterOriginMessageId)
-            ? metadata.theaterOriginMessageId : id;
+        const hasOriginMarker = Number.isSafeInteger(metadata?.theaterOriginMessageId) && metadata.theaterOriginMessageId > 0;
+        const originMessageId = hasOriginMarker ? metadata.theaterOriginMessageId : id;
+        const originConfidence = metadata?.theaterOriginConfidence === 'legacy_fallback'
+            ? 'legacy_fallback' : hasOriginMarker || !parent.branch ? 'stable' : 'legacy_fallback';
         const originBranchId = typeof metadata?.theaterOriginBranchId === 'string'
-            ? metadata.theaterOriginBranchId : parent.id;
+            ? metadata.theaterOriginBranchId : !parent.branch ? parent.id : undefined;
         nextMetadata.theaterOriginMessageId = originMessageId;
-        nextMetadata.theaterOriginBranchId = originBranchId;
+        nextMetadata.theaterOriginConfidence = originConfidence;
+        if (originBranchId) nextMetadata.theaterOriginBranchId = originBranchId;
+        else delete nextMetadata.theaterOriginBranchId;
         if (parent.branch?.storyDate && index + 1 === parent.branch.forkFloor && metadata?.theaterInheritedFloor) {
             nextMetadata.theaterFollowingAnchor = parent.branch.storyDate;
         }
