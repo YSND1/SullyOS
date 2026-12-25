@@ -1033,6 +1033,10 @@ export async function retrieveMemories(
         }
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
+
         if (results.length === 0) {
             console.log(`🏰 [Retrieve] 混合搜索 + 日期路径均无结果，跳过记忆注入`);
             onTelemetry?.({
