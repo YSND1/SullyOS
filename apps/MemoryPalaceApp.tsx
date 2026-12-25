@@ -895,7 +895,7 @@ export default function MemoryPalaceApp() {
     const [allNodes, setAllNodes] = useState<MemoryNode[]>([]);
     const [allSortBy, setAllSortBy] = useState<'time' | 'importance'>('time');
     const [allSortDir, setAllSortDir] = useState<'desc' | 'asc'>('desc');
-    type MemoryListOriginView = 'palace' | 'room' | 'all' | 'boxes';
+    type MemoryListOriginView = 'palace' | 'room' | 'all' | 'boxes' | 'organizer';
     const [prevView, setPrevView] = useState<MemoryListOriginView>('room');
     const listScrollRef = useRef<HTMLDivElement | null>(null);
     const scrollPositionsRef = useRef<Record<MemoryListOriginView, number>>({
@@ -903,6 +903,7 @@ export default function MemoryPalaceApp() {
         room: 0,
         all: 0,
         boxes: 0,
+        organizer: 0,
     });
     useEffect(() => {
         scrollPositionsRef.current = { palace: 0, room: 0, all: 0, boxes: 0 };
@@ -3375,6 +3376,7 @@ export default function MemoryPalaceApp() {
             charName={char.name}
             onBack={() => setView('palace')}
             onOpenSource={source => void openOrganizerSource(source)}
+            onEdit={node => openMemory(node, 'organizer')}
         />;
     }
 
