@@ -18,6 +18,8 @@ import { trackEvent } from '../../../utils/analytics';
 import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
 import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } from '../../../utils/storyChronology';
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
+import { getLocalDateKey } from '../../../utils/localDate';
+import { convertStoryArchiveToMemory } from '../../../utils/storyTheaterMemoryConversion';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
 import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Tag, Trash, X } from '@phosphor-icons/react';
@@ -400,6 +402,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const failedArchiveThisTurn = useRef(false);
     const [newReviewId, setNewReviewId] = useState('');
     const memoryPipelineLock = useRef(false);
+    const worldlineMemorySyncQueue = useRef<Promise<void>>(Promise.resolve());
+    const worldlineMemorySyncAttempts = useRef(new Set<string>());
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
@@ -822,6 +826,57 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         await loadMessages().catch(error => console.warn('[StoryTheater] 楼层刷新失败', error));
     }, [apiConfig, entry.writesToCharacterMemory, loadMessages, mask.name, memoryActors, memoryPalaceConfig]);
 
+    const queueWorldlineMemorySync = useCallback((previousEntry: StoryTheaterEntry, updatedEntry: StoryTheaterEntry) => {
+        // A confirmed Story identity means this is one continuous character
+        // across generations and branches. Automatically transfer newly sealed
+        // Summary boxes into the same character Memory Palace; branch source
+        // IDs remain attached so incompatible worldline facts never overwrite.
+        if (!updatedEntry.memoryIdentity || updatedEntry.writesToCharacterMemory
+            || updatedEntry.archiveStrategy !== 'summary' || updatedEntry.pendingArchiveReview) return;
+        const previousIds = new Set(storySummaryBoxes(previousEntry.archives || []).map(box => box.id));
+        const newBoxes = storySummaryBoxes(updatedEntry.archives || []).filter(box => !previousIds.has(box.id));
+        if (!newBoxes.length) return;
+
+        const recipients = storyTheaterMemoryRecipientIds(updatedEntry);
+        const job = async () => {
+            let synced = 0;
+            let failed = 0;
+            const light = resolveMemoryPalaceLlm(memoryPalaceConfig?.lightLLM, apiConfig);
+            for (const box of newBoxes) {
+                for (const charId of recipients) {
+                    const key = `${updatedEntry.id}:${box.id}:${charId}`;
+                    if (worldlineMemorySyncAttempts.current.has(key) || box.memoryConversions?.[charId]) continue;
+                    worldlineMemorySyncAttempts.current.add(key);
+                    const target = characters.find(character => character.id === charId);
+                    if (!target) continue;
+                    try {
+                        const result = await convertStoryArchiveToMemory({
+                            entryId: updatedEntry.id,
+                            archiveId: box.id,
+                            charId,
+                            date: getLocalDateKey(new Date(box.createdAt || Date.now())),
+                            userName: userProfile?.name || '用户',
+                            identityName: mask.name || '你',
+                            llm: light,
+                            embedding: memoryPalaceConfig.embedding,
+                            remote: remoteVectorConfig,
+                        });
+                        onArchiveSaved(result.entry);
+                        synced++;
+                    } catch (error) {
+                        failed++;
+                        console.warn('[StoryTheater] cross-worldline memory sync failed', updatedEntry.id, box.id, charId, error);
+                    }
+                }
+            }
+            if (synced) addToast(`已将 ${synced} 个剧情事件同步到共同角色记忆`, 'success');
+            if (failed) addToast(`${failed} 个剧情事件已归档，但同步角色记忆失败；原文和事件盒仍然保留，可重试`, 'error');
+        };
+        worldlineMemorySyncQueue.current = worldlineMemorySyncQueue.current.then(job, job).catch(error => {
+            console.error('[StoryTheater] worldline memory sync queue failed', error);
+        });
+    }, [addToast, apiConfig, characters, mask.name, memoryPalaceConfig, onArchiveSaved, remoteVectorConfig, userProfile?.name]);
+
     const archiveIfNeeded = useCallback(async (lastKnownEntry = entry): Promise<StoryTheaterEntry | null> => {
         if (entry.writesToCharacterMemory || entry.archiveMode === 'manual' || archiveLock.current) return null;
         if (lastKnownEntry.pendingArchiveReview || failedArchiveThisTurn.current) return null;
@@ -876,6 +931,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (usedStrategy === 'vector') trackEvent('保存剧情独立向量');
             onArchiveSaved(next);
             onArchiveError(entry, '');
+            if (usedStrategy === 'summary') queueWorldlineMemorySync(lastKnownEntry, next);
             try {
                 await loadMessages();
             } catch {
@@ -897,7 +953,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             archiveLock.current = false;
             setMemoryStatus('');
         }
-    }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onArchiveError, onArchiveSaved, theaterCharMeta]);
+    }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onArchiveError, onArchiveSaved, queueWorldlineMemorySync, theaterCharMeta]);
 
     const activeStatusTags = (entry.branchWorldStatusTags || []).filter(tag => tag.active);
     const statusParticipants = useMemo(() => [

@@ -41,12 +41,15 @@ const sourceKey=(entry:StoryTheaterEntry,archive:StoryTheaterArchive)=>JSON.stri
 ]);
 
 /** Nodes, neural links and the per-box receipt either all commit or all roll back. */
-export async function commitStoryMemoryConversion(snapshot:StoryTheaterEntry,archive:StoryTheaterArchive,char:CharacterProfile,date:string,nodes:MemoryNode[],entries:Entry[],skipped:number){
+export async function commitStoryMemoryConversion(
+ snapshot:StoryTheaterEntry,archive:StoryTheaterArchive,char:CharacterProfile,date:string,
+ nodes:MemoryNode[],entries:Entry[],skipped:number,reusedMemoryIds:string[]=[],
+){
  const palace=!!char.memoryPalaceEnabled;
- const saved=palace?entries.map(e=>e.node):nodes;
+ const saved=reusedMemoryIds.length?[]:(palace?entries.map(e=>e.node):nodes);
  const linked=buildAutoArchiveFragments(saved,0,true)?.fragments??[];
  const fragments=palace?linked:linked.map(({palaceMemoryId,...fragment})=>({...fragment,mood:'story'}));
- const receipt:Receipt={date,convertedAt:Date.now(),destination:palace?'palace':'neural',memoryIds:saved.map(n=>n.id),skipped};
+ const receipt:Receipt={date,convertedAt:Date.now(),destination:palace?'palace':'neural',memoryIds:reusedMemoryIds.length?[...new Set(reusedMemoryIds)]:saved.map(n=>n.id),skipped};
  const db=await openDB();
  const updated=await new Promise<StoryTheaterEntry>((resolve,reject)=>{
   const tx=db.transaction(['story_theaters','characters','memory_nodes','memory_vectors'],'readwrite');
@@ -122,6 +125,20 @@ export async function convertStoryArchiveToMemory(options:{
   const resolvedStoryTimes=sourceMessages.length
    ?storyArchiveFloorTimes(entry,history,sourceMessages):new Map<number,string>();
   const sourceRefs=buildStoryMemorySourceRefs(entry,sourceMessages,resolvedStoryTimes);
+  // Storyhold-style idempotency: if the exact verified source window was already
+  // converted from an ancestor branch, reuse those same role-memory nodes and
+  // only write a receipt on this branch's copied event box.
+  const sourceBatchId=sourceRefs.find(source=>source.sourceBatchId)?.sourceBatchId;
+  if(char.memoryPalaceEnabled&&sourceBatchId){
+   const existing=await MemoryNodeDB.getByCharId(char.id);
+   const reusedIds=[...new Set(existing
+    .filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===sourceBatchId))
+    .map(node=>node.id))];
+   if(reusedIds.length){
+    const reused=await commitStoryMemoryConversion(entry,archive,char,date,[],[],0,reusedIds);
+    return {...reused,alreadyConverted:true,sharedSourceReused:true};
+   }
+  }
   const storyScope=entry.memoryIdentity?{
    storyId:entry.memoryIdentity.storyId,
    storyLabel:entry.memoryIdentity.storyLabel,
