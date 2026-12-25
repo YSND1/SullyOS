@@ -877,6 +877,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         });
     }, [addToast, apiConfig, characters, mask.name, memoryPalaceConfig, onArchiveSaved, remoteVectorConfig, userProfile?.name]);
 
+    useEffect(() => {
+        if (!entry.memoryIdentity || entry.writesToCharacterMemory
+            || entry.archiveStrategy !== 'summary' || entry.pendingArchiveReview) return;
+        // Backfill unconverted confirmed Summary boxes when a worldline is opened.
+        // This also handles boxes approved through the separate archive-review UI.
+        // The per-session queue and durable receipts make the effect idempotent.
+        queueWorldlineMemorySync({ ...entry, archives: [] }, entry);
+    }, [entry.id, entry.updatedAt, entry.memoryIdentity?.storyId, entry.archiveStrategy,
+        entry.writesToCharacterMemory, entry.pendingArchiveReview?.id, queueWorldlineMemorySync]);
+
     const archiveIfNeeded = useCallback(async (lastKnownEntry = entry): Promise<StoryTheaterEntry | null> => {
         if (entry.writesToCharacterMemory || entry.archiveMode === 'manual' || archiveLock.current) return null;
         if (lastKnownEntry.pendingArchiveReview || failedArchiveThisTurn.current) return null;
