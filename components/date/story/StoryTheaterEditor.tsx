@@ -147,11 +147,11 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 {generationIdentityEnabled && <div className='mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-violet-100 bg-white p-4'>
                     <div className='text-[10px] text-slate-500'>故事连续性：<strong className='text-slate-700'>{draft.memoryIdentity?.storyLabel || draft.title || '当前故事'}</strong><span className='ml-2 text-slate-400'>({draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id})</span></div>
                     <label><span className='block text-[10px] font-bold text-slate-500'>世代 ID · 稳定标识</span>
-                        <input value={generationIdDraft} onChange={event => { setGenerationIdDraft(event.target.value); setIdentityError(''); }} placeholder='例如 first-life / second-life' disabled={hasConvertedMemory}
+                        <input value={generationIdDraft} onChange={event => { setGenerationIdDraft(event.target.value); setIdentityError(''); }} placeholder='例如 first-life / second-life' disabled={hasMemoryData}
                             className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
                     </label>
                     <label><span className='block text-[10px] font-bold text-slate-500'>世代名称 · 显示名称</span>
-                        <input value={generationLabelDraft} onChange={event => { setGenerationLabelDraft(event.target.value); setIdentityError(''); }} placeholder='例如 第一世 / 第二世' disabled={hasConvertedMemory}
+                        <input value={generationLabelDraft} onChange={event => { setGenerationLabelDraft(event.target.value); setIdentityError(''); }} placeholder='例如 第一世 / 第二世' disabled={hasMemoryData}
                             className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
                     </label>
                     {hasMemoryData && <p className='text-[10px] leading-5 text-amber-700'>{hasExistingMirroredMessages && draft.writesToCharacterMemory ? '本剧情已有消息镜像到角色记忆。为防止同一消息流被分配到不同世代，身份字段已锁定；更早的未分类记忆需要在整理器中单独复核。' : '本剧情已有事件盒转入角色记忆。为避免新旧记忆属于不同世代，当前世代身份已锁定；旧记忆可在整理器中单独复核分类。'}</p>}
