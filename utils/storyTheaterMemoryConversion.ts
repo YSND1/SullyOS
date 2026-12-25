@@ -122,7 +122,14 @@ export async function convertStoryArchiveToMemory(options:{
   const resolvedStoryTimes=sourceMessages.length
    ?storyArchiveFloorTimes(entry,history,sourceMessages):new Map<number,string>();
   const sourceRefs=buildStoryMemorySourceRefs(entry,sourceMessages,resolvedStoryTimes);
-  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs,createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
+  const storyScope=entry.memoryIdentity?{
+   storyId:entry.memoryIdentity.storyId,
+   generationId:entry.memoryIdentity.generationId,
+   branchId:entry.id,
+   generationLabel:entry.memoryIdentity.generationLabel,
+   confidence:'user_confirmed' as const,
+  }:undefined;
+  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs,...(storyScope?{storyScope}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){
    options.onProgress?.('正在写入记忆宫殿并关联神经链接…');
