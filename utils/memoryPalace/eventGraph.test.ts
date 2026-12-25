@@ -216,6 +216,8 @@ describe('audited EventBox member moves', () => {
         await EventBoxDB.save({ ...source, name: '旧界面快照' });
         expect((await EventBoxDB.getById(source.id))?.membershipHistory).toHaveLength(1);
         expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([first, last]);
+        await EventBoxDB.saveMany([{ ...source, name: '旧批量界面快照' }]);
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([first, last]);
 
         const undone = await EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id);
         expect(undone.undone).toBe(true);
@@ -359,13 +361,17 @@ describe('audited EventBox member moves', () => {
         await MemoryNodeDB.save(memory);
         const moved = await EventBoxDB.moveMemory(charId, source.id, movedId, target.id);
 
-        target.liveMemoryIds = [];
-        target.archivedMemoryIds = [movedId];
-        target.summaryNodeId = `${charId}-new-summary`;
-        target.sealed = true;
-        await EventBoxDB.save(target);
-        memory.archived = true;
-        await MemoryNodeDB.save(memory);
+        const compressedTarget = (await EventBoxDB.getById(target.id))!;
+        compressedTarget.liveMemoryIds = [];
+        compressedTarget.archivedMemoryIds = [movedId];
+        compressedTarget.summaryNodeId = `${charId}-new-summary`;
+        compressedTarget.sealed = true;
+        compressedTarget.lastCompressedAt = Date.now();
+        compressedTarget.updatedAt = Math.max(Date.now(), compressedTarget.updatedAt + 1);
+        await EventBoxDB.save(compressedTarget);
+        const archivedMemory = (await MemoryNodeDB.getById(movedId))!;
+        archivedMemory.archived = true;
+        await MemoryNodeDB.save(archivedMemory);
 
         await expect(EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id))
             .rejects.toThrow('已被归档');

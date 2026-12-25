@@ -22,6 +22,21 @@ export interface MemoryEventGraphElements {
     edges: MemoryEventGraphEdge[];
 }
 
+/**
+ * Keep a source EventBox visible while its member is being reviewed/moved.
+ * A box can be temporarily empty after the last member is detached, but the
+ * audit still points to a visible MemoryNode and must remain reachable for undo.
+ */
+export function selectVisibleMemoryEventBoxes(boxes: EventBox[], visibleMemoryNodeIds: string[]): EventBox[] {
+    const visibleIds = new Set(visibleMemoryNodeIds);
+    return boxes.filter(box => [
+        ...box.liveMemoryIds,
+        ...box.archivedMemoryIds,
+        ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ...(box.membershipHistory || []).map(audit => audit.memoryNodeId),
+    ].some(id => visibleIds.has(id)));
+}
+
 /** Project existing EventBoxes and typed MemoryLinks into an event-level graph. */
 export function buildMemoryEventGraphElements(
     boxes: EventBox[], memories: MemoryNode[], links: MemoryLink[],

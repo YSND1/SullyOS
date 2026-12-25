@@ -5,6 +5,7 @@ import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
+import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 
 interface Props {
     charId: string;
@@ -146,12 +147,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         setRecallScopeKey(key);
     }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
 
-    const visibleEventBoxes = useMemo(() => {
-        const storyNodeIds = new Set(storyNodes.map(node => node.id));
-        return eventBoxes.filter(box => [
-            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
-        ].some(id => storyNodeIds.has(id)));
-    }, [eventBoxes, storyNodes]);
+    const visibleEventBoxes = useMemo(() => (
+        selectVisibleMemoryEventBoxes(eventBoxes, storyNodes.map(node => node.id))
+    ), [eventBoxes, storyNodes]);
 
     const refreshGraphData = async () => {
         const [freshNodes, freshBoxes] = await Promise.all([
@@ -159,10 +157,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         ]);
         setNodes(freshNodes);
         setEventBoxes(freshBoxes);
-        const storyNodeIds = new Set(storyNodes.map(node => node.id));
-        const freshVisibleBoxes = freshBoxes.filter(box => [
-            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
-        ].some(id => storyNodeIds.has(id)));
+        const freshVisibleBoxes = selectVisibleMemoryEventBoxes(freshBoxes, storyNodes.map(node => node.id));
         const memberIds = [...new Set(freshVisibleBoxes.flatMap(box => [
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
         ]))];
