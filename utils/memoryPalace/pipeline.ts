@@ -24,7 +24,8 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  */
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
-import type { EmbeddingConfig, EventBox, MemoryNode, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import { canShareMemoryStoryScope } from './storyScope';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -418,6 +419,8 @@ export interface RecallRetrievalOptions {
     formatterMaxOutputItems?: number;
     /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
     omitDates?: boolean;
+    /** Hard filter for a user-confirmed story/generation/branch; absent preserves legacy global recall. */
+    storyScope?: MemoryStoryScope;
 }
 
 export async function retrieveMemories(
@@ -692,14 +695,23 @@ export async function retrieveMemories(
                     ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
                     : Promise.resolve(undefined),
             ]);
-            explicitNodesSnapshot = allNodes;
-            explicitEventBoxesSnapshot = allEventBoxes;
+            // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
+            // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
+            const scopedNodes = recallOptions?.storyScope
+                ? allNodes.filter(node => canShareMemoryStoryScope(recallOptions.storyScope, node.storyScope))
+                : allNodes;
+            const scopedEventBoxes = recallOptions?.storyScope
+                ? (allEventBoxes || []).filter(box => canShareMemoryStoryScope(recallOptions.storyScope, box.storyScope))
+                : allEventBoxes;
+            explicitNodesSnapshot = scopedNodes;
+            explicitEventBoxesSnapshot = scopedEventBoxes;
 
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
                 }).then(pathResults => path.scope === 'event_box'
                     ? pathResults.filter(result => Boolean(result.node.eventBoxId || result.node.isBoxSummary))
                     : pathResults)
@@ -707,8 +719,9 @@ export async function retrieveMemories(
             const contextPromise = contextQueryTrimmed
                 ? hybridSearch(contextQuery, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[searchPaths.length],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
                 })
                 : Promise.resolve([] as ScoredMemory[]);
 
@@ -1033,7 +1046,10 @@ export async function retrieveMemories(
 
         // 3. 扩散激活
         const beforeActivation = results.length;
-        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle));
+        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
         }
@@ -1063,7 +1079,7 @@ export async function retrieveMemories(
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
-        if (ruminatedNode) {
+        if (ruminatedNode && (!recallOptions?.storyScope || canShareMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;
@@ -1189,7 +1205,7 @@ export async function retrieveMemories(
  *                  传了就直接用这个检索，不走 getLastTurnMessages。
  */
 export async function injectMemoryPalace(
-    char: { memoryPalaceEnabled?: boolean; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
+    char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
     recentMessages?: Message[],
     queryHint?: string,
     userName?: string,
@@ -1202,6 +1218,7 @@ export async function injectMemoryPalace(
         analysisMessages?: Message[];
         /** 决策模型共享输入里每条消息的说话人标注；不传时标「用户 / 角色」。 */
         speakerLabel?: (message: Message) => string;
+        storyScope?: MemoryStoryScope;
     },
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
@@ -1487,7 +1504,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: traceContext?.storyScope },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
