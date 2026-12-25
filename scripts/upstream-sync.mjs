@@ -62,11 +62,32 @@ if (mode === 'prepare') {
         process.exit(0);
     }
 
+    // A manual sync may already have brought this upstream commit into the Fork
+    // while the stored baseline lagged behind. Advance the baseline without
+    // attempting an empty merge commit.
+    const alreadyIncludesUpstream = (() => {
+        try { git(['merge-base', '--is-ancestor', upstreamSha, headSha]); return true; }
+        catch { return false; }
+    })();
+    if (alreadyIncludesUpstream) {
+        config.baseSha = upstreamSha;
+        writeFileSync(configPath, JSON.stringify(config, null, 2) + '\\n');
+        git(['add', configPath]);
+        git(['-c', 'user.name=SullyOS Upstream Sync', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', `chore(upstream): advance base to ${upstreamSha.slice(0, 12)}`]);
+        git(['push', 'origin', 'HEAD:master']);
+        summary(`## Upstream sync: 基线已追平\\n\\nFork 已经包含上游提交 \`${upstreamSha}\`，本次只更新同步基线，没有重复合并代码。`);
+        output('needs_tests', 'false');
+        output('status', 'baseline_advanced');
+        process.exit(0);
+    }
+
     const localPaths = new Set(git(['diff', '--name-only', config.baseSha, 'HEAD']).split('\n').filter(Boolean));
     const upstreamPaths = git(['diff', '--name-only', config.baseSha, upstreamSha]).split('\n').filter(Boolean);
     const overlap = upstreamPaths.filter(path => localPaths.has(path)).sort();
     const highRiskPatterns = [
         /^types\.ts$/,
+        /^package\.json$/,
+        /^pnpm-lock\.yaml$/,
         /^utils\/db\.ts$/,
         /^utils\/memoryPalace\//,
         /^utils\/backupFormat\.ts$/,
