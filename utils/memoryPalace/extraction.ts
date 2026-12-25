@@ -20,7 +20,7 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
-import { resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
 
 function generateId(): string {
@@ -496,6 +496,23 @@ export async function extractMemoriesFromBuffer(
     storyTimes?: ReadonlyMap<number,string>,
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+
+    // Do not let a high-water-mark buffer that spans two Story Theater generations
+    // become one LLM extraction batch. Split in message order first; legacy/ordinary
+    // chat messages remain unclassified and are extracted separately.
+    const scopeGroups = groupMessagesByMemoryStoryScope(messages);
+    if (scopeGroups.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const group of scopeGroups) {
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, storyTimes);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
 
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
