@@ -78,6 +78,8 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).toContain('进入时封存主线记忆');
         expect(prompt).toContain('等待用户确认后才带回主线');
         expect(prompt).toContain('允许中途修改世界：是');
+        expect(prompt).toContain('天道赠予苏予的礼物');
+        expect(prompt).toContain('由苏予掌握') === false;
     });
 
     it('extracts only structured control metadata and removes it from visible story text', () => {
@@ -85,6 +87,12 @@ describe('branch world creation and status protocol', () => {
         const parsed = extractBranchStateUpdates(source);
         expect(parsed.content).toBe('苏予抬眼看向白塔。');
         expect(parsed.updates.add).toEqual([{ participantId: 'char-1', label: '失忆', detail: '不记得主线经历' }]);
+    });
+
+    it('injects only user-confirmed return notes into the mainline', () => {
+        const notes = [{ worldName: '白塔与恶魔', summary: '苏予和谢寻共同完成白塔历险。', createdAt: 10 }];
+        expect(buildBranchWorldReturnContext(notes, true)).toContain('白塔与恶魔');
+        expect(buildBranchWorldReturnContext(notes, false)).toBe('');
     });
 
     it('parses character-authorized world ending without leaking control metadata into story text', () => {
