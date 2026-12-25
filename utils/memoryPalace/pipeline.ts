@@ -1227,6 +1227,7 @@ export async function injectMemoryPalace(
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
     const hadPreviousRoomPlates = Boolean(char.roomPlatesInjection);
+    const activeStoryScope = traceContext?.storyScope || char.memoryPalaceRecallScope;
     const trace = createRecallTrace({
         charId: char.id,
         entryPoint: traceContext?.entryPoint,
@@ -1468,12 +1469,19 @@ export async function injectMemoryPalace(
         // 无条件赋值（包括 ''）—— 门牌被清空/删除后，persist 过的旧注入必须被冲掉。
         const roomPlatesStartedAt = performance.now();
         let roomPlateOutcome: RecallTraceStage['outcome'] = 'ok';
-        try {
-            const { buildRoomPlatesInjection } = await import('./roomPlates');
-            char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
-        } catch {
+        if (activeStoryScope) {
+            // Room plates do not yet carry generation scope. Suppress this global semantic
+            // layer while a life/branch is selected so it cannot reintroduce cross-life facts.
             char.roomPlatesInjection = '';
-            roomPlateOutcome = 'error';
+            roomPlateOutcome = 'skipped';
+        } else {
+            try {
+                const { buildRoomPlatesInjection } = await import('./roomPlates');
+                char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
+            } catch {
+                char.roomPlatesInjection = '';
+                roomPlateOutcome = 'error';
+            }
         }
         trace.injection.roomPlateChars = char.roomPlatesInjection.length;
         trace.stages.push({
@@ -1508,7 +1516,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: traceContext?.storyScope || char.memoryPalaceRecallScope },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
