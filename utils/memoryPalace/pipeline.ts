@@ -1223,7 +1223,7 @@ export async function retrieveMemories(
  *                  传了就直接用这个检索，不走 getLastTurnMessages。
  */
 export async function injectMemoryPalace(
-    char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
+    char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryRecallScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
     recentMessages?: Message[],
     queryHint?: string,
     userName?: string,
