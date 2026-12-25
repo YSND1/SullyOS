@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
-import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from '../../utils/memoryPalace/types';
+import type { StoryTheaterEntry } from '../../types';
+import { DB } from '../../utils/db';
+import type { MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
 
 interface Props {
@@ -9,8 +11,8 @@ interface Props {
     onBack: () => void;
     onOpenSource: (source: MemorySourceRef) => void;
     onEdit: (node: MemoryNode) => void;
-    activeRecallScope?: MemoryStoryScope;
-    onSaveRecallScope: (scope?: MemoryStoryScope) => Promise<void> | void;
+    activeRecallScope?: MemoryStoryRecallScope;
+    onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
 }
 
 type TimelineMode = 'list' | 'recorded' | 'story';
@@ -33,6 +35,7 @@ const localDateKey = (value: number) => {
 
 export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
+    const [storyEntries, setStoryEntries] = useState<StoryTheaterEntry[]>([]);
     const [query, setQuery] = useState('');
     const [branchFilter, setBranchFilter] = useState('all');
     const [generationFilter, setGenerationFilter] = useState('all');
@@ -55,6 +58,16 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         });
         return () => { active = false; };
     }, [charId]);
+
+    useEffect(() => {
+        let active = true;
+        void DB.getStoryTheaters().then(entries => {
+            if (active) setStoryEntries(entries);
+        }).catch(reason => {
+            if (active) setError(reason instanceof Error ? reason.message : '读取剧情分支失败');
+        });
+        return () => { active = false; };
+    }, []);
 
     const availableBranches = useMemo(() => {
         const ids = new Set<string>();
@@ -92,18 +105,32 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     }, [nodes, query, branchFilter, generationFilter]);
 
     const availableRecallScopes = useMemo(() => {
-        const byKey = new Map<string, MemoryStoryScope>();
+        const byId = new Map(storyEntries.map(entry => [entry.id, entry]));
+        const byKey = new Map<string, MemoryStoryRecallScope>();
         for (const node of nodes) {
             const scope = node.storyScope;
             if (!scope || !scope.storyId || !scope.generationId || !scope.branchId) continue;
             const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
-            if (!byKey.has(key)) byKey.set(key, scope);
+            if (byKey.has(key)) continue;
+            const allowedBranchIds = [scope.branchId];
+            const seen = new Set(allowedBranchIds);
+            let current = byId.get(scope.branchId);
+            while (current?.branch?.parentId) {
+                const parentId = current.branch.parentId;
+                if (seen.has(parentId)) break;
+                allowedBranchIds.push(parentId);
+                seen.add(parentId);
+                current = byId.get(parentId);
+            }
+            const rootId = current?.branch?.rootId || byId.get(scope.branchId)?.branch?.rootId;
+            if (rootId && !seen.has(rootId)) allowedBranchIds.push(rootId);
+            byKey.set(key, { ...scope, allowedBranchIds });
         }
         return [...byKey.entries()].sort((a, b) =>
             (a[1].storyLabel || a[1].storyId).localeCompare(b[1].storyLabel || b[1].storyId)
             || (a[1].generationLabel || a[1].generationId).localeCompare(b[1].generationLabel || b[1].generationId)
         );
-    }, [nodes]);
+    }, [nodes, storyEntries]);
 
     useEffect(() => {
         const key = activeRecallScope
