@@ -169,6 +169,7 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         ...(world.kind === 'compass' ? ['造梦罗盘的设定：这是天道赠予苏予的礼物，是他开启、管理和修改分支世界的凭证。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
         `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,
+        world.creator === 'user' ? '造世权限：用户决定新世界的核心方向；AI 仅补全被明确授权由角色创作的字段，不得擅自改写用户设定。' : world.creator === 'character' ? '造世权限：角色依照用户授权自主创作；用户明确填写的字段始终优先。' : '造世权限：用户和角色共同创作；用户约束优先，角色补齐细节。',
         `世界观设定作者：${authorLabel(world.settingAuthor)}`,
         world.settingAuthor === 'character' ? '世界观：请角色自主随机构思，建立新颖且自洽的时代、地点、社会制度和核心冲突。' : world.settingAuthor === 'shared' ? `世界观方向：${world.setting.trim() || '由角色补全'}。用户提供约束，角色负责补齐时代、地点、制度和冲突细节。` : `世界观：${world.setting.trim() || '由用户输入的起始要求发展。'}`,
         `时代：${world.eraAuthor === 'character' ? '由角色随机构思' : world.eraAuthor === 'shared' ? `用户方向：${world.era.trim() || '角色补全'}；角色补全背景细节` : world.era.trim() || '由故事自然确定'}`,
