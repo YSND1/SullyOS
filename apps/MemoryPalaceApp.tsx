@@ -780,13 +780,13 @@ export default function MemoryPalaceApp() {
             const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
             const entry = all.find(item => item.id === source.branchId);
             if (!entry || entry.writesToCharacterMemory) {
-                addToast('找不到这条来源对应的虚构剧情分支', 'warning');
+                addToast('找不到这条来源对应的虚构剧情分支', 'info');
                 return;
             }
             const family = getStoryBranchFamily(entry, all);
             const rootId = entry.branch?.rootId || entry.id;
             if (rootId !== source.storyId || !family.length) {
-                addToast('来源分支与故事家族不匹配，已停止跳转', 'warning');
+                addToast('来源分支与故事家族不匹配，已停止跳转', 'info');
                 return;
             }
             setOrganizerTimelineState({ entry, entries: family, floorId: source.messageId });
