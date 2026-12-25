@@ -1053,13 +1053,9 @@ export const MemoryLinkDB = {
             tx.oncomplete = () => resolve([...found.values()]);
             tx.onerror = () => reject(failure || tx.error);
             tx.onabort = () => reject(failure || tx.error || new Error('读取批量事件关系失败'));
-            let pending = ids.length * 2;
             const collect = (request: IDBRequest<MemoryLink[]>) => {
                 request.onsuccess = () => {
                     for (const link of request.result || []) found.set(link.id, link);
-                    if (--pending === 0 && tx.readyState !== 'done') {
-                        // Completion is intentionally handled by tx.oncomplete so no partial results escape.
-                    }
                 };
                 request.onerror = () => { failure = new Error('读取批量事件关系失败'); tx.abort(); };
             };
