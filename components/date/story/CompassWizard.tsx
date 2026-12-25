@@ -21,6 +21,8 @@ interface Props {
     onCancel: () => void;
     onCreate: (world: StoryBranchWorldConfig) => void;
     busy?: boolean;
+    initialWorld?: StoryBranchWorldConfig;
+    mode?: 'create' | 'edit';
 }
 
 const authorOptions: { value: StoryBranchAuthor; label: string }[] = [
@@ -44,7 +46,7 @@ const fieldStyle = 'mt-1 w-full rounded-xl border border-slate-200 bg-white px-3
 const labelStyle = 'block text-[10px] font-bold text-slate-500';
 const modeLabel = (value: string) => value === 'user' ? '用户填写' : value === 'character' ? '角色生成' : value === 'shared' ? '共同创作' : '沿用主线';
 
-export default function CompassWizard({ promptText, defaultKind, participants, onCancel, onCreate, busy = false }: Props) {
+export default function CompassWizard({ promptText, defaultKind, participants, onCancel, onCreate, busy = false, initialWorld, mode = 'create' }: Props) {
     const initialParticipants = useMemo(() => participants.map(person => ({
         participantId: person.id,
         participantName: person.name,
@@ -59,28 +61,28 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
         genderAuthor: 'preserve' as const,
         genderText: '',
     })), [participants]);
-    const [kind, setKind] = useState<StoryBranchWorldKind>(defaultKind);
-    const [creator, setCreator] = useState<StoryBranchAuthor>('character');
-    const [characterAuthorId, setCharacterAuthorId] = useState(participants.find(person => person.id !== 'user')?.id || '');
-    const [worldName, setWorldName] = useState('');
-    const [worldNameAuthor, setWorldNameAuthor] = useState<'user' | 'character'>('character');
-    const [settingAuthor, setSettingAuthor] = useState<StoryBranchAuthor>('character');
-    const [setting, setSetting] = useState('');
-    const [eraAuthor, setEraAuthor] = useState<StoryBranchAuthor>('character');
-    const [era, setEra] = useState('');
-    const [sceneAuthor, setSceneAuthor] = useState<StoryBranchAuthor>('character');
-    const [scene, setScene] = useState('');
-    const [rulesAuthor, setRulesAuthor] = useState<StoryBranchAuthor>('character');
-    const [rules, setRules] = useState('');
-    const [people, setPeople] = useState<StoryBranchParticipantSetup[]>(initialParticipants);
-    const [allowMidCourseChanges, setAllowMidCourseChanges] = useState(true);
-    const [allowedChanges, setAllowedChanges] = useState({
+    const [kind, setKind] = useState<StoryBranchWorldKind>(initialWorld?.kind || defaultKind);
+    const [creator, setCreator] = useState<StoryBranchAuthor>(initialWorld?.creator || 'character');
+    const [characterAuthorId, setCharacterAuthorId] = useState(initialWorld?.characterAuthorId || participants.find(person => person.id !== 'user')?.id || '');
+    const [worldName, setWorldName] = useState(initialWorld?.worldName || '');
+    const [worldNameAuthor, setWorldNameAuthor] = useState<'user' | 'character'>(initialWorld?.worldNameAuthor || 'character');
+    const [settingAuthor, setSettingAuthor] = useState<StoryBranchAuthor>(initialWorld?.settingAuthor || 'character');
+    const [setting, setSetting] = useState(initialWorld?.setting || '');
+    const [eraAuthor, setEraAuthor] = useState<StoryBranchAuthor>(initialWorld?.eraAuthor || 'character');
+    const [era, setEra] = useState(initialWorld?.era || '');
+    const [sceneAuthor, setSceneAuthor] = useState<StoryBranchAuthor>(initialWorld?.sceneAuthor || 'character');
+    const [scene, setScene] = useState(initialWorld?.scene || '');
+    const [rulesAuthor, setRulesAuthor] = useState<StoryBranchAuthor>(initialWorld?.rulesAuthor || 'character');
+    const [rules, setRules] = useState(initialWorld?.rules || '');
+    const [people, setPeople] = useState<StoryBranchParticipantSetup[]>(initialWorld?.participants?.length ? initialWorld.participants : initialParticipants);
+    const [allowMidCourseChanges, setAllowMidCourseChanges] = useState(initialWorld?.allowMidCourseChanges ?? true);
+    const [allowedChanges, setAllowedChanges] = useState(initialWorld?.allowedChanges || {
         cognition: true, hypnosis: true, appearance: true, personality: true,
         gender: true, compulsions: true, worldRules: true,
     });
-    const [worldEditor, setWorldEditor] = useState<'user' | 'character' | 'shared'>('character');
-    const [endControl, setEndControl] = useState<'user' | 'character' | 'either'>('either');
-    const [exitCarryover, setExitCarryover] = useState<'none' | 'review'>('review');
+    const [worldEditor, setWorldEditor] = useState<'user' | 'character' | 'shared'>(initialWorld?.worldEditor || 'character');
+    const [endControl, setEndControl] = useState<'user' | 'character' | 'either'>(initialWorld?.endControl || 'either');
+    const [exitCarryover, setExitCarryover] = useState<'none' | 'review'>(initialWorld?.exitCarryover || 'review');
     const [formError, setFormError] = useState('');
 
     function patchPerson(id: string, patch: Partial<StoryBranchParticipantSetup>) {
@@ -102,7 +104,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
             if (person.personalityAuthor === 'user' && !person.personalityText?.trim()) missing.push(`${person.participantName}的性格`);
             if (person.genderAuthor === 'user' && !person.genderText?.trim()) missing.push(`${person.participantName}的性别/身体设定`);
         }
-        if (missing.length) {
+        if (mode === 'create' && missing.length) {
             setFormError(`请先填写：${missing.join('、')}`);
             return;
         }
@@ -128,8 +130,12 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
             worldEditor,
             endControl,
             exitCarryover,
-            entryRequest: promptText.trim(),
-            createdAt: Date.now(),
+            entryRequest: initialWorld?.entryRequest || promptText.trim(),
+            entryRequestSent: initialWorld?.entryRequestSent ?? mode === 'edit',
+            ...(initialWorld?.status ? { status: initialWorld.status } : {}),
+            ...(initialWorld?.returnedAt ? { returnedAt: initialWorld.returnedAt } : {}),
+            ...(initialWorld?.returnSummary ? { returnSummary: initialWorld.returnSummary } : {}),
+            createdAt: initialWorld?.createdAt || Date.now(),
         };
         onCreate(world);
     }
@@ -148,7 +154,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                 <header className='shrink-0 border-b border-amber-200 bg-gradient-to-r from-amber-50 to-stone-100 px-5 pt-5 pb-4'>
                     <div className='flex items-center gap-3'>
                         <div className='grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-amber-100 text-amber-700'><Compass size={25} weight='duotone' /></div>
-                        <div className='min-w-0 flex-1'><div className='text-[9px] font-bold uppercase tracking-[.22em] text-amber-700'>Heaven's gift · Dream Compass</div><h2 className='mt-1 text-lg font-serif font-semibold text-slate-900'>造梦罗盘</h2><p className='mt-1 text-[10px] leading-4 text-slate-500'>先设定世界权限和两人的初始身份，再进入独立分支。</p></div>
+                        <div className='min-w-0 flex-1'><div className='text-[9px] font-bold uppercase tracking-[.22em] text-amber-700'>Heaven's gift · Dream Compass</div><h2 className='mt-1 text-lg font-serif font-semibold text-slate-900'>{mode === 'edit' ? '调整造梦罗盘' : '造梦罗盘'}</h2><p className='mt-1 text-[10px] leading-4 text-slate-500'>{mode === 'edit' ? '更新当前分支的世界规则与参与者设定。修改只影响本分支。' : '先设定世界权限和两人的初始身份，再进入独立分支。'}</p></div>
                         <button type='button' onClick={onCancel} disabled={busy} aria-label='关闭造梦罗盘' className='grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-white'><X size={18} /></button>
                     </div>
                 </header>
@@ -237,7 +243,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                     {formError && <p role='alert' className='mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] leading-5 text-rose-700'>{formError}</p>}
                     <div className='flex gap-2'>
                         <button type='button' disabled={busy} onClick={onCancel} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 disabled:opacity-40'>取消，留在主线</button>
-                        <button type='button' disabled={busy} onClick={submit} className='h-11 flex-[1.4] rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{busy ? '正在开启世界…' : '创建并进入分支世界'}</button>
+                        <button type='button' disabled={busy} onClick={submit} className='h-11 flex-[1.4] rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{busy ? (mode === 'edit' ? '正在保存…' : '正在开启世界…') : (mode === 'edit' ? '保存世界设定' : '创建并进入分支世界')}</button>
                     </div>
                 </footer>
             </section>
