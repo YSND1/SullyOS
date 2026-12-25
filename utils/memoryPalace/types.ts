@@ -90,6 +90,7 @@ export interface MemorySourceRef {
     branchId: string;
     messageId: number;
     originMessageId: number;
+    originBranchId?: string;
     originConfidence: 'stable' | 'legacy_fallback';
     recordedAt: number;
     storyTime?: MemoryStoryTime;
