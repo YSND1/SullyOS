@@ -1515,15 +1515,34 @@ export const storyTimelineTimestampForCharacter = (entry: StoryTheaterEntry, cha
 export const createStoryTheaterMirrorMessage = (
     entry: StoryTheaterEntry,
     charId: string,
-    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'>,
-): Omit<Message, 'id'> => ({
-    charId, role: central.role, type: 'text', content: central.content, timestamp: central.timestamp,
-    metadata: {
-        source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
-        theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
-        theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
-    },
-});
+    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'> & { metadata?: Record<string, unknown> },
+): Omit<Message, 'id'> => {
+    const memoryStoryScope = entry.memoryIdentity ? {
+        storyId: entry.memoryIdentity.storyId,
+        storyLabel: entry.memoryIdentity.storyLabel,
+        generationId: entry.memoryIdentity.generationId,
+        generationLabel: entry.memoryIdentity.generationLabel,
+        branchId: entry.id,
+        confidence: 'user_confirmed' as const,
+    } : undefined;
+    return {
+        charId, role: central.role, type: 'text', content: central.content, timestamp: central.timestamp,
+        metadata: {
+            source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
+            theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
+            theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
+            ...(memoryStoryScope ? { memoryStoryScope } : {}),
+            ...(typeof central.metadata?.theaterStoryDate === 'string'
+                ? { theaterStoryDate: central.metadata.theaterStoryDate } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginMessageId)
+                ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
+            ...(typeof central.metadata?.theaterOriginBranchId === 'string'
+                ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { theaterOriginConfidence: 'legacy_fallback' } : {}),
+        },
+    };
+};
 
 export const makeStoryPresetFileName = (name: string): string => {
     const safeName = name.replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 80) || '剧情预设';
