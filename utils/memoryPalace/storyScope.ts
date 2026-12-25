@@ -95,7 +95,12 @@ export function canRecallMemoryStoryScope(
     const required = [requested.storyId, requested.generationId, requested.branchId,
         candidate.storyId, candidate.generationId, candidate.branchId];
     if (required.some(value => typeof value !== 'string' || !value.trim())) return false;
-    if (requested.storyId !== candidate.storyId || requested.generationId !== candidate.generationId) return false;
+    if (requested.storyId !== candidate.storyId) return false;
+    // One character can accumulate experiences across every branch and life
+    // generation. Source facts remain tagged with their original worldline;
+    // this flag only makes them eligible for recall in the same story family.
+    if (requested.sharedWorldlines === true) return true;
+    if (requested.generationId !== candidate.generationId) return false;
     const allowed = new Set([requested.branchId, ...(requested.allowedBranchIds || [])]);
     return allowed.has(candidate.branchId);
 }

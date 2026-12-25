@@ -348,6 +348,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             branchId: entry.id,
             confidence: 'user_confirmed',
             allowedBranchIds,
+            // This character treats every confirmed worldline in this story as
+            // a personal experience. Keep event provenance intact, but allow
+            // retrieval across branches and generations for a continuous self.
+            sharedWorldlines: true,
         };
     }, [entry.id, entry.memoryIdentity, entry.branch?.rootId, familyEntries]);
 

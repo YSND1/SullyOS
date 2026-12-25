@@ -124,7 +124,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
             }
             const rootId = current?.branch?.rootId || byId.get(scope.branchId)?.branch?.rootId;
             if (rootId && !seen.has(rootId)) allowedBranchIds.push(rootId);
-            byKey.set(key, { ...scope, allowedBranchIds });
+            byKey.set(key, { ...scope, allowedBranchIds, sharedWorldlines: true });
         }
         return [...byKey.entries()].sort((a, b) =>
             (a[1].storyLabel || a[1].storyId).localeCompare(b[1].storyLabel || b[1].storyId)

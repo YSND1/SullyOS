@@ -1,5 +1,6 @@
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemorySourceRef, MemoryStoryScope } from './types';
+import { getStoryFloorOrigin } from './storyLineage';
 
 /**
  * Build stable source references for one archived story range.
@@ -21,15 +22,12 @@ export function buildStoryMemorySourceRefs(
         if (message.metadata?.theaterId && message.metadata.theaterId !== entry.id) continue;
         if (!Number.isFinite(message.timestamp)) continue;
 
-        const markedOriginId = message.metadata?.theaterOriginMessageId;
-        const hasOriginIdMarker = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
-        // A non-branched thread is the original source. An older branched thread
-        // without markers is ambiguous, so keep a local fallback rather than guess.
-        const explicitlyUncertain = message.metadata?.theaterOriginConfidence === 'legacy_fallback';
-        const hasStableOrigin = (hasOriginIdMarker && !explicitlyUncertain) || (!hasOriginIdMarker && !entry.branch);
-        const markedOriginBranchId = message.metadata?.theaterOriginBranchId;
-        const originBranchId = typeof markedOriginBranchId === 'string' && markedOriginBranchId && !explicitlyUncertain
-            ? markedOriginBranchId : !entry.branch ? entry.id : undefined;
+        // Shared-prefix identity follows Storyhold's lineage-proof approach:
+        // only explicit inherited origin IDs or an original root floor are stable.
+        // A legacy child floor without proof remains a local fallback.
+        const origin = getStoryFloorOrigin(message, entry);
+        const hasStableOrigin = origin.confidence === 'stable';
+        const originBranchId = origin.originBranchId;
         const explicitStoryTime = typeof message.metadata?.theaterStoryDate === 'string'
             ? message.metadata.theaterStoryDate.trim() : '';
         const inheritedStoryTime = resolvedStoryTimes.get(message.id)?.trim() || '';
@@ -41,7 +39,7 @@ export function buildStoryMemorySourceRefs(
             ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
             branchId,
             messageId: message.id,
-            originMessageId: hasOriginIdMarker ? markedOriginId : message.id,
+            originMessageId: origin.originMessageId,
             ...(originBranchId ? { originBranchId } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             recordedAt: message.timestamp,

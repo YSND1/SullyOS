@@ -42,13 +42,23 @@ describe('story memory isolation scope', () => {
         expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
     });
 
-    it('allows explicitly listed ancestors but rejects sibling branches in recall', () => {
+    it('allows explicitly listed ancestors but rejects sibling branches in isolated recall mode', () => {
         const current = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['white-tower', 'mainline'] };
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
+    });
+
+    it('recalls every confirmed generation and branch when shared-worldline mode is enabled', () => {
+        const current = { ...secondLife, branchId: 'white-tower', sharedWorldlines: true };
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'another-if' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, firstLife)).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...firstLife, branchId: 'first-life-if' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, storyId: 'another-story' })).toBe(false);
+        expect(canRecallMemoryStoryScope(current, undefined)).toBe(false);
     });
 
     it('splits extraction buffers at real-time companion generation boundaries without reordering messages', () => {

@@ -107,9 +107,15 @@ export interface MemoryStoryScope {
     confidence: 'user_confirmed' | 'source_verified';
 }
 
-/** A retrieval scope may explicitly allow ancestor branches while keeping event-box binding strict. */
+/** A retrieval scope may explicitly allow ancestor branches or all branches/generations of one story continuity. */
 export interface MemoryStoryRecallScope extends MemoryStoryScope {
     allowedBranchIds?: string[];
+    /**
+     * When true, recall all confirmed memories from this story continuity,
+     * regardless of generation or branch. Event-box membership remains
+     * branch-local; this only broadens recall, never merges source facts.
+     */
+    sharedWorldlines?: boolean;
 }
 
 export interface MemoryNode {
