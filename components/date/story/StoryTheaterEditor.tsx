@@ -33,6 +33,11 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
     const [summaryError, setSummaryError] = useState('');
     const [pendingLayers, setPendingLayers] = useState<number | null>(null);
     const [hasCompleteReply, setHasCompleteReply] = useState(false);
+    const [generationIdentityEnabled, setGenerationIdentityEnabled] = useState(!!initial.memoryIdentity);
+    const [generationIdDraft, setGenerationIdDraft] = useState(initial.memoryIdentity?.generationId || '');
+    const [generationLabelDraft, setGenerationLabelDraft] = useState(initial.memoryIdentity?.generationLabel || '');
+    const [identityError, setIdentityError] = useState('');
+    const hasConvertedMemory = draft.archives.some(archive => Object.keys(archive.memoryConversions || {}).length > 0);
     useEffect(() => {
         let cancelled = false;
         void DB.getMessagesByCharId(storyTheaterThreadId(initial.id), true).then(rows => {
@@ -91,7 +96,20 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
         setSaving(true);
         const archiveAfter = Math.max(2, Math.min(200, Number(draft.archiveAfter) || 40));
         const archiveKeepRecent = Math.max(1, Math.min(archiveAfter - 1, Number(draft.archiveKeepRecent) || 5));
-        try { await onSave({ ...draft, title: draft.title.trim(), premise: draft.premise.trim(), carryCharacterMemory: draft.writesToCharacterMemory || draft.carryCharacterMemory, archiveAfter, archiveKeepRecent, presetId: preset?.id || presets[0]?.id, presetOverride: draft.presetOverride ?? (preset?.builtIn ? preset.document : undefined), updatedAt: Date.now() }); }
+        if (generationIdentityEnabled && (!generationIdDraft.trim() || !generationLabelDraft.trim())) {
+            setIdentityError('请填写世代 ID 和世代名称；未确认的记忆不会被自动归入第一世或第二世。');
+            setSaving(false);
+            return;
+        }
+        const memoryIdentity = generationIdentityEnabled ? {
+            storyId: draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id,
+            storyLabel: draft.memoryIdentity?.storyLabel || draft.title.trim(),
+            generationId: generationIdDraft.trim(),
+            generationLabel: generationLabelDraft.trim(),
+            confirmedBy: 'user' as const,
+            updatedAt: Date.now(),
+        } : undefined;
+        try { await onSave({ ...draft, memoryIdentity, title: draft.title.trim(), premise: draft.premise.trim(), carryCharacterMemory: draft.writesToCharacterMemory || draft.carryCharacterMemory, archiveAfter, archiveKeepRecent, presetId: preset?.id || presets[0]?.id, presetOverride: draft.presetOverride ?? (preset?.builtIn ? preset.document : undefined), updatedAt: Date.now() }); }
         finally { setSaving(false); }
     };
 
@@ -110,8 +128,32 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <label className='block mt-5'><span className='text-[10px] font-bold text-slate-500'>剧情介绍 · 可选</span><textarea value={draft.premise} onChange={event => update('premise', event.target.value)} placeholder='不填写也能直接开场；也可以写地点、冲突或必须守住的设定……' className='mt-2 w-full min-h-28 p-4 rounded-2xl bg-white border border-slate-200 text-sm leading-7 resize-y outline-none' /></label>
                 <div className='mt-5'><div className='text-[10px] font-bold text-slate-500'>谁先落笔</div><div className='mt-2 grid grid-cols-2 p-1 rounded-xl bg-slate-200'><button disabled={maskLocked} onClick={() => update('openingMode', 'user')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${(draft.openingMode || 'user') === 'user' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>我先写</button><button disabled={maskLocked} onClick={() => update('openingMode', 'assistant')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${draft.openingMode === 'assistant' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>故事先写</button></div><p className='mt-2 text-[10px] text-slate-400'>{draft.openingMode === 'assistant' ? '进入后可直接让故事根据标题与介绍写出第一幕。' : '进入后由你用当前身份写下第一句话。'}</p></div>
             </section>
+            {!draft.writesToCharacterMemory && <section className='pt-6 border-t border-slate-200'>
+                <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>02 / Continuity</div>
+                <h2 className='mt-1 text-lg font-semibold'>这段剧情属于哪一世</h2>
+                <p className='mt-1 text-[10px] leading-5 text-slate-500'>只有你明确确认后，剧情归档写入记忆宫殿时才会带上世代隔离 ID。未分类的旧剧情不会被系统猜测成第一世或第二世。</p>
+                <label className='mt-3 flex items-center gap-2 text-xs font-semibold text-slate-700'>
+                    <input type='checkbox' checked={generationIdentityEnabled} disabled={hasConvertedMemory && !generationIdentityEnabled}
+                        onChange={event => { setGenerationIdentityEnabled(event.target.checked); setIdentityError(''); if (!event.target.checked) { setGenerationIdDraft(''); setGenerationLabelDraft(''); } }}
+                        className='accent-violet-600' />
+                    为本剧情明确设置世代归属
+                </label>
+                {generationIdentityEnabled && <div className='mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-violet-100 bg-white p-4'>
+                    <div className='text-[10px] text-slate-500'>故事连续性：<strong className='text-slate-700'>{draft.memoryIdentity?.storyLabel || draft.title || '当前故事'}</strong><span className='ml-2 text-slate-400'>({draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id})</span></div>
+                    <label><span className='block text-[10px] font-bold text-slate-500'>世代 ID · 稳定标识</span>
+                        <input value={generationIdDraft} onChange={event => { setGenerationIdDraft(event.target.value); setIdentityError(''); }} placeholder='例如 first-life / second-life' disabled={hasConvertedMemory}
+                            className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
+                    </label>
+                    <label><span className='block text-[10px] font-bold text-slate-500'>世代名称 · 显示名称</span>
+                        <input value={generationLabelDraft} onChange={event => { setGenerationLabelDraft(event.target.value); setIdentityError(''); }} placeholder='例如 第一世 / 第二世' disabled={hasConvertedMemory}
+                            className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
+                    </label>
+                    {hasConvertedMemory && <p className='text-[10px] leading-5 text-amber-700'>本剧情已有归档内容写入角色记忆。为避免新旧记忆属于不同世代，当前世代身份已锁定；旧记忆可在整理器中单独复核分类。</p>}
+                    {identityError && <p role='alert' className='text-[10px] text-rose-600'>{identityError}</p>}
+                </div>}
+            </section>}
             <section className='pt-6 border-t border-slate-200'>
-                <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>02 / Cast</div><h2 className='mt-1 text-lg font-semibold'>让谁参与</h2>
+                <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>03 / Cast</div><h2 className='mt-1 text-lg font-semibold'>让谁参与</h2>
                 <p className='text-[11px] text-slate-500'>先决定你是谁，再一次选好这段剧情里的角色。你选择的身份只由你控制，不会自行行动。选已有角色作身份时，可不加其他人，直接开始个人线。</p>
                 <button disabled={maskLocked || draft.writesToCharacterMemory} onClick={() => onOpenMaskBox(draft)} className='mt-4 w-full p-4 rounded-2xl bg-slate-900 text-white flex items-center gap-3 text-left disabled:cursor-not-allowed'>
                     {resolvedMask.avatar ? <TokenImg value={resolvedMask.avatar} alt='' className='w-11 h-11 rounded-full object-cover' /> : <span className='w-11 h-11 rounded-full bg-white/10 grid place-items-center'><UserCircle size={24} /></span>}
