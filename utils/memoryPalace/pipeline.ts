@@ -24,8 +24,8 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  */
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
-import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
-import { canShareMemoryStoryScope } from './storyScope';
+import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import { canRecallMemoryStoryScope } from './storyScope';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -420,7 +420,7 @@ export interface RecallRetrievalOptions {
     /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
     omitDates?: boolean;
     /** Hard filter for a user-confirmed story/generation/branch; absent preserves legacy global recall. */
-    storyScope?: MemoryStoryScope;
+    storyScope?: MemoryStoryRecallScope;
 }
 
 export async function retrieveMemories(
@@ -698,10 +698,10 @@ export async function retrieveMemories(
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
             const scopedNodes = recallOptions?.storyScope
-                ? allNodes.filter(node => canShareMemoryStoryScope(recallOptions.storyScope, node.storyScope))
+                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope))
                 : allNodes;
             const scopedEventBoxes = recallOptions?.storyScope
-                ? (allEventBoxes || []).filter(box => canShareMemoryStoryScope(recallOptions.storyScope, box.storyScope))
+                ? (allEventBoxes || []).filter(box => canRecallMemoryStoryScope(recallOptions.storyScope, box.storyScope))
                 : allEventBoxes;
             explicitNodesSnapshot = scopedNodes;
             explicitEventBoxesSnapshot = scopedEventBoxes;
@@ -1039,7 +1039,7 @@ export async function retrieveMemories(
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
 
         if (results.length === 0) {
@@ -1057,7 +1057,7 @@ export async function retrieveMemories(
         const beforeActivation = results.length;
         results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
@@ -1088,7 +1088,7 @@ export async function retrieveMemories(
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
-        if (ruminatedNode && (!recallOptions?.storyScope || canShareMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))) {
+        if (ruminatedNode && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;
@@ -1160,7 +1160,7 @@ export async function retrieveMemories(
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
                     const safeRerankPicks = recallOptions?.storyScope
-                        ? rerankPicks.filter(p => canShareMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
+                        ? rerankPicks.filter(p => canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
                         : rerankPicks;
                     results = [...results, ...safeRerankPicks.map(p => p.sm)];
                     formatterCap = Math.max(formatterCap, 15 + safeRerankPicks.length);
@@ -1173,7 +1173,7 @@ export async function retrieveMemories(
         // Final hard boundary: every search path (main, fallback, date, entity and rerank)
         // must remain within the selected story generation.
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canShareMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
 
         // 9. 获取期盼
@@ -1236,7 +1236,7 @@ export async function injectMemoryPalace(
         analysisMessages?: Message[];
         /** 决策模型共享输入里每条消息的说话人标注；不传时标「用户 / 角色」。 */
         speakerLabel?: (message: Message) => string;
-        storyScope?: MemoryStoryScope;
+        storyScope?: MemoryStoryRecallScope;
     },
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
