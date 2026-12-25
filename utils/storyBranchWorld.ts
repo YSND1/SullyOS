@@ -82,7 +82,9 @@ function participantPrompt(world: StoryBranchWorldConfig): string {
             ? '身份：由角色自主随机创作，结合新世界观生成独立且自洽的身份，不向用户追问。'
             : person.identityAuthor === 'preserve'
                 ? '身份：沿用进入前的稳定身份，不擅自改写。'
-                : `身份（由${authorLabel(person.identityAuthor)}决定）：${person.identityText?.trim() || '由当前创建设定补全'}`);
+                : person.identityAuthor === 'shared'
+                    ? `身份方向：${person.identityText?.trim() || '由角色补全'}。用户提供方向，角色需要补齐具体姓名、经历、社会身份和关系细节。`
+                    : `身份（由用户设定）：${person.identityText?.trim() || '由当前创建设定补全'}`);
         lines.push(person.memoryMode === 'retain'
             ? '记忆：保留主线记忆。'
             : person.memoryMode === 'sealed'
@@ -123,10 +125,10 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         `造世主导者：${authorLabel(world.creator)}`,
         `世界观设定作者：${authorLabel(world.settingAuthor)}`,
         world.settingAuthor === 'character' ? '世界观：请角色自主随机构思，建立新颖且自洽的时代、地点、社会制度和核心冲突。' : `世界观：${world.setting.trim() || '由用户输入的起始要求发展。'}`,
-        `时代：${world.eraAuthor === 'character' ? '由角色随机构思' : world.era.trim() || '由故事自然确定'}`,
-        `初始场景：${world.sceneAuthor === 'character' ? '由角色随机构思' : world.scene.trim() || '由故事自然确定'}`,
+        `时代：${world.eraAuthor === 'character' ? '由角色随机构思' : world.eraAuthor === 'shared' ? `用户方向：${world.era.trim() || '角色补全'}；角色补全背景细节` : world.era.trim() || '由故事自然确定'}`,
+        `初始场景：${world.sceneAuthor === 'character' ? '由角色随机构思' : world.sceneAuthor === 'shared' ? `用户方向：${world.scene.trim() || '角色补全'}；角色补全场景细节` : world.scene.trim() || '由故事自然确定'}`,
         `世界规则作者：${authorLabel(world.rulesAuthor)}`,
-        world.rulesAuthor === 'character' ? '世界规则：由角色自主补全，前后一致。' : `世界规则：${world.rules.trim() || '遵循用户后续明确设定。'}`,
+        world.rulesAuthor === 'character' ? '世界规则：由角色自主补全，前后一致。' : world.rulesAuthor === 'shared' ? `世界规则方向：${world.rules.trim() || '由角色补全'}。角色负责补齐规则，不得与用户写明的规则冲突。` : `世界规则：${world.rules.trim() || '遵循用户后续明确设定。'}`,
         '### 参与者身份、外貌与记忆',
         participantPrompt(world),
         `造世控制权：${authorLabel(world.worldEditor)}；允许中途修改世界：${world.allowMidCourseChanges ? '是' : '否'}。`,
@@ -140,6 +142,16 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         '如果本轮确实出现角色状态变化，请在回复末尾附加一个 <STORY_STATE_UPDATE>{JSON}</STORY_STATE_UPDATE> 块。JSON 只允许包含 add 与 resolve 两个数组。add 项格式为 {"participantId":"参与者ID","label":"短标签","detail":"可选说明"}；resolve 项格式为 {"participantId":"参与者ID","label":"要结束的现有标签"}。只记录正文中明确发生的变化，不要推测；没有变化就不要输出该块。该块是控制元数据，不是故事正文。',
     ].filter(Boolean);
     return lines.join('\n');
+}
+
+export function buildBranchWorldReturnContext(notes: { worldName: string; summary: string; createdAt: number }[] = [], isMainline = true): string {
+    if (!isMainline || !notes.length) return '';
+    return [
+        '### 已由用户确认带回主线的分支世界经历',
+        '以下内容是已结束分支返回主线后，经用户明确审核允许保留的经历摘要。它们是真实发生过的共同经历，但分支中的身份与世界规则不会自动成为主线事实。',
+        ...notes.slice(-12).map(note => `- 世界「${note.worldName || '未命名'}」：${note.summary}`),
+        '请在必要时承认这些共同经历带来的记忆和关系影响，但不要把分支身份或临时身体规则误当成主线设定。',
+    ].join('\n');
 }
 
 export interface ParsedBranchStateUpdate {
