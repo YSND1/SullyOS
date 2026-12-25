@@ -97,7 +97,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                         <article key={node.id} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 14, padding: 12, marginBottom: 10 }}>
                             <div style={{ fontSize: 13, lineHeight: 1.65, color: '#1e293b', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
                             <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>
-                                记忆入库日期：{formatDateTime(node.createdAt)}
+                                角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}
                             </div>
                             <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 10, paddingTop: 9 }}>
                                 {(node.sourceRefs || []).map((source, index) => (
