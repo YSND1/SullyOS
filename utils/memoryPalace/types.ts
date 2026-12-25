@@ -74,6 +74,27 @@ export interface MemoryDateRange {
     end: number;
 }
 
+/** 原始剧情楼层溯源。recordedAt 永远是现实中的消息记录时间，不随剧情时间编辑改变。 */
+export interface MemoryStoryTime {
+    label: string;
+    confidence: 'explicit' | 'inherited';
+}
+
+/**
+ * 一条记忆可以对应多个原始楼层；分支复制时更新 messageId/branchId，
+ * 保留 originMessageId 与 recordedAt，以便识别共享前史且不混淆两条时间线。
+ */
+export interface MemorySourceRef {
+    kind: 'story_theater';
+    storyId: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originConfidence: 'stable' | 'legacy_fallback';
+    recordedAt: number;
+    storyTime?: MemoryStoryTime;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -96,6 +117,8 @@ export interface MemoryNode {
     accessCount: number;
     pinnedUntil?: number | null; // 便利贴置顶截止时间（timestamp ms），null/undefined = 不置顶
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
+    /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
+    sourceRefs?: MemorySourceRef[];
     origin?: 'extraction' | 'digestion' | 'system'; // 记忆来源：extraction=聊天提取, digestion=认知消化衍生, system=系统生成
     /**
      * 消化已消费标记：synthesize_user / internalize / self_insight / self_confuse
