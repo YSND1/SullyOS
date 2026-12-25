@@ -38,6 +38,7 @@ export function buildStoryMemorySourceRefs(
         const ref: MemorySourceRef = {
             kind: 'story_theater',
             storyId,
+            ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
             branchId,
             messageId: message.id,
             originMessageId: hasOriginIdMarker ? markedOriginId : message.id,
