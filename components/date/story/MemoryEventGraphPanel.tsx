@@ -129,12 +129,13 @@ export default function MemoryEventGraphPanel({
     ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
     const movableMemories = selectedMemories.filter(node => node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary);
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
+    const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
+        if (!a || !b) return !a && !b;
+        return a.storyId === b.storyId && a.generationId === b.generationId && a.branchId === b.branchId;
+    };
     const compatibleMemberTargets = boxes.filter(box => box.id !== sourceBoxId && !box.sealed
-        && ((!selectedBox?.storyScope && !box.storyScope)
-            || (selectedBox?.storyScope && box.storyScope
-                && selectedBox.storyScope.storyId === box.storyScope.storyId
-                && selectedBox.storyScope.generationId === box.storyScope.generationId
-                && selectedBox.storyScope.branchId === box.storyScope.branchId)));
+        && sameStoryScope(selectedBox?.storyScope, box.storyScope)
+        && (!selectedMemory?.storyScope || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
     const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
     const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
         .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
