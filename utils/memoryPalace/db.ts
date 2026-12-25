@@ -1461,6 +1461,9 @@ export const EventBoxDB = {
                         target.sealed = Boolean(target.sealed) || target.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
                             || totalMembers >= EVENT_BOX_SEAL_THRESHOLD;
                         target.updatedAt = at;
+                        audit.targetWasSealed = Boolean(target.sealed);
+                        audit.targetLiveMemoryIdsAfterMove = [...target.liveMemoryIds];
+                        audit.targetArchivedMemoryIdsAfterMove = [...target.archivedMemoryIds];
                         boxes.put(target);
                     }
                     memory.eventBoxId = target?.id || null;
@@ -1547,6 +1550,13 @@ export const EventBoxDB = {
                         }
                         if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
                             throw new Error('目标事件盒的剧情范围已变化，无法撤销');
+                        }
+                        if ((audit.targetLiveMemoryIdsAfterMove
+                                && !sameIds(target.liveMemoryIds, audit.targetLiveMemoryIdsAfterMove))
+                            || (audit.targetArchivedMemoryIdsAfterMove
+                                && !sameIds(target.archivedMemoryIds, audit.targetArchivedMemoryIdsAfterMove))
+                            || (audit.targetWasSealed !== undefined && Boolean(target.sealed) !== audit.targetWasSealed)) {
+                            throw new Error('目标事件盒在移动后又发生了成员或封盒变化，本次撤销已停止');
                         }
                         target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
                         target.updatedAt = Date.now();

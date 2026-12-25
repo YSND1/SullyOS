@@ -380,6 +380,35 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id, archived: true });
     });
 
+    it('refuses to undo when the destination EventBox changed after the move', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const movedId = `${charId}-moved`;
+        const laterId = `${charId}-later`;
+        source.liveMemoryIds = [movedId];
+        const moving = node(movedId, charId);
+        moving.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(moving);
+        const moved = await EventBoxDB.moveMemory(charId, source.id, movedId, target.id);
+
+        const changedTarget = (await EventBoxDB.getById(target.id))!;
+        changedTarget.liveMemoryIds = [...changedTarget.liveMemoryIds, laterId];
+        changedTarget.updatedAt += 10;
+        const later = node(laterId, charId);
+        later.eventBoxId = target.id;
+        await MemoryNodeDB.save(later);
+        await EventBoxDB.save(changedTarget);
+
+        await expect(EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id))
+            .rejects.toThrow('目标事件盒在移动后又发生了成员或封盒变化');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([movedId, laterId]);
+        expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id });
+    });
+
     it('refuses to undo when the source EventBox membership changed after the move', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);

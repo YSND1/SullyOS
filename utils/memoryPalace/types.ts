@@ -258,6 +258,9 @@ export interface MemoryMembershipAudit {
     sourceWasSealed: boolean;
     sourceLiveMemoryIdsAfterMove: string[];
     sourceArchivedMemoryIdsAfterMove: string[];
+    targetWasSealed?: boolean;
+    targetLiveMemoryIdsAfterMove?: string[];
+    targetArchivedMemoryIdsAfterMove?: string[];
     undoneAt?: number;
 }
 
