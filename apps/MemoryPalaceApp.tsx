@@ -3378,11 +3378,16 @@ export default function MemoryPalaceApp() {
             onOpenSource={source => void openOrganizerSource(source)}
             onEdit={node => openMemory(node, 'organizer')}
             activeRecallScope={char.memoryPalaceRecallScope}
-            onSaveRecallScope={scope => {
-                void updateCharacter(char.id, { memoryPalaceRecallScope: scope });
-                addToast(scope
-                    ? `记忆召回范围已锁定到「${scope.generationLabel || scope.generationId}」`
-                    : '记忆召回范围已恢复全局', 'success');
+            onSaveRecallScope={async scope => {
+                try {
+                    await updateCharacter(char.id, { memoryPalaceRecallScope: scope });
+                    addToast(scope
+                        ? `记忆召回范围已锁定到「${scope.generationLabel || scope.generationId}」`
+                        : '记忆召回范围已恢复全局', 'success');
+                } catch (error) {
+                    addToast('记忆召回范围保存失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+                    throw error;
+                }
             }}
         />;
     }
