@@ -100,6 +100,7 @@ export interface MemorySourceRef {
 /** Hard isolation key for narrative memories. Unclassified legacy nodes intentionally omit this field. */
 export interface MemoryStoryScope {
     storyId: string;
+    storyLabel?: string;
     generationId: string;
     branchId: string;
     generationLabel?: string;
