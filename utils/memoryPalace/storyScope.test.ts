@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
 import type { MemoryStoryScope } from './types';
-import { canGroupStoryScopedMemories, canShareMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { canGroupStoryScopedMemories, canShareMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -40,6 +40,25 @@ describe('story memory isolation scope', () => {
 
     it('allows grouping when every memory has the same complete scope', () => {
         expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
+    });
+
+    it('splits extraction buffers at real-time companion generation boundaries without reordering messages', () => {
+        const message = (id: string, scope?: MemoryStoryScope) => ({
+            id,
+            metadata: scope ? { source: 'story_theater_memory', memoryStoryScope: scope } : { source: 'chat' },
+        });
+        const grouped = groupMessagesByMemoryStoryScope([
+            message('a1', firstLife),
+            message('a2', firstLife),
+            message('legacy'),
+            message('b1', secondLife),
+            message('b2', secondLife),
+        ]);
+        expect(grouped.map(group => group.map(row => row.id))).toEqual([
+            ['a1', 'a2'],
+            ['legacy'],
+            ['b1', 'b2'],
+        ]);
     });
 
     it('infers a scope only when an entire extraction batch contains the same confirmed Story Theater mirror scope', () => {
