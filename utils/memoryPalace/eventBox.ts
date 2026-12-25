@@ -17,7 +17,7 @@ import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
 import { notifyMemoryNodesChanged } from './nodeChanges';
-import { computeBoxArchivedDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
+import { computeNodesDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
 import { canShareMemoryStoryScope } from './storyScope';
 
 // ─── ID 生成 ───────────────────────────────────────────
@@ -93,13 +93,13 @@ async function resolveBoxSummaryRangeFromDB(
     if (isValidMemoryDateRange(summaryNode.summaryDateRange)) {
         return normalizeMemoryDateRange(summaryNode.summaryDateRange);
     }
-    if (!box.archivedMemoryIds?.length) return null;
-    const loaded = await Promise.all(box.archivedMemoryIds.map(id => loadNode(id)));
-    const map = new Map<string, MemoryNode>();
-    for (const node of loaded) {
-        if (node) map.set(node.id, node);
-    }
-    return computeBoxArchivedDateRange(box, id => map.get(id));
+    // Newer EventBoxes carry the exact member IDs represented by the summary.
+    // Legacy boxes have no coverage index, so preserve the historical archive-list fallback.
+    const coveredIds = box.summaryCoveredMemoryIds ?? box.archivedMemoryIds ?? [];
+    if (coveredIds.length === 0) return null;
+    const loaded = await Promise.all(coveredIds.map(id => loadNode(id)));
+    if (loaded.some((node): node is undefined => !node)) return null;
+    return computeNodesDateRange(loaded as MemoryNode[]);
 }
 
 /**

@@ -284,7 +284,7 @@ describe('audited EventBox member moves', () => {
         const afterId = `${charId}-after`;
         const summaryId = `${charId}-summary`;
         source.summaryNodeId = summaryId;
-        source.summaryCoveredMemoryIds = [];
+        source.summaryCoveredMemoryIds = [beforeId, afterId];
         source.archivedMemoryIds = [beforeId, removedId, afterId];
         const summary = node(summaryId, charId);
         summary.eventBoxId = source.id;
@@ -296,7 +296,9 @@ describe('audited EventBox member moves', () => {
         const removed = node(removedId, charId);
         removed.eventBoxId = source.id;
         removed.archived = true;
-        removed.createdAt = 5000;
+        // This archived node is explicitly not part of the summary coverage.
+        // Its event date must not widen the frozen summary date range.
+        removed.createdAt = 500;
         const after = node(afterId, charId);
         after.eventBoxId = source.id;
         after.archived = true;
