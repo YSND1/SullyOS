@@ -692,7 +692,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of memoryActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
-                entry, actor.id, { id: centralId, role, content, timestamp: now },
+                entry, actor.id, { id: centralId, role, content, timestamp: now, metadata: centralMetadata },
             ));
         }
         // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
