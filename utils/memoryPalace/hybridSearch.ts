@@ -89,6 +89,8 @@ export interface HybridSearchPrefetch {
     allNodes?: MemoryNode[];
     /** 角色全量 MemoryVector；仅用于本地向量路径，远程路径不消费 */
     allVectors?: MemoryVector[];
+    /** Optional hard boundary applied before BM25/vector score fusion. */
+    storyScope?: MemoryStoryScope;
 }
 
 /**
@@ -123,7 +125,10 @@ export async function hybridSearch(
 
     // 3. BM25 搜索（排除 archived 节点 —— 它们已被压入 EventBox summary）
     const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
-    const searchableNodes = allNodes.filter(n => n.embedded && !n.archived);
+    const scopedNodes = prefetch?.storyScope
+        ? allNodes.filter(node => canShareMemoryStoryScope(prefetch.storyScope, node.storyScope))
+        : allNodes;
+    const searchableNodes = scopedNodes.filter(n => n.embedded && !n.archived);
 
     // 倒排索引按"全量节点"构建（含 archived / 未 embedded），unarchive 后立即可搜，
     // 实际过滤交给 bm25SearchIndexed 用 searchableNodes 的 id 集做白名单。
@@ -139,7 +144,7 @@ export async function hybridSearch(
 
     // 3b. 本地节点索引：用于将云端返回的轻量 node 补全为完整 node
     //     （allNodes 已在内存中，零额外开销）
-    const localNodeMap = new Map(allNodes.map(n => [n.id, n]));
+    const localNodeMap = new Map(scopedNodes.map(n => [n.id, n]));
 
     // 4. 融合：构建 nodeId → scores 映射
     const scoreMap = new Map<string, {
@@ -154,6 +159,9 @@ export async function hybridSearch(
     for (const vr of vectorResults) {
         // 优先使用本地完整 node（含 eventBoxId / archived 等最新状态）
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
+        // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
+        // nodes are intentionally excluded when a user has selected a specific generation.
+        if (prefetch?.storyScope && !canShareMemoryStoryScope(prefetch.storyScope, fullNode.storyScope)) continue;
         // 二次保险：本地态显示 archived → 跳过（远程刚被 archive 但 RPC 未及时反映的情况）
         if (fullNode.archived) continue;
         scoreMap.set(vr.node.id, {
