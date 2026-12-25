@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
-import { manuallyBindMemories } from './eventBox';
+import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
 import { buildMemoryEventGraphElements } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
@@ -276,6 +276,78 @@ describe('audited EventBox member moves', () => {
         expect((await EventBoxDB.getById(source.id))?.membershipHistory?.[0]?.undoneAt).toBeTypeOf('number');
     });
 
+    it('audits a single archived-member unlink while preserving the summary date range and undoing it', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const beforeId = `${charId}-before`;
+        const removedId = `${charId}-removed`;
+        const afterId = `${charId}-after`;
+        const summaryId = `${charId}-summary`;
+        source.summaryNodeId = summaryId;
+        source.summaryCoveredMemoryIds = [];
+        source.archivedMemoryIds = [beforeId, removedId, afterId];
+        const summary = node(summaryId, charId);
+        summary.eventBoxId = source.id;
+        summary.isBoxSummary = true;
+        const before = node(beforeId, charId);
+        before.eventBoxId = source.id;
+        before.archived = true;
+        before.createdAt = 1000;
+        const removed = node(removedId, charId);
+        removed.eventBoxId = source.id;
+        removed.archived = true;
+        removed.createdAt = 5000;
+        const after = node(afterId, charId);
+        after.eventBoxId = source.id;
+        after.archived = true;
+        after.createdAt = 9000;
+        await EventBoxDB.save(source);
+        for (const memory of [summary, before, removed, after]) await MemoryNodeDB.save(memory);
+
+        await removeMemoryFromBox(removedId);
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([beforeId, afterId]);
+        expect(await MemoryNodeDB.getById(removedId)).toMatchObject({ eventBoxId: null, archived: false });
+        expect(await MemoryNodeDB.getById(summaryId)).toMatchObject({
+            summaryDateRange: { start: 1000, end: 9000 },
+        });
+        const audit = (await EventBoxDB.getById(source.id))?.membershipHistory?.[0];
+        expect(audit).toMatchObject({
+            action: 'detach', sourceCollection: 'archived', sourceIndex: 1, memoryNodeId: removedId,
+        });
+
+        const undone = await EventBoxDB.undoMemoryMove(charId, source.id, audit!.id);
+        expect(undone.undone).toBe(true);
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([beforeId, removedId, afterId]);
+        expect(await MemoryNodeDB.getById(removedId)).toMatchObject({ eventBoxId: source.id, archived: true });
+        expect(await MemoryNodeDB.getById(summaryId)).toMatchObject({
+            summaryDateRange: { start: 1000, end: 9000 },
+        });
+    });
+
+    it('blocks single unlink when the member is already covered by the EventBox summary', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const memberId = `${charId}-covered`;
+        const summaryId = `${charId}-summary`;
+        source.summaryNodeId = summaryId;
+        source.summaryCoveredMemoryIds = [memberId];
+        source.archivedMemoryIds = [memberId];
+        const summary = node(summaryId, charId);
+        summary.eventBoxId = source.id;
+        summary.isBoxSummary = true;
+        const member = node(memberId, charId);
+        member.eventBoxId = source.id;
+        member.archived = true;
+        await EventBoxDB.save(source);
+        await MemoryNodeDB.save(summary);
+        await MemoryNodeDB.save(member);
+
+        await expect(removeMemoryFromBox(memberId)).rejects.toThrow('已纳入事件盒摘要');
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([memberId]);
+        expect((await EventBoxDB.getById(source.id))?.membershipHistory).toBeUndefined();
+        expect(await MemoryNodeDB.getById(memberId)).toMatchObject({ eventBoxId: source.id, archived: true });
+    });
+
     it('detaches the whole live pool atomically and can restore it in reverse audit order', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);
@@ -313,6 +385,8 @@ describe('audited EventBox member moves', () => {
         source.liveMemoryIds = [goodId, staleId];
         const good = node(goodId, charId);
         good.eventBoxId = source.id;
+        good.archived = false;
+        good.archived = false;
         const stale = node(staleId, charId);
         stale.eventBoxId = source.id;
         stale.archived = true;

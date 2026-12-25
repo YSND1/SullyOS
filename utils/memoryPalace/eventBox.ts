@@ -12,7 +12,7 @@
  * 压缩逻辑独立在 ./eventBoxCompression.ts。
  */
 
-import type { EventBox, MemoryDateRange, MemoryNode } from './types';
+import type { EventBox, MemoryDateRange, MemoryMembershipAudit, MemoryNode } from './types';
 import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
@@ -340,7 +340,9 @@ export async function removeMemoryFromBox(memoryId: string): Promise<void> {
     await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
         const node = await txRequest<MemoryNode | undefined>(tx.objectStore('memory_nodes').get(memoryId));
         if (!node) return;
-        detached = await detachFromEventBoxInTx(tx, node);
+        // This user-facing unlink is reversible. Permanent deletion continues to use
+        // detachFromEventBoxInTx(..., false) so it cannot leave an undo record for a dead node.
+        detached = await detachFromEventBoxInTx(tx, node, true);
         if (detached) tx.objectStore('memory_nodes').put(detached.node);
     });
     if (!detached) return;
@@ -361,16 +363,53 @@ export interface DetachedFromBox {
  * 会改写盒子（空了就删盒）和必要时的盒摘要节点；节点本身只返回摘出后的副本、不写回，
  * 这样「解除关联」和「删除记忆」共用同一套摘出规则。节点不在任何盒里时返回 null。
  */
-export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNode): Promise<DetachedFromBox | null> {
+export async function detachFromEventBoxInTx(
+    tx: IDBTransaction, node: MemoryNode, auditMove = false,
+): Promise<DetachedFromBox | null> {
     if (!node.eventBoxId) return null;
     const nodes = tx.objectStore('memory_nodes');
     const boxes = tx.objectStore('event_boxes');
     const loadNode = (id: string) => txRequest<MemoryNode | undefined>(nodes.get(id));
     const box = await txRequest<EventBox | undefined>(boxes.get(node.eventBoxId));
-    if (!box) return { node: { ...node, eventBoxId: null }, summary: null };
+    if (!box) {
+        if (auditMove) throw new Error('来源事件盒已不存在，无法创建可撤销的移出记录');
+        return { node: { ...node, eventBoxId: null }, summary: null };
+    }
 
     const memoryId = node.id;
     const next: MemoryNode = { ...node };
+    let sourceCollection: 'live' | 'archived' | null = null;
+    let sourceIndex = -1;
+    if (auditMove) {
+        if (node.charId !== box.charId) {
+            throw new Error('记忆与来源事件盒不属于同一角色，已停止移出');
+        }
+        if (box.summaryNodeId === memoryId || node.isBoxSummary) {
+            throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
+        }
+        if (box.summaryNodeId && box.summaryCoveredMemoryIds === undefined) {
+            throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再移出');
+        }
+        if (box.summaryCoveredMemoryIds?.includes(memoryId)) {
+            throw new Error('这条记忆已纳入事件盒摘要；请先重新整合摘要，再移出');
+        }
+        if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
+            throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
+        }
+        const liveIndex = box.liveMemoryIds.indexOf(memoryId);
+        const archivedIndex = box.archivedMemoryIds.indexOf(memoryId);
+        if ((liveIndex >= 0) === (archivedIndex >= 0)) {
+            throw new Error('事件盒成员列表状态不唯一或已变化，请刷新后重试');
+        }
+        sourceCollection = liveIndex >= 0 ? 'live' : 'archived';
+        sourceIndex = liveIndex >= 0 ? liveIndex : archivedIndex;
+        if (sourceCollection === 'live' && node.archived === true) {
+            throw new Error('这条记忆已归档，但仍在近期列表中；已停止移出');
+        }
+        if (sourceCollection === 'archived' && node.archived === false) {
+            throw new Error('这条记忆已恢复生效，但仍在归档列表中；已停止移出');
+        }
+    }
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId === memoryId || node.isBoxSummary) {
         next.summaryDateRange = await resolveBoxSummaryRangeFromDB(box, node, loadNode);
@@ -384,17 +423,36 @@ export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNod
     }
     box.liveMemoryIds = box.liveMemoryIds.filter(id => id !== memoryId);
     box.archivedMemoryIds = box.archivedMemoryIds.filter(id => id !== memoryId);
-    box.updatedAt = Date.now();
+    const updatedAt = Math.max(Date.now(), box.updatedAt + 1);
+    box.updatedAt = updatedAt;
     if (box.summaryNodeId === memoryId) box.summaryNodeId = null;
     next.eventBoxId = null;
     next.archived = false;
     next.isBoxSummary = false;
 
-    // 空盒清理
+    if (auditMove && sourceCollection) {
+        const audit: MemoryMembershipAudit = {
+            id: `mma_${updatedAt}_${Math.random().toString(36).slice(2, 9)}`,
+            at: updatedAt,
+            action: 'detach',
+            sourceBoxId: box.id,
+            targetBoxId: null,
+            memoryNodeId: memoryId,
+            sourceCollection,
+            sourceIndex,
+            ...(node.archived !== undefined ? { previousArchived: node.archived } : {}),
+            sourceWasSealed: Boolean(box.sealed),
+            sourceLiveMemoryIdsAfterMove: [...box.liveMemoryIds],
+            sourceArchivedMemoryIdsAfterMove: [...box.archivedMemoryIds],
+        };
+        box.membershipHistory = [...(box.membershipHistory || []), audit].slice(-100);
+    }
+
+    // Keep an otherwise-empty box when a user unlink has a reversible audit trail.
     const empty = box.liveMemoryIds.length === 0
         && box.archivedMemoryIds.length === 0
         && !box.summaryNodeId;
-    if (empty) boxes.delete(box.id);
+    if (empty && !auditMove) boxes.delete(box.id);
     else boxes.put(box);
     return { node: next, summary };
 }

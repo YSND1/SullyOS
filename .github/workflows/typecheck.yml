@@ -59,6 +59,7 @@ jobs:
           utils/memoryPalace/storyProvenance.test.ts
           utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventGraph.test.ts
+          utils/memoryPalace/deleteMemoryNode.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/export.test.ts
           utils/storyTheaterMemoryConversion.test.ts

@@ -6851,7 +6851,7 @@ export default function MemoryPalaceApp() {
                                                     } else {
                                                         const confirmed = await requestConfirm({
                                                             title: '移出事件盒？',
-                                                            message: '确定把这条记忆移出事件盒吗？（记忆本身不删，会变回普通独立记忆）',
+                                                            message: '确定把这条记忆移出事件盒吗？（记忆本身不删，会变回普通独立记忆；本次操作可在成员历史中撤销）',
                                                             confirmText: '移出',
                                                             variant: 'warning',
                                                         });
