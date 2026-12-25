@@ -1393,6 +1393,10 @@ export const EventBoxDB = {
                     if (memory.isBoxSummary || source.summaryNodeId === memoryNodeId) {
                         throw new Error('事件盒摘要不能单独移动或解绑');
                     }
+                    if (source.summaryNodeId && source.lastCompressedAt !== null
+                        && memory.createdAt <= source.lastCompressedAt) {
+                        throw new Error('这条记忆已纳入当前事件摘要；请先重新整理摘要，再移动或解绑');
+                    }
                     if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
                         throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');
                     }

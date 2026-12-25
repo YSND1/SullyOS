@@ -127,7 +127,11 @@ export default function MemoryEventGraphPanel({
     const selectedMemories = selectedBox ? [...new Set([
         ...selectedBox.liveMemoryIds, ...selectedBox.archivedMemoryIds, ...(selectedBox.summaryNodeId ? [selectedBox.summaryNodeId] : []),
     ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
-    const movableMemories = selectedMemories.filter(node => node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary);
+    const movableMemories = selectedMemories.filter(node => {
+        const coveredBySummary = Boolean(selectedBox?.summaryNodeId && selectedBox.lastCompressedAt !== null
+            && node.createdAt <= selectedBox.lastCompressedAt);
+        return node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary && !coveredBySummary;
+    });
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
     const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
         if (!a || !b) return !a && !b;
@@ -345,7 +349,7 @@ export default function MemoryEventGraphPanel({
             {movableMemories.length > 0 && <div style={{ marginTop: 12, padding: 10, border: '1px solid #dbeafe', borderRadius: 10, background: '#f8fbff' }}>
                 <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>整理事件盒成员</div>
                 <div style={{ marginTop: 4, fontSize: 10, color: '#64748b', lineHeight: 1.55 }}>
-                    移动会把记忆从当前事件盒移出，并作为目标事件盒的活跃成员；解绑会让它恢复为独立记忆。两种操作都可在下方历史中撤销。摘要节点不能单独移动。
+                    移动会把记忆从当前事件盒移出，并作为目标事件盒的活跃成员；解绑会让它恢复为独立记忆。两种操作都可在下方历史中撤销。摘要节点不能单独移动；已经纳入压缩摘要的旧成员需先重新整理摘要。
                 </div>
                 <select aria-label="选择要整理的成员" value={selectedMemoryId} onChange={event => setSelectedMemoryId(event.target.value)}
                     style={{ width: '100%', marginTop: 8, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}>

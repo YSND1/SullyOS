@@ -284,6 +284,38 @@ describe('audited EventBox member moves', () => {
         expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([]);
     });
 
+    it('blocks moving members already covered by an existing summary but allows later additions', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const compressedId = `${charId}-compressed`;
+        const laterId = `${charId}-later`;
+        source.summaryNodeId = `${charId}-summary`;
+        source.lastCompressedAt = 100;
+        source.archivedMemoryIds = [compressedId];
+        const compressed = node(compressedId, charId);
+        compressed.eventBoxId = source.id;
+        compressed.archived = true;
+        compressed.createdAt = 50;
+        const later = node(laterId, charId);
+        later.eventBoxId = source.id;
+        later.createdAt = 200;
+        source.liveMemoryIds = [laterId];
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(compressed);
+        await MemoryNodeDB.save(later);
+
+        await expect(EventBoxDB.moveMemory(charId, source.id, compressedId, target.id))
+            .rejects.toThrow('已纳入当前事件摘要');
+        expect((await EventBoxDB.getById(source.id))?.archivedMemoryIds).toEqual([compressedId]);
+
+        const moved = await EventBoxDB.moveMemory(charId, source.id, laterId, target.id);
+        expect(moved.changed).toBe(true);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([laterId]);
+    });
+
     it('refuses to move a summary and rejects undo if its destination box was deleted', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);
