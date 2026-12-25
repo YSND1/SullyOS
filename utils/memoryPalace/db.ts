@@ -1424,7 +1424,6 @@ export const EventBoxDB = {
                         sourceBoxId, targetBoxId: target?.id || null, memoryNodeId,
                         sourceCollection, sourceIndex,
                         ...(memory.archived !== undefined ? { previousArchived: memory.archived } : {}),
-                        ...(target ? { targetWasSealed: Boolean(target.sealed) } : {}),
                     };
                     if (sourceCollection === 'live') {
                         source.liveMemoryIds = source.liveMemoryIds.filter(id => id !== memoryNodeId);
@@ -1508,27 +1507,30 @@ export const EventBoxDB = {
                         || source.archivedMemoryIds.includes(memory.id);
                     if (sourceAlreadyContains) throw new Error('来源事件盒已经重新包含这条记忆，无法安全撤销');
                     const target = targetBox;
+                    if (memory.archived !== false) {
+                        throw new Error('这条记忆已被归档，当前状态不再匹配本次移动，无法撤销');
+                    }
+                    if (memory.storyScope && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                        throw new Error('原记忆与来源事件盒的剧情范围已不一致，无法撤销');
+                    }
                     if (audit.targetBoxId) {
                         if (!target || target.charId !== charId) throw new Error('目标事件盒已不存在，无法恢复原成员关系');
-                        const targetOccurrences = Number(target.liveMemoryIds.includes(memory.id))
-                            + Number(target.archivedMemoryIds.includes(memory.id));
-                        if (targetOccurrences !== 1) throw new Error('目标事件盒成员状态已变化，本次撤销已停止');
-                        if (memory.storyScope && source.storyScope
-                            && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
-                            throw new Error('原记忆与来源事件盒的剧情范围已不一致，无法撤销');
+                        if (!target.liveMemoryIds.includes(memory.id) || target.archivedMemoryIds.includes(memory.id)) {
+                            throw new Error('目标事件盒成员已归档或发生变化，本次撤销已停止');
+                        }
+                        if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
+                            throw new Error('目标事件盒的剧情范围已变化，无法撤销');
                         }
                         target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
-                        target.archivedMemoryIds = target.archivedMemoryIds.filter(id => id !== memory.id);
-                        const remaining = target.liveMemoryIds.length + target.archivedMemoryIds.length;
-                        if (!audit.targetWasSealed && target.sealed
-                            && target.liveMemoryIds.length < EVENT_BOX_LIVE_HARD_CAP
-                            && remaining < EVENT_BOX_SEAL_THRESHOLD) {
-                            target.sealed = false;
-                        }
                         target.updatedAt = Date.now();
                         boxes.put(target);
                     } else if (memory.eventBoxId !== null) {
                         throw new Error('这条记忆当前并非独立记忆，无法安全撤销解绑');
+                    }
+
+                    if (source.sealed) throw new Error('来源事件盒已封盒，不能安全恢复成员');
+                    if (audit.sourceCollection === 'live' && source.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP) {
+                        throw new Error('来源事件盒的活记忆已达到容量上限，不能安全恢复成员');
                     }
 
                     const at = Date.now();
@@ -1537,6 +1539,9 @@ export const EventBoxDB = {
                     restored.splice(Math.max(0, Math.min(audit.sourceIndex, restored.length)), 0, memory.id);
                     if (audit.sourceCollection === 'live') source.liveMemoryIds = restored;
                     else source.archivedMemoryIds = restored;
+                    const restoredTotal = source.liveMemoryIds.length + source.archivedMemoryIds.length;
+                    source.sealed = source.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
+                        || restoredTotal >= EVENT_BOX_SEAL_THRESHOLD;
                     audit.undoneAt = at;
                     source.membershipHistory = (source.membershipHistory || []).map(item => item.id === audit!.id ? audit! : item);
                     source.updatedAt = at;

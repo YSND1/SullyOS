@@ -255,7 +255,6 @@ export interface MemoryMembershipAudit {
     sourceCollection: 'live' | 'archived';
     sourceIndex: number;
     previousArchived?: boolean;
-    targetWasSealed?: boolean;
     undoneAt?: number;
 }
 

@@ -264,9 +264,9 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: source.id });
     });
 
-    it('blocks mixing a scoped memory into an unclassified target box', async () => {
+    it('blocks a scoped memory from entering unclassified EventBoxes', async () => {
         const charId = owner();
-        const source = box(`${charId}-source`, charId, scope());
+        const source = box(`${charId}-source`, charId);
         const target = box(`${charId}-target`, charId);
         const movedId = `${charId}-node`;
         source.liveMemoryIds = [movedId];
@@ -278,8 +278,9 @@ describe('audited EventBox member moves', () => {
         await MemoryNodeDB.save(memory);
 
         await expect(EventBoxDB.moveMemory(charId, source.id, movedId, target.id))
-            .rejects.toThrow('目标事件盒的剧情范围');
+            .rejects.toThrow('来源事件盒的剧情范围');
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([movedId]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([]);
     });
 
     it('refuses to move a summary and rejects undo if its destination box was deleted', async () => {
@@ -312,5 +313,33 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movingId)).toMatchObject({ eventBoxId: target.id });
     });
 });
+
+    it('refuses to undo after the destination archived the moved member into its summary', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const movedId = `${charId}-node`;
+        source.liveMemoryIds = [movedId];
+        const memory = node(movedId, charId);
+        memory.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(memory);
+        const moved = await EventBoxDB.moveMemory(charId, source.id, movedId, target.id);
+
+        target.liveMemoryIds = [];
+        target.archivedMemoryIds = [movedId];
+        target.summaryNodeId = `${charId}-new-summary`;
+        target.sealed = true;
+        await EventBoxDB.save(target);
+        memory.archived = true;
+        await MemoryNodeDB.save(memory);
+
+        await expect(EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id))
+            .rejects.toThrow('已被归档');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
+        expect((await EventBoxDB.getById(target.id))?.archivedMemoryIds).toEqual([movedId]);
+        expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id, archived: true });
+    });
 
 });
