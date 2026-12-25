@@ -891,14 +891,18 @@ export const MemoryLinkDB = {
             const sourceReq = boxes.get(sourceBoxId);
             const allLinksReq = links.getAll();
             let sourceBox: EventBox | undefined;
+            let targetBox: EventBox | undefined;
             let allLinks: MemoryLink[] | undefined;
+            let sourceLoaded = false;
+            let targetLoaded = false;
+            let linksLoaded = false;
             let result = { undone: false, restored: 0 };
             let failure: unknown;
             tx.oncomplete = () => resolve(result);
             tx.onerror = () => reject(failure || tx.error);
             tx.onabort = () => reject(failure || tx.error || new Error('撤销关系修改失败'));
             const commit = () => {
-                if (!sourceBox || !allLinks) return;
+                if (!sourceLoaded || !targetLoaded || !linksLoaded || !sourceBox || !allLinks) return;
                 try {
                     if (sourceBox.charId !== charId) throw new Error('事件盒不属于当前角色');
                     const audit = (sourceBox.relationHistory || []).find(item => item.id === auditId);
@@ -911,6 +915,11 @@ export const MemoryLinkDB = {
                             links.delete(current.id);
                         }
                     } else if (audit.action === 'remove') {
+                        // A removed edge must not be restored after its destination box was deleted.
+                        // Otherwise the undo operation would recreate a dangling cross-box relation.
+                        if (!targetBox || targetBox.charId !== charId) {
+                            throw new Error('目标事件盒已不存在，无法恢复原关系');
+                        }
                         for (const link of audit.removedLinks || []) {
                             if (existingById.has(link.id)) continue;
                             const equivalent = allLinks.some(current => current.sourceId === link.sourceId
@@ -927,8 +936,20 @@ export const MemoryLinkDB = {
                     result.undone = true;
                 } catch (error) { failure = error; tx.abort(); }
             };
-            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; commit(); };
-            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; commit(); };
+            sourceReq.onsuccess = () => {
+                sourceBox = sourceReq.result;
+                sourceLoaded = true;
+                const audit = (sourceBox?.relationHistory || []).find(item => item.id === auditId);
+                if (audit?.action === 'remove' && !audit.undoneAt) {
+                    const targetReq = boxes.get(audit.targetBoxId);
+                    targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
+                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+                } else {
+                    targetLoaded = true;
+                    commit();
+                }
+            };
+            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; linksLoaded = true; commit(); };
             sourceReq.onerror = allLinksReq.onerror = () => { failure = new Error('读取关系历史失败'); tx.abort(); };
         });
     },
@@ -1052,6 +1073,53 @@ export class MemoryCommitConflictError extends Error {
     name = 'MemoryCommitConflictError';
 }
 
+/**
+ * Keep relation audit entries when an older UI snapshot saves an EventBox.
+ * IndexedDB serializes readwrite transactions for this store, so the merge always
+ * sees the latest committed history instead of trusting a stale component snapshot.
+ */
+function mergeEventBoxRelationHistory(snapshot: EventBox, existing?: EventBox): EventBox {
+    if (!existing || existing.charId !== snapshot.charId) return snapshot;
+    const byId = new Map<string, MemoryRelationAudit>();
+    for (const audit of existing.relationHistory || []) byId.set(audit.id, audit);
+    for (const audit of snapshot.relationHistory || []) {
+        const previous = byId.get(audit.id);
+        byId.set(audit.id, {
+            ...previous,
+            ...audit,
+            // Undo is the only mutable audit field. Never let an older snapshot
+            // turn a completed undo back into an active action.
+            undoneAt: audit.undoneAt ?? previous?.undoneAt,
+        });
+    }
+    const relationHistory = [...byId.values()].sort((a, b) => a.at - b.at).slice(-100);
+    return relationHistory.length ? { ...snapshot, relationHistory } : snapshot;
+}
+
+async function saveEventBoxesPreservingRelationHistory(boxes: EventBox[]): Promise<void> {
+    if (!boxes.length) return;
+    const uniqueBoxes = [...new Map(boxes.map(box => [box.id, box])).values()];
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_EVENT_BOXES, 'readwrite');
+        const store = tx.objectStore(STORE_EVENT_BOXES);
+        let failure: unknown;
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('事件盒保存失败'));
+        for (const box of uniqueBoxes) {
+            const request = store.get(box.id);
+            request.onsuccess = () => {
+                store.put(mergeEventBoxRelationHistory(box, request.result as EventBox | undefined));
+            };
+            request.onerror = () => {
+                failure = request.error || new Error('读取事件盒历史失败');
+                tx.abort();
+            };
+        }
+    });
+}
+
 export const EventBoxDB = {
     /**
      * Summary/vector, member flags and box lists commit together (manual regeneration and automatic compression).
@@ -1139,7 +1207,7 @@ export const EventBoxDB = {
         notifyMemoryNodesChanged(snapshot.charId);
         return committed;
     },
-    save: (box: EventBox) => put<EventBox>(STORE_EVENT_BOXES, box),
+    save: (box: EventBox) => saveEventBoxesPreservingRelationHistory([box]),
 
     getById: (id: string) => getByKey<EventBox>(STORE_EVENT_BOXES, id),
 
@@ -1149,17 +1217,7 @@ export const EventBoxDB = {
         getAllByIndex<EventBox>(STORE_EVENT_BOXES, 'charId', charId),
 
     /** 批量保存（merge/compression 场景用） */
-    saveMany: async (boxes: EventBox[]): Promise<void> => {
-        if (boxes.length === 0) return;
-        const db = await openDB();
-        return new Promise((resolve, reject) => {
-            const tx = db.transaction(STORE_EVENT_BOXES, 'readwrite');
-            const store = tx.objectStore(STORE_EVENT_BOXES);
-            for (const box of boxes) store.put(box);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-        });
-    },
+    saveMany: async (boxes: EventBox[]): Promise<void> => saveEventBoxesPreservingRelationHistory(boxes),
 };
 
 // ─── RoomPlate CRUD（房间门牌） ───────────────────────

@@ -110,9 +110,52 @@ describe('audited EventBox relationship edits', () => {
 
         const undone = await MemoryLinkDB.undoEventBoxRelation(owner, a.id, removed.audit!.id);
         expect(undone).toMatchObject({ undone: true, restored: 2 });
-        const restored = await MemoryLinkDB.getByNodeId(a.liveMemoryIds[0]);
+        const restored = (await Promise.all(a.liveMemoryIds.map(id => MemoryLinkDB.getByNodeId(id)))).flat();
         expect(restored.map(link => link.id).sort()).toEqual(original.map(link => link.id).sort());
         const history = (await EventBoxDB.getById(a.id))?.relationHistory;
         expect(history?.[0]?.undoneAt).toBeTypeOf('number');
     });
+    it('preserves relationship audits when stale EventBox snapshots are saved singly or in batches', async () => {
+        const owner = charId();
+        const a = storedBox(`${owner}-a`, owner);
+        const b = storedBox(`${owner}-b`, owner);
+        await EventBoxDB.save(a);
+        await EventBoxDB.save(b);
+        await MemoryNodeDB.save(storedNode(a.summaryNodeId!, owner));
+        await MemoryNodeDB.save(storedNode(b.summaryNodeId!, owner));
+        const staleSnapshot = { ...a, name: '旧界面快照' };
+
+        await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'causal', 'add');
+        await EventBoxDB.save(staleSnapshot);
+        expect((await EventBoxDB.getById(a.id))?.relationHistory).toHaveLength(1);
+
+        await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'person', 'add');
+        await EventBoxDB.saveMany([staleSnapshot]);
+        const history = (await EventBoxDB.getById(a.id))?.relationHistory;
+        expect(history?.map(item => item.relationType).sort()).toEqual(['causal', 'person']);
+    });
+
+    it('refuses to restore removed relations after the target EventBox was deleted', async () => {
+        const owner = charId();
+        const a = storedBox(`${owner}-a`, owner);
+        const b = storedBox(`${owner}-b`, owner);
+        await EventBoxDB.save(a);
+        await EventBoxDB.save(b);
+        await MemoryNodeDB.save(storedNode(a.summaryNodeId!, owner));
+        await MemoryNodeDB.save(storedNode(b.summaryNodeId!, owner));
+        const link: MemoryLink = {
+            id: `${owner}-orphan-check`, sourceId: a.summaryNodeId!, targetId: b.summaryNodeId!,
+            type: 'person', strength: 0.7,
+        };
+        await MemoryLinkDB.save(link);
+        const removed = await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'person', 'remove');
+        expect(removed.changed).toBe(true);
+        await EventBoxDB.delete(b.id);
+
+        await expect(MemoryLinkDB.undoEventBoxRelation(owner, a.id, removed.audit!.id))
+            .rejects.toThrow('目标事件盒已不存在');
+        expect(await MemoryLinkDB.getByNodeId(a.summaryNodeId!)).toEqual([]);
+        expect((await EventBoxDB.getById(a.id))?.relationHistory?.[0]?.undoneAt).toBeUndefined();
+    });
+
 });
