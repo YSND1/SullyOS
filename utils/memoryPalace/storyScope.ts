@@ -28,6 +28,45 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
 }
 
 
+function readMessageStoryScope(message: Pick<Message, 'metadata'>): MemoryStoryScope | undefined {
+    if (message.metadata?.source !== 'story_theater_memory') return undefined;
+    const value = message.metadata?.memoryStoryScope;
+    if (!value || typeof value !== 'object') return undefined;
+    if (value.confidence !== 'user_confirmed' && value.confidence !== 'source_verified') return undefined;
+    if (typeof value.storyId !== 'string' || !value.storyId.trim()
+        || typeof value.generationId !== 'string' || !value.generationId.trim()
+        || typeof value.branchId !== 'string' || !value.branchId.trim()) return undefined;
+    return {
+        storyId: value.storyId,
+        ...(typeof value.storyLabel === 'string' ? { storyLabel: value.storyLabel } : {}),
+        generationId: value.generationId,
+        ...(typeof value.generationLabel === 'string' ? { generationLabel: value.generationLabel } : {}),
+        branchId: value.branchId,
+        confidence: value.confidence,
+    } as MemoryStoryScope;
+}
+
+/**
+ * Keep message order but split whenever the confirmed story scope changes.
+ * Ordinary messages and legacy mirrors form their own unclassified groups.
+ */
+export function groupMessagesByMemoryStoryScope<T extends Pick<Message, 'metadata'>>(messages: T[]): T[][] {
+    const groups: T[][] = [];
+    let currentKey: string | null = null;
+    for (const message of messages) {
+        const scope = readMessageStoryScope(message);
+        const key = scope
+            ? JSON.stringify([scope.storyId, scope.generationId, scope.branchId])
+            : 'unclassified';
+        if (key !== currentKey) {
+            groups.push([]);
+            currentKey = key;
+        }
+        groups[groups.length - 1].push(message);
+    }
+    return groups;
+}
+
 /**
  * Assign a scope only when every input message belongs to the exact same
  * user-confirmed narrative scope. Mixed, legacy, or ordinary chat batches stay
@@ -35,23 +74,7 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
  */
 export function resolveMemoryStoryScopeFromMessages(messages: Pick<Message, 'metadata'>[]): MemoryStoryScope | undefined {
     if (messages.length === 0) return undefined;
-    const scopes = messages.map(message => {
-        if (message.metadata?.source !== 'story_theater_memory') return undefined;
-        const value = message.metadata?.memoryStoryScope;
-        if (!value || typeof value !== 'object') return undefined;
-        if (value.confidence !== 'user_confirmed' && value.confidence !== 'source_verified') return undefined;
-        if (typeof value.storyId !== 'string' || !value.storyId.trim()
-            || typeof value.generationId !== 'string' || !value.generationId.trim()
-            || typeof value.branchId !== 'string' || !value.branchId.trim()) return undefined;
-        return {
-            storyId: value.storyId,
-            ...(typeof value.storyLabel === 'string' ? { storyLabel: value.storyLabel } : {}),
-            generationId: value.generationId,
-            ...(typeof value.generationLabel === 'string' ? { generationLabel: value.generationLabel } : {}),
-            branchId: value.branchId,
-            confidence: value.confidence,
-        } as MemoryStoryScope;
-    });
+    const scopes = messages.map(readMessageStoryScope);
     const first = scopes[0];
     if (!first || scopes.some(scope => !scope || !canShareMemoryStoryScope(first, scope))) return undefined;
     return { ...first };
