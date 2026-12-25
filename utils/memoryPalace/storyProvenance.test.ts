@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
-import { buildStoryMemorySourceRefs } from './storyProvenance';
+import { buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs } from './storyProvenance';
 
 const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
     ...createStoryTheaterDraft(100),
@@ -75,6 +75,46 @@ describe('story memory provenance', () => {
         expect(ref.originMessageId).toBe(77);
         expect(ref.originConfidence).toBe('legacy_fallback');
         expect(ref.originBranchId).toBeUndefined();
+    });
+
+    it('builds source-floor references for real-time companion mirrors with both clocks', () => {
+        const scope = {
+            storyId: 'suyu-mainline',
+            storyLabel: '苏予主线',
+            generationId: 'second-life',
+            generationLabel: '第二世',
+            branchId: 'branch-modern',
+            confidence: 'user_confirmed' as const,
+        };
+        const mirror: Message = {
+            id: 501,
+            charId: 'chat-suyu',
+            role: 'assistant',
+            type: 'text',
+            content: '镜像后的剧情正文',
+            timestamp: 1_710_000_000_000,
+            metadata: {
+                source: 'story_theater_memory',
+                theaterId: 'branch-modern',
+                theaterCentralId: 42,
+                memoryStoryScope: scope,
+                theaterStoryDate: '兰历三十二年六月',
+            },
+        };
+        const refs = buildStoryMirrorMemorySourceRefs([mirror], scope);
+        expect(refs).toHaveLength(1);
+        expect(refs[0]).toMatchObject({
+            kind: 'story_theater',
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            messageId: 42,
+            originMessageId: 42,
+            originBranchId: 'branch-modern',
+            originConfidence: 'stable',
+            recordedAt: 1_710_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
+        });
     });
 
     it('excludes unrelated threads and returns source floors in narrative message order', () => {
