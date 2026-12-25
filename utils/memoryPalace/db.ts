@@ -803,26 +803,29 @@ export const MemoryLinkDB = {
             const nodes = tx.objectStore(STORE_MEMORY_NODES);
             const sourceReq = boxes.get(sourceBoxId);
             const targetReq = boxes.get(targetBoxId);
-            const allLinksReq = links.getAll();
             let sourceBox: EventBox | undefined;
             let targetBox: EventBox | undefined;
-            let allLinks: MemoryLink[] | undefined;
+            let sourceLoaded = false;
+            let targetLoaded = false;
+            let linkSearchStarted = false;
+            let linkSearchComplete = false;
+            let sourceLinks: MemoryLink[] = [];
             let result: { changed: boolean; audit?: MemoryRelationAudit } = { changed: false };
             let failure: unknown;
             tx.oncomplete = () => resolve(result);
             tx.onerror = () => reject(failure || tx.error);
             tx.onabort = () => reject(failure || tx.error || new Error('关系修改已回滚'));
+
             const commit = () => {
-                if (!sourceBox || !targetBox || !allLinks) return;
+                if (!sourceLoaded || !targetLoaded || !linkSearchComplete || !sourceBox || !targetBox) return;
                 try {
-                    if (sourceBox.charId !== charId || targetBox.charId !== charId) throw new Error('事件盒不属于当前角色');
                     const members = (box: EventBox) => [...new Set([
                         ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
                     ])];
                     const sourceIds = new Set(members(sourceBox));
                     const targetIds = new Set(members(targetBox));
                     if (!sourceIds.size || !targetIds.size) throw new Error('事件盒没有可关联的记忆节点');
-                    const matching = allLinks.filter(link => sourceIds.has(link.sourceId)
+                    const matching = sourceLinks.filter(link => sourceIds.has(link.sourceId)
                         && targetIds.has(link.targetId) && link.type === relationType);
                     const audit: MemoryRelationAudit = {
                         id: `mra_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
@@ -852,9 +855,9 @@ export const MemoryLinkDB = {
                                 };
                                 links.put(compactMemoryLink(link));
                                 audit.addedLink = link;
-                                sourceBox!.relationHistory = [...(sourceBox!.relationHistory || []), audit].slice(-100);
-                                sourceBox!.updatedAt = audit.at;
-                                boxes.put(sourceBox!);
+                                sourceBox.relationHistory = [...(sourceBox.relationHistory || []), audit].slice(-100);
+                                sourceBox.updatedAt = audit.at;
+                                boxes.put(sourceBox);
                                 result = { changed: true, audit };
                             } catch (error) { failure = error; tx.abort(); }
                         };
@@ -872,10 +875,38 @@ export const MemoryLinkDB = {
                     result = { changed: true, audit };
                 } catch (error) { failure = error; tx.abort(); }
             };
-            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; commit(); };
-            targetReq.onsuccess = () => { targetBox = targetReq.result; commit(); };
-            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; commit(); };
-            sourceReq.onerror = targetReq.onerror = allLinksReq.onerror = () => { failure = new Error('读取事件关系失败'); tx.abort(); };
+
+            const startLinkSearch = () => {
+                if (!sourceLoaded || !targetLoaded || linkSearchStarted) return;
+                linkSearchStarted = true;
+                try {
+                    if (!sourceBox || !targetBox || sourceBox.charId !== charId || targetBox.charId !== charId) {
+                        throw new Error('事件盒不存在或不属于当前角色');
+                    }
+                    const sourceIds = [...new Set([
+                        ...sourceBox.liveMemoryIds, ...sourceBox.archivedMemoryIds,
+                        ...(sourceBox.summaryNodeId ? [sourceBox.summaryNodeId] : []),
+                    ])];
+                    if (!sourceIds.length) throw new Error('事件盒没有可关联的记忆节点');
+                    const sourceIndex = links.index('sourceId');
+                    let pending = sourceIds.length;
+                    for (const id of sourceIds) {
+                        const request = sourceIndex.getAll(IDBKeyRange.only(id));
+                        request.onsuccess = () => {
+                            sourceLinks.push(...request.result as MemoryLink[]);
+                            pending--;
+                            if (pending === 0) {
+                                linkSearchComplete = true;
+                                commit();
+                            }
+                        };
+                        request.onerror = () => { failure = new Error('读取事件关联失败'); tx.abort(); };
+                    }
+                } catch (error) { failure = error; tx.abort(); }
+            };
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; startLinkSearch(); };
+            targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; startLinkSearch(); };
+            sourceReq.onerror = targetReq.onerror = () => { failure = new Error('读取事件盒失败'); tx.abort(); };
         });
     },
 
@@ -889,40 +920,41 @@ export const MemoryLinkDB = {
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
             const links = tx.objectStore(STORE_MEMORY_LINKS);
             const sourceReq = boxes.get(sourceBoxId);
-            const allLinksReq = links.getAll();
             let sourceBox: EventBox | undefined;
             let targetBox: EventBox | undefined;
-            let allLinks: MemoryLink[] | undefined;
+            let audit: MemoryRelationAudit | undefined;
+            let currentAddedLink: MemoryLink | undefined;
+            let relatedLinks: MemoryLink[] = [];
             let sourceLoaded = false;
             let targetLoaded = false;
             let linksLoaded = false;
+            let searchStarted = false;
             let result = { undone: false, restored: 0 };
             let failure: unknown;
             tx.oncomplete = () => resolve(result);
             tx.onerror = () => reject(failure || tx.error);
             tx.onabort = () => reject(failure || tx.error || new Error('撤销关系修改失败'));
+
             const commit = () => {
-                if (!sourceLoaded || !targetLoaded || !linksLoaded || !sourceBox || !allLinks) return;
+                if (!sourceLoaded || !targetLoaded || !linksLoaded || !sourceBox) return;
                 try {
                     if (sourceBox.charId !== charId) throw new Error('事件盒不属于当前角色');
-                    const audit = (sourceBox.relationHistory || []).find(item => item.id === auditId);
                     if (!audit || audit.undoneAt) return;
-                    const existingById = new Map(allLinks.map(link => [link.id, link]));
                     if (audit.action === 'add' && audit.addedLink) {
-                        const current = existingById.get(audit.addedLink.id);
+                        const current = currentAddedLink;
                         if (current && current.sourceId === audit.addedLink.sourceId
                             && current.targetId === audit.addedLink.targetId && current.type === audit.addedLink.type) {
                             links.delete(current.id);
                         }
                     } else if (audit.action === 'remove') {
                         // A removed edge must not be restored after its destination box was deleted.
-                        // Otherwise the undo operation would recreate a dangling cross-box relation.
-                        if (!targetBox || targetBox.charId !== charId) {
+                        if ((audit.removedLinks || []).length && (!targetBox || targetBox.charId !== charId)) {
                             throw new Error('目标事件盒已不存在，无法恢复原关系');
                         }
+                        const byId = new Map(relatedLinks.map(link => [link.id, link]));
                         for (const link of audit.removedLinks || []) {
-                            if (existingById.has(link.id)) continue;
-                            const equivalent = allLinks.some(current => current.sourceId === link.sourceId
+                            if (byId.has(link.id)) continue;
+                            const equivalent = relatedLinks.some(current => current.sourceId === link.sourceId
                                 && current.targetId === link.targetId && current.type === link.type);
                             if (equivalent) continue;
                             links.put(compactMemoryLink(link));
@@ -930,27 +962,69 @@ export const MemoryLinkDB = {
                         }
                     }
                     audit.undoneAt = Date.now();
-                    sourceBox.relationHistory = (sourceBox.relationHistory || []).map(item => item.id === audit.id ? audit : item);
+                    sourceBox.relationHistory = (sourceBox.relationHistory || []).map(item => item.id === audit!.id ? audit! : item);
                     sourceBox.updatedAt = audit.undoneAt;
                     boxes.put(sourceBox);
                     result.undone = true;
                 } catch (error) { failure = error; tx.abort(); }
             };
-            sourceReq.onsuccess = () => {
-                sourceBox = sourceReq.result;
-                sourceLoaded = true;
-                const audit = (sourceBox?.relationHistory || []).find(item => item.id === auditId);
-                if (audit?.action === 'remove' && !audit.undoneAt) {
-                    const targetReq = boxes.get(audit.targetBoxId);
-                    targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
-                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
-                } else {
-                    targetLoaded = true;
-                    commit();
+
+            const startLookup = () => {
+                if (!sourceLoaded || searchStarted || !sourceBox) return;
+                searchStarted = true;
+                if (sourceBox.charId !== charId) {
+                    failure = new Error('事件盒不属于当前角色');
+                    tx.abort();
+                    return;
                 }
+                audit = (sourceBox.relationHistory || []).find(item => item.id === auditId);
+                if (!audit || audit.undoneAt) {
+                    targetLoaded = true;
+                    linksLoaded = true;
+                    commit();
+                    return;
+                }
+                if (audit.action === 'add' && audit.addedLink) {
+                    const request = links.get(audit.addedLink.id);
+                    request.onsuccess = () => { currentAddedLink = request.result; targetLoaded = true; linksLoaded = true; commit(); };
+                    request.onerror = () => { failure = new Error('读取待撤销关系失败'); tx.abort(); };
+                    return;
+                }
+                if (audit.action === 'remove') {
+                    const removed = audit.removedLinks || [];
+                    if (!removed.length) {
+                        targetLoaded = true;
+                        linksLoaded = true;
+                        commit();
+                        return;
+                    }
+                    const targetReq = boxes.get(audit.targetBoxId);
+                    targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commitIfReady(); };
+                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+                    const sourceIds = [...new Set(removed.map(link => link.sourceId))];
+                    let pending = sourceIds.length;
+                    const sourceIndex = links.index('sourceId');
+                    for (const id of sourceIds) {
+                        const request = sourceIndex.getAll(IDBKeyRange.only(id));
+                        request.onsuccess = () => {
+                            relatedLinks.push(...request.result as MemoryLink[]);
+                            pending--;
+                            if (!pending) {
+                                linksLoaded = true;
+                                commitIfReady();
+                            }
+                        };
+                        request.onerror = () => { failure = new Error('读取待恢复关系失败'); tx.abort(); };
+                    }
+                    return;
+                }
+                targetLoaded = true;
+                linksLoaded = true;
+                commit();
             };
-            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; linksLoaded = true; commit(); };
-            sourceReq.onerror = allLinksReq.onerror = () => { failure = new Error('读取关系历史失败'); tx.abort(); };
+            const commitIfReady = () => commit();
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; startLookup(); };
+            sourceReq.onerror = () => { failure = new Error('读取关系历史失败'); tx.abort(); };
         });
     },
 
@@ -963,6 +1037,38 @@ export const MemoryLinkDB = {
 
     getByTargetId: (targetId: string) =>
         getAllByIndex<MemoryLink>(STORE_MEMORY_LINKS, 'targetId', targetId),
+
+    /** Load all edges touching many nodes in one IndexedDB transaction. */
+    getByNodeIds: async (nodeIds: string[]): Promise<MemoryLink[]> => {
+        const ids = [...new Set(nodeIds.filter(Boolean))];
+        if (!ids.length) return [];
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_MEMORY_LINKS, 'readonly');
+            const store = tx.objectStore(STORE_MEMORY_LINKS);
+            const sourceIndex = store.index('sourceId');
+            const targetIndex = store.index('targetId');
+            const found = new Map<string, MemoryLink>();
+            let failure: unknown;
+            tx.oncomplete = () => resolve([...found.values()]);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('读取批量事件关系失败'));
+            let pending = ids.length * 2;
+            const collect = (request: IDBRequest<MemoryLink[]>) => {
+                request.onsuccess = () => {
+                    for (const link of request.result || []) found.set(link.id, link);
+                    if (--pending === 0 && tx.readyState !== 'done') {
+                        // Completion is intentionally handled by tx.oncomplete so no partial results escape.
+                    }
+                };
+                request.onerror = () => { failure = new Error('读取批量事件关系失败'); tx.abort(); };
+            };
+            for (const id of ids) {
+                collect(sourceIndex.getAll(IDBKeyRange.only(id)));
+                collect(targetIndex.getAll(IDBKeyRange.only(id)));
+            }
+        });
+    },
 
     /** 获取与某节点相关的所有链接（source 或 target） */
     getByNodeId: async (nodeId: string): Promise<MemoryLink[]> => {

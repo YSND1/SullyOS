@@ -115,6 +115,20 @@ describe('audited EventBox relationship edits', () => {
         const history = (await EventBoxDB.getById(a.id))?.relationHistory;
         expect(history?.[0]?.undoneAt).toBeTypeOf('number');
     });
+    it('loads links for multiple member nodes in one batched IndexedDB read and deduplicates them', async () => {
+        const owner = `event_graph_batch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const [a, b, c] = ['a', 'b', 'c'].map(id => `${owner}-${id}`);
+        const links: MemoryLink[] = [
+            { id: `${owner}-ab`, sourceId: a, targetId: b, type: 'person', strength: 0.5 },
+            { id: `${owner}-ca`, sourceId: c, targetId: a, type: 'causal', strength: 0.7 },
+            { id: `${owner}-ac`, sourceId: a, targetId: c, type: 'temporal', strength: 0.6 },
+        ];
+        await MemoryLinkDB.saveMany(links);
+        const found = await MemoryLinkDB.getByNodeIds([a, c, a]);
+        expect(found.map(link => link.id).sort()).toEqual(links.map(link => link.id).sort());
+        expect(await MemoryLinkDB.getByNodeIds([])).toEqual([]);
+    });
+
     it('preserves relationship audits when stale EventBox snapshots are saved singly or in batches', async () => {
         const owner = charId();
         const a = storedBox(`${owner}-a`, owner);
