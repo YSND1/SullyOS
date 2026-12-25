@@ -4,7 +4,7 @@
 
 // 类型
 export type {
-    MemoryRoom, RoomConfig, MemoryEntity, MemoryNode, MemoryVector,
+    MemoryRoom, RoomConfig, MemoryEntity, MemoryStoryTime, MemorySourceRef, MemoryNode, MemoryVector,
     LinkType, MemoryLink, BoxStatus, TopicBox, TopicContinuity,
     AnticipationStatus, Anticipation, MemoryBatch,
     PersonalityStyle, EmbeddingConfig, ScoredMemory, RemoteVectorConfig,
