@@ -25,9 +25,10 @@ export function buildStoryMemorySourceRefs(
         const hasOriginIdMarker = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
         // A non-branched thread is the original source. An older branched thread
         // without markers is ambiguous, so keep a local fallback rather than guess.
-        const hasStableOrigin = hasOriginIdMarker || !entry.branch;
+        const explicitlyUncertain = message.metadata?.theaterOriginConfidence === 'legacy_fallback';
+        const hasStableOrigin = (hasOriginIdMarker && !explicitlyUncertain) || (!hasOriginIdMarker && !entry.branch);
         const markedOriginBranchId = message.metadata?.theaterOriginBranchId;
-        const originBranchId = typeof markedOriginBranchId === 'string' && markedOriginBranchId
+        const originBranchId = typeof markedOriginBranchId === 'string' && markedOriginBranchId && !explicitlyUncertain
             ? markedOriginBranchId : !entry.branch ? entry.id : undefined;
         const explicitStoryTime = typeof message.metadata?.theaterStoryDate === 'string'
             ? message.metadata.theaterStoryDate.trim() : '';
