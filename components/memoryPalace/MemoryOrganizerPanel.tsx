@@ -114,6 +114,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><GitBranch size={12} />分支 {source.branchId}</span>
                                             <span>当前楼层 #{source.messageId}</span>
                                             <span>原始楼层 #{source.originMessageId}{source.originConfidence === 'stable' ? '' : '（旧数据兼容定位）'}</span>
+                                            {source.originBranchId && source.originBranchId !== source.branchId && <span>源分支 {source.originBranchId}</span>}
                                         </div>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 5, fontSize: 10, color: '#64748b' }}>
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={12} />记录时间：{formatDateTime(source.recordedAt)}</span>
