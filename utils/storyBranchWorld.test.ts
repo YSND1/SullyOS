@@ -3,6 +3,7 @@ import type { StoryBranchStatusTag, StoryBranchWorldConfig } from '../types';
 import {
     applyBranchStateUpdates,
     buildBranchWorldPrompt,
+    extractStoryWorldControl,
     createDefaultBranchWorldTriggerConfig,
     extractBranchStateUpdates,
     matchBranchWorldTrigger,
@@ -84,6 +85,18 @@ describe('branch world creation and status protocol', () => {
         const parsed = extractBranchStateUpdates(source);
         expect(parsed.content).toBe('苏予抬眼看向白塔。');
         expect(parsed.updates.add).toEqual([{ participantId: 'char-1', label: '失忆', detail: '不记得主线经历' }]);
+    });
+
+    it('parses character-authorized world ending without leaking control metadata into story text', () => {
+        const parsed = extractStoryWorldControl(
+            '天地归于寂静。<STORY_WORLD_CONTROL>{"action":"end","summary":"苏予与谢寻完成白塔历险。"}<\/STORY_WORLD_CONTROL>',
+        );
+        expect(parsed.content).toBe('天地归于寂静。');
+        expect(parsed.control).toEqual({ action: 'end', summary: '苏予与谢寻完成白塔历险。' });
+        expect(extractStoryWorldControl('苏予望向窗外。<STORY_WORLD_CONTROL>{"action":"stay"}<\/STORY_WORLD_CONTROL>')).toMatchObject({
+            content: '苏予望向窗外。',
+            control: undefined,
+        });
     });
 
     it('adds AI state tags only to allowed participants and never overrides manual tags', () => {
