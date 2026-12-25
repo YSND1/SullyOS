@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
-import type { MemoryNode, MemorySourceRef } from '../../utils/memoryPalace/types';
+import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from '../../utils/memoryPalace/types';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
     onBack: () => void;
     onOpenSource: (source: MemorySourceRef) => void;
     onEdit: (node: MemoryNode) => void;
+    activeRecallScope?: MemoryStoryScope;
+    onSaveRecallScope: (scope?: MemoryStoryScope) => Promise<void> | void;
 }
 
 type TimelineMode = 'list' | 'recorded' | 'story';
@@ -29,11 +31,12 @@ const localDateKey = (value: number) => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit }: Props) {
+export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
     const [query, setQuery] = useState('');
     const [branchFilter, setBranchFilter] = useState('all');
     const [generationFilter, setGenerationFilter] = useState('all');
+    const [recallScopeKey, setRecallScopeKey] = useState(activeRecallScope ? JSON.stringify([activeRecallScope.storyId, activeRecallScope.generationId, activeRecallScope.branchId]) : 'all');
     const [timelineMode, setTimelineMode] = useState<TimelineMode>('list');
     const [selectedTimelineGroup, setSelectedTimelineGroup] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
@@ -87,6 +90,27 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
             .sort((a, b) => Math.max(...(b.sourceRefs || []).map(source => source.recordedAt))
                 - Math.max(...(a.sourceRefs || []).map(source => source.recordedAt)));
     }, [nodes, query, branchFilter, generationFilter]);
+
+    const availableRecallScopes = useMemo(() => {
+        const byKey = new Map<string, MemoryStoryScope>();
+        for (const node of nodes) {
+            const scope = node.storyScope;
+            if (!scope || !scope.storyId || !scope.generationId || !scope.branchId) continue;
+            const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
+            if (!byKey.has(key)) byKey.set(key, scope);
+        }
+        return [...byKey.entries()].sort((a, b) =>
+            (a[1].storyLabel || a[1].storyId).localeCompare(b[1].storyLabel || b[1].storyId)
+            || (a[1].generationLabel || a[1].generationId).localeCompare(b[1].generationLabel || b[1].generationId)
+        );
+    }, [nodes]);
+
+    useEffect(() => {
+        const key = activeRecallScope
+            ? JSON.stringify([activeRecallScope.storyId, activeRecallScope.generationId, activeRecallScope.branchId])
+            : 'all';
+        setRecallScopeKey(key);
+    }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
 
     const timelineRows = useMemo<TimelineRow[]>(() => storyNodes.flatMap(node =>
         (node.sourceRefs || []).map(source => ({ node, source }))
@@ -153,6 +177,30 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     现实时间是消息落库时间；剧情时间来自原文标签或用户校正。两者只建立对应关系，不换算固定流速。点开剧情日期，可查看该日对应的楼层小时间轴。
                 </div>
             </div>
+
+            <section style={{ border: '1px solid #ddd6fe', borderRadius: 13, background: '#faf5ff', padding: 12, marginBottom: 13 }}>
+                <div style={{ fontSize: 12, fontWeight: 750, color: '#5b21b6' }}>当前记忆召回范围</div>
+                <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
+                    选择后，聊天记忆检索会先按故事、世代和分支过滤，再进行向量与关键词排序。未选择时保留原来的全局召回方式。
+                </div>
+                <select value={recallScopeKey} onChange={event => {
+                    const key = event.target.value;
+                    setRecallScopeKey(key);
+                    const scope = availableRecallScopes.find(([candidate]) => candidate === key)?.[1];
+                    void onSaveRecallScope(scope);
+                }} aria-label="设置当前记忆召回范围"
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '10px 11px', borderRadius: 10, border: '1px solid #ddd6fe', background: '#fff', fontSize: 11, marginTop: 9 }}>
+                    <option value="all">全局记忆（不限制世代）</option>
+                    {availableRecallScopes.map(([key, scope]) => (
+                        <option key={key} value={key}>
+                            {(scope.storyLabel || scope.storyId)} · {(scope.generationLabel || scope.generationId)} · {scope.branchId}
+                        </option>
+                    ))}
+                </select>
+                {activeRecallScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>
+                    当前锁定：{activeRecallScope.generationLabel || activeRecallScope.generationId} · {activeRecallScope.storyLabel || activeRecallScope.storyId}
+                </div>}
+            </section>
 
             <input value={query} onChange={event => setQuery(event.target.value)}
                 placeholder="搜索记忆内容、剧情日期或分支 ID" aria-label="搜索剧情记忆"
