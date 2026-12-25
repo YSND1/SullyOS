@@ -4,8 +4,9 @@
  * 85% 向量 + 15% BM25 融合，然后按房间特性调整评分。
  */
 
-import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
+import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryStoryScope, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
 import { resolveMemoryScoringRoom } from './types';
+import { canShareMemoryStoryScope } from './storyScope';
 import { MemoryNodeDB } from './db';
 import { getEmbedding } from './embedding';
 import { vectorSearch } from './vectorSearch';
