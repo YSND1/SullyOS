@@ -328,6 +328,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [input, setInput] = useState(() => entry.branch?.world && !entry.branch.world.entryRequestSent ? entry.branch.world.entryRequest : '');
     const [sending, setSending] = useState(false);
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
+    const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const [showPlotSearch, setShowPlotSearch] = useState(false);
     const [editingStatusTag, setEditingStatusTag] = useState<StoryBranchStatusTag | null>(null);
@@ -950,7 +951,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
         const preflightText = input.trim();
-        if (!rerollTarget && !continueRequested && preflightText && !compassTrigger) {
+        if (!rerollTarget && !continueRequested && preflightText && !compassTrigger && preflightText !== ignoredCompassTriggerText) {
             const trigger = matchBranchWorldTrigger(
                 preflightText,
                 worldTriggerConfig || entry.branchWorldTriggerConfig,
@@ -1019,6 +1020,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 });
             }
             if (!isReroll && !assistantOpening) {
+                if (typedText) setIgnoredCompassTriggerText('');
                 savedInput = !continueRequested && !!typedText;
                 await loadMessages();
             }
@@ -1200,7 +1202,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, creatingBranchWorld, effectivePreset, entry, independentRecall, input, loadMessages, mask, onEntryChange, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, creatingBranchWorld, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, onEntryChange, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
@@ -1457,7 +1459,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             defaultKind={compassTrigger.kind}
             participants={statusParticipants}
             busy={creatingBranchWorld}
-            onCancel={() => setCompassTrigger(null)}
+            onCancel={() => { setIgnoredCompassTriggerText(compassTrigger.text); setCompassTrigger(null); }}
             onCreate={world => void createCompassBranch(world)}
         />}
         {showPlotSearch && <StoryPlotSearchPanel
