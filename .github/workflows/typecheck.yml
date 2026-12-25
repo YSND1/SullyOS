@@ -43,3 +43,11 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
+
+      - name: 剧情分支与记忆来源回归测试
+        run: >-
+          pnpm test:run
+          utils/storyBranchWorld.test.ts
+          utils/storyTheaterBranches.test.ts
+          utils/memoryPalace/storyProvenance.test.ts
+          utils/storyTheaterMemoryConversion.test.ts
