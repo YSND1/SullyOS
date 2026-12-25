@@ -1510,7 +1510,7 @@ export default function MemoryPalaceApp() {
             title: '一键移出近期片段？',
             message: (
                 <span className="whitespace-pre-line">
-                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。\\n\\n本次移出会留下逐条撤销记录，可在事件盒展开后的「成员操作历史」中按逆序恢复。`}
+                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。\n\n本次移出会留下逐条撤销记录，可在事件盒展开后的「成员操作历史」中按逆序恢复。`}
                 </span>
             ),
             confirmText: '全部移出',
