@@ -211,9 +211,10 @@ describe('EventBox summary coverage across merges', () => {
         expect(merged?.id).toBe(primary.id);
         expect(merged?.summaryNodeId).toBe(pSummary.id);
         expect(merged?.summaryCoveredMemoryIds).toEqual(expect.arrayContaining([
-            pOld.id, sOld.id, sLive.id,
+            pOld.id, sOld.id,
         ]));
         expect(merged?.summaryCoveredMemoryIds).not.toContain(pLive.id);
+        expect(merged?.summaryCoveredMemoryIds).not.toContain(sLive.id);
         expect(merged?.liveMemoryIds).toEqual(expect.arrayContaining([pLive.id, sLive.id, sSummary.id]));
         expect(await EventBoxDB.getById(secondary.id)).toBeUndefined();
         expect(await MemoryNodeDB.getById(sSummary.id)).toMatchObject({ eventBoxId: primary.id, isBoxSummary: false });

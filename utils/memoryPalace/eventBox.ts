@@ -127,10 +127,12 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     // IDs it covered in the merged primary box so those facts cannot be moved
     // out while the demoted summary still carries them.
     const primaryCovered = new Set(primary.summaryCoveredMemoryIds
-        ?? (primary.summaryNodeId ? [...primary.archivedMemoryIds, ...primary.liveMemoryIds] : []));
+        ?? (primary.summaryNodeId ? primary.archivedMemoryIds : []));
     for (const other of others) {
+        // The secondary summary covers its archived members. Live members were
+        // added after its last compression and must remain individually editable.
         const inheritedCoverage = other.summaryCoveredMemoryIds
-            ?? (other.summaryNodeId ? [...other.archivedMemoryIds, ...other.liveMemoryIds] : []);
+            ?? (other.summaryNodeId ? other.archivedMemoryIds : []);
         for (const id of inheritedCoverage) primaryCovered.add(id);
     }
     if (primaryCovered.size) primary.summaryCoveredMemoryIds = [...primaryCovered];
