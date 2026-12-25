@@ -245,6 +245,20 @@ export interface MemoryRelationAudit {
     undoneAt?: number;
 }
 
+export interface MemoryMembershipAudit {
+    id: string;
+    at: number;
+    action: 'move' | 'detach';
+    sourceBoxId: string;
+    targetBoxId: string | null;
+    memoryNodeId: string;
+    sourceCollection: 'live' | 'archived';
+    sourceIndex: number;
+    previousArchived?: boolean;
+    targetWasSealed?: boolean;
+    undoneAt?: number;
+}
+
 // ─── 事件盒 (EventBox) ─────────────────────────────────
 
 /**
@@ -280,6 +294,8 @@ export interface EventBox {
     predecessorBoxId?: string | null;
     /** Last 100 user edits to directed relationships originating at this event box. */
     relationHistory?: MemoryRelationAudit[];
+    /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
+    membershipHistory?: MemoryMembershipAudit[];
 }
 
 /** 活节点达到此条数时触发压缩 */

@@ -9,9 +9,9 @@ import { createSpaceStorage, listUserSpaces, rawSpaceStorage } from '../userSpac
 import type {
     MemoryNode, MemoryVector, MemoryLink, MemoryBatch,
     TopicBox, Anticipation, MemoryRoom, BoxStatus, AnticipationStatus,
-    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, LinkType,
+    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, MemoryMembershipAudit, MemoryStoryScope, LinkType,
 } from './types';
-import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD } from './types';
+import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP } from './types';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
@@ -1188,22 +1188,38 @@ export class MemoryCommitConflictError extends Error {
  * IndexedDB serializes readwrite transactions for this store, so the merge always
  * sees the latest committed history instead of trusting a stale component snapshot.
  */
-function mergeEventBoxRelationHistory(snapshot: EventBox, existing?: EventBox): EventBox {
-    if (!existing || existing.charId !== snapshot.charId) return snapshot;
-    const byId = new Map<string, MemoryRelationAudit>();
-    for (const audit of existing.relationHistory || []) byId.set(audit.id, audit);
-    for (const audit of snapshot.relationHistory || []) {
+function mergeAuditHistory<T extends { id: string; at: number; undoneAt?: number }>(
+    incoming: T[] | undefined, current: T[] | undefined,
+): T[] | undefined {
+    const byId = new Map<string, T>();
+    for (const audit of current || []) byId.set(audit.id, audit);
+    for (const audit of incoming || []) {
         const previous = byId.get(audit.id);
         byId.set(audit.id, {
             ...previous,
             ...audit,
-            // Undo is the only mutable audit field. Never let an older snapshot
-            // turn a completed undo back into an active action.
+            // An older UI snapshot must never make a completed undo active again.
             undoneAt: audit.undoneAt ?? previous?.undoneAt,
         });
     }
-    const relationHistory = [...byId.values()].sort((a, b) => a.at - b.at).slice(-100);
-    return relationHistory.length ? { ...snapshot, relationHistory } : snapshot;
+    const merged = [...byId.values()].sort((a, b) => a.at - b.at).slice(-100);
+    return merged.length ? merged : undefined;
+}
+
+function mergeEventBoxAuditHistory(snapshot: EventBox, existing?: EventBox): EventBox {
+    if (!existing || existing.charId !== snapshot.charId) return snapshot;
+    const relationHistory = mergeAuditHistory(snapshot.relationHistory, existing.relationHistory);
+    const membershipHistory = mergeAuditHistory(snapshot.membershipHistory, existing.membershipHistory);
+    return {
+        ...snapshot,
+        ...(relationHistory ? { relationHistory } : {}),
+        ...(membershipHistory ? { membershipHistory } : {}),
+    };
+}
+
+function sameMemoryStoryScope(a?: MemoryStoryScope, b?: MemoryStoryScope): boolean {
+    if (!a || !b) return !a && !b;
+    return a.storyId === b.storyId && a.generationId === b.generationId && a.branchId === b.branchId;
 }
 
 async function saveEventBoxesPreservingRelationHistory(boxes: EventBox[]): Promise<void> {
@@ -1220,7 +1236,7 @@ async function saveEventBoxesPreservingRelationHistory(boxes: EventBox[]): Promi
         for (const box of uniqueBoxes) {
             const request = store.get(box.id);
             request.onsuccess = () => {
-                store.put(mergeEventBoxRelationHistory(box, request.result as EventBox | undefined));
+                store.put(mergeEventBoxAuditHistory(box, request.result as EventBox | undefined));
             };
             request.onerror = () => {
                 failure = request.error || new Error('读取事件盒历史失败');
@@ -1317,6 +1333,260 @@ export const EventBoxDB = {
         notifyMemoryNodesChanged(snapshot.charId);
         return committed;
     },
+    /**
+     * Move one ordinary member memory to another EventBox, or detach it from its
+     * current EventBox. The box lists, node flags and audit are one IDB transaction.
+     * Story/generation/branch scope is never widened by a manual edit.
+     */
+    moveMemory: async (
+        charId: string, sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null,
+    ): Promise<{ changed: boolean; audit?: MemoryMembershipAudit }> => {
+        if (!sourceBoxId || !memoryNodeId || targetBoxId === sourceBoxId) {
+            throw new Error('请选择有效的记忆和不同的目标事件盒');
+        }
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const sourceReq = boxes.get(sourceBoxId);
+            const nodeReq = nodes.get(memoryNodeId);
+            const targetReq = targetBoxId ? boxes.get(targetBoxId) : null;
+            let sourceBox: EventBox | undefined;
+            let targetBox: EventBox | undefined;
+            let node: MemoryNode | undefined;
+            let sourceLoaded = false;
+            let targetLoaded = !targetBoxId;
+            let nodeLoaded = false;
+            let result: { changed: boolean; audit?: MemoryMembershipAudit } = { changed: false };
+            let failure: unknown;
+            tx.oncomplete = () => resolve(result);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('事件盒成员修改已回滚'));
+
+            const commit = () => {
+                if (!sourceLoaded || !targetLoaded || !nodeLoaded) return;
+                try {
+                    if (!sourceBox || !node || sourceBox.charId !== charId || node.charId !== charId) {
+                        throw new Error('事件盒或记忆不存在，或不属于当前角色');
+                    }
+                    const source = sourceBox;
+                    const memory = node;
+                    const target = targetBox;
+                    if (targetBoxId && (!target || target.charId !== charId)) {
+                        throw new Error('目标事件盒不存在或不属于当前角色');
+                    }
+                    if (memory.isBoxSummary || source.summaryNodeId === memoryNodeId) {
+                        throw new Error('事件盒摘要不能单独移动或解绑');
+                    }
+                    if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
+                        throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');
+                    }
+                    if (memory.storyScope && source.storyScope
+                        && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                        throw new Error('记忆与来源事件盒的剧情范围不一致，已阻止修改');
+                    }
+                    const liveIndex = source.liveMemoryIds.indexOf(memoryNodeId);
+                    const archivedIndex = source.archivedMemoryIds.indexOf(memoryNodeId);
+                    if ((liveIndex >= 0) === (archivedIndex >= 0)) {
+                        throw new Error('来源事件盒中的成员索引不唯一或已不存在，请刷新后重试');
+                    }
+                    const sourceCollection = liveIndex >= 0 ? 'live' : 'archived';
+                    const sourceIndex = liveIndex >= 0 ? liveIndex : archivedIndex;
+                    if (sourceCollection === 'archived' && memory.archived === false) {
+                        throw new Error('记忆归档状态与事件盒成员列表不一致，已阻止修改');
+                    }
+                    if (sourceCollection === 'live' && memory.archived === true) {
+                        throw new Error('记忆归档状态与事件盒成员列表不一致，已阻止修改');
+                    }
+
+                    if (target) {
+                        if (target.sealed) throw new Error('目标事件盒已封盒，不能再接收成员');
+                        if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
+                            throw new Error('只能在相同故事、世代和分支范围的事件盒之间移动记忆');
+                        }
+                        if (memory.storyScope && target.storyScope
+                            && !sameMemoryStoryScope(memory.storyScope, target.storyScope)) {
+                            throw new Error('目标事件盒的剧情范围与这条记忆不一致');
+                        }
+                        if (target.summaryNodeId === memoryNodeId
+                            || target.liveMemoryIds.includes(memoryNodeId)
+                            || target.archivedMemoryIds.includes(memoryNodeId)) {
+                            throw new Error('目标事件盒已经包含这条记忆');
+                        }
+                        if (target.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP) {
+                            throw new Error('目标事件盒的活记忆已达到容量上限');
+                        }
+                    }
+
+                    const at = Date.now();
+                    const audit: MemoryMembershipAudit = {
+                        id: `mma_${at}_${Math.random().toString(36).slice(2, 9)}`,
+                        at, action: target ? 'move' : 'detach',
+                        sourceBoxId, targetBoxId: target?.id || null, memoryNodeId,
+                        sourceCollection, sourceIndex,
+                        ...(memory.archived !== undefined ? { previousArchived: memory.archived } : {}),
+                        ...(target ? { targetWasSealed: Boolean(target.sealed) } : {}),
+                    };
+                    if (sourceCollection === 'live') {
+                        source.liveMemoryIds = source.liveMemoryIds.filter(id => id !== memoryNodeId);
+                    } else {
+                        source.archivedMemoryIds = source.archivedMemoryIds.filter(id => id !== memoryNodeId);
+                    }
+                    source.membershipHistory = [...(source.membershipHistory || []), audit].slice(-100);
+                    source.updatedAt = at;
+                    boxes.put(source);
+
+                    if (target) {
+                        target.liveMemoryIds = [...target.liveMemoryIds, memoryNodeId];
+                        const totalMembers = target.liveMemoryIds.length + target.archivedMemoryIds.length;
+                        target.sealed = Boolean(target.sealed) || target.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
+                            || totalMembers >= EVENT_BOX_SEAL_THRESHOLD;
+                        target.updatedAt = at;
+                        boxes.put(target);
+                    }
+                    memory.eventBoxId = target?.id || null;
+                    memory.archived = false;
+                    nodes.put(memory);
+                    result = { changed: true, audit };
+                } catch (error) { failure = error; tx.abort(); }
+            };
+
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; commit(); };
+            nodeReq.onsuccess = () => { node = nodeReq.result; nodeLoaded = true; commit(); };
+            if (targetReq) targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
+            sourceReq.onerror = nodeReq.onerror = () => { failure = new Error('读取事件盒成员失败'); tx.abort(); };
+            if (targetReq) targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+        }).then(async result => {
+            if (result.changed) {
+                const updated = await getByKey<MemoryNode>(STORE_MEMORY_NODES, memoryNodeId);
+                if (updated) {
+                    bm25Index.onNodeSaved(updated);
+                    syncNodeMetadataToRemote(updated);
+                    notifyMemoryNodesChanged(charId);
+                }
+            }
+            return result;
+        });
+    },
+
+    /** Undo one membership change only while the node is still in that edit's resulting location. */
+    undoMemoryMove: async (
+        charId: string, sourceBoxId: string, auditId: string,
+    ): Promise<{ undone: boolean }> => {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const sourceReq = boxes.get(sourceBoxId);
+            let sourceBox: EventBox | undefined;
+            let targetBox: EventBox | undefined;
+            let node: MemoryNode | undefined;
+            let audit: MemoryMembershipAudit | undefined;
+            let sourceLoaded = false;
+            let targetLoaded = false;
+            let nodeLoaded = false;
+            let detailRequestsStarted = false;
+            let result = { undone: false };
+            let failure: unknown;
+            tx.oncomplete = () => resolve(result);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('撤销成员修改失败'));
+
+            const commit = () => {
+                if (!sourceLoaded || !targetLoaded || !nodeLoaded || !sourceBox) return;
+                try {
+                    const source = sourceBox;
+                    if (source.charId !== charId) throw new Error('来源事件盒不属于当前角色');
+                    if (!audit || audit.undoneAt) return;
+                    const memory = node;
+                    if (!memory || memory.charId !== charId) throw new Error('原记忆已不存在，无法撤销');
+                    if (memory.eventBoxId !== (audit.targetBoxId || null)) {
+                        throw new Error('这条记忆之后又被移动过，本次撤销已停止以免覆盖新修改');
+                    }
+                    const sourceAlreadyContains = source.liveMemoryIds.includes(memory.id)
+                        || source.archivedMemoryIds.includes(memory.id);
+                    if (sourceAlreadyContains) throw new Error('来源事件盒已经重新包含这条记忆，无法安全撤销');
+                    const target = targetBox;
+                    if (audit.targetBoxId) {
+                        if (!target || target.charId !== charId) throw new Error('目标事件盒已不存在，无法恢复原成员关系');
+                        const targetOccurrences = Number(target.liveMemoryIds.includes(memory.id))
+                            + Number(target.archivedMemoryIds.includes(memory.id));
+                        if (targetOccurrences !== 1) throw new Error('目标事件盒成员状态已变化，本次撤销已停止');
+                        if (memory.storyScope && source.storyScope
+                            && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                            throw new Error('原记忆与来源事件盒的剧情范围已不一致，无法撤销');
+                        }
+                        target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
+                        target.archivedMemoryIds = target.archivedMemoryIds.filter(id => id !== memory.id);
+                        const remaining = target.liveMemoryIds.length + target.archivedMemoryIds.length;
+                        if (!audit.targetWasSealed && target.sealed
+                            && target.liveMemoryIds.length < EVENT_BOX_LIVE_HARD_CAP
+                            && remaining < EVENT_BOX_SEAL_THRESHOLD) {
+                            target.sealed = false;
+                        }
+                        target.updatedAt = Date.now();
+                        boxes.put(target);
+                    } else if (memory.eventBoxId !== null) {
+                        throw new Error('这条记忆当前并非独立记忆，无法安全撤销解绑');
+                    }
+
+                    const at = Date.now();
+                    const restoredList = audit.sourceCollection === 'live' ? source.liveMemoryIds : source.archivedMemoryIds;
+                    const restored = [...restoredList];
+                    restored.splice(Math.max(0, Math.min(audit.sourceIndex, restored.length)), 0, memory.id);
+                    if (audit.sourceCollection === 'live') source.liveMemoryIds = restored;
+                    else source.archivedMemoryIds = restored;
+                    audit.undoneAt = at;
+                    source.membershipHistory = (source.membershipHistory || []).map(item => item.id === audit!.id ? audit! : item);
+                    source.updatedAt = at;
+                    boxes.put(source);
+                    memory.eventBoxId = source.id;
+                    memory.archived = audit.sourceCollection === 'archived'
+                        ? (audit.previousArchived ?? true)
+                        : (audit.previousArchived ?? false);
+                    nodes.put(memory);
+                    result.undone = true;
+                } catch (error) { failure = error; tx.abort(); }
+            };
+
+            const loadDetails = () => {
+                if (!sourceLoaded || detailRequestsStarted || !sourceBox) return;
+                detailRequestsStarted = true;
+                audit = (sourceBox.membershipHistory || []).find(item => item.id === auditId);
+                if (!audit || audit.undoneAt) {
+                    targetLoaded = true;
+                    nodeLoaded = true;
+                    commit();
+                    return;
+                }
+                const nodeReq = nodes.get(audit.memoryNodeId);
+                nodeReq.onsuccess = () => { node = nodeReq.result; nodeLoaded = true; commit(); };
+                nodeReq.onerror = () => { failure = new Error('读取待撤销记忆失败'); tx.abort(); };
+                if (audit.targetBoxId) {
+                    const targetReq = boxes.get(audit.targetBoxId);
+                    targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
+                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+                } else {
+                    targetLoaded = true;
+                    commit();
+                }
+            };
+
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; loadDetails(); };
+            sourceReq.onerror = () => { failure = new Error('读取来源事件盒失败'); tx.abort(); };
+        }).then(async result => {
+            if (result.undone) {
+                const latest = await getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'charId', charId);
+                const updated = latest.find(node => node.eventBoxId === sourceBoxId && node.id);
+                if (updated) bm25Index.onNodeSaved(updated);
+                notifyMemoryNodesChanged(charId);
+            }
+            return result;
+        });
+    },
+
     save: (box: EventBox) => saveEventBoxesPreservingRelationHistory([box]),
 
     getById: (id: string) => getByKey<EventBox>(STORE_EVENT_BOXES, id),
