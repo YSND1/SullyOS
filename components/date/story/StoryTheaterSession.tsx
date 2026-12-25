@@ -325,7 +325,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const [messages, setMessages] = useState<Message[]>([]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
-    const [input, setInput] = useState('');
+    const [input, setInput] = useState(() => entry.branch?.world && !entry.branch.world.entryRequestSent ? entry.branch.world.entryRequest : '');
     const [sending, setSending] = useState(false);
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
@@ -1011,6 +1011,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
                             ...(isContinueTurn ? { theaterContinue: true } : {}),
                         });
+            if (!isReroll && !assistantOpening && typedText && entry.branch?.world && !entry.branch.world.entryRequestSent) {
+                await onEntryChange({
+                    ...entry,
+                    branch: { ...entry.branch, world: { ...entry.branch.world, entryRequestSent: true } },
+                    updatedAt: Date.now(),
+                });
+            }
             if (!isReroll && !assistantOpening) {
                 savedInput = !continueRequested && !!typedText;
                 await loadMessages();
