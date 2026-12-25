@@ -139,10 +139,19 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
         const hasVector = !!vector && (!vector.charId || vector.charId === sourceThread);
         const boxId = boxIds.get(node.eventBoxId || '') || null;
         const anchor = node.relativeTimeAnchor;
+        const targetBranchId = targetThread.startsWith('story-theater:')
+            ? targetThread.slice('story-theater:'.length) : targetThread;
+        const sourceRefs = node.sourceRefs?.flatMap(source => {
+            const messageId = messages.get(source.messageId);
+            // Only retain references whose source floor is part of the copied prefix.
+            if (!messageId) return [];
+            return [{ ...source, branchId: targetBranchId, messageId }];
+        });
         const next: MemoryNode = { ...node, id, charId: targetThread, embedded: hasVector,
             sourceId: nodeIds.get(node.sourceId || '') || null, eventBoxId: boxId,
             archived: !!boxId && !!node.archived, isBoxSummary: !!boxId && !!node.isBoxSummary,
             relativeTimeAnchor: anchor && { ...anchor, messageId: messages.get(anchor.messageId ?? 0) },
+            ...(sourceRefs ? { sourceRefs } : {}),
         };
         nodes.add(next);
         if (hasVector) vectors.add({ ...vector, charId: targetThread, memoryId: id });
