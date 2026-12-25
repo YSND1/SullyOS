@@ -1461,13 +1461,14 @@ export const EventBoxDB = {
                         sourceArchivedMemoryIdsAfterMove: [...source.archivedMemoryIds],
                     };
                     if (target) {
+                        audit.targetWasSealed = Boolean(target.sealed);
                         target.liveMemoryIds = [...target.liveMemoryIds, memoryNodeId];
                         const totalMembers = target.liveMemoryIds.length + target.archivedMemoryIds.length;
                         target.sealed = Boolean(target.sealed) || target.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP
                             || totalMembers >= EVENT_BOX_SEAL_THRESHOLD;
                         target.updatedAt = at;
-                        // Capture target state before the source audit is cloned by IndexedDB.put().
-                        audit.targetWasSealed = Boolean(target.sealed);
+                        // Capture the post-move state too, so undo rejects later edits but restores threshold sealing.
+                        audit.targetSealedAfterMove = Boolean(target.sealed);
                         audit.targetLiveMemoryIdsAfterMove = [...target.liveMemoryIds];
                         audit.targetArchivedMemoryIdsAfterMove = [...target.archivedMemoryIds];
                         boxes.put(target);
@@ -1566,11 +1567,13 @@ export const EventBoxDB = {
                                 && !sameIds(target.liveMemoryIds, audit.targetLiveMemoryIdsAfterMove))
                             || (audit.targetArchivedMemoryIdsAfterMove
                                 && !sameIds(target.archivedMemoryIds, audit.targetArchivedMemoryIdsAfterMove))
-                            || (audit.targetWasSealed !== undefined && Boolean(target.sealed) !== audit.targetWasSealed)) {
+                            || (audit.targetSealedAfterMove !== undefined
+                                && Boolean(target.sealed) !== audit.targetSealedAfterMove)) {
                             throw new Error('目标事件盒在移动后又发生了成员或封盒变化，本次撤销已停止');
                         }
                         target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
-                        target.updatedAt = Date.now();
+                        target.sealed = audit.targetWasSealed ?? target.sealed;
+                        target.updatedAt = Math.max(Date.now(), source.updatedAt + 1, target.updatedAt + 1);
                         boxes.put(target);
                     } else if (memory.eventBoxId !== null) {
                         throw new Error('这条记忆当前并非独立记忆，无法安全撤销解绑');

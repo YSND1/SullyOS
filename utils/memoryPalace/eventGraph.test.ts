@@ -481,6 +481,31 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id });
     });
 
+    it('undo restores the target EventBox seal state when the move crossed the seal threshold', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const movedId = `${charId}-moving`;
+        source.liveMemoryIds = [movedId];
+        target.archivedMemoryIds = Array.from({ length: 11 }, (_, index) => `${charId}-archived-${index}`);
+        const moving = node(movedId, charId);
+        moving.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(moving);
+
+        const moved = await EventBoxDB.moveMemory(charId, source.id, movedId, target.id);
+        expect((await EventBoxDB.getById(target.id))?.sealed).toBe(true);
+        expect(moved.audit).toMatchObject({ targetWasSealed: false, targetSealedAfterMove: true });
+
+        const undone = await EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id);
+        expect(undone.undone).toBe(true);
+        expect((await EventBoxDB.getById(target.id))?.sealed).toBe(false);
+        expect((await EventBoxDB.getById(target.id))?.archivedMemoryIds).toHaveLength(11);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([]);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([movedId]);
+    });
+
     it('refuses to undo when the source EventBox membership changed after the move', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);
