@@ -408,6 +408,7 @@ async function compressEventBox(
         const combinedRange = mergeDateRanges(oldRange, liveRange);
         summaryNode = {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -493,6 +494,7 @@ function createSummaryNode(box: EventBox, result: CompressionLLMResult, now: num
         lastAccessedAt: now,
         accessCount: 0,
         eventBoxId: box.id,
+        ...(box.storyScope ? { storyScope: { ...box.storyScope } } : {}),
         isBoxSummary: true,
         archived: false,
         origin: 'system',
@@ -594,6 +596,7 @@ async function regenerateEventBoxSummaryUnlocked(
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
             content: result.content,
             room: result.room,
             importance: result.importance,
