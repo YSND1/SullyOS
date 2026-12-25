@@ -313,7 +313,6 @@ describe('audited EventBox member moves', () => {
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
         expect(await MemoryNodeDB.getById(movingId)).toMatchObject({ eventBoxId: target.id });
     });
-});
 
     it('refuses to undo after the destination archived the moved member into its summary', async () => {
         const charId = owner();
@@ -341,6 +340,35 @@ describe('audited EventBox member moves', () => {
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
         expect((await EventBoxDB.getById(target.id))?.archivedMemoryIds).toEqual([movedId]);
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id, archived: true });
+    });
+
+    it('refuses to undo when the source EventBox membership changed after the move', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const movedId = `${charId}-moved`;
+        const laterId = `${charId}-later`;
+        source.liveMemoryIds = [movedId];
+        const moving = node(movedId, charId);
+        moving.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(moving);
+        const moved = await EventBoxDB.moveMemory(charId, source.id, movedId, target.id);
+
+        const changedSource = (await EventBoxDB.getById(source.id))!;
+        changedSource.liveMemoryIds = [laterId];
+        changedSource.updatedAt += 10;
+        const later = node(laterId, charId);
+        later.eventBoxId = source.id;
+        await MemoryNodeDB.save(later);
+        await EventBoxDB.save(changedSource);
+
+        await expect(EventBoxDB.undoMemoryMove(charId, source.id, moved.audit!.id))
+            .rejects.toThrow('成员或封盒变化');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([laterId]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([movedId]);
+        expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id });
     });
 
 });
