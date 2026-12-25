@@ -18,6 +18,7 @@ import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { computeBoxArchivedDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
+import { canShareMemoryStoryScope } from './storyScope';
 
 // ─── ID 生成 ───────────────────────────────────────────
 
@@ -27,11 +28,12 @@ function generateBoxId(): string {
 
 // ─── 内部 helpers ──────────────────────────────────────
 
-function newEventBox(charId: string, name: string, tags: string[]): EventBox {
+function newEventBox(charId: string, name: string, tags: string[], storyScope?: MemoryNode['storyScope']): EventBox {
     const now = Date.now();
     return {
         id: generateBoxId(),
         charId,
+        ...(storyScope ? { storyScope: { ...storyScope } } : {}),
         name: name || '未命名事件',
         tags: tags.slice(0, 20),
         summaryNodeId: null,
@@ -59,6 +61,10 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
     for (const id of newIds) {
         const node = await MemoryNodeDB.getById(id);
         if (!node) continue;
+        if (!canShareMemoryStoryScope(box.storyScope, node.storyScope)) {
+            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支绑定：${node.id} → ${box.id}`);
+            continue;
+        }
         // 跳过已被其他 box 占用的（理论上调用方应已处理跨 box）
         if (node.eventBoxId && node.eventBoxId !== box.id) continue;
         node.eventBoxId = box.id;
@@ -106,6 +112,10 @@ async function resolveBoxSummaryRangeFromDB(
 async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     if (boxes.length === 0) throw new Error('mergeBoxes: empty input');
     if (boxes.length === 1) return boxes[0];
+    const scope = boxes[0].storyScope;
+    if (boxes.some(box => !canShareMemoryStoryScope(scope, box.storyScope))) {
+        throw new Error('不能合并属于不同故事、世代或分支的事件盒');
+    }
 
     const sorted = [...boxes].sort((a, b) => {
         if (b.compressionCount !== a.compressionCount) return b.compressionCount - a.compressionCount;
@@ -210,6 +220,12 @@ export async function bindMemoriesIntoEventBox(
         const newNode = await MemoryNodeDB.getById(newId);
         if (!newNode) continue;
 
+        // 故事世代是硬边界：缺少 scope 的旧节点不能自动混入已分类的剧情记忆。
+        if (existingNodes.some(node => !canShareMemoryStoryScope(newNode.storyScope, node.storyScope))) {
+            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支关联：${newId}`);
+            continue;
+        }
+
         // 收集所有相关 box ID（含 newNode 自己的）
         const boxIds = new Set<string>();
         if (newNode.eventBoxId) boxIds.add(newNode.eventBoxId);
@@ -236,6 +252,12 @@ export async function bindMemoriesIntoEventBox(
             else openBoxes.push(b);
         }
 
+        const candidateBoxes = [...openBoxes, ...sealedBoxes, ...overflowBoxes];
+        if (candidateBoxes.some(box => !canShareMemoryStoryScope(newNode.storyScope, box.storyScope))) {
+            console.warn(`📦 [EventBox] 拒绝并入 scope 不一致的已有事件盒：${newId}`);
+            continue;
+        }
+
         let target: EventBox;
         if (openBoxes.length === 0) {
             // 全部相关 box 都已封盒/满员（或本来就没盒）→ 新建一个盒
@@ -249,6 +271,7 @@ export async function bindMemoriesIntoEventBox(
                 charId,
                 hint?.eventName || (predecessor?.name || ''),
                 hint?.eventTags || (predecessor?.tags || []),
+                newNode.storyScope,
             );
             if (predecessor) {
                 target.predecessorBoxId = predecessor.id;
