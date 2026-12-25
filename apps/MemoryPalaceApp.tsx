@@ -54,6 +54,7 @@ import TokenImg from '../components/os/TokenImg';
 import MemoryOrganizerPanel from '../components/memoryPalace/MemoryOrganizerPanel';
 import StoryTimelinePanel from '../components/date/story/StoryTimelinePanel';
 import { getStoryBranchFamily } from '../utils/storyTheaterBranches';
+import { normalizeStoryTheater } from '../utils/storyTheater';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {
     CONTEXT_RANGE_POLICY_VERSION,
@@ -776,7 +777,7 @@ export default function MemoryPalaceApp() {
     const char = characters.find(c => c.id === activeCharacterId);
     const openOrganizerSource = async (source: MemorySourceRef) => {
         try {
-            const all = await DB.getStoryTheaters();
+            const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
             const entry = all.find(item => item.id === source.branchId);
             if (!entry || entry.writesToCharacterMemory) {
                 addToast('找不到这条来源对应的虚构剧情分支', 'warning');
@@ -3385,7 +3386,7 @@ export default function MemoryPalaceApp() {
             initialFloorId={organizerTimelineState.floorId}
             onBack={() => setView('organizer')}
             onSwitch={async target => {
-                const all = await DB.getStoryTheaters();
+                const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
                 const fresh = all.find(item => item.id === target.id);
                 if (!fresh) throw new Error('找不到这个剧情分支');
                 setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
