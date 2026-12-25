@@ -55,6 +55,7 @@ jobs:
           pnpm test:run
           utils/storyBranchWorld.test.ts
           utils/storyTheaterBranches.test.ts
+          utils/storyTheater.test.ts
           utils/memoryPalace/storyProvenance.test.ts
           utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/export.test.ts
