@@ -1,3 +1,4 @@
+import type { Message } from '../../types';
 import type { MemoryStoryScope } from './types';
 
 /**
@@ -24,4 +25,33 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     if (scopes.length < 2) return true;
     const first = scopes[0];
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
+}
+
+
+/**
+ * Assign a scope only when every input message belongs to the exact same
+ * user-confirmed narrative scope. Mixed, legacy, or ordinary chat batches stay
+ * unclassified rather than inheriting whichever world happened to be last.
+ */
+export function resolveMemoryStoryScopeFromMessages(messages: Pick<Message, 'metadata'>[]): MemoryStoryScope | undefined {
+    if (messages.length === 0) return undefined;
+    const scopes = messages.map(message => {
+        const value = message.metadata?.memoryStoryScope;
+        if (!value || typeof value !== 'object') return undefined;
+        if (value.confidence !== 'user_confirmed' && value.confidence !== 'source_verified') return undefined;
+        if (typeof value.storyId !== 'string' || !value.storyId.trim()
+            || typeof value.generationId !== 'string' || !value.generationId.trim()
+            || typeof value.branchId !== 'string' || !value.branchId.trim()) return undefined;
+        return {
+            storyId: value.storyId,
+            ...(typeof value.storyLabel === 'string' ? { storyLabel: value.storyLabel } : {}),
+            generationId: value.generationId,
+            ...(typeof value.generationLabel === 'string' ? { generationLabel: value.generationLabel } : {}),
+            branchId: value.branchId,
+            confidence: value.confidence,
+        } as MemoryStoryScope;
+    });
+    const first = scopes[0];
+    if (!first || scopes.some(scope => !scope || !canShareMemoryStoryScope(first, scope))) return undefined;
+    return { ...first };
 }
