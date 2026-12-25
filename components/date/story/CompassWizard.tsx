@@ -63,7 +63,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
     })), [participants]);
     const [kind, setKind] = useState<StoryBranchWorldKind>(initialWorld?.kind || defaultKind);
     const [creator, setCreator] = useState<StoryBranchAuthor>(initialWorld?.creator || 'character');
-    const [characterAuthorId, setCharacterAuthorId] = useState(initialWorld?.characterAuthorId || participants.find(person => person.id !== 'user')?.id || '');
+    const [characterAuthorId, setCharacterAuthorId] = useState(initialWorld?.characterAuthorId || participants.find(person => person.name === '苏予')?.id || participants.find(person => person.id !== 'user')?.id || '');
     const [worldName, setWorldName] = useState(initialWorld?.worldName || '');
     const [worldNameAuthor, setWorldNameAuthor] = useState<'user' | 'character'>(initialWorld?.worldNameAuthor || 'character');
     const [settingAuthor, setSettingAuthor] = useState<StoryBranchAuthor>(initialWorld?.settingAuthor || 'character');
@@ -154,7 +154,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                 <header className='shrink-0 border-b border-amber-200 bg-gradient-to-r from-amber-50 to-stone-100 px-5 pt-5 pb-4'>
                     <div className='flex items-center gap-3'>
                         <div className='grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-amber-100 text-amber-700'><Compass size={25} weight='duotone' /></div>
-                        <div className='min-w-0 flex-1'><div className='text-[9px] font-bold uppercase tracking-[.22em] text-amber-700'>Heaven's gift · Dream Compass</div><h2 className='mt-1 text-lg font-serif font-semibold text-slate-900'>{mode === 'edit' ? '调整造梦罗盘' : '造梦罗盘'}</h2><p className='mt-1 text-[10px] leading-4 text-slate-500'>{mode === 'edit' ? '更新当前分支的世界规则与参与者设定。修改只影响本分支。' : '先设定世界权限和两人的初始身份，再进入独立分支。'}</p></div>
+                        <div className='min-w-0 flex-1'><div className='text-[9px] font-bold uppercase tracking-[.22em] text-amber-700'>Heaven's gift · Dream Compass</div><h2 className='mt-1 text-lg font-serif font-semibold text-slate-900'>{mode === 'edit' ? '调整造梦罗盘' : '造梦罗盘'}</h2><p className='mt-1 text-[10px] leading-4 text-slate-500'>{mode === 'edit' ? '天道赠予苏予的礼物。更新当前分支的世界规则与参与者设定；修改只影响本分支。' : '天道赠予苏予的礼物。先设定世界权限和两人的初始身份，再进入独立分支。'}</p></div>
                         <button type='button' onClick={onCancel} disabled={busy} aria-label='关闭造梦罗盘' className='grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-white'><X size={18} /></button>
                     </div>
                 </header>
