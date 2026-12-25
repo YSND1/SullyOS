@@ -3,6 +3,7 @@ import type { StoryBranchStatusTag, StoryBranchWorldConfig } from '../types';
 import {
     applyBranchStateUpdates,
     buildBranchWorldPrompt,
+    buildBranchWorldReturnContext,
     extractStoryWorldControl,
     createDefaultBranchWorldTriggerConfig,
     extractBranchStateUpdates,
