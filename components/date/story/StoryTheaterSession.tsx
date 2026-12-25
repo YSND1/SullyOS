@@ -20,12 +20,16 @@ import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } 
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Tag, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
-import type { CharacterProfile, Message, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
+import { buildBranchWorldPrompt, buildBranchWorldReturnContext, matchBranchWorldTrigger, extractBranchStateUpdates, applyBranchStateUpdates, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
+import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
+import CompassWizard from './CompassWizard';
+import StoryPlotSearchPanel from './StoryPlotSearchPanel';
 import { ContextBuilder } from '../../../utils/context';
 import { safeResponseJson, extractContent } from '../../../utils/safeApi';
 import {
@@ -98,6 +102,11 @@ interface Props {
     onArchiveError: (entry: StoryTheaterEntry, reason: string) => void;
     onArchiveSaved: (entry: StoryTheaterEntry) => void;
     onEntryChange: (entry: StoryTheaterEntry) => Promise<void> | void;
+    familyEntries?: StoryTheaterEntry[];
+    worldTriggerConfig?: StoryBranchTriggerConfig;
+    onEnterBranch?: (entry: StoryTheaterEntry) => Promise<void> | void;
+    onOpenBranchFloor?: (entry: StoryTheaterEntry, floorId: number) => void;
+    onReturnToMainline?: (entry: StoryTheaterEntry, summary: string) => Promise<void> | void;
 }
 
 const STORY_PAGE_SIZE = 10;
@@ -289,7 +298,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, familyEntries = [entry], worldTriggerConfig, onEnterBranch, onOpenBranchFloor, onReturnToMainline }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
@@ -318,6 +327,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState('');
     const [sending, setSending] = useState(false);
+    const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
+    const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
+    const [showPlotSearch, setShowPlotSearch] = useState(false);
+    const [editingStatusTag, setEditingStatusTag] = useState<StoryBranchStatusTag | null>(null);
+    const [showStatusEditor, setShowStatusEditor] = useState(false);
+    const [statusParticipantId, setStatusParticipantId] = useState('user');
+    const [statusLabelDraft, setStatusLabelDraft] = useState('');
+    const [statusDetailDraft, setStatusDetailDraft] = useState('');
+    const [showReturnReview, setShowReturnReview] = useState(false);
+    const [returnSummaryDraft, setReturnSummaryDraft] = useState('');
+    const [returningToMainline, setReturningToMainline] = useState(false);
     const [canStop, setCanStop] = useState(false);
     const generationRef = useRef<MeetingGeneration | null>(null);
     React.useLayoutEffect(() => () => { generationRef.current?.stop('退出'); }, [entry.id]);
@@ -841,7 +861,106 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
     }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onArchiveError, onArchiveSaved, theaterCharMeta]);
 
+    const activeStatusTags = (entry.branchWorldStatusTags || []).filter(tag => tag.active);
+    const statusParticipants = useMemo(() => [
+        { id: 'user', name: promptIdentityName },
+        ...actors.map(actor => ({ id: actor.id, name: actor.name })),
+    ], [actors, promptIdentityName]);
+
+    const openStatusTagEditor = (tag?: StoryBranchStatusTag) => {
+        setEditingStatusTag(tag || null);
+        setStatusParticipantId(tag?.participantId || statusParticipants[0]?.id || 'user');
+        setStatusLabelDraft(tag?.label || '');
+        setStatusDetailDraft(tag?.detail || '');
+        setShowStatusEditor(true);
+    };
+
+    const saveManualStatusTag = async () => {
+        const label = statusLabelDraft.trim().slice(0, 32);
+        if (!label) return;
+        const person = statusParticipants.find(item => item.id === statusParticipantId);
+        if (!person) return;
+        const now = Date.now();
+        const current = [...(entry.branchWorldStatusTags || [])];
+        const existing = editingStatusTag
+            ? current.find(item => item.id === editingStatusTag.id)
+            : current.find(item => item.active && item.participantId === person.id && item.label.toLocaleLowerCase() === label.toLocaleLowerCase());
+        const next = existing
+            ? current.map(item => item.id === existing.id ? { ...item, participantId: person.id, participantName: person.name, label, detail: statusDetailDraft.trim().slice(0, 160), source: 'user' as const, active: true, updatedAt: now } : item)
+            : [...current, { id: `manual-${now}-${Math.random().toString(36).slice(2,8)}`, participantId: person.id, participantName: person.name, label, detail: statusDetailDraft.trim().slice(0,160), source: 'user' as const, active: true, createdAt: now, updatedAt: now }];
+        try {
+            await onEntryChange({ ...entry, branchWorldStatusTags: next.slice(-100), updatedAt: now });
+            setShowStatusEditor(false);
+            setEditingStatusTag(null);
+            addToast('分支状态标签已保存', 'success');
+        } catch (error) {
+            addToast('状态标签保存失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        }
+    };
+
+    const removeStatusTag = async (tag: StoryBranchStatusTag) => {
+        const now = Date.now();
+        const next = (entry.branchWorldStatusTags || []).map(item => item.id === tag.id ? { ...item, active: false, updatedAt: now } : item);
+        await onEntryChange({ ...entry, branchWorldStatusTags: next, updatedAt: now });
+        setShowStatusEditor(false);
+        addToast('状态标签已移除（保留历史记录）', 'info');
+    };
+
+    const createCompassBranch = async (world: StoryBranchWorldConfig) => {
+        if (creatingBranchWorld) return;
+        setCreatingBranchWorld(true);
+        try {
+            const history = (await DB.getMessagesByCharId(threadId, true))
+                .filter(message => !message.groupId && message.metadata?.source === 'story_theater')
+                .sort((a,b) => a.id - b.id);
+            const latestFloor = history.at(-1)?.id ?? null;
+            const worldConfig = { ...world, status: 'active' as const };
+            const timestamp = new Date().toLocaleDateString('zh-CN');
+            const branchName = worldConfig.worldName.trim()
+                || `${BRANCH_WORLD_KIND_LABELS[worldConfig.kind]} · ${timestamp}`;
+            const child = await forkStoryBranch({
+                entryId: entry.id,
+                afterMessageId: latestFloor,
+                name: branchName,
+                world: worldConfig,
+            });
+            setCompassTrigger(null);
+            addToast(`已开启分支世界「${branchName}」，主线保持不变`, 'success');
+            await onEnterBranch?.(child);
+        } catch (error) {
+            addToast('造梦罗盘开启失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setCreatingBranchWorld(false);
+        }
+    };
+
+    const confirmReturnToMainline = async () => {
+        if (!onReturnToMainline || !entry.branch?.world || returningToMainline) return;
+        setReturningToMainline(true);
+        try {
+            await onReturnToMainline(entry, entry.branch.world.exitCarryover === 'review' ? returnSummaryDraft.trim() : '');
+            setShowReturnReview(false);
+            setReturnSummaryDraft('');
+        } catch (error) {
+            addToast('返回主线失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setReturningToMainline(false);
+        }
+    };
+
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
+        const preflightText = input.trim();
+        if (!rerollTarget && !continueRequested && preflightText && !compassTrigger) {
+            const trigger = matchBranchWorldTrigger(
+                preflightText,
+                worldTriggerConfig || entry.branchWorldTriggerConfig,
+                Boolean(entry.branch?.world && entry.branch.world.status !== 'returned'),
+            );
+            if (trigger) {
+                setCompassTrigger({ phrase: trigger.phrase, kind: trigger.kind, text: preflightText });
+                return;
+            }
+        }
         if (sendLock.current || !canStart) return;
         if (archiveLock.current) return;
         sendLock.current = true;
@@ -920,6 +1039,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const scenario = [
                 `### 当前剧情\n标题：${entry.title}\n前提：${entry.premise || '沿用已经发生的正文自然继续。'}`,
                 storyTimelinePrompt(promptEntry, current),
+                buildBranchWorldPrompt(promptEntry.branch?.world, promptEntry.branchWorldStatusTags),
+                buildBranchWorldReturnContext(promptEntry.branchWorldReturnNotes || [], !promptEntry.branch),
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
                 vectorRecall ? buildStoryArchiveMemoryEnvelope(vectorRecall) : '',
             ].filter(Boolean).join('\n\n');
@@ -991,16 +1112,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setCanStop(false);
             const prefill = compiled.assistantPrefill?.content || '';
             const rawContent = prefill && !generated.startsWith(prefill) ? `${prefill}${generated}` : generated;
+            const stateParsed = promptEntry.branch?.world
+                ? extractBranchStateUpdates(rawContent)
+                : { content: rawContent, updates: { add: [], resolve: [] } };
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
-                    rawContent,
+                    stateParsed.content,
                     previousAssistantContent,
                     affinityInputs,
                     actors.map(actor => ({ id: actor.id, name: actor.name })),
                 )
-                : rawContent;
+                : stateParsed.content;
             const replyMetadata = {
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
@@ -1011,6 +1135,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata);
             } else {
                 await saveCentralAndMirrors('assistant', content, replyMetadata);
+            }
+            if (stateParsed.updates.add.length || stateParsed.updates.resolve.length) {
+                const nextStatuses = applyBranchStateUpdates(
+                    promptEntry.branchWorldStatusTags || [],
+                    stateParsed.updates,
+                    statusParticipants,
+                );
+                if (nextStatuses.length !== (promptEntry.branchWorldStatusTags || []).length
+                    || nextStatuses.some((tag, index) => tag.updatedAt !== promptEntry.branchWorldStatusTags?.[index]?.updatedAt)) {
+                    await onEntryChange({ ...promptEntry, branchWorldStatusTags: nextStatuses, updatedAt: Date.now() });
+                }
             }
             if (!isContinueTurn) setInput('');
             setAffinityDrafts({});
@@ -1043,7 +1178,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, creatingBranchWorld, effectivePreset, entry, independentRecall, input, loadMessages, mask, onEntryChange, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
