@@ -240,6 +240,32 @@ export async function upsertVectorBatch(config: RemoteVectorConfig, items: Vecto
     });
 }
 
+
+/**
+ * Synchronize IDs from the newest local node+vector snapshots.
+ * The snapshot is loaded only after the existing per-ID queue is acquired, so
+ * an older caller cannot enqueue stale metadata behind a newer local edit.
+ */
+export async function syncLatestLocalVectors(
+    config: RemoteVectorConfig,
+    memoryIds: string[],
+): Promise<boolean> {
+    const ids = [...new Set(memoryIds.filter(id => typeof id === 'string' && id.length > 0))];
+    if (!ids.length || !config.enabled || !config.initialized) return true;
+    return withWriteOrder(config, ids, async () => {
+        const { getLocalVectorUploadSnapshots } = await import('./db');
+        const items = await getLocalVectorUploadSnapshots(ids);
+        let success = true;
+        for (let i = 0; i < items.length; i += 20) {
+            const batch = items.slice(i, i + 20);
+            const error = await writeBatch(config, batch);
+            recordRemoteWrite(config, batch, error);
+            if (error) success = false;
+        }
+        return success;
+    });
+}
+
 /**
  * 向量相似度搜索（调用 match_vectors RPC 函数）
  *
@@ -372,21 +398,23 @@ export async function bulkSetArchived(
     archived: boolean,
 ): Promise<boolean> {
     if (memoryIds.length === 0) return true;
-    try {
-        // PostgREST `in.(...)` filter
-        const idList = memoryIds.map(id => encodeURIComponent(id)).join(',');
-        const res = await fetch(restUrl(config, `/memory_vectors?memory_id=in.(${idList})`), {
-            method: 'PATCH',
-            headers: {
-                ...headers(config),
-                'Prefer': 'return=minimal',
-            },
-            body: JSON.stringify({ archived }),
-        });
-        return res.ok;
-    } catch {
-        return false;
-    }
+    return withWriteOrder(config, memoryIds, async () => {
+        try {
+            // PostgREST `in.(...)` filter
+            const idList = memoryIds.map(id => encodeURIComponent(id)).join(',');
+            const res = await fetch(restUrl(config, `/memory_vectors?memory_id=in.(${idList})`), {
+                method: 'PATCH',
+                headers: {
+                    ...headers(config),
+                    'Prefer': 'return=minimal',
+                },
+                body: JSON.stringify({ archived }),
+            });
+            return res.ok;
+        } catch {
+            return false;
+        }
+    });
 }
 
 /**
@@ -403,20 +431,22 @@ export async function bulkSetRoom(
     room: string,
 ): Promise<boolean> {
     if (memoryIds.length === 0) return true;
-    try {
-        const idList = memoryIds.map(id => encodeURIComponent(id)).join(',');
-        const res = await fetch(restUrl(config, `/memory_vectors?memory_id=in.(${idList})`), {
-            method: 'PATCH',
-            headers: {
-                ...headers(config),
-                'Prefer': 'return=minimal',
-            },
-            body: JSON.stringify({ room }),
-        });
-        return res.ok;
-    } catch {
-        return false;
-    }
+    return withWriteOrder(config, memoryIds, async () => {
+        try {
+            const idList = memoryIds.map(id => encodeURIComponent(id)).join(',');
+            const res = await fetch(restUrl(config, `/memory_vectors?memory_id=in.(${idList})`), {
+                method: 'PATCH',
+                headers: {
+                    ...headers(config),
+                    'Prefer': 'return=minimal',
+                },
+                body: JSON.stringify({ room }),
+            });
+            return res.ok;
+        } catch {
+            return false;
+        }
+    });
 }
 
 /**
@@ -433,15 +463,17 @@ export async function deleteCharacterVectors(config: RemoteVectorConfig, charId:
 }
 
 export async function deleteVector(config: RemoteVectorConfig, memoryId: string): Promise<boolean> {
-    try {
-        const res = await fetch(restUrl(config, `/memory_vectors?memory_id=eq.${encodeURIComponent(memoryId)}`), {
-            method: 'DELETE',
-            headers: headers(config),
-        });
-        return res.ok;
-    } catch {
-        return false;
-    }
+    return withWriteOrder(config, [memoryId], async () => {
+        try {
+            const res = await fetch(restUrl(config, `/memory_vectors?memory_id=eq.${encodeURIComponent(memoryId)}`), {
+                method: 'DELETE',
+                headers: headers(config),
+            });
+            return res.ok;
+        } catch {
+            return false;
+        }
+    });
 }
 
 /**

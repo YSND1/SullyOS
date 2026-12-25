@@ -3,8 +3,8 @@ import { openDB } from '../db';
 import { MemoryNodeDB } from './db';
 import { vectorSearch } from './vectorSearch';
 import {
-    fetchRemoteByRoom, getVectorCount, getVectorSyncProgress, invalidateRemoteCoverage,
-    readUpgrade, remoteCoversLocal, searchVectors, subscribeVectorSync, upgradeRemoteVectors, syncLocalToRemote, testConnection, upsertVectorBatch,
+    deleteVector, fetchRemoteByRoom, getVectorCount, getVectorSyncProgress, invalidateRemoteCoverage,
+    readUpgrade, remoteCoversLocal, searchVectors, subscribeVectorSync, upgradeRemoteVectors, syncLocalToRemote, testConnection, upsertVectorBatch, syncLatestLocalVectors,
 } from './supabaseVector';
 import type { MemoryNode } from './types';
 
@@ -37,6 +37,75 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('远程向量', () => {
+    it('在远程队列轮到本次同步时读取最新且成对的本地节点与向量', async () => {
+        const original = entry('ordered');
+        await MemoryNodeDB.saveVectorizedMany([original]);
+        let releaseFirst!: () => void;
+        let markStarted!: () => void;
+        const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+        const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+        const posts: any[][] = [];
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+            if (init.method === 'POST') {
+                posts.push(JSON.parse(String(init.body)));
+                if (posts.length === 1) {
+                    markStarted();
+                    await firstGate;
+                }
+                return new Response(null, { status: 201 });
+            }
+            return new Response(null, { status: 200 });
+        }));
+
+        // 先占住该 ID 的远程队列，模拟一个已经开始的旧快照上传。
+        const staleWrite = upsertVectorBatch(config, [{ ...original.vector, node: original.node }]);
+        await firstStarted;
+
+        // Embedding/元数据整理期间，用户已把正文、房间、标签和对应向量一并更新。
+        const updatedVector = { ...original.vector, vector: new Float32Array([0.75, 0.125]) };
+        const committed = await MemoryNodeDB.commitGuarded([{
+            snapshot: original.node,
+            patch: { content: '最新正文', room: 'bedroom', importance: 9, tags: ['最新标签'], embedded: true },
+            vector: updatedVector,
+        }]);
+        expect(committed.written[0]).toMatchObject({ content: '最新正文', room: 'bedroom' });
+
+        const latestWrite = syncLatestLocalVectors(config, ['ordered']);
+        releaseFirst();
+        await Promise.all([staleWrite, latestWrite]);
+
+        expect(posts).toHaveLength(2);
+        expect(posts[0][0]).toMatchObject({ content: '原文', room: 'study', importance: 5 });
+        expect(posts[1][0]).toMatchObject({
+            content: '最新正文', room: 'bedroom', importance: 9, tags: ['最新标签'], vector: '[0.75,0.125]',
+        });
+    });
+
+    it('删除远程向量会排在已开始的同 ID 上传之后，避免删除后被旧请求复活', async () => {
+        let releaseFirst!: () => void;
+        let markStarted!: () => void;
+        const firstStarted = new Promise<void>(resolve => { markStarted = resolve; });
+        const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+        const methods: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+            methods.push(String(init.method));
+            if (init.method === 'POST') {
+                markStarted();
+                await firstGate;
+                return new Response(null, { status: 201 });
+            }
+            if (init.method === 'DELETE') return new Response(null, { status: 204 });
+            return new Response(null, { status: 200 });
+        }));
+        const queued = entry('delete-after-upload');
+        const upload = upsertVectorBatch(config, [{ ...queued.vector, node: queued.node }]);
+        await firstStarted;
+        const deletion = deleteVector(config, queued.node.id);
+        releaseFirst();
+        await Promise.all([upload, deletion]);
+        expect(methods).toEqual(['POST', 'DELETE']);
+    });
+
     it('区分真实零、失败响应、无计数头与断网', async () => {
         const http = vi.fn()
             .mockResolvedValueOnce(new Response(null, { headers: { 'content-range': '*/0' } }))

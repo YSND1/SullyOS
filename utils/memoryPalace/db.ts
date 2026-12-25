@@ -143,22 +143,14 @@ function getRemoteVectorConfig(): { enabled: boolean; supabaseUrl: string; supab
     } catch { return null; }
 }
 
-/** save 后自动同步已向量化节点的 metadata 到远程 */
+/** save 后按 ID 排队，并在轮到自己时读取最新节点+向量，再同步远程 metadata。 */
 function syncNodeMetadataToRemote(node: MemoryNode): void {
     if (!node.embedded) return;
     const rc = getRemoteVectorConfig();
     if (!rc) return;
-    // 懒加载 + fire-and-forget
-    import('./supabaseVector').then(({ upsertVector }) => {
-        // 只更新 metadata（room/importance/tags/mood/content），需要拿到向量
-        getByKey<MemoryVector>(STORE_MEMORY_VECTORS, node.id).then(vec => {
-            if (!vec) return;
-            // ensureFloat32 兼容旧 number[] / 新 Uint8Array / 内存中的 Float32Array
-            // 三种形态，都解码成 Float32Array 喂给 supabase。
-            const vector = ensureFloat32(vec.vector);
-            upsertVector(rc, node.id, node.charId, vector, node, vec.dimensions, vec.model).catch(() => {});
-        });
-    }).catch(() => {});
+    import('./supabaseVector')
+        .then(({ syncLatestLocalVectors }) => syncLatestLocalVectors(rc, [node.id]))
+        .catch(() => {});
 }
 
 /**
@@ -202,6 +194,54 @@ export interface GuardedCommitResult {
     written: MemoryNode[];
     /** 实际写入的派生节点 */
     derived: MemoryNode[];
+}
+
+/**
+ * 在同一笔只读事务中读取可上传的最新节点与向量。
+ * 远程同步必须在进入 per-ID 写队列后调用它，不能把调用方早先读到的 MemoryNode 快照上传，
+ * 否则较晚发出的旧元数据请求可能覆盖本地更新。
+ */
+export async function getLocalVectorUploadSnapshots(
+    memoryIds: string[],
+): Promise<Array<MemoryVector & { node: MemoryNode }>> {
+    const ids = [...new Set(memoryIds.filter(id => typeof id === 'string' && id.length > 0))];
+    if (ids.length === 0) return [];
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readonly');
+        const nodes = tx.objectStore(STORE_MEMORY_NODES);
+        const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
+        const nodeResults: Array<MemoryNode | undefined> = new Array(ids.length);
+        const vectorResults: Array<MemoryVector | undefined> = new Array(ids.length);
+        let pending = ids.length * 2;
+        let result: Array<MemoryVector & { node: MemoryNode }> = [];
+        const finishRead = () => {
+            pending -= 1;
+            if (pending !== 0) return;
+            result = ids.flatMap((id, index) => {
+                const node = nodeResults[index];
+                const vector = vectorResults[index];
+                if (!node || !vector || !node.embedded
+                    || node.id !== id || vector.memoryId !== id || node.charId !== vector.charId) return [];
+                return [{ ...vector, node }];
+            });
+        };
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error || new Error('读取本地记忆向量失败'));
+        tx.onabort = () => reject(tx.error || new Error('读取本地记忆向量已取消'));
+        ids.forEach((id, index) => {
+            const nodeRequest = nodes.get(id);
+            const vectorRequest = vectors.get(id);
+            nodeRequest.onsuccess = () => {
+                nodeResults[index] = nodeRequest.result;
+                finishRead();
+            };
+            vectorRequest.onsuccess = () => {
+                vectorResults[index] = vectorRequest.result;
+                finishRead();
+            };
+        });
+    });
 }
 
 export const MemoryNodeDB = {
@@ -329,39 +369,17 @@ export const MemoryNodeDB = {
         for (const charId of new Set(nodes.map(node => node.charId))) notifyMemoryNodesChanged(charId);
     },
 
-    /** 批量将已向量化节点的最新元数据（如手动修改后的日期、房间、标签）同步到远端 Supabase */
+    /** 按最新本地节点+向量快照批量同步远程 metadata；节点快照只用于提供待同步 ID。 */
     syncRemoteMetadataMany: (nodes: MemoryNode[], remoteConfigOverride?: RemoteVectorConfig): void => {
-        const embeddedNodes = nodes.filter(n => n.embedded);
-        if (embeddedNodes.length === 0) return;
+        const memoryIds = [...new Set(nodes.filter(node => node.embedded).map(node => node.id))];
+        if (memoryIds.length === 0) return;
         const rc = (remoteConfigOverride?.enabled && remoteConfigOverride.initialized)
             ? remoteConfigOverride
             : getRemoteVectorConfig();
         if (!rc) return;
-        import('./supabaseVector').then(async ({ upsertVectorBatch }) => {
-            const items: {
-                memoryId: string;
-                charId: string;
-                vector: Float32Array;
-                node: MemoryNode;
-                dimensions: number;
-                model?: string;
-            }[] = [];
-            for (const node of embeddedNodes) {
-                const vec = await getByKey<MemoryVector>(STORE_MEMORY_VECTORS, node.id);
-                if (!vec) continue;
-                items.push({
-                    memoryId: node.id,
-                    charId: node.charId,
-                    vector: ensureFloat32(vec.vector),
-                    node,
-                    dimensions: vec.dimensions,
-                    model: vec.model,
-                });
-            }
-            for (let i = 0; i < items.length; i += 20) {
-                await upsertVectorBatch(rc, items.slice(i, i + 20)).catch(() => {});
-            }
-        }).catch(() => {});
+        import('./supabaseVector')
+            .then(({ syncLatestLocalVectors }) => syncLatestLocalVectors(rc, memoryIds))
+            .catch(() => {});
     },
 
     /** 更新访问记录（检索后调用），以 guarded patch 保留并发成员移动。 */
