@@ -23,6 +23,9 @@ export function buildStoryMemorySourceRefs(
 
         const markedOriginId = message.metadata?.theaterOriginMessageId;
         const hasStableOrigin = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
+        const markedOriginBranchId = message.metadata?.theaterOriginBranchId;
+        const originBranchId = typeof markedOriginBranchId === 'string' && markedOriginBranchId
+            ? markedOriginBranchId : entry.id;
         const explicitStoryTime = typeof message.metadata?.theaterStoryDate === 'string'
             ? message.metadata.theaterStoryDate.trim() : '';
         const inheritedStoryTime = resolvedStoryTimes.get(message.id)?.trim() || '';
@@ -34,6 +37,7 @@ export function buildStoryMemorySourceRefs(
             branchId,
             messageId: message.id,
             originMessageId: hasStableOrigin ? markedOriginId : message.id,
+            originBranchId,
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             recordedAt: message.timestamp,
             ...(storyTime ? {
