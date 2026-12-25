@@ -26,7 +26,7 @@ import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
-import { buildBranchWorldPrompt, buildBranchWorldReturnContext, matchBranchWorldTrigger, extractBranchStateUpdates, applyBranchStateUpdates, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
+import { buildBranchWorldPrompt, buildBranchWorldReturnContext, matchBranchWorldTrigger, extractBranchStateUpdates, extractStoryWorldControl, applyBranchStateUpdates, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import StoryPlotSearchPanel from './StoryPlotSearchPanel';
@@ -1122,16 +1122,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const stateParsed = promptEntry.branch?.world
                 ? extractBranchStateUpdates(rawContent)
                 : { content: rawContent, updates: { add: [], resolve: [] } };
+            const worldControlParsed = promptEntry.branch?.world
+                ? extractStoryWorldControl(stateParsed.content)
+                : { content: stateParsed.content, control: undefined };
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
-                    stateParsed.content,
+                    worldControlParsed.content,
                     previousAssistantContent,
                     affinityInputs,
                     actors.map(actor => ({ id: actor.id, name: actor.name })),
                 )
-                : stateParsed.content;
+                : worldControlParsed.content;
             const replyMetadata = {
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
@@ -1152,6 +1155,18 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 if (nextStatuses.length !== (promptEntry.branchWorldStatusTags || []).length
                     || nextStatuses.some((tag, index) => tag.updatedAt !== promptEntry.branchWorldStatusTags?.[index]?.updatedAt)) {
                     await onEntryChange({ ...promptEntry, branchWorldStatusTags: nextStatuses, updatedAt: Date.now() });
+                }
+            }
+            if (worldControlParsed.control?.action === 'end'
+                && (promptEntry.branch?.world?.endControl === 'character' || promptEntry.branch?.world?.endControl === 'either')
+                && onReturnToMainline) {
+                if (promptEntry.branch.world.exitCarryover === 'review') {
+                    setReturnSummaryDraft(worldControlParsed.control.summary || '');
+                    setShowReturnReview(true);
+                    addToast('角色提出结束这个分支世界，请确认要带回主线的内容', 'info');
+                } else {
+                    addToast('角色已经结束分支世界，正在返回主线', 'info');
+                    await onReturnToMainline(promptEntry, '');
                 }
             }
             if (!isContinueTurn) setInput('');
