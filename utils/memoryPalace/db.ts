@@ -1555,7 +1555,7 @@ export const EventBoxDB = {
                     if (memory.archived !== false) {
                         throw new Error('这条记忆已被归档，当前状态不再匹配本次移动，无法撤销');
                     }
-                    if (memory.storyScope && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                    if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
                         throw new Error('原记忆与来源事件盒的剧情范围已不一致，无法撤销');
                     }
                     if (audit.targetBoxId) {
@@ -1646,6 +1646,128 @@ export const EventBoxDB = {
             }
             return result;
         });
+    },
+
+    /**
+     * Detach every live member from one EventBox in a single IndexedDB transaction.
+     * Each member gets a sequential audit snapshot; undo them in reverse order to
+     * restore the exact original member order without overwriting later changes.
+     */
+    detachAllLiveMemories: async (
+        charId: string, sourceBoxId: string,
+    ): Promise<{ changed: boolean; memoryIds: string[]; audits: MemoryMembershipAudit[] }> => {
+        const db = await openDB();
+        let committedNodes: MemoryNode[] = [];
+        const result = await new Promise<{
+            changed: boolean; memoryIds: string[]; audits: MemoryMembershipAudit[];
+        }>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const sourceReq = boxes.get(sourceBoxId);
+            let sourceBox: EventBox | undefined;
+            let failure: unknown;
+            let outcome = { changed: false, memoryIds: [] as string[], audits: [] as MemoryMembershipAudit[] };
+            let nodeReadsStarted = false;
+            tx.oncomplete = () => resolve(outcome);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('批量解绑已回滚，原成员关系保持不变'));
+
+            const abort = (error: unknown) => {
+                failure = error;
+                tx.abort();
+            };
+
+            sourceReq.onsuccess = () => {
+                sourceBox = sourceReq.result;
+                try {
+                    const source = sourceBox;
+                    if (!source || source.charId !== charId) throw new Error('来源事件盒不存在或不属于当前角色');
+                    if (nodeReadsStarted) return;
+                    nodeReadsStarted = true;
+                    const ids = [...source.liveMemoryIds];
+                    if (ids.length === 0) return;
+                    if (ids.length > 100) throw new Error('单次批量解绑最多处理 100 条近期记忆，请分批整理');
+                    if (new Set(ids).size !== ids.length) throw new Error('事件盒的活跃成员列表存在重复 ID，已停止批量解绑');
+                    if (source.summaryNodeId && source.summaryCoveredMemoryIds === undefined) {
+                        throw new Error('此旧事件盒尚未记录摘要覆盖范围；为避免重复记忆，请先重新整合摘要');
+                    }
+                    const requests = ids.map(id => nodes.get(id));
+                    const found: Array<MemoryNode | undefined> = new Array(ids.length);
+                    let pending = requests.length;
+                    const finish = () => {
+                        if (--pending > 0) return;
+                        try {
+                            for (let index = 0; index < ids.length; index++) {
+                                const memory = found[index];
+                                if (!memory || memory.charId !== charId || memory.eventBoxId !== source.id) {
+                                    throw new Error('有近期记忆已被删除或移出事件盒；请刷新后重试，未执行任何解绑');
+                                }
+                                if (memory.archived === true) {
+                                    throw new Error('近期成员中存在已归档记忆，列表状态不一致；未执行任何解绑');
+                                }
+                                if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                                    throw new Error('有近期记忆的故事/世代/分支范围与事件盒不一致；未执行任何解绑');
+                                }
+                                if (source.summaryCoveredMemoryIds?.includes(memory.id)) {
+                                    throw new Error('有近期记忆已纳入事件盒摘要；请先重新整合摘要，未执行任何解绑');
+                                }
+                            }
+
+                            const remaining = [...source.liveMemoryIds];
+                            const archivedSnapshot = [...source.archivedMemoryIds];
+                            const audits: MemoryMembershipAudit[] = [];
+                            const now = Math.max(Date.now(), source.updatedAt + 1);
+                            found.forEach((memory, index) => {
+                                const current = memory!;
+                                const sourceIndex = remaining.indexOf(current.id);
+                                if (sourceIndex < 0) throw new Error('近期成员顺序在批量解绑期间发生变化');
+                                remaining.splice(sourceIndex, 1);
+                                const at = now + index;
+                                audits.push({
+                                    id: `mma_${at}_${Math.random().toString(36).slice(2, 9)}`,
+                                    at,
+                                    action: 'detach',
+                                    sourceBoxId: source.id,
+                                    targetBoxId: null,
+                                    memoryNodeId: current.id,
+                                    sourceCollection: 'live',
+                                    sourceIndex,
+                                    ...(current.archived !== undefined ? { previousArchived: current.archived } : {}),
+                                    sourceWasSealed: Boolean(source.sealed),
+                                    sourceLiveMemoryIdsAfterMove: [...remaining],
+                                    sourceArchivedMemoryIdsAfterMove: archivedSnapshot,
+                                });
+                                current.eventBoxId = null;
+                                current.archived = false;
+                                nodes.put(current);
+                            });
+
+                            source.liveMemoryIds = remaining;
+                            source.membershipHistory = [...(source.membershipHistory || []), ...audits].slice(-100);
+                            source.updatedAt = now + ids.length - 1;
+                            boxes.put(source);
+                            committedNodes = found.map(node => node!);
+                            outcome = { changed: true, memoryIds: ids, audits };
+                        } catch (error) { abort(error); }
+                    };
+                    requests.forEach((request, index) => {
+                        request.onsuccess = () => { found[index] = request.result; finish(); };
+                        request.onerror = () => abort(request.error || new Error('读取待解绑成员失败'));
+                    });
+                } catch (error) { abort(error); }
+            };
+            sourceReq.onerror = () => abort(sourceReq.error || new Error('读取来源事件盒失败'));
+        });
+
+        if (result.changed) {
+            for (const node of committedNodes) {
+                bm25Index.onNodeSaved(node);
+                syncNodeMetadataToRemote(node);
+            }
+            notifyMemoryNodesChanged(charId);
+        }
+        return result;
     },
 
     save: (box: EventBox) => saveEventBoxesPreservingRelationHistory([box]),

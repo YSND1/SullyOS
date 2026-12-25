@@ -1510,7 +1510,7 @@ export default function MemoryPalaceApp() {
             title: '一键移出近期片段？',
             message: (
                 <span className="whitespace-pre-line">
-                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。`}
+                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。\\n\\n本次移出会留下逐条撤销记录，可在事件盒展开后的「成员操作历史」中按逆序恢复。`}
                 </span>
             ),
             confirmText: '全部移出',
@@ -1519,7 +1519,7 @@ export default function MemoryPalaceApp() {
         if (!confirmed) return;
         try {
             await unbindAllLiveMemories(box.id);
-            // 刷新 allBoxes + 展开态（盒可能已被整个删掉）
+            // 刷新 allBoxes + 展开态；即使盒已空，也会为撤销历史保留来源盒。
             const boxes = await EventBoxDB.getByCharId(char.id);
             boxes.sort((a, b) => b.updatedAt - a.updatedAt);
             setAllBoxes(boxes);
@@ -1540,6 +1540,26 @@ export default function MemoryPalaceApp() {
             loadStats();
         } catch (e: any) {
             addToast(`移出失败：${e?.message || e}`, 'error');
+        }
+    };
+
+    const handleUndoBoxMemberChange = async (box: EventBox, auditId: string) => {
+        if (!char) return;
+        try {
+            const result = await EventBoxDB.undoMemoryMove(char.id, box.id, auditId);
+            if (!result.undone) {
+                addToast('这条成员操作已经撤销或不存在', 'info');
+                return;
+            }
+            const refreshed = await EventBoxDB.getByCharId(char.id);
+            refreshed.sort((a, b) => b.updatedAt - a.updatedAt);
+            setAllBoxes(refreshed);
+            setExpandedBoxId(null);
+            setBoxMembers({});
+            await loadStats();
+            addToast('已恢复原事件盒成员关系', 'success');
+        } catch (error: any) {
+            addToast(`撤销失败：${error?.message || error}`, 'error');
         }
     };
 
@@ -6095,6 +6115,13 @@ export default function MemoryPalaceApp() {
                     allBoxes.map(box => {
                         const expanded = expandedBoxId === box.id;
                         const members = boxMembers[box.id];
+                        const latestActiveMembershipAuditId = [...(box.membershipHistory || [])]
+                            .filter(audit => !audit.undoneAt)
+                            .sort((a, b) => b.at - a.at)[0]?.id;
+                        const visibleMembershipAudits = [
+                            ...[...(box.membershipHistory || [])].filter(audit => !audit.undoneAt).sort((a, b) => b.at - a.at),
+                            ...[...(box.membershipHistory || [])].filter(audit => audit.undoneAt).sort((a, b) => (b.undoneAt || b.at) - (a.undoneAt || a.at)),
+                        ].slice(0, 8);
                         return (
                             <div
                                 key={box.id}
@@ -6143,6 +6170,9 @@ export default function MemoryPalaceApp() {
                                     <div style={{ fontSize: 10, color: '#6b7280', marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                                         <span>近期 {box.liveMemoryIds.length}</span>
                                         <span>已合入总结 {box.archivedMemoryIds.length}</span>
+                                        {box.liveMemoryIds.length === 0 && box.archivedMemoryIds.length === 0 && !box.summaryNodeId
+                                            && box.membershipHistory?.some(audit => !audit.undoneAt)
+                                            && <span>已清空 · 保留撤销历史</span>}
                                         {box.compressionCount > 0 && <span>压缩 {box.compressionCount} 次</span>}
                                         <span>更新 {new Date(box.updatedAt).toLocaleDateString('zh-CN')}</span>
                                     </div>
@@ -6350,6 +6380,48 @@ export default function MemoryPalaceApp() {
                                         {!members.summary && members.live.length === 0 && members.archived.length === 0 && (
                                             <div style={{ fontSize: 11, color: '#c4c4c4', textAlign: 'center', padding: '12px 0' }}>
                                                 盒内暂无成员
+                                            </div>
+                                        )}
+                                        {(box.membershipHistory || []).length > 0 && (
+                                            <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #e0e7ff' }}>
+                                                <div style={{ fontSize: 11, fontWeight: 700, color: '#4338ca' }}>
+                                                    成员操作历史 · 最近 {Math.min(8, box.membershipHistory!.length)} 条
+                                                </div>
+                                                <div style={{ marginTop: 3, marginBottom: 7, fontSize: 9, color: '#94a3b8' }}>
+                                                    为防止覆盖后续变更，请从最新一条开始逆序撤销。
+                                                </div>
+                                                {visibleMembershipAudits.map(audit => (
+                                                    <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid #eef2ff' }}>
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <div style={{ fontSize: 10, color: '#334155' }}>
+                                                                {audit.action === 'detach' ? '解除绑定' : `移动至 ${allBoxes.find(item => item.id === audit.targetBoxId)?.name || '目标事件'}`}
+                                                                {' '}· {audit.sourceCollection === 'archived' ? '原为已归档' : '原为活跃'}
+                                                            </div>
+                                                            <div style={{ marginTop: 2, fontSize: 9, color: '#94a3b8' }}>
+                                                                {new Date(audit.at).toLocaleString('zh-CN')} · {audit.memoryNodeId.slice(-10)}
+                                                                {audit.undoneAt ? ' · 已撤销' : ''}
+                                                            </div>
+                                                        </div>
+                                                        {!audit.undoneAt && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={audit.id !== latestActiveMembershipAuditId}
+                                                                onClick={event => {
+                                                                    event.stopPropagation();
+                                                                    void handleUndoBoxMemberChange(box, audit.id);
+                                                                }}
+                                                                title={audit.id === latestActiveMembershipAuditId ? '撤销最近一次成员操作' : '请先撤销更新的成员操作'}
+                                                                style={{
+                                                                    flexShrink: 0, border: '1px solid #c7d2fe', borderRadius: 7,
+                                                                    padding: '5px 8px', background: '#eef2ff', color: '#4338ca',
+                                                                    fontSize: 10, opacity: audit.id === latestActiveMembershipAuditId ? 1 : 0.45,
+                                                                }}
+                                                            >
+                                                                撤销
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                ))}
                                             </div>
                                         )}
                                     </div>

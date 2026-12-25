@@ -412,32 +412,12 @@ export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNod
 export async function unbindAllLiveMemories(boxId: string): Promise<string[]> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) return [];
-    const liveIds = box.liveMemoryIds.slice();
-    if (liveIds.length === 0) return [];
-
-    for (const id of liveIds) {
-        const node = await MemoryNodeDB.getById(id);
-        if (node) {
-            node.eventBoxId = null;
-            // archived 标记保持不动——活节点理应未归档，但保守处理
-            await MemoryNodeDB.save(node);
-        }
+    const result = await EventBoxDB.detachAllLiveMemories(box.charId, boxId);
+    if (result.changed) {
+        console.log(`🧹 [EventBox] ${boxId} 清空活池：移出 ${result.memoryIds.length} 条活节点；已保留逐条撤销历史`);
     }
-
-    box.liveMemoryIds = [];
-    box.updatedAt = Date.now();
-
-    // 空盒清理：summary 也没有 && archived 为空 → 删除
-    const empty = !box.summaryNodeId && box.archivedMemoryIds.length === 0;
-    if (empty) {
-        await EventBoxDB.delete(box.id);
-        console.log(`🧹 [EventBox] ${box.id} 活池清空后整盒为空，已删除`);
-    } else {
-        await EventBoxDB.save(box);
-        console.log(`🧹 [EventBox] ${box.id} 清空活池：移出 ${liveIds.length} 条活节点`);
-    }
-
-    return liveIds;
+    // Keep even an otherwise empty source box while its membership audit is available.
+    return result.memoryIds;
 }
 
 /**

@@ -156,8 +156,16 @@ export default function MemoryEventGraphPanel({
     const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
     const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
         .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
-    const membershipAudits = boxes.flatMap(box => (box.membershipHistory || []).map(audit => ({ audit, sourceName: box.name })))
-        .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
+    const allMembershipAudits = boxes.flatMap(box => (box.membershipHistory || []).map(audit => ({ audit, sourceName: box.name })));
+    const membershipAudits = [
+        ...allMembershipAudits.filter(item => !item.audit.undoneAt).sort((a, b) => b.audit.at - a.audit.at),
+        ...allMembershipAudits.filter(item => item.audit.undoneAt).sort((a, b) =>
+            (b.audit.undoneAt || b.audit.at) - (a.audit.undoneAt || a.audit.at)),
+    ].slice(0, 20);
+    const latestActiveMembershipAuditBySource = new Map(boxes.map(box => [
+        box.id,
+        [...(box.membershipHistory || [])].filter(audit => !audit.undoneAt).sort((a, b) => b.at - a.at)[0]?.id,
+    ]));
 
     useEffect(() => {
         if (!boxById.has(sourceBoxId)) setSourceBoxId(boxes[0]?.id || '');
@@ -446,9 +454,11 @@ export default function MemoryEventGraphPanel({
                                 {audit.undoneAt ? ' · 已撤销' : ''}
                             </div>
                         </div>
-                        {!audit.undoneAt && <button type="button" disabled={Boolean(busyKey)}
+                        {!audit.undoneAt && <button type="button"
+                            disabled={Boolean(busyKey) || latestActiveMembershipAuditBySource.get(audit.sourceBoxId) !== audit.id}
+                            title={latestActiveMembershipAuditBySource.get(audit.sourceBoxId) === audit.id ? '撤销最近一次成员操作' : '请先撤销更新的成员操作'}
                             onClick={() => void runAction('undo-memory-' + audit.id, () => onUndoMemoryMove(audit.sourceBoxId, audit.id), '已恢复原事件盒成员关系')}
-                            style={{ border: '1px solid #c7d2fe', borderRadius: 7, padding: '5px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10 }}>
+                            style={{ border: '1px solid #c7d2fe', borderRadius: 7, padding: '5px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10, opacity: latestActiveMembershipAuditBySource.get(audit.sourceBoxId) === audit.id ? 1 : 0.45 }}>
                             撤销
                         </button>}
                     </div>)}
