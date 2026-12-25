@@ -1,5 +1,5 @@
 import type { Message, StoryTheaterEntry } from '../../types';
-import type { MemorySourceRef } from './types';
+import type { MemorySourceRef, MemoryStoryScope } from './types';
 
 /**
  * Build stable source references for one archived story range.
@@ -55,4 +55,57 @@ export function buildStoryMemorySourceRefs(
         byMessage.set(`${branchId}:${message.id}`, ref);
     }
     return [...byMessage.values()];
+}
+
+
+/**
+ * Source references for real-time companion messages mirrored into a character's
+ * chat thread. The original floor remains in Story Theater; the mirror only
+ * supplies a pointer, dual-time metadata and the confirmed story scope.
+ */
+export function buildStoryMirrorMemorySourceRefs(
+    messages: Message[],
+    scope: MemoryStoryScope,
+): MemorySourceRef[] {
+    const refs = new Map<string, MemorySourceRef>();
+    for (const message of messages) {
+        const metadata = message.metadata;
+        if (metadata?.source !== 'story_theater_memory') continue;
+        if (metadata?.memoryStoryScope?.storyId !== scope.storyId
+            || metadata?.memoryStoryScope?.generationId !== scope.generationId
+            || metadata?.memoryStoryScope?.branchId !== scope.branchId) continue;
+        const centralId = metadata?.theaterCentralId;
+        if (!Number.isSafeInteger(centralId) || centralId <= 0 || !Number.isFinite(message.timestamp)) continue;
+
+        const markedOriginId = metadata?.theaterOriginMessageId;
+        const hasOriginMarker = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
+        const originMessageId = hasOriginMarker ? markedOriginId : centralId;
+        const originBranchId = typeof metadata?.theaterOriginBranchId === 'string' && metadata.theaterOriginBranchId
+            ? metadata.theaterOriginBranchId : scope.branchId;
+        const explicitStoryTime = typeof metadata?.theaterStoryDate === 'string' ? metadata.theaterStoryDate.trim() : '';
+        const timelineTimestamp = metadata?.theaterTimelineTimestamp;
+        const inheritedStoryTime = Number.isFinite(timelineTimestamp) && timelineTimestamp > 0
+            ? new Date(timelineTimestamp).toLocaleDateString('zh-CN')
+            : '';
+        const storyTime = explicitStoryTime || inheritedStoryTime;
+        const ref: MemorySourceRef = {
+            kind: 'story_theater',
+            storyId: scope.storyId,
+            generationId: scope.generationId,
+            branchId: scope.branchId,
+            messageId: centralId,
+            originMessageId,
+            originBranchId,
+            originConfidence: metadata?.theaterOriginConfidence === 'legacy_fallback' ? 'legacy_fallback' : 'stable',
+            recordedAt: message.timestamp,
+            ...(storyTime ? {
+                storyTime: {
+                    label: storyTime,
+                    confidence: explicitStoryTime ? 'explicit' : 'inherited',
+                },
+            } : {}),
+        };
+        refs.set(`${scope.branchId}:${centralId}`, ref);
+    }
+    return [...refs.values()].sort((a, b) => a.messageId - b.messageId);
 }
