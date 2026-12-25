@@ -232,6 +232,19 @@ export interface MemoryLink {
     strength: number;           // 0–1，共同激活时 +0.05
 }
 
+/** User-editable relationship change recorded on the source EventBox for undo. */
+export interface MemoryRelationAudit {
+    id: string;
+    at: number;
+    action: 'add' | 'remove';
+    sourceBoxId: string;
+    targetBoxId: string;
+    relationType: LinkType;
+    addedLink?: MemoryLink;
+    removedLinks?: MemoryLink[];
+    undoneAt?: number;
+}
+
 // ─── 事件盒 (EventBox) ─────────────────────────────────
 
 /**
@@ -265,6 +278,8 @@ export interface EventBox {
     sealed?: boolean;
     /** 封盒后若有新相关记忆，新建盒会把旧盒 id 记在这里供追溯（非召回路径使用）。 */
     predecessorBoxId?: string | null;
+    /** Last 100 user edits to directed relationships originating at this event box. */
+    relationHistory?: MemoryRelationAudit[];
 }
 
 /** 活节点达到此条数时触发压缩 */

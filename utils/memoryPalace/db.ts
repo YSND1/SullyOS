@@ -9,7 +9,7 @@ import { createSpaceStorage, listUserSpaces, rawSpaceStorage } from '../userSpac
 import type {
     MemoryNode, MemoryVector, MemoryLink, MemoryBatch,
     TopicBox, Anticipation, MemoryRoom, BoxStatus, AnticipationStatus,
-    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig,
+    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, LinkType,
 } from './types';
 import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD } from './types';
 import { bm25Index } from './bm25Index';
@@ -783,6 +783,152 @@ export const MemoryVectorDB = {
 // ─── MemoryLink CRUD ──────────────────────────────────
 
 export const MemoryLinkDB = {
+    /**
+     * Add/remove a directed relationship between two EventBoxes in one IndexedDB
+     * transaction. The actual edge remains a native MemoryLink between member
+     * MemoryNodes; the source EventBox keeps the audit record for undo.
+     */
+    changeEventBoxRelation: async (
+        charId: string, sourceBoxId: string, targetBoxId: string,
+        relationType: LinkType, action: 'add' | 'remove', strength = 0.7,
+    ): Promise<{ changed: boolean; audit?: MemoryRelationAudit }> => {
+        if (!sourceBoxId || !targetBoxId || sourceBoxId === targetBoxId) {
+            throw new Error('请选择两个不同的事件盒');
+        }
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_LINKS, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const links = tx.objectStore(STORE_MEMORY_LINKS);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const sourceReq = boxes.get(sourceBoxId);
+            const targetReq = boxes.get(targetBoxId);
+            const allLinksReq = links.getAll();
+            let sourceBox: EventBox | undefined;
+            let targetBox: EventBox | undefined;
+            let allLinks: MemoryLink[] | undefined;
+            let result: { changed: boolean; audit?: MemoryRelationAudit } = { changed: false };
+            let failure: unknown;
+            tx.oncomplete = () => resolve(result);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('关系修改已回滚'));
+            const commit = () => {
+                if (!sourceBox || !targetBox || !allLinks) return;
+                try {
+                    if (sourceBox.charId !== charId || targetBox.charId !== charId) throw new Error('事件盒不属于当前角色');
+                    const members = (box: EventBox) => [...new Set([
+                        ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+                    ])];
+                    const sourceIds = new Set(members(sourceBox));
+                    const targetIds = new Set(members(targetBox));
+                    if (!sourceIds.size || !targetIds.size) throw new Error('事件盒没有可关联的记忆节点');
+                    const matching = allLinks.filter(link => sourceIds.has(link.sourceId)
+                        && targetIds.has(link.targetId) && link.type === relationType);
+                    const audit: MemoryRelationAudit = {
+                        id: `mra_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+                        at: Date.now(), action, sourceBoxId, targetBoxId, relationType,
+                    };
+                    if (action === 'add') {
+                        if (matching.length) { result = { changed: false }; return; }
+                        const sourceNodeId = sourceBox.summaryNodeId || sourceBox.liveMemoryIds[0] || sourceBox.archivedMemoryIds[0];
+                        const targetNodeId = targetBox.summaryNodeId || targetBox.liveMemoryIds[0] || targetBox.archivedMemoryIds[0];
+                        const sourceNodeReq = nodes.get(sourceNodeId);
+                        const targetNodeReq = nodes.get(targetNodeId);
+                        let sourceNodeReady = false;
+                        let targetNodeReady = false;
+                        let sourceNode: MemoryNode | undefined;
+                        let targetNode: MemoryNode | undefined;
+                        const finishAdd = () => {
+                            if (!sourceNodeReady || !targetNodeReady) return;
+                            try {
+                                if (!sourceNode || !targetNode || sourceNode.charId !== charId || targetNode.charId !== charId) {
+                                    throw new Error('事件盒的代表记忆已不存在，无法建立关系');
+                                }
+                                const link: MemoryLink = {
+                                    id: `ml_manual_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+                                    sourceId: sourceNodeId, targetId: targetNodeId,
+                                    type: relationType, strength: Math.max(0.1, Math.min(1, strength)),
+                                };
+                                links.put(compactMemoryLink(link));
+                                audit.addedLink = link;
+                                sourceBox!.relationHistory = [...(sourceBox!.relationHistory || []), audit].slice(-100);
+                                sourceBox!.updatedAt = audit.at;
+                                boxes.put(sourceBox!);
+                                result = { changed: true, audit };
+                            } catch (error) { failure = error; tx.abort(); }
+                        };
+                        sourceNodeReq.onsuccess = () => { sourceNode = sourceNodeReq.result; sourceNodeReady = true; finishAdd(); };
+                        targetNodeReq.onsuccess = () => { targetNode = targetNodeReq.result; targetNodeReady = true; finishAdd(); };
+                        sourceNodeReq.onerror = targetNodeReq.onerror = () => { failure = new Error('读取事件盒记忆失败'); tx.abort(); };
+                        return;
+                    }
+                    if (!matching.length) { result = { changed: false }; return; }
+                    audit.removedLinks = matching;
+                    for (const link of matching) links.delete(link.id);
+                    sourceBox.relationHistory = [...(sourceBox.relationHistory || []), audit].slice(-100);
+                    sourceBox.updatedAt = audit.at;
+                    boxes.put(sourceBox);
+                    result = { changed: true, audit };
+                } catch (error) { failure = error; tx.abort(); }
+            };
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; commit(); };
+            targetReq.onsuccess = () => { targetBox = targetReq.result; commit(); };
+            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; commit(); };
+            sourceReq.onerror = targetReq.onerror = allLinksReq.onerror = () => { failure = new Error('读取事件关系失败'); tx.abort(); };
+        });
+    },
+
+    /** Revert exactly one recorded edit, preserving all unrelated link changes. */
+    undoEventBoxRelation: async (
+        charId: string, sourceBoxId: string, auditId: string,
+    ): Promise<{ undone: boolean; restored: number }> => {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_LINKS], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const links = tx.objectStore(STORE_MEMORY_LINKS);
+            const sourceReq = boxes.get(sourceBoxId);
+            const allLinksReq = links.getAll();
+            let sourceBox: EventBox | undefined;
+            let allLinks: MemoryLink[] | undefined;
+            let result = { undone: false, restored: 0 };
+            let failure: unknown;
+            tx.oncomplete = () => resolve(result);
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('撤销关系修改失败'));
+            const commit = () => {
+                if (!sourceBox || !allLinks) return;
+                try {
+                    if (sourceBox.charId !== charId) throw new Error('事件盒不属于当前角色');
+                    const audit = (sourceBox.relationHistory || []).find(item => item.id === auditId);
+                    if (!audit || audit.undoneAt) return;
+                    const existingById = new Map(allLinks.map(link => [link.id, link]));
+                    if (audit.action === 'add' && audit.addedLink) {
+                        const current = existingById.get(audit.addedLink.id);
+                        if (current && current.sourceId === audit.addedLink.sourceId
+                            && current.targetId === audit.addedLink.targetId && current.type === audit.addedLink.type) {
+                            links.delete(current.id);
+                        }
+                    } else if (audit.action === 'remove') {
+                        for (const link of audit.removedLinks || []) {
+                            if (existingById.has(link.id)) continue;
+                            links.put(compactMemoryLink(link));
+                            result.restored++;
+                        }
+                    }
+                    audit.undoneAt = Date.now();
+                    sourceBox.relationHistory = (sourceBox.relationHistory || []).map(item => item.id === audit.id ? audit : item);
+                    sourceBox.updatedAt = audit.undoneAt;
+                    boxes.put(sourceBox);
+                    result.undone = true;
+                } catch (error) { failure = error; tx.abort(); }
+            };
+            sourceReq.onsuccess = () => { sourceBox = sourceReq.result; commit(); };
+            allLinksReq.onsuccess = () => { allLinks = allLinksReq.result as MemoryLink[]; commit(); };
+            sourceReq.onerror = allLinksReq.onerror = () => { failure = new Error('读取关系历史失败'); tx.abort(); };
+        });
+    },
+
     save: (link: MemoryLink) => put<MemoryLink>(STORE_MEMORY_LINKS, compactMemoryLink(link)),
 
     delete: (id: string) => deleteByKey(STORE_MEMORY_LINKS, id),
