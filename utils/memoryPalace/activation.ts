@@ -5,8 +5,8 @@
  * 人格风格影响不同关联类型的权重。
  */
 
-import type { MemoryNode, MemoryStoryScope, PersonalityStyle, ScoredMemory } from './types';
-import { canShareMemoryStoryScope } from './storyScope';
+import type { MemoryNode, MemoryStoryRecallScope, PersonalityStyle, ScoredMemory } from './types';
+import { canRecallMemoryStoryScope } from './storyScope';
 import { PERSONALITY_WEIGHTS } from './types';
 import { MemoryNodeDB, MemoryLinkDB } from './db';
 
@@ -30,7 +30,7 @@ export async function spreadActivation(
     charId: string,
     style: PersonalityStyle = 'emotional',
     maxExpand: number = 3,
-    storyScope?: MemoryStoryScope,
+    storyScope?: MemoryStoryRecallScope,
 ): Promise<ScoredMemory[]> {
     const weights = PERSONALITY_WEIGHTS[style];
     const seedIds = new Set(seeds.map(s => s.node.id));
@@ -68,7 +68,7 @@ export async function spreadActivation(
     const expandedResults: ScoredMemory[] = [];
     for (const [nodeId, score] of sortedActivations) {
         const node = await MemoryNodeDB.getById(nodeId);
-        if (node && !node.archived && (!storyScope || canShareMemoryStoryScope(storyScope, node.storyScope))) {
+        if (node && !node.archived && (!storyScope || canRecallMemoryStoryScope(storyScope, node.storyScope))) {
             expandedResults.push({
                 node,
                 finalScore: score,
