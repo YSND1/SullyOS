@@ -140,7 +140,8 @@ export default function MemoryEventGraphPanel({
     };
     const compatibleMemberTargets = boxes.filter(box => box.id !== sourceBoxId && !box.sealed
         && sameStoryScope(selectedBox?.storyScope, box.storyScope)
-        && (!selectedMemory?.storyScope || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
+        && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, selectedBox?.storyScope))
+        && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
     const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
     const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
         .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);

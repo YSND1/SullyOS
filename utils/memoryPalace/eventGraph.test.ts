@@ -296,6 +296,26 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: source.id, archived: false });
     });
 
+    it('blocks unclassified memories from moving between scoped EventBoxes', async () => {
+        const charId = owner();
+        const storyScope = scope('branch-a');
+        const source = box(`${charId}-source`, charId, storyScope);
+        const target = box(`${charId}-target`, charId, storyScope);
+        const memoryId = `${charId}-unclassified`;
+        source.liveMemoryIds = [memoryId];
+        const memory = node(memoryId, charId);
+        memory.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(memory);
+
+        await expect(EventBoxDB.moveMemory(charId, source.id, memoryId, target.id))
+            .rejects.toThrow('记忆与来源事件盒的剧情范围不一致');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([memoryId]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([]);
+        expect((await MemoryNodeDB.getById(memoryId))?.eventBoxId).toBe(source.id);
+    });
+
     it('blocks movement across different branches/generations before any write occurs', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId, scope('branch-a'));

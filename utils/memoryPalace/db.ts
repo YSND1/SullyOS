@@ -1409,7 +1409,7 @@ export const EventBoxDB = {
                     if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
                         throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');
                     }
-                    if (memory.storyScope && !sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                    if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
                         throw new Error('记忆与来源事件盒的剧情范围不一致，已阻止修改');
                     }
                     const liveIndex = source.liveMemoryIds.indexOf(memoryNodeId);
