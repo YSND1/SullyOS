@@ -36,6 +36,7 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
 export function resolveMemoryStoryScopeFromMessages(messages: Pick<Message, 'metadata'>[]): MemoryStoryScope | undefined {
     if (messages.length === 0) return undefined;
     const scopes = messages.map(message => {
+        if (message.metadata?.source !== 'story_theater_memory') return undefined;
         const value = message.metadata?.memoryStoryScope;
         if (!value || typeof value !== 'object') return undefined;
         if (value.confidence !== 'user_confirmed' && value.confidence !== 'source_verified') return undefined;
