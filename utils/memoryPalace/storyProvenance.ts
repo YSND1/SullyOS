@@ -22,10 +22,13 @@ export function buildStoryMemorySourceRefs(
         if (!Number.isFinite(message.timestamp)) continue;
 
         const markedOriginId = message.metadata?.theaterOriginMessageId;
-        const hasStableOrigin = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
+        const hasOriginIdMarker = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
+        // A non-branched thread is the original source. An older branched thread
+        // without markers is ambiguous, so keep a local fallback rather than guess.
+        const hasStableOrigin = hasOriginIdMarker || !entry.branch;
         const markedOriginBranchId = message.metadata?.theaterOriginBranchId;
         const originBranchId = typeof markedOriginBranchId === 'string' && markedOriginBranchId
-            ? markedOriginBranchId : entry.id;
+            ? markedOriginBranchId : !entry.branch ? entry.id : undefined;
         const explicitStoryTime = typeof message.metadata?.theaterStoryDate === 'string'
             ? message.metadata.theaterStoryDate.trim() : '';
         const inheritedStoryTime = resolvedStoryTimes.get(message.id)?.trim() || '';
@@ -36,8 +39,8 @@ export function buildStoryMemorySourceRefs(
             storyId,
             branchId,
             messageId: message.id,
-            originMessageId: hasStableOrigin ? markedOriginId : message.id,
-            originBranchId,
+            originMessageId: hasOriginIdMarker ? markedOriginId : message.id,
+            ...(originBranchId ? { originBranchId } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             recordedAt: message.timestamp,
             ...(storyTime ? {
