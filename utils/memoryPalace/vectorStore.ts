@@ -151,16 +151,25 @@ export async function updateStoredMemoryNode(
     const contentChanged = updated.content !== existing.content;
 
     if (!contentChanged) {
-        await MemoryNodeDB.save(updated);
+        const safeUpdates: Partial<MemoryNode> = { ...updates };
+        delete safeUpdates.eventBoxId;
+        delete safeUpdates.archived;
+        delete safeUpdates.isBoxSummary;
+        const { written } = await MemoryNodeDB.commitGuarded([{
+            snapshot: existing,
+            patch: safeUpdates,
+        }]);
+        const saved = written[0];
+        if (!saved) throw new Error('这条记忆在编辑期间已被其他操作修改，请重新打开后再保存');
         if (
-            updated.embedded
+            saved.embedded
             && remoteVectorConfig?.enabled
             && remoteVectorConfig.initialized
             && (typeof localStorage === 'undefined' || !localStorage.getItem('os_remote_vector_config'))
         ) {
-            MemoryNodeDB.syncRemoteMetadataMany([updated], remoteVectorConfig);
+            MemoryNodeDB.syncRemoteMetadataMany([saved], remoteVectorConfig);
         }
-        return { node: updated, reembedded: false };
+        return { node: saved, reembedded: false };
     }
 
     if (!embeddingConfig?.baseUrl || !embeddingConfig.apiKey || !embeddingConfig.model) {

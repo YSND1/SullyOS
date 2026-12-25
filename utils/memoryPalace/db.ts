@@ -364,14 +364,14 @@ export const MemoryNodeDB = {
         }).catch(() => {});
     },
 
-    /** 更新访问记录（检索后调用） */
+    /** 更新访问记录（检索后调用），以 guarded patch 保留并发成员移动。 */
     touchAccess: async (id: string): Promise<void> => {
-        const node = await getByKey<MemoryNode>(STORE_MEMORY_NODES, id);
-        if (!node) return;
-        node.lastAccessedAt = Date.now();
-        node.accessCount += 1;
-        await put<MemoryNode>(STORE_MEMORY_NODES, node);
-        syncNodeMetadataToRemote(node);
+        const snapshot = await getByKey<MemoryNode>(STORE_MEMORY_NODES, id);
+        if (!snapshot) return;
+        await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            patch: { lastAccessedAt: Date.now(), accessCount: snapshot.accessCount + 1 },
+        }]);
     },
 };
 

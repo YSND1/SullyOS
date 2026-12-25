@@ -2182,11 +2182,17 @@ async function applyMemorySideEffects(
                     }
                     const noteText = notes.map(n => n.trim()).filter(Boolean).join('；');
                     if (!noteText) continue;
-                    node.content = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
-                    node.embedded = false; // 触发重新向量化
-                    node.lastAccessedAt = Date.now();
-                    await MemoryNodeDB.save(node);
-                    toRevectorize.push(node);
+                    const nextContent = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
+                    const { written } = await MemoryNodeDB.commitGuarded([{
+                        snapshot: node,
+                        patch: { content: nextContent, embedded: false, lastAccessedAt: Date.now() },
+                    }]);
+                    const corrected = written[0];
+                    if (!corrected) {
+                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 在处理期间已被修改，跳过过期写回`);
+                        continue;
+                    }
+                    toRevectorize.push(corrected);
                     console.log(`✏️ [Pipeline] 纠正应用 ${targetId}: "${noteText.slice(0, 40)}…"`);
                 }
 

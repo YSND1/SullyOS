@@ -276,6 +276,31 @@ describe('audited EventBox member moves', () => {
         expect((await EventBoxDB.getById(source.id))?.membershipHistory?.[0]?.undoneAt).toBeTypeOf('number');
     });
 
+    it('skips stale background patches after an EventBox member move', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const target = box(`${charId}-target`, charId);
+        const memoryId = `${charId}-node`;
+        source.liveMemoryIds = [memoryId];
+        const memory = node(memoryId, charId);
+        memory.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await EventBoxDB.save(target);
+        await MemoryNodeDB.save(memory);
+        const staleSnapshot = await MemoryNodeDB.getById(memoryId);
+
+        const moved = await EventBoxDB.moveMemory(charId, source.id, memoryId, target.id);
+        expect(moved.changed).toBe(true);
+        const commit = await MemoryNodeDB.commitGuarded([{
+            snapshot: staleSnapshot!,
+            patch: { content: '过期后台写入', embedded: false },
+        }]);
+        expect(commit.written).toEqual([]);
+        expect(await MemoryNodeDB.getById(memoryId)).toMatchObject({
+            eventBoxId: target.id, content: memoryId,
+        });
+    });
+
     it('detaches a live member as a standalone memory and can undo the change', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);
