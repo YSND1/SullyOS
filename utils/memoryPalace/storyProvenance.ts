@@ -82,12 +82,11 @@ export function buildStoryMirrorMemorySourceRefs(
         const originMessageId = hasOriginMarker ? markedOriginId : centralId;
         const originBranchId = typeof metadata?.theaterOriginBranchId === 'string' && metadata.theaterOriginBranchId
             ? metadata.theaterOriginBranchId : scope.branchId;
+        // theaterTimelineTimestamp is a per-character companion clock derived from
+        // a local anchor; it is not an explicit narrative date and must not be used
+        // to invent story-time labels. Without a story marker, leave storyTime blank.
         const explicitStoryTime = typeof metadata?.theaterStoryDate === 'string' ? metadata.theaterStoryDate.trim() : '';
-        const timelineTimestamp = metadata?.theaterTimelineTimestamp;
-        const inheritedStoryTime = Number.isFinite(timelineTimestamp) && timelineTimestamp > 0
-            ? new Date(timelineTimestamp).toLocaleDateString('zh-CN')
-            : '';
-        const storyTime = explicitStoryTime || inheritedStoryTime;
+        const storyTime = explicitStoryTime;
         const ref: MemorySourceRef = {
             kind: 'story_theater',
             storyId: scope.storyId,
