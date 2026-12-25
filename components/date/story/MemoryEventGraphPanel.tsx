@@ -1,0 +1,253 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
+import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
+
+type CytoscapeInstance = {
+    destroy: () => void;
+    fit: (elements?: unknown, padding?: number) => void;
+    zoom: (level?: number | { level: number; renderedPosition: { x: number; y: number } }) => number;
+    nodes: () => { forEach: (callback: (node: any) => void) => void };
+    on: (event: string, selector: string, callback: (event: any) => void) => void;
+    resize: () => void;
+};
+type CytoscapeFactory = (options: Record<string, unknown>) => CytoscapeInstance;
+const CYTOSCAPE_SCRIPT = `${import.meta.env.BASE_URL}vendor/sullyos-cytoscape.min.js`;
+let cytoscapePromise: Promise<CytoscapeFactory> | null = null;
+
+function loadCytoscape(): Promise<CytoscapeFactory> {
+    const getFactory = () => (window as unknown as { cytoscape?: CytoscapeFactory }).cytoscape;
+    if (typeof window !== 'undefined' && getFactory()) return Promise.resolve(getFactory()!);
+    if (!cytoscapePromise) {
+        cytoscapePromise = new Promise<CytoscapeFactory>((resolve, reject) => {
+            const existing = document.querySelector<HTMLScriptElement>('script[data-sully-cytoscape]');
+            const script = existing || document.createElement('script');
+            const fail = () => reject(new Error('事件图谱引擎加载失败'));
+            script.addEventListener('error', fail, { once: true });
+            script.addEventListener('load', () => getFactory() ? resolve(getFactory()!) : fail(), { once: true });
+            if (!existing) {
+                script.src = CYTOSCAPE_SCRIPT;
+                script.async = true;
+                script.dataset.sullyCytoscape = 'true';
+                document.head.appendChild(script);
+            }
+        }).catch(error => { cytoscapePromise = null; throw error; });
+    }
+    return cytoscapePromise;
+}
+
+const RELATION_LABELS: Record<LinkType, string> = {
+    causal: '因果', person: '人物', temporal: '时间', emotional: '情感', metaphor: '类比',
+};
+interface Props {
+    boxes: EventBox[];
+    memories: MemoryNode[];
+    links: MemoryLink[];
+    onOpenSource: (source: MemorySourceRef) => void;
+    onAddRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
+    onRemoveRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
+    onUndoRelation: (sourceBoxId: string, auditId: string) => Promise<void>;
+}
+
+export default function MemoryEventGraphPanel({
+    boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
+}: Props) {
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const cyRef = useRef<CytoscapeInstance | null>(null);
+    const [query, setQuery] = useState('');
+    const [sourceBoxId, setSourceBoxId] = useState(boxes[0]?.id || '');
+    const [targetBoxId, setTargetBoxId] = useState(boxes[1]?.id || '');
+    const [relationType, setRelationType] = useState<LinkType>('causal');
+    const [busyKey, setBusyKey] = useState('');
+    const [feedback, setFeedback] = useState('');
+    const elements = useMemo(() => buildMemoryEventGraphElements(boxes, memories, links), [boxes, memories, links]);
+    const boxById = useMemo(() => new Map(boxes.map(box => [box.id, box])), [boxes]);
+    const memoryById = useMemo(() => new Map(memories.map(node => [node.id, node])), [memories]);
+    const selectedSource = boxById.get(sourceBoxId);
+    const selectedTarget = boxById.get(targetBoxId);
+    const selectedBox = boxById.get(sourceBoxId) || boxes[0];
+    const selectedMemories = selectedBox ? [...new Set([
+        ...selectedBox.liveMemoryIds, ...selectedBox.archivedMemoryIds, ...(selectedBox.summaryNodeId ? [selectedBox.summaryNodeId] : []),
+    ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
+    const relationEdges = elements.edges.filter(edge => edge.data.relationType !== 'predecessor');
+    const audits = boxes.flatMap(box => (box.relationHistory || []).map(audit => ({ audit, sourceName: box.name })))
+        .sort((a, b) => b.audit.at - a.audit.at).slice(0, 20);
+
+    useEffect(() => {
+        if (!boxById.has(sourceBoxId)) setSourceBoxId(boxes[0]?.id || '');
+        if (!boxById.has(targetBoxId)) setTargetBoxId(boxes.find(box => box.id !== sourceBoxId)?.id || '');
+    }, [boxes, boxById, sourceBoxId, targetBoxId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        let observer: ResizeObserver | undefined;
+        setFeedback('');
+        void loadCytoscape().then(cytoscape => {
+            if (cancelled || !containerRef.current) return;
+            const roots = elements.nodes.filter(node => !elements.edges.some(edge => edge.data.target === node.data.id)).map(node => node.data.id);
+            const cy = cytoscape({
+                container: containerRef.current,
+                elements: [...elements.nodes, ...elements.edges],
+                minZoom: 0.25, maxZoom: 2.5, wheelSensitivity: 0.22,
+                style: [
+                    { selector: 'node', style: {
+                        'background-color': '#f5f3ff', 'border-color': '#a78bfa', 'border-width': 2,
+                        shape: 'round-rectangle', width: 225, height: 82, label: 'data(displayLabel)',
+                        color: '#312e81', 'font-size': 12, 'font-weight': 700, 'text-wrap': 'wrap',
+                        'text-max-width': 210, 'text-valign': 'center', 'text-halign': 'center',
+                    } },
+                    { selector: 'node:selected', style: { 'background-color': '#6d5bd0', 'border-color': '#4c3da8', color: '#fff' } },
+                    { selector: 'edge', style: {
+                        width: 'mapData(weight, 0, 1, 1, 4)', 'line-color': '#a8a29e',
+                        'target-arrow-color': '#a8a29e', 'target-arrow-shape': 'triangle',
+                        'curve-style': 'bezier', 'arrow-scale': 1.1, label: 'data(label)',
+                        'font-size': 9, 'text-background-color': '#fff', 'text-background-opacity': 0.85,
+                    } },
+                    { selector: 'edge.causal', style: { 'line-color': '#7c3aed', 'target-arrow-color': '#7c3aed' } },
+                    { selector: 'edge.person', style: { 'line-color': '#0f766e', 'target-arrow-color': '#0f766e' } },
+                    { selector: 'edge.temporal, edge.predecessor', style: { 'line-color': '#64748b', 'target-arrow-color': '#64748b' } },
+                    { selector: 'edge.emotional', style: { 'line-color': '#db2777', 'target-arrow-color': '#db2777' } },
+                    { selector: 'edge.metaphor', style: { 'line-color': '#d97706', 'target-arrow-color': '#d97706' } },
+                    { selector: 'node.search-hit', style: { 'border-color': '#0f766e', 'border-width': 4 } },
+                    { selector: 'node.search-dim', style: { opacity: 0.18 } },
+                ],
+                layout: { name: 'breadthfirst', directed: true, roots, padding: 28, spacingFactor: 1.2, animate: false },
+            });
+            cyRef.current = cy;
+            cy.on('tap', 'node', event => {
+                const id = String(event.target.data('boxId'));
+                setSourceBoxId(id);
+                setTargetBoxId(current => current && current !== id ? current : boxes.find(box => box.id !== id)?.id || '');
+            });
+            if (typeof ResizeObserver !== 'undefined') {
+                observer = new ResizeObserver(() => { cy.resize(); cy.fit(undefined, 24); });
+                observer.observe(containerRef.current);
+            }
+            cy.fit(undefined, 24);
+        }).catch(reason => {
+            if (!cancelled) setFeedback(reason instanceof Error ? reason.message : '事件图谱暂时不可用');
+        });
+        return () => { cancelled = true; observer?.disconnect(); cyRef.current?.destroy(); cyRef.current = null; };
+    }, [elements, boxes]);
+
+    useEffect(() => {
+        const cy = cyRef.current;
+        if (!cy) return;
+        const terms = [...new Set(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))];
+        cy.nodes().forEach(node => {
+            node.removeClass('search-hit search-dim');
+            if (!terms.length) return;
+            const text = String(node.data('searchText') || '');
+            if (terms.every(term => text.includes(term))) node.addClass('search-hit');
+            else node.addClass('search-dim');
+        });
+    }, [query, elements]);
+
+    const zoom = (delta: number) => {
+        const cy = cyRef.current;
+        if (!cy) return;
+        cy.zoom({ level: Math.max(0.25, Math.min(2.5, cy.zoom() + delta)), renderedPosition: {
+            x: (containerRef.current?.clientWidth || 0) / 2, y: (containerRef.current?.clientHeight || 0) / 2,
+        } });
+    };
+    const runAction = async (key: string, action: () => Promise<void>, success: string) => {
+        if (busyKey) return;
+        setBusyKey(key); setFeedback('');
+        try { await action(); setFeedback(success); }
+        catch (error) { setFeedback(error instanceof Error ? error.message : '保存失败'); }
+        finally { setBusyKey(''); }
+    };
+
+    return <section style={{ border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, padding: 9, borderBottom: '1px solid #f1f5f9' }}>
+            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索事件盒、记忆或标签"
+                aria-label="搜索事件关系图" style={{ minWidth: 0, flex: 1, border: '1px solid #e2e8f0', borderRadius: 9, padding: '8px 10px', fontSize: 11 }} />
+            <button type="button" onClick={() => zoom(0.2)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px' }}>＋</button>
+            <button type="button" onClick={() => zoom(-0.2)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px' }}>−</button>
+            <button type="button" onClick={() => cyRef.current?.fit(undefined, 24)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px', fontSize: 10 }}>适应画布</button>
+        </div>
+        <div ref={containerRef} role="img" aria-label="事件盒关系图" style={{ width: '100%', height: 'min(55vh, 500px)', minHeight: 300, background: '#fafafa' }} />
+        {feedback && <div role="status" style={{ padding: '7px 11px', color: '#475569', fontSize: 10 }}>{feedback}</div>}
+        <div style={{ padding: 9, borderTop: '1px solid #f1f5f9', fontSize: 10, color: '#64748b' }}>
+            点击节点将它设为关系起点 · 拖动画布平移 · 滚轮缩放 · 箭头表示关系方向
+        </div>
+
+        <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
+            <div style={{ fontSize: 13, fontWeight: 750, color: '#1e293b' }}>编辑事件关系</div>
+            <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
+                新关系会写入 SullyOS 原生 MemoryLink，并记录在起点事件盒的操作历史中。删除关系也可以撤销。
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7, marginTop: 10 }}>
+                <label style={{ fontSize: 10, color: '#64748b' }}>起点事件
+                    <select value={sourceBoxId} onChange={event => setSourceBoxId(event.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 11 }}>
+                        {boxes.map(box => <option key={box.id} value={box.id}>{box.name}</option>)}
+                    </select>
+                </label>
+                <label style={{ fontSize: 10, color: '#64748b' }}>目标事件
+                    <select value={targetBoxId} onChange={event => setTargetBoxId(event.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 11 }}>
+                        {boxes.filter(box => box.id !== sourceBoxId).map(box => <option key={box.id} value={box.id}>{box.name}</option>)}
+                    </select>
+                </label>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <select aria-label="关系类型" value={relationType} onChange={event => setRelationType(event.target.value as LinkType)}
+                    style={{ flex: 1, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 11 }}>
+                    {(Object.keys(RELATION_LABELS) as LinkType[]).map(type => <option key={type} value={type}>{RELATION_LABELS[type]}</option>)}
+                </select>
+                <button type="button" disabled={!selectedSource || !selectedTarget || sourceBoxId === targetBoxId || Boolean(busyKey)}
+                    onClick={() => void runAction('add', () => onAddRelation(sourceBoxId, targetBoxId, relationType), '关系已保存')}
+                    style={{ padding: '8px 12px', borderRadius: 8, background: '#4f46e5', color: '#fff', fontSize: 11, fontWeight: 700, opacity: busyKey ? 0.6 : 1 }}>
+                    {busyKey === 'add' ? '保存中…' : '添加关系'}
+                </button>
+            </div>
+
+            <div style={{ marginTop: 14, fontSize: 11, fontWeight: 700, color: '#334155' }}>当前关系（{relationEdges.length}）</div>
+            {relationEdges.length === 0 ? <div style={{ padding: 10, color: '#94a3b8', fontSize: 10 }}>当前筛选范围内还没有手工或自动建立的事件关系。</div> :
+                relationEdges.map(edge => <div key={edge.data.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 10, color: '#475569' }}>
+                        <strong>{boxById.get(edge.data.sourceBoxId)?.name || edge.data.sourceBoxId}</strong>
+                        <span> → </span>
+                        <strong>{boxById.get(edge.data.targetBoxId)?.name || edge.data.targetBoxId}</strong>
+                        <span style={{ marginLeft: 6, color: '#64748b' }}>· {RELATION_LABELS[edge.data.relationType as LinkType]}</span>
+                    </div>
+                    <button type="button" disabled={Boolean(busyKey)} onClick={() => void runAction(edge.data.id, () => onRemoveRelation(edge.data.sourceBoxId, edge.data.targetBoxId, edge.data.relationType as LinkType), '关系已删除，可在历史中撤销')}
+                        style={{ border: '1px solid #fecdd3', borderRadius: 7, padding: '5px 8px', background: '#fff1f2', color: '#be123c', fontSize: 10 }}>
+                        删除
+                    </button>
+                </div>)}
+        </div>
+
+        <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
+            <div style={{ fontSize: 13, fontWeight: 750, color: '#1e293b' }}>关系修改历史</div>
+            {audits.length === 0 ? <div style={{ padding: 10, color: '#94a3b8', fontSize: 10 }}>还没有人工修改记录。</div> :
+                audits.map(({ audit, sourceName }) => <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #f1f5f9' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 10, color: '#334155' }}>
+                            {sourceName} → {boxById.get(audit.targetBoxId)?.name || audit.targetBoxId} · {RELATION_LABELS[audit.relationType]}
+                        </div>
+                        <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
+                            {audit.action === 'add' ? '新增关系' : '删除关系'} · {new Date(audit.at).toLocaleString('zh-CN')}
+                            {audit.undoneAt ? ' · 已撤销' : ''}
+                        </div>
+                    </div>
+                    {!audit.undoneAt && <button type="button" disabled={Boolean(busyKey)}
+                        onClick={() => void runAction(audit.id, () => onUndoRelation(audit.sourceBoxId, audit.id), '已撤销这次关系修改')}
+                        style={{ border: '1px solid #c7d2fe', borderRadius: 7, padding: '5px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10 }}>
+                        撤销
+                    </button>}
+                </div>)}
+        </div>
+
+        <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
+            <div style={{ fontSize: 13, fontWeight: 750, color: '#1e293b' }}>{selectedBox?.name || '事件详情'}</div>
+            {selectedMemories.map(node => <article key={node.id} style={{ marginTop: 8, border: '1px solid #e2e8f0', borderRadius: 10, padding: 9 }}>
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.55 }}>{node.content}</div>
+                {(node.sourceRefs || []).map((source, index) => <button key={source.branchId + ':' + source.messageId + ':' + index}
+                    type="button" onClick={() => onOpenSource(source)}
+                    style={{ margin: '7px 6px 0 0', borderRadius: 8, padding: '6px 8px', background: '#eef2ff', color: '#4338ca', fontSize: 10 }}>
+                    打开原文 · {source.storyTime?.label || '剧情时间未注明'} · #{source.messageId}
+                </button>)}
+            </article>)}
+            {selectedMemories.length === 0 && <div style={{ marginTop: 8, fontSize: 11, color: '#94a3b8' }}>这个事件盒的原始记忆不在当前筛选范围内。</div>}
+        </div>
+    </section>;
+}
