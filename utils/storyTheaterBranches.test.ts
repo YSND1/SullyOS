@@ -60,6 +60,11 @@ describe('fictional story branches', () => {
         expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节' });
         expect(rows.map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(rows.every(row => row.metadata.theaterId === fork.id && row.metadata.theaterInheritedFloor)).toBe(true);
+        expect(rows[2].metadata).toMatchObject({
+            theaterOriginMessageId: ids[2],
+            theaterOriginBranchId: entry.id,
+            theaterOriginConfidence: 'stable',
+        });
         expect(rows.at(-1)?.metadata.theaterArchived).toBeUndefined();
         expect(fork.archives.map(item => [item.fromMessageId, item.toMessageId])).toEqual([[rows[0].id, rows[1].id], [rows[2].id, rows[3].id]]);
         const nodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(fork.id));
