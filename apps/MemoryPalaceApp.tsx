@@ -46,11 +46,14 @@ import {
     syncLinkedArchiveFragmentDates,
     batchUpdateMemoryDates,
 } from '../utils/memoryPalace';
-import type { Anticipation, MigrationProgress, DigestResult, MemoryLink, EventBox, DigestReport, PartialDateDraft } from '../utils/memoryPalace';
+import type { Anticipation, MigrationProgress, DigestResult, MemoryLink, EventBox, DigestReport, PartialDateDraft, MemorySourceRef } from '../utils/memoryPalace';
 import { confirmExportSafety } from '../utils/exportGuard';
-import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterlinePreset, Message } from '../types';
+import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterlinePreset, Message, StoryTheaterEntry } from '../types';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import TokenImg from '../components/os/TokenImg';
+import MemoryOrganizerPanel from '../components/memoryPalace/MemoryOrganizerPanel';
+import StoryTimelinePanel from '../components/date/story/StoryTimelinePanel';
+import { getStoryBranchFamily } from '../utils/storyTheaterBranches';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {
     CONTEXT_RANGE_POLICY_VERSION,
@@ -80,9 +83,9 @@ import {
 const PixelHomeView = React.lazy(() => import('./pixelHome/PixelHomeView'));
 
 // 两个页签共用同一套浅色样式，pixel 只决定哪一页是选中态（像素家园的顶栏也跟着用浅色）
-function CharacterHomePages({pixel=false,onChange}:{pixel?:boolean;onChange:(page:'palace'|'pixelHome')=>void}) {
+function CharacterHomePages({pixel=false,onChange}:{pixel?:boolean;onChange:(page:'palace'|'pixelHome'|'organizer')=>void}) {
     return <nav aria-label="角色房间页面" style={{display:'flex',gap:4,padding:4,margin:'12px 0',borderRadius:14,background:'#f3f0fa'}}>
-        {([{id:'palace',label:'记忆房间'},{id:'pixelHome',label:'像素家园'}] as const).map(page=><button key={page.id} type="button" aria-pressed={(page.id==='pixelHome')===pixel} onClick={()=>onChange(page.id)} style={{flex:1,padding:'10px 8px',border:0,borderRadius:10,fontSize:12,fontWeight:600,cursor:'pointer',background:(page.id==='pixelHome')===pixel?'#fff':'transparent',color:'#715588'}}>{page.label}</button>)}
+        {([{id:'palace',label:'记忆房间'},{id:'pixelHome',label:'像素家园'},{id:'organizer',label:'剧情整理'}] as const).map(page=><button key={page.id} type="button" aria-pressed={(page.id==='pixelHome')===pixel && page.id!=='organizer'} onClick={()=>onChange(page.id)} style={{flex:1,padding:'10px 6px',border:0,borderRadius:10,fontSize:11,fontWeight:600,cursor:'pointer',background:(page.id==='pixelHome')===pixel && page.id!=='organizer'?'#fff':'transparent',color:'#715588'}}>{page.label}</button>)}
     </nav>;
 }
 
@@ -771,9 +774,30 @@ export default function MemoryPalaceApp() {
     const { activeCharacterId, characters, updateCharacter, setActiveCharacterId, closeApp, apiPresets, userProfile, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, updateRemoteVectorConfig, addToast, apiConfig, characterGroups, groups, realtimeConfig } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const char = characters.find(c => c.id === activeCharacterId);
+    const openOrganizerSource = async (source: MemorySourceRef) => {
+        try {
+            const all = await DB.getStoryTheaters();
+            const entry = all.find(item => item.id === source.branchId);
+            if (!entry || entry.writesToCharacterMemory) {
+                addToast('找不到这条来源对应的虚构剧情分支', 'warning');
+                return;
+            }
+            const family = getStoryBranchFamily(entry, all);
+            const rootId = entry.branch?.rootId || entry.id;
+            if (rootId !== source.storyId || !family.length) {
+                addToast('来源分支与故事家族不匹配，已停止跳转', 'warning');
+                return;
+            }
+            setOrganizerTimelineState({ entry, entries: family, floorId: source.messageId });
+            setView('organizerTimeline');
+        } catch (error) {
+            addToast('打开原始剧情楼层失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        }
+    };
     const [selectGroupId, setSelectGroupId] = useState(GROUP_FILTER_ALL); // 选角色页的分组筛选
 
-    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
+    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes' | 'organizer' | 'organizerTimeline'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
+    const [organizerTimelineState, setOrganizerTimelineState] = useState<{ entry: StoryTheaterEntry; entries: StoryTheaterEntry[]; floorId?: number } | null>(null);
     useEffect(() => {
         const reveal = () => {
             if (guideStep === 1) setView('globalSettings');
@@ -3343,6 +3367,37 @@ export default function MemoryPalaceApp() {
         );
     }
 
+    if (view === 'organizer' && char) {
+        return <MemoryOrganizerPanel
+            key={char.id}
+            charId={char.id}
+            charName={char.name}
+            onBack={() => setView('palace')}
+            onOpenSource={source => void openOrganizerSource(source)}
+        />;
+    }
+
+    if (view === 'organizerTimeline' && organizerTimelineState) {
+        return <StoryTimelinePanel
+            key={organizerTimelineState.entry.id}
+            entry={organizerTimelineState.entry}
+            entries={organizerTimelineState.entries}
+            initialFloorId={organizerTimelineState.floorId}
+            onBack={() => setView('organizer')}
+            onSwitch={async target => {
+                const all = await DB.getStoryTheaters();
+                const fresh = all.find(item => item.id === target.id);
+                if (!fresh) throw new Error('找不到这个剧情分支');
+                setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
+            }}
+            onFork={async next => {
+                const all = await DB.getStoryTheaters();
+                const fresh = all.find(item => item.id === next.id) || next;
+                setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
+            }}
+        />;
+    }
+
     // The pixel home keeps its existing per-character IndexedDB records. Opening
     // it does not require enabling memory extraction or changing the active owner.
     if (view === 'pixelHome' && char) {
@@ -3355,7 +3410,7 @@ export default function MemoryPalaceApp() {
     // 走到这里时只有全局配置页可能没有 char（上面的 picker 分支兜住了其它 view），
     // 下面各个角色视图都带上 char 判断，免得从选人页直接进全局配置时读空角色崩掉
 
-    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings') {
+    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings' && view !== 'organizer' && view !== 'organizerTimeline') {
         return (
             <div style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16, paddingTop: SAFE_PAD_TOP, maxHeight: '100%', overflowY: 'auto' }}>
                 <div style={{ marginBottom: 8 }}>
