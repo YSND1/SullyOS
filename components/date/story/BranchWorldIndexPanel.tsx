@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Compass, GitBranch, Plus, Search, Settings, Sparkle } from '@phosphor-icons/react';
+import { ArrowLeft, Compass, GitBranch, MagnifyingGlass, Plus, Settings as GearSettings, Sparkle } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
@@ -98,7 +98,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 </header>
 
                 <section className='mb-5 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm'>
-                    <div className='flex items-center gap-2'><Settings size={15} className='text-violet-600' /><h2 className='text-xs font-bold'>主线入口触发词</h2></div>
+                    <div className='flex items-center gap-2'><GearSettings size={15} className='text-violet-600' /><h2 className='text-xs font-bold'>主线入口触发词</h2></div>
                     <p className='mt-1 text-[10px] leading-5 text-slate-500'>当你在主线输入触发词时，系统先提示是否进入世界，不会直接创建分支。普通提到“梦境”或“罗盘”不会默认触发。</p>
                     {roots.length > 1 && <label className='mt-3 block text-[10px] font-bold text-slate-500'>应用到哪条主线<select value={root?.id || ''} onChange={event => setRootId(event.target.value)} className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2 text-xs'>{roots.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
                     <label className='mt-3 flex items-center gap-2 text-[11px] font-semibold text-slate-700'><input type='checkbox' checked={config.enabled} onChange={event => setConfig(current => ({ ...current, enabled: event.target.checked }))} className='accent-violet-600' />启用入口提示</label>
@@ -121,7 +121,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 <section className='mb-4'>
                     <div className='mb-2 flex items-center justify-between'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div>
                     <div className='flex gap-2'>
-                        <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><Search size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
+                        <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><MagnifyingGlass size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
                         <select value={kindFilter} onChange={event => setKindFilter(event.target.value as typeof kindFilter)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部类型</option><option value='unclassified'>未分类</option>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
                     </div>
                 </section>
