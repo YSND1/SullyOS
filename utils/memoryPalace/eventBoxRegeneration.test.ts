@@ -408,6 +408,7 @@ describe('automatic compression vs. edits made while the LLM was running', () =>
         expect(saved.liveMemoryIds).toEqual([]);
         expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'archived-stale']));
         expect(saved.archivedMemoryIds).not.toContain('gone-1');
+        expect(saved.summaryCoveredMemoryIds).toContain('archived-stale');
         expect(await MemoryNodeDB.getById('gone-1')).toBeUndefined();
     });
 

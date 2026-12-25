@@ -1327,7 +1327,10 @@ export const EventBoxDB = {
                     // the sources used by this regeneration. Late arrivals are intentionally excluded.
                     const previouslyCovered = fresh.summaryCoveredMemoryIds
                         ?? (fresh.summaryNodeId ? fresh.archivedMemoryIds : []);
-                    const summaryCoveredMemoryIds = [...new Set([...previouslyCovered, ...included])];
+                    const previouslySummarizedStale = fresh.summaryNodeId ? retired : [];
+                    const summaryCoveredMemoryIds = [...new Set([
+                        ...previouslyCovered, ...included, ...previouslySummarizedStale,
+                    ])];
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
                         // Members added while the API was running were not summarized: leave them live.
