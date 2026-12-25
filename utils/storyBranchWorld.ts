@@ -23,6 +23,11 @@ export const DEFAULT_BRANCH_WORLD_TRIGGERS: StoryBranchTriggerKeyword[] = [
     { id: 'compass-enter-2', phrase: '通过造梦罗盘进入', kind: 'compass' },
     { id: 'branch-world-1', phrase: '进入一个平行世界', kind: 'compass' },
     { id: 'branch-world-2', phrase: '开启一个新世界', kind: 'compass' },
+    { id: 'dream-enter-1', phrase: '进入自然梦境', kind: 'natural_dream' },
+    { id: 'dream-enter-2', phrase: '开始一场梦魇', kind: 'natural_dream' },
+    { id: 'roleplay-enter-1', phrase: '开始临时角色扮演', kind: 'roleplay' },
+    { id: 'roleplay-enter-2', phrase: '进入角色扮演情境', kind: 'roleplay' },
+    { id: 'hypothesis-enter-1', phrase: '体验一个假设世界', kind: 'hypothesis' },
 ];
 
 export function createLegacyBranchWorldConfig(
