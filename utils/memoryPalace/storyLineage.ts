@@ -50,7 +50,10 @@ export function getStoryFloorOrigin(
 
     // Original, non-branched threads are authoritative sources for their own
     // floors. An old branch without copied origin markers is not.
-    if (!explicitlyUncertain && !entry.branch && validOriginId(message.id)) {
+    if (!explicitlyUncertain && validOriginId(message.id)
+        && (!entry.branch || metadata?.theaterInheritedFloor !== true)) {
+        // A new floor created inside a branch is its own stable origin.
+        // Only inherited legacy floors without markers remain ambiguous.
         return { originMessageId: message.id, originBranchId: entry.id, confidence: 'stable' };
     }
 
@@ -140,16 +143,7 @@ export function sourceRefBelongsToVerifiedPrefix(
     source: { storyId: string; originBranchId?: string; originMessageId: number; originConfidence: 'stable' | 'legacy_fallback' },
     prefix: VerifiedStoryPrefix,
 ): boolean {
-    if (!prefix.verified || source.originConfidence !== 'stable') return false;
-    if (source.originBranchId !== prefix.parentBranchId
-        && source.originBranchId !== prefix.childBranchId) return false;
+    if (!prefix.verified || source.originConfidence !== 'stable' || !source.originBranchId) return false;
     const key = JSON.stringify([source.storyId, source.originBranchId, source.originMessageId]);
-    return prefix.originKeys.includes(key)
-        || prefix.originKeys.some(item => {
-            try {
-                const parsed = JSON.parse(item);
-                return parsed[0] === source.storyId
-                    && parsed[2] === source.originMessageId;
-            } catch { return false; }
-        });
+    return prefix.originKeys.includes(key);
 }

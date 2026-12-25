@@ -25,8 +25,8 @@ describe('verified Story Theater lineage', () => {
         const fork = child();
         const parentRows = [floor(parent, 1), floor(parent, 2), floor(parent, 3)];
         const childRows = [
-            floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable' }),
-            floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable' }),
+            floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
             floor(fork, 103),
         ];
         const prefix = findVerifiedStoryCommonPrefix(parent, fork, parentRows, childRows);
@@ -37,6 +37,28 @@ describe('verified Story Theater lineage', () => {
         expect(sourceRefBelongsToVerifiedPrefix({
             storyId: 'root', originBranchId: 'root', originMessageId: 3, originConfidence: 'stable',
         }, prefix)).toBe(false);
+    });
+
+    it('recognizes newly created floors in a branch as stable origins for a later fork', () => {
+        const parent = child();
+        const grandchild: StoryTheaterEntry = {
+            ...parent,
+            id: 'grandchild',
+            branch: { rootId: 'root', parentId: 'child', name: '二次分支', forkFloor: 4 },
+        };
+        const parentRows = [
+            floor(parent, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(parent, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(parent, 103),
+        ];
+        const grandchildRows = [
+            floor(grandchild, 201, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(grandchild, 202, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(grandchild, 203, { theaterOriginMessageId: 103, theaterOriginBranchId: 'child', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+        ];
+        const prefix = findVerifiedStoryCommonPrefix(parent, grandchild, parentRows, grandchildRows);
+        expect(prefix).toMatchObject({ verified: true, commonPrefixLength: 3 });
+        expect(prefix.originKeys[2]).toBe(JSON.stringify(['root', 'child', 103]));
     });
 
     it('quarantines an old branch prefix without origin markers rather than guessing', () => {
