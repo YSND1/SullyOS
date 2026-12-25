@@ -467,10 +467,10 @@ export async function detachFromEventBoxInTx(
  *
  * @returns 被移出的 memoryId 列表
  */
-export async function unbindAllLiveMemories(boxId: string): Promise<string[]> {
+export async function unbindAllLiveMemories(boxId: string, expectedLiveMemoryIds: string[]): Promise<string[]> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) return [];
-    const result = await EventBoxDB.detachAllLiveMemories(box.charId, boxId);
+    const result = await EventBoxDB.detachAllLiveMemories(box.charId, boxId, expectedLiveMemoryIds);
     if (result.changed) {
         console.log(`🧹 [EventBox] ${boxId} 清空活池：移出 ${result.memoryIds.length} 条活节点；已保留逐条撤销历史`);
     }

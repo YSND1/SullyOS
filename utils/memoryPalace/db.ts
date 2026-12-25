@@ -1654,7 +1654,7 @@ export const EventBoxDB = {
      * restore the exact original member order without overwriting later changes.
      */
     detachAllLiveMemories: async (
-        charId: string, sourceBoxId: string,
+        charId: string, sourceBoxId: string, expectedLiveMemoryIds: string[],
     ): Promise<{ changed: boolean; memoryIds: string[]; audits: MemoryMembershipAudit[] }> => {
         const db = await openDB();
         let committedNodes: MemoryNode[] = [];
@@ -1686,6 +1686,10 @@ export const EventBoxDB = {
                     if (nodeReadsStarted) return;
                     nodeReadsStarted = true;
                     const ids = [...source.liveMemoryIds];
+                    if (ids.length !== expectedLiveMemoryIds.length
+                        || ids.some((id, index) => id !== expectedLiveMemoryIds[index])) {
+                        throw new Error('事件盒近期成员在确认后发生变化；请刷新后再试，未执行任何解绑');
+                    }
                     if (ids.length === 0) return;
                     if (ids.length > 100) throw new Error('单次批量解绑最多处理 100 条近期记忆，请分批整理');
                     if (new Set(ids).size !== ids.length) throw new Error('事件盒的活跃成员列表存在重复 ID，已停止批量解绑');

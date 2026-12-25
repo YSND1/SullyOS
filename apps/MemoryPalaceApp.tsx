@@ -1518,7 +1518,7 @@ export default function MemoryPalaceApp() {
         });
         if (!confirmed) return;
         try {
-            await unbindAllLiveMemories(box.id);
+            await unbindAllLiveMemories(box.id, [...box.liveMemoryIds]);
             // 刷新 allBoxes + 展开态；即使盒已空，也会为撤销历史保留来源盒。
             const boxes = await EventBoxDB.getByCharId(char.id);
             boxes.sort((a, b) => b.updatedAt - a.updatedAt);

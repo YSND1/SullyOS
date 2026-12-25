@@ -350,6 +350,33 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(memberId)).toMatchObject({ eventBoxId: source.id, archived: true });
     });
 
+    it('rejects a bulk-unbind confirmation if new live members appeared after the preview', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId);
+        const firstId = `${charId}-first`;
+        const laterId = `${charId}-arrived-later`;
+        source.liveMemoryIds = [firstId];
+        const first = node(firstId, charId);
+        first.eventBoxId = source.id;
+        await EventBoxDB.save(source);
+        await MemoryNodeDB.save(first);
+
+        const later = node(laterId, charId);
+        later.eventBoxId = source.id;
+        const refreshed = (await EventBoxDB.getById(source.id))!;
+        refreshed.liveMemoryIds = [...refreshed.liveMemoryIds, laterId];
+        refreshed.updatedAt += 1;
+        await MemoryNodeDB.save(later);
+        await EventBoxDB.save(refreshed);
+
+        await expect(EventBoxDB.detachAllLiveMemories(charId, source.id, [firstId]))
+            .rejects.toThrow('确认后发生变化');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([firstId, laterId]);
+        expect((await EventBoxDB.getById(source.id))?.membershipHistory).toBeUndefined();
+        expect(await MemoryNodeDB.getById(firstId)).toMatchObject({ eventBoxId: source.id });
+        expect(await MemoryNodeDB.getById(laterId)).toMatchObject({ eventBoxId: source.id });
+    });
+
     it('detaches the whole live pool atomically and can restore it in reverse audit order', async () => {
         const charId = owner();
         const source = box(`${charId}-source`, charId);
@@ -362,7 +389,7 @@ describe('audited EventBox member moves', () => {
             await MemoryNodeDB.save(memory);
         }
 
-        const detached = await EventBoxDB.detachAllLiveMemories(charId, source.id);
+        const detached = await EventBoxDB.detachAllLiveMemories(charId, source.id, ids);
         expect(detached).toMatchObject({ changed: true, memoryIds: ids });
         expect(detached.audits).toHaveLength(3);
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
@@ -388,7 +415,6 @@ describe('audited EventBox member moves', () => {
         const good = node(goodId, charId);
         good.eventBoxId = source.id;
         good.archived = false;
-        good.archived = false;
         const stale = node(staleId, charId);
         stale.eventBoxId = source.id;
         stale.archived = true;
@@ -396,7 +422,7 @@ describe('audited EventBox member moves', () => {
         await MemoryNodeDB.save(good);
         await MemoryNodeDB.save(stale);
 
-        await expect(EventBoxDB.detachAllLiveMemories(charId, source.id))
+        await expect(EventBoxDB.detachAllLiveMemories(charId, source.id, [goodId, staleId]))
             .rejects.toThrow('已归档记忆');
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([goodId, staleId]);
         expect((await EventBoxDB.getById(source.id))?.membershipHistory).toBeUndefined();
