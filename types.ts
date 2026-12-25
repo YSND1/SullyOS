@@ -2630,6 +2630,9 @@ export interface StoryBranchWorldConfig {
     endControl: 'user' | 'character' | 'either';
     exitCarryover: 'none' | 'review';
     entryRequest: string;
+    status?: 'active' | 'paused' | 'returned';
+    returnedAt?: number;
+    returnSummary?: string;
     createdAt: number;
 }
 
@@ -2643,6 +2646,14 @@ export interface StoryBranchTriggerConfig {
     enabled: boolean;
     keywords: StoryBranchTriggerKeyword[];
     allowNestedWorlds: boolean;
+}
+
+export interface StoryBranchReturnNote {
+    id: string;
+    sourceBranchId: string;
+    worldName: string;
+    summary: string;
+    createdAt: number;
 }
 
 export interface StoryBranchStatusTag {
@@ -2708,6 +2719,8 @@ export interface StoryTheaterEntry {
     presetId?: string;
     /** 会话内快速预设只覆盖本剧场，不修改预设库。 */
     presetOverride?: StoryTheaterPresetDocument;
+    /** 从分支世界返回主线、且经用户确认带回的摘要；只注入本主线。 */
+    branchWorldReturnNotes?: StoryBranchReturnNote[];
     /** 仅供拒绝 assistant prefill、要求最后一条消息必须为 user 的接口使用；默认关闭以保留原生预设效果。 */
     forceUserLastMessage?: boolean;
     /** 兼容不接受酒馆高级采样参数的接口；默认关闭，完整发送预设中的 top_p 与两项 penalty。 */
