@@ -22,6 +22,7 @@ import {
     reconcileStoryAffinityScores,
     createBlankStoryPreset,
     createStoryTheaterDraft,
+    createStoryTheaterMirrorMessage,
     hasStoryTheaterParticipant,
     dedupeTheaterWorldbooks,
     describeEmptyStoryCompletion,
@@ -756,6 +757,52 @@ describe('本轮关系备注', () => {
         expect(reconciled).toContain('<u_to_c_score>40</u_to_c_score>');
         expect(reconciled).toContain('<u_to_c_delta>-1</u_to_c_delta>');
         expect(reconciled).not.toContain('<u_to_c_score>42</u_to_c_score>');
+    });
+
+    it('真实陪伴镜像携带用户确认的世代范围与剧情日期', () => {
+        const entry = {
+            ...createStoryTheaterDraft(1_700_000_000_000),
+            id: 'suyu-second-life',
+            title: '苏予第二世',
+            memoryIdentity: {
+                storyId: 'suyu-mainline',
+                storyLabel: '苏予主线',
+                generationId: 'second-life',
+                generationLabel: '第二世',
+                confirmedBy: 'user' as const,
+                updatedAt: 1_700_000_000_000,
+            },
+        };
+        const mirror = createStoryTheaterMirrorMessage(entry, 'suyu-char', {
+            id: 42,
+            role: 'assistant',
+            content: '原始剧情内容',
+            timestamp: 1_710_000_000_000,
+            metadata: { theaterStoryDate: '兰历三十二年六月' },
+        });
+
+        expect(mirror.metadata).toMatchObject({
+            source: 'story_theater_memory',
+            theaterId: 'suyu-second-life',
+            theaterCentralId: 42,
+            theaterStoryDate: '兰历三十二年六月',
+            memoryStoryScope: {
+                storyId: 'suyu-mainline',
+                storyLabel: '苏予主线',
+                generationId: 'second-life',
+                generationLabel: '第二世',
+                branchId: 'suyu-second-life',
+                confidence: 'user_confirmed',
+            },
+        });
+    });
+
+    it('旧的真实陪伴记录没有用户确认的世代时不自动添加范围', () => {
+        const entry = { ...createStoryTheaterDraft(1_700_000_000_000), id: 'legacy-companion' };
+        const mirror = createStoryTheaterMirrorMessage(entry, 'suyu-char', {
+            id: 7, role: 'assistant', content: '旧剧情内容', timestamp: 1_710_000_000_000,
+        });
+        expect(mirror.metadata?.memoryStoryScope).toBeUndefined();
     });
 
     it('多人关系分别复算，未填写的角色保持上一轮 U→C', () => {
