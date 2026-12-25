@@ -137,7 +137,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 6, color: '#475569', fontSize: 10 }}>
                                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><GitBranch size={12} />分支 {source.branchId}</span>
                                             <span>当前楼层 #{source.messageId}</span>
-                                            <span>原始楼层 #{source.originMessageId}{source.originConfidence === 'stable' ? '' : '（旧数据兼容定位）'}</span>
+                                            {source.originConfidence === 'stable'
+                                                ? <span>原始楼层 #{source.originMessageId}</span>
+                                                : <span style={{ color: '#b45309' }}>原始楼层未验证（旧数据仅能定位当前分支）</span>}
                                             {source.originBranchId && source.originBranchId !== source.branchId && <span>源分支 {source.originBranchId}</span>}
                                         </div>
                                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 5, fontSize: 10, color: '#64748b' }}>
