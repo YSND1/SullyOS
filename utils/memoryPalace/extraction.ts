@@ -20,6 +20,8 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
+import { resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -630,6 +632,18 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
 
         const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates);
+
+        // 真实时间陪伴会把 Story Theater 楼层镜像到角色消息流。
+        // 仅当这一批消息全部来自同一个用户确认的故事/世代/分支时，才继承 scope；
+        // 如果批次混入普通聊天、旧记录或另一条世界线，整批保持未分类以避免误标。
+        const mirrorStoryScope = resolveMemoryStoryScopeFromMessages(messages);
+        if (mirrorStoryScope) {
+            const sourceRefs = buildStoryMirrorMemorySourceRefs(messages, mirrorStoryScope);
+            for (const memory of memories) {
+                memory.storyScope = { ...mirrorStoryScope };
+                if (sourceRefs.length > 0) memory.sourceRefs = sourceRefs;
+            }
+        }
 
         // 解析跨时间关联（→ EventBox 绑定信号）+ eventName/eventTags 提示
         const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(
