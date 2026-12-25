@@ -56,4 +56,6 @@ jobs:
           utils/storyBranchWorld.test.ts
           utils/storyTheaterBranches.test.ts
           utils/memoryPalace/storyProvenance.test.ts
+          utils/memoryPalace/storyScope.test.ts
+          utils/memoryPalace/export.test.ts
           utils/storyTheaterMemoryConversion.test.ts
