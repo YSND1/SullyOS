@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Message } from '../../types';
 import type { MemoryStoryScope } from './types';
-import { canGroupStoryScopedMemories, canShareMemoryStoryScope } from './storyScope';
+import { canGroupStoryScopedMemories, canShareMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -39,5 +40,15 @@ describe('story memory isolation scope', () => {
 
     it('allows grouping when every memory has the same complete scope', () => {
         expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
+    });
+
+    it('infers a scope only when an entire extraction batch contains the same confirmed Story Theater mirror scope', () => {
+        const mirror = (scope: MemoryStoryScope): Pick<Message, 'metadata'> => ({
+            metadata: { source: 'story_theater_memory', memoryStoryScope: scope },
+        });
+        expect(resolveMemoryStoryScopeFromMessages([mirror(secondLife), mirror({ ...secondLife })])).toEqual(secondLife);
+        expect(resolveMemoryStoryScopeFromMessages([mirror(firstLife), mirror(secondLife)])).toBeUndefined();
+        expect(resolveMemoryStoryScopeFromMessages([mirror(secondLife), { metadata: { source: 'chat' } }])).toBeUndefined();
+        expect(resolveMemoryStoryScopeFromMessages([{ metadata: { source: 'story_theater_memory' } }])).toBeUndefined();
     });
 });
