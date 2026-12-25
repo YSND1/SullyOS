@@ -25,6 +25,45 @@ export const DEFAULT_BRANCH_WORLD_TRIGGERS: StoryBranchTriggerKeyword[] = [
     { id: 'branch-world-2', phrase: '开启一个新世界', kind: 'compass' },
 ];
 
+export function createLegacyBranchWorldConfig(
+    entry: { id: string; title: string; branch?: { name?: string } },
+    kind: StoryBranchWorldKind,
+): StoryBranchWorldConfig {
+    return {
+        version: 1,
+        kind,
+        worldName: entry.branch?.name || entry.title || '',
+        worldNameAuthor: 'user',
+        creator: 'user',
+        settingAuthor: 'user',
+        setting: '',
+        eraAuthor: 'user',
+        era: '',
+        sceneAuthor: 'user',
+        scene: '',
+        rulesAuthor: 'user',
+        rules: '',
+        participants: [],
+        allowMidCourseChanges: true,
+        allowedChanges: {
+            cognition: false,
+            hypnosis: false,
+            appearance: false,
+            personality: false,
+            gender: false,
+            compulsions: false,
+            worldRules: false,
+        },
+        worldEditor: 'user',
+        endControl: 'user',
+        exitCarryover: 'none',
+        entryRequest: '',
+        entryRequestSent: true,
+        status: 'active',
+        createdAt: Date.now(),
+    };
+}
+
 export function createDefaultBranchWorldTriggerConfig(): StoryBranchTriggerConfig {
     return {
         enabled: true,
