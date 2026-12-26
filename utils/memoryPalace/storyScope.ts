@@ -1,5 +1,5 @@
 import type { Message } from '../../types';
-import type { MemoryStoryRecallScope, MemoryStoryScope } from './types';
+import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
 
 /**
  * Legacy/unclassified memories may still be linked to each other by the existing
@@ -25,6 +25,30 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     if (scopes.length < 2) return true;
     const first = scopes[0];
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
+}
+
+/**
+ * Keep vector ranking inside the active story scope.
+ *
+ * This must run BEFORE vectorSearch applies its topK limit. Filtering the
+ * returned topK afterwards lets high-similarity sibling branches or other
+ * generations consume candidate slots and hide valid memories.
+ *
+ * The node list is the authoritative source for scope and lifecycle state;
+ * vectors only provide the derived ranking index.
+ */
+export function filterMemoryVectorsForStoryRecallScope(
+    vectors: MemoryVector[],
+    nodes: Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[],
+    requested: MemoryStoryRecallScope,
+): MemoryVector[] {
+    const eligibleMemoryIds = new Set(
+        nodes
+            .filter(node => node.embedded && !node.archived)
+            .filter(node => canRecallMemoryStoryScope(requested, node.storyScope))
+            .map(node => node.id),
+    );
+    return vectors.filter(vector => eligibleMemoryIds.has(vector.memoryId));
 }
 
 
