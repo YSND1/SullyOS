@@ -3,6 +3,7 @@ import { MemoryNodeDB, MemoryVectorDB, EventBoxDB, AnticipationDB, RoomPlateDB, 
 import { exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile } from './export';
 import type { MemoryNode, EventBox, Anticipation, MemoryVector, RoomPlate } from './types';
 import { PLATE_ENTRY_CAPS } from './types';
+import { MEMORY_NODES_CHANGED } from './nodeChanges';
 
 // fake-indexeddb 已通过 test-setup.ts 注入。
 // 这组用例锁住记忆宫殿「导出 → 导入」往返：内容、向量、以及事件盒↔节点的内部引用
@@ -65,7 +66,19 @@ describe('记忆宫殿导出 / 导入', () => {
         expect((file.characters[0].nodes[0] as any).roomLabel).toBeTruthy();
 
         const dst = 'char_dst_1';
-        const result = await importMemoryPalace(file, dst);
+        const refreshEvents: string[] = [];
+        const onNodesChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ charId?: string }>).detail;
+            if (detail?.charId) refreshEvents.push(detail.charId);
+        };
+        window.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+        let result;
+        try {
+            result = await importMemoryPalace(file, dst);
+        } finally {
+            window.removeEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+        }
+        expect(refreshEvents.filter(charId => charId === dst).length).toBeGreaterThanOrEqual(2);
         expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
 
         const nodes = await MemoryNodeDB.getByCharId(dst);
