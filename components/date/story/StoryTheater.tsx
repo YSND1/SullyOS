@@ -20,7 +20,7 @@ import {
 } from '../../../utils/storyTheater';
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
-import { archiveStoryManually, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import { archiveStoryManually, saveStoryCanonArchiveAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -35,7 +35,6 @@ import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
 import StoryPersonGraphPanel from './StoryPersonGraphPanel';
 import StoryCanonPanel from './StoryCanonPanel';
-import { createEmptyStoryCanonArchive, normalizeStoryCanonArchive } from '../../../utils/storyCanon';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -131,24 +130,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     }, [addToast]);
 
     const saveStoryCanon = useCallback(async (rootId: string, archive: StoryCanonArchive, expectedUpdatedAt: number) => {
-        // Re-read the family root and use optimistic version checking; never replace a
-        // newer Canon archive from another tab/session with an old editor snapshot.
-        const latestEntries = await DB.getStoryTheaters();
-        const latestRoot = latestEntries.find(item => item.id === rootId && !item.branch);
-        if (!latestRoot) throw new Error('找不到正式设定库所属的故事主线。');
-        const currentArchive = normalizeStoryCanonArchive(
-            latestRoot.storyCanon || createEmptyStoryCanonArchive(rootId, latestRoot.createdAt || latestRoot.updatedAt),
-            rootId,
-        );
-        if (currentArchive.updatedAt !== expectedUpdatedAt) {
-            throw new Error('这份设定档案已在其他页面更新。为避免覆盖新内容，请返回剧情列表后重新打开设定库。');
-        }
-        const nextArchive = normalizeStoryCanonArchive(archive, rootId, Date.now());
-        const saved = await saveStoryTheaterPreservingArchives({
-            ...normalizeStoryTheater(latestRoot),
-            storyCanon: nextArchive,
-            updatedAt: Date.now(),
-        });
+        const saved = await saveStoryCanonArchiveAtomic(rootId, archive, expectedUpdatedAt);
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         addToast('正式设定库已保存', 'success');
