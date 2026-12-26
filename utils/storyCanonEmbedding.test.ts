@@ -1,0 +1,118 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { EmbeddingConfig, StoryCanonRecord, StoryCanonScope } from '../types';
+import * as embedding from './memoryPalace/embedding';
+import { DB } from './db';
+import {
+    chunkStoryCanonRecord,
+    indexStoryCanonRecord,
+    searchStoryCanonRecords,
+    storyCanonContentHash,
+} from './storyCanonEmbedding';
+import {
+    createStoryCanonRecord,
+    reviseStoryCanonRecord,
+} from './storyCanon';
+
+const config = {
+    baseUrl: 'https://embedding.invalid/v1',
+    apiKey: 'test-key',
+    model: 'test-embedding',
+} as EmbeddingConfig;
+
+let storyId: string | undefined;
+
+const secondLife: StoryCanonScope = {
+    storyId: 'unused',
+    level: 'generation',
+    generationId: 'second-life',
+};
+
+function makeRecord(
+    id: string,
+    scope: StoryCanonScope,
+    reviewStatus: StoryCanonRecord['reviewStatus'] = 'user_confirmed',
+): StoryCanonRecord {
+    return createStoryCanonRecord({
+        id,
+        title: `设定 ${id}`,
+        category: 'world_rule',
+        content: '白塔的规则不因进入者的身份而改变。\n\n只有得到正式许可的人才能离开。',
+        tags: ['白塔', '世界规则'],
+        scope,
+        reviewStatus,
+        sourceRefs: [],
+    }, 100);
+}
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    if (storyId) await DB.deleteStoryCanonVectorsForStory(storyId);
+    storyId = undefined;
+});
+
+describe('Story Canon vectorization and scoped semantic retrieval', () => {
+    it('chunks long canon content with stable metadata and a content fingerprint', () => {
+        const record = makeRecord('chunked', { ...secondLife, storyId: 'story-chunks' });
+        const longRecord = {
+            ...record,
+            content: Array.from({ length: 12 }, (_, i) => `第 ${i + 1} 段。${'这是白塔规则的连续说明。'.repeat(55)}`).join('\n\n'),
+        };
+        const chunks = chunkStoryCanonRecord(longRecord, 500);
+        expect(chunks.length).toBeGreaterThan(1);
+        expect(chunks[0].text).toContain(longRecord.title);
+        expect(chunks[0].text).toContain('世界规则');
+        expect(storyCanonContentHash(longRecord)).toBe(storyCanonContentHash(longRecord));
+        expect(storyCanonContentHash(longRecord)).not.toBe(storyCanonContentHash({
+            ...longRecord, content: longRecord.content + ' 后续修订。',
+        }));
+    });
+
+    it('indexes only approved canon and filters scope before semantic ranking', async () => {
+        storyId = `canon-semantic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const visible = makeRecord('visible-rule', { storyId, level: 'generation', generationId: 'second-life' });
+        const firstLife = makeRecord('first-life-rule', { storyId, level: 'generation', generationId: 'first-life' });
+        const sibling = makeRecord('sibling-rule', {
+            storyId, level: 'branch', generationId: 'second-life', branchId: 'sibling',
+        });
+        const pending = makeRecord('pending-rule', { storyId, level: 'generation', generationId: 'second-life' }, 'pending_review');
+
+        const embedSpy = vi.spyOn(embedding, 'getEmbeddings').mockImplementation(async texts =>
+            texts.map(() => new Float32Array([1, 0])),
+        );
+        vi.spyOn(embedding, 'getEmbedding').mockResolvedValue(new Float32Array([1, 0]));
+
+        const indexed = await Promise.all([visible, firstLife, sibling, pending]
+            .map(record => indexStoryCanonRecord(record, config, 200)));
+        expect(indexed.map(result => result.status)).toEqual(['indexed', 'indexed', 'indexed', 'skipped-unapproved']);
+        expect(embedSpy).toHaveBeenCalledTimes(3);
+
+        const results = await searchStoryCanonRecords('为什么白塔有离开限制？', {
+            storyId,
+            records: [visible, firstLife, sibling, pending],
+        }, {
+            storyId,
+            branchId: 'mainline',
+            generationId: 'second-life',
+        }, { config, topK: 10 });
+        expect(results.map(result => result.record.id)).toEqual(['visible-rule']);
+        expect(results[0].similarity).toBeCloseTo(1);
+    });
+
+    it('ignores stale version/hash vectors until the revised record is re-indexed', async () => {
+        storyId = `canon-version-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const original = makeRecord('versioned-rule', { storyId, level: 'generation', generationId: 'second-life' });
+        vi.spyOn(embedding, 'getEmbeddings').mockResolvedValue([new Float32Array([1, 0])]);
+        vi.spyOn(embedding, 'getEmbedding').mockResolvedValue(new Float32Array([1, 0]));
+
+        await indexStoryCanonRecord(original, config, 300);
+        const revised = reviseStoryCanonRecord(original, { content: '修订后的白塔规则。' }, 400);
+        const query = { storyId, records: [revised] };
+        const scope = { storyId, branchId: 'mainline', generationId: 'second-life' };
+        expect(await searchStoryCanonRecords('白塔规则', query, scope, { config })).toEqual([]);
+
+        await indexStoryCanonRecord(revised, config, 500);
+        const results = await searchStoryCanonRecords('白塔规则', query, scope, { config });
+        expect(results.map(result => result.record.id)).toEqual(['versioned-rule']);
+        expect(results[0].record.version).toBe(2);
+    });
+});
