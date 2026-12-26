@@ -94,8 +94,7 @@ describe('fictional story branches', () => {
         expect(remaining.map(item => item.id)).not.toContain(removed.id);
         expect((await floors(entry)).map(row => row.content)).toHaveLength(7);
         expect(await floors(removed)).toEqual([]);
-        expect((await floors(sibling)).map(row => row.content)).toEqual((await floors(removed)).length
-            ? [] : ['1', '2', '3', '4', '5']);
+        expect((await floors(sibling)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id))).toEqual([]);
         expect((await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id))).length).toBe(siblingNodes.length);
     });
