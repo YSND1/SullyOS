@@ -386,6 +386,7 @@ export function planMemoryPalaceOverwrite(
     return {
         targetCharId,
         scope,
+        snapshotFingerprint: fingerprintMemoryPalaceOverwriteSnapshot(snapshot),
         deleteNodeIds,
         deleteEventBoxIds,
         deleteLinkIds,
