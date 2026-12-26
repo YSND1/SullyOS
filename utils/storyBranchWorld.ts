@@ -113,8 +113,10 @@ export function normalizeBranchWorldTriggerConfig(
     }).slice(0, 40);
     const tagSource = Array.isArray(value?.tags) ? value.tags : [];
     const seenTagIds = new Set<string>();
-    const tags = tagSource.flatMap((item, index) => {
-        const id = String(item?.id || `world-tag-${index + 1}`).trim().slice(0, 80);
+    const tags = tagSource.flatMap(item => {
+        // Unlike legacy category migration, tags have no historical fixed IDs:
+        // malformed records without an explicit stable ID must be discarded.
+        const id = String(item?.id || '').trim().slice(0, 80);
         const label = String(item?.label || '').trim().slice(0, 40);
         if (!id || !label || seenTagIds.has(id)) return [];
         seenTagIds.add(id);
