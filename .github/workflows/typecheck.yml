@@ -64,6 +64,7 @@ jobs:
           utils/memoryPalace/export.test.ts
           utils/storyTheaterMemoryConversion.test.ts
           utils/storyCanon.test.ts
+          utils/storyTextSearch.test.ts
           utils/storyCanonStore.test.ts
           utils/storyCanonVectorStore.test.ts
           utils/storyCanonEmbedding.test.ts
