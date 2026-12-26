@@ -1,5 +1,5 @@
 import type { StoryTheaterEntry } from '../../types';
-import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
+import type { EventBox, MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
 import { runMemoryTransaction, txRequest } from './db';
 
 export interface StoryGenerationOption {
@@ -134,24 +134,72 @@ export function resolveGenerationFromVerifiedSourceRefs(
 }
 
 /**
+ * Resolve an EventBox scope only when every member (live, archived, summary and
+ * known summary-covered) exists and already carries the exact same Story /
+ * Generation / Branch identity. No member label or date is used as evidence.
+ */
+export function resolveEventBoxStoryScope(
+    box: Pick<EventBox, 'liveMemoryIds' | 'archivedMemoryIds' | 'summaryNodeId' | 'summaryCoveredMemoryIds'>,
+    nodesById: Map<string, MemoryNode>,
+): MemoryStoryScope | undefined {
+    const memberIds = [...new Set([
+        ...box.liveMemoryIds,
+        ...box.archivedMemoryIds,
+        ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ...(box.summaryCoveredMemoryIds || []),
+    ])];
+    if (!memberIds.length) return undefined;
+    const members = memberIds.map(id => nodesById.get(id));
+    if (members.some((node): node is undefined => !node)) return undefined;
+    const scopes = members.map(node => node!.storyScope);
+    const first = scopes[0];
+    if (!first || scopes.some(scope => !scope
+        || scope.storyId !== first.storyId
+        || scope.generationId !== first.generationId
+        || scope.branchId !== first.branchId)) return undefined;
+
+    return {
+        ...first,
+        confidence: scopes.every(scope => scope?.confidence === 'user_confirmed')
+            ? 'user_confirmed' : 'source_verified',
+    };
+}
+
+/**
  * One short IndexedDB transaction fills missing generation scopes only when the
  * source branch and its user-confirmed identity still agree. Existing/user-edited
  * scopes are never replaced. Returns the number of changed nodes.
  */
 export async function autoResolveStoredMemoryGenerations(charId: string): Promise<number> {
     let updatedCount = 0;
-    await runMemoryTransaction(['memory_nodes', 'story_theaters'], async tx => {
+    await runMemoryTransaction(['memory_nodes', 'story_theaters', 'event_boxes'], async tx => {
         const nodes = tx.objectStore('memory_nodes');
         const stories = tx.objectStore('story_theaters');
-        const [memoryRows, storyRows] = await Promise.all([
+        const boxes = tx.objectStore('event_boxes');
+        const [memoryRows, storyRows, boxRows] = await Promise.all([
             txRequest<MemoryNode[]>(nodes.index('charId').getAll(charId)),
             txRequest<StoryTheaterEntry[]>(stories.getAll()),
+            txRequest<EventBox[]>(boxes.index('charId').getAll(charId)),
         ]);
+        const nodesById = new Map(memoryRows.map(node => [node.id, node]));
+
         for (const node of memoryRows) {
             if (node.storyScope || !node.sourceRefs?.length) continue;
             const scope = resolveGenerationFromVerifiedSourceRefs(node.sourceRefs, storyRows);
             if (!scope) continue;
-            nodes.put({ ...node, storyScope: scope });
+            const updated = { ...node, storyScope: scope };
+            nodes.put(updated);
+            nodesById.set(node.id, updated);
+            updatedCount += 1;
+        }
+
+        // A box inherits scope only after every member is independently classified
+        // and all members agree on the exact same story, generation and branch.
+        for (const box of boxRows) {
+            if (box.storyScope) continue;
+            const scope = resolveEventBoxStoryScope(box, nodesById);
+            if (!scope) continue;
+            boxes.put({ ...box, storyScope: scope, updatedAt: Date.now() });
             updatedCount += 1;
         }
     });
