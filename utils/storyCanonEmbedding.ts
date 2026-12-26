@@ -50,15 +50,18 @@ function splitOversizedParagraph(value: string, maxChars: number): string[] {
     let remaining = value.trim();
     const overlap = 100;
     while (remaining.length > maxChars) {
-        let cut = remaining.lastIndexOf('\n', maxChars);
+        // lastIndexOf's end index is inclusive. Search only through maxChars - 1,
+        // then include the delimiter without ever producing a maxChars + 1 piece.
+        const lastAllowedIndex = maxChars - 1;
+        let cut = remaining.lastIndexOf('\n', lastAllowedIndex);
         if (cut < maxChars * 0.55) {
             const sentenceCuts = ['。', '！', '？', '.', '!', '?', '；', ';'];
             for (const delimiter of sentenceCuts) {
-                cut = Math.max(cut, remaining.lastIndexOf(delimiter, maxChars));
+                cut = Math.max(cut, remaining.lastIndexOf(delimiter, lastAllowedIndex));
             }
         }
         if (cut < maxChars * 0.55) cut = maxChars;
-        else cut += 1;
+        else cut = Math.min(maxChars, cut + 1);
         const piece = remaining.slice(0, cut).trim();
         if (!piece) throw new Error('Story Canon 分块失败：遇到空段落');
         chunks.push(piece);
