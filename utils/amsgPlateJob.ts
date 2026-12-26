@@ -54,6 +54,8 @@ export interface PlateJobInput {
   userName: string;
   /** ContextBuilder.buildCoreContext 的产出；拿不到就是空串，提示词里仍有名字与身份确认段 */
   identityContext: string;
+  /** Optional Memory Organizer rules captured at job submission time. */
+  organizerRules?: string;
   rooms: PlateJobRoom[];
   materials: PlateMaterial[];
 }
@@ -117,6 +119,7 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     charName: o.charName,
     userName: o.userName,
     identityContext: o.identityContext,
+    ...(typeof o.organizerRules === 'string' ? { organizerRules: o.organizerRules } : {}),
     rooms,
     materials,
     ...snapshotTimeFields(o.snapshotAt),
@@ -134,6 +137,7 @@ export function buildPlateJobMessages(job: PlateJobInput): Array<{ role: 'system
         identityContext: job.identityContext,
         plates: job.rooms.map((r) => ({ room: r.room, entries: r.entries })),
         materials: job.materials,
+        organizerRules: job.organizerRules,
       }),
     },
     { role: 'user', content: PLATE_USER_TURN },
