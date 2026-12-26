@@ -87,7 +87,7 @@ describe('记忆宫殿导出 / 导入', () => {
         testWindow.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
         let result: Awaited<ReturnType<typeof importMemoryPalace>>;
         try {
-            result = await importMemoryPalace(file, dst);
+            result = await importMemoryPalace(file, dst, { expectedEmbeddingModel: 'test-embed' });
         } finally {
             testWindow.removeEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
             if (previousWindow) {
@@ -193,6 +193,23 @@ describe('记忆宫殿导出 / 导入', () => {
         });
         const [importedBox] = await EventBoxDB.getByCharId(dst);
         expect(importedBox.storyScope).toEqual(scope);
+    });
+
+    it('目标 Embedding 模型不匹配时保留正文，但不复用来源向量', async () => {
+        const src = 'char_src_vector_mismatch';
+        await seedChar(src);
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: true });
+
+        const result = await importMemoryPalace(file, 'char_dst_vector_mismatch', {
+            expectedEmbeddingModel: 'different-embed',
+        });
+        expect(result.nodes).toBe(2);
+        expect(result.vectors).toBe(0);
+        expect(result.skippedVectors).toBe(1);
+
+        const importedNodes = await MemoryNodeDB.getByCharId('char_dst_vector_mismatch');
+        expect(importedNodes.every(node => !node.embedded)).toBe(true);
+        expect(await MemoryVectorDB.getAllByCharId('char_dst_vector_mismatch')).toHaveLength(0);
     });
 
     it('不带向量导出：vectors 字段省略，导入后节点 embedded=false', async () => {
