@@ -313,6 +313,10 @@ describe('记忆宫殿导出 / 导入', () => {
         const result = await importMemoryPalace(file, 'char_dst_cross_scope_link');
         expect(result.links).toBe(0);
         expect(result.skippedLinks).toBe(1);
+        expect(result.eventBoxes).toBe(0);
+        expect(result.skippedEventBoxes).toBe(1);
+        const importedNodes = await MemoryNodeDB.getByCharId('char_dst_cross_scope_link');
+        expect(importedNodes.every(node => !node.eventBoxId)).toBe(true);
     });
 
     it('房间门牌随导出走、导入按合并语义并入目标角色（去重 + 容量上限 + 重生成条目 ID）', async () => {
