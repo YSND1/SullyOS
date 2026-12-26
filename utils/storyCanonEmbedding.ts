@@ -1,4 +1,5 @@
-import type { EmbeddingConfig, StoryCanonArchive, StoryCanonRecord, StoryCanonVector } from '../types';
+import type { StoryCanonArchive, StoryCanonRecord, StoryCanonVector } from '../types';
+import type { EmbeddingConfig } from './memoryPalace/types';
 import { DB } from './db';
 import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings } from './memoryPalace/embedding';
 import {
