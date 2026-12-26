@@ -501,6 +501,7 @@ main tree SHA：`c0f2ca20c73b714036364ea2a1abf32e621888ab`。根 `LICENSE` 实�
 - Gamentic 的 private whisper 语义较明确，但关系信任、传闻、错误信念、跨世身份、Story / Generation / Branch 范围和任意消息 DAG 不等同 SullyOS 目标。
 - 测试覆盖私聊与 witness，但本轮没有看到专门验证“同一用户提交混合 public + private segments 时公共 echo 不含私密原文”的独立回归测试；虽然实现里有注释和保护分支，SullyOS 应补一条自己的回归测试。
 - 当前项目是 Python / SQLite 整体游戏引擎；不搬整套 engine / schema / DB。MIT 允许在保留 LICENSE / copyright 与依赖义务的前提下评估窄模块。
+- Gamentic 的 `db.get_conn()` 在请求成功时 commit、失败时 rollback；`run_turn` 在尚无事务时 `BEGIN IMMEDIATE`，并在该 request 生命周期内跨模型调用持有 SQLite 写事务，以保证 turn / beat / state 一致。这个锁粒度不适合 SullyOS 的浏览器 IndexedDB + 网络 LLM：不要在 await 模型期间持有长期 IDB transaction；应采用调用前快照 generation/source revision、调用后短事务 compare-and-swap / abort 的方式。
 
 **采用决定：** 将 Gamentic 列为**写入时事件感知 / witness stamping 的首要 MIT 代码适配候选**。下一步只评估纯 witness resolver / beat provenance 的最小 TypeScript 实现与测试映射；不搬 Python 引擎、不引入另一套 Beat 数据库，也不把 location presence 当成充分知情证据。它与 Bragi 互补：Gamentic 解决“事件发生时谁有资格记住”，Bragi 解决“检索时当前 speaker 是否有资格看到”。
 
