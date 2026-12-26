@@ -99,5 +99,9 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
         const restoredMessages = await DB.getMessagesByCharId(`story-theater:${entry.id}`, true);
         const restoredFloor = restoredMessages.find(message => message.id === messageId);
         expect(restoredFloor?.metadata?.theaterAffinityInputs).toEqual([{ charId: 'char-a', delta: 2, reason: 'noticed change', awareness: 'noticed' }]);
+        const legacyBackup = JSON.parse(JSON.stringify(await DB.exportFullData()));
+        delete legacyBackup.storyCanonVectors;
+        await DB.importFullData(legacyBackup);
+        expect(await DB.getStoryCanonVectors(entry.id)).toEqual([]);
     });
 });
