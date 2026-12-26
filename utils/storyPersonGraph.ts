@@ -34,12 +34,12 @@ function normalizeEvidenceRefs(value: unknown, storyId: string, scope?: StoryPer
     if (!Array.isArray(value)) return [];
     const seen = new Set<string>();
     return value.flatMap((raw: any) => {
-        if (!raw || safeId(raw.storyId || storyId) !== storyId) return [];
+        if (!raw || safeId(raw.storyId) !== storyId) return [];
         const branchId = safeId(raw.branchId);
         const generationId = safeId(raw.generationId);
         if (scope && (branchId !== scope.branchId || generationId !== (scope.generationId || ''))) return [];
         const messageId = Number(raw.messageId);
-        const originMessageId = Number(raw.originMessageId ?? raw.messageId);
+        const originMessageId = Number(raw.originMessageId);
         const recordedAt = Number(raw.recordedAt);
         if (!branchId || !Number.isSafeInteger(messageId) || messageId <= 0
             || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
@@ -105,14 +105,17 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             .map((alias: unknown): string => safeText(alias, 160))
             .filter((alias: string) => alias && alias.toLocaleLowerCase() !== name.toLocaleLowerCase()))).slice(0, 100);
         const state = ['active', 'deceased', 'missing', 'unknown'].includes(item.state) ? item.state : 'unknown';
+        const firstSeenRefs = normalizeEvidenceRefs(item.firstSeenRefs, targetStoryId, scope);
+        const sourceRefs = normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope);
+        const reviewStatus = normalizeReviewStatus(item.reviewStatus);
         const record: StoryPersonRecord = {
             id, scope, name, aliases,
             ...(safeText(item.role, 300) ? { role: safeText(item.role, 300) } : {}),
             ...(safeText(item.identitySummary, 2000) ? { identitySummary: safeText(item.identitySummary, 2000) } : {}),
             state,
-            firstSeenRefs: normalizeEvidenceRefs(item.firstSeenRefs, targetStoryId, scope),
-            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope),
-            reviewStatus: normalizeReviewStatus(item.reviewStatus),
+            firstSeenRefs,
+            sourceRefs,
+            reviewStatus: reviewStatus === 'source_verified' && !firstSeenRefs.length && !sourceRefs.length ? 'pending_review' : reviewStatus,
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
         };
@@ -137,6 +140,8 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         const customLabel = safeText(item.customLabel, 120);
         if (item.type === 'other' && !customLabel) return [];
         seenRelationshipIds.add(id);
+        const sourceRefs = normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope);
+        const reviewStatus = normalizeReviewStatus(item.reviewStatus);
         const validFromLabel = safeText(item.validFrom?.label, 120);
         const validToLabel = safeText(item.validTo?.label, 120);
         const storyTimeConfidence = (v: any) => v?.confidence === 'inherited' || v?.confidence === 'unknown' ? v.confidence : 'explicit';
@@ -149,8 +154,8 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             state,
             ...(validFromLabel ? { validFrom: { label: validFromLabel, confidence: storyTimeConfidence(item.validFrom) } } : {}),
             ...(validToLabel ? { validTo: { label: validToLabel, confidence: storyTimeConfidence(item.validTo) } } : {}),
-            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope),
-            reviewStatus: normalizeReviewStatus(item.reviewStatus),
+            sourceRefs,
+            reviewStatus: reviewStatus === 'source_verified' && !sourceRefs.length ? 'pending_review' : reviewStatus,
             ...(safeId(item.supersedesRelationshipId) ? { supersedesRelationshipId: safeId(item.supersedesRelationshipId) } : {}),
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
@@ -166,11 +171,13 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         const types = ['same_person','reincarnation_of','parallel_version_of','same_name_only'];
         if (!types.includes(item.type)) return [];
         seenIdentityLinkIds.add(id);
+        const sourceRefs = normalizeEvidenceRefs(item.sourceRefs, targetStoryId);
+        const reviewStatus = normalizeReviewStatus(item.reviewStatus);
         return [{
             id, fromPersonId, toPersonId,
             type: item.type,
-            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId),
-            reviewStatus: normalizeReviewStatus(item.reviewStatus),
+            sourceRefs,
+            reviewStatus: reviewStatus === 'source_verified' && !sourceRefs.length ? 'pending_review' : reviewStatus,
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
         } as StoryPersonIdentityLink];
@@ -229,4 +236,89 @@ export function selectConfirmedPersonIdentityLinks(
         (link.fromPersonId === personId || link.toPersonId === personId)
         && (link.reviewStatus === 'user_confirmed' || link.reviewStatus === 'source_verified')
     );
+}
+
+
+/** Prompt-safe people: only user-confirmed or source-backed records are returned. */
+export function selectConfirmedStoryPeople(
+    graph: StoryPersonGraph,
+    target: StoryPersonScope,
+    visibleAncestorBranchIds: string[] = [],
+): StoryPersonRecord[] {
+    return selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds).filter(person =>
+        person.reviewStatus === 'user_confirmed' || person.reviewStatus === 'source_verified'
+    );
+}
+
+/** Prompt-safe relationships: only active, user-confirmed or source-backed edges are returned. */
+export function selectConfirmedStoryRelationships(
+    graph: StoryPersonGraph,
+    target: StoryPersonScope,
+    visibleAncestorBranchIds: string[] = [],
+): StoryPersonRelationship[] {
+    return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds).filter(relationship =>
+        relationship.state === 'active'
+        && (relationship.reviewStatus === 'user_confirmed' || relationship.reviewStatus === 'source_verified')
+    );
+}
+
+const RELATIONSHIP_DISPLAY_LABELS: Record<string, string> = {
+    parent: '父母',
+    child: '子女',
+    sibling: '兄弟姐妹',
+    relative: '亲属',
+    friend: '朋友',
+    lover: '恋人',
+    spouse: '夫妻',
+    mentor: '师徒·师长',
+    student: '师徒·学生',
+    superior: '上级',
+    subordinate: '下级',
+    master: '主从·主方',
+    servant: '主从·从属',
+    colleague: '同事',
+    ally: '盟友',
+    enemy: '敌对',
+    rival: '竞争',
+    other: '其他',
+};
+
+/** Cytoscape-ready graph elements built from the already scope-filtered people and relationships. */
+export function buildStoryPersonGraphElements(
+    people: StoryPersonRecord[],
+    relationships: StoryPersonRelationship[],
+): { nodes: Array<{ data: Record<string, string>; classes: string }>; edges: Array<{ data: Record<string, string>; classes: string }> } {
+    const visibleIds = new Set(people.map(person => person.id));
+    return {
+        nodes: people.map(person => ({
+            data: {
+                id: `person::${person.id}`,
+                personId: person.id,
+                displayLabel: person.role ? `${person.name}\\n${person.role}` : person.name,
+                name: person.name,
+                role: person.role || '',
+                state: person.state,
+                reviewStatus: person.reviewStatus,
+            },
+            classes: person.reviewStatus,
+        })),
+        edges: relationships.filter(relationship =>
+            visibleIds.has(relationship.fromPersonId) && visibleIds.has(relationship.toPersonId)
+        ).map(relationship => ({
+            data: {
+                id: `relationship::${relationship.id}`,
+                relationshipId: relationship.id,
+                source: `person::${relationship.fromPersonId}`,
+                target: `person::${relationship.toPersonId}`,
+                label: relationship.type === 'other'
+                    ? relationship.customLabel || '其他'
+                    : RELATIONSHIP_DISPLAY_LABELS[relationship.type] || relationship.type,
+                type: relationship.type,
+                direction: relationship.direction,
+                state: relationship.state,
+                reviewStatus: relationship.reviewStatus,
+            },
+            classes: [relationship.type, relationship.direction, relationship.state, relationship.reviewStatus].join(' '),
+        })),
+    };
 }

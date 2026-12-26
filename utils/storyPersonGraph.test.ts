@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+    buildStoryPersonGraphElements,
     createEmptyStoryPersonGraph,
     normalizeStoryPersonGraph,
+    selectConfirmedStoryPeople,
+    selectConfirmedStoryRelationships,
     selectConfirmedPersonIdentityLinks,
     selectVisibleStoryPeople,
     selectVisibleStoryRelationships,
@@ -88,6 +91,62 @@ describe('story person graph foundations', () => {
         }, 'story-1', 20);
         expect(graph.people[0].sourceRefs.map(ref => ref.branchId)).toEqual(['branch-a']);
         expect(graph.people[0].sourceRefs).toHaveLength(1);
+    });
+
+    it('does not invent missing story or origin-floor source references', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [{
+                ...person('p1', 'main'),
+                reviewStatus: 'source_verified',
+                sourceRefs: [
+                    source('main', 1),
+                    { ...source('main', 2), storyId: undefined },
+                    { ...source('main', 3), originMessageId: undefined },
+                ],
+            }],
+        }, 'story-1', 20);
+        expect(graph.people[0].sourceRefs).toHaveLength(1);
+        expect(graph.people[0].reviewStatus).toBe('source_verified');
+    });
+
+    it('downgrades source-verified records without evidence and exposes only confirmed facts to prompts', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                person('confirmed-person', 'main'),
+                { ...person('inferred-person', 'main'), reviewStatus: 'ai_inferred' },
+                { ...person('unproven-person', 'main'), reviewStatus: 'source_verified', sourceRefs: [], firstSeenRefs: [] },
+            ],
+            relationships: [
+                { id: 'confirmed-edge', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'inferred-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+                { id: 'inferred-edge', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'unproven-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'ai_inferred', createdAt: 1, updatedAt: 1 },
+            ],
+        }, 'story-1', 20);
+        expect(graph.people.find(item => item.id === 'unproven-person')?.reviewStatus).toBe('pending_review');
+        expect(selectConfirmedStoryPeople(graph, { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }).map(item => item.id)).toEqual(['confirmed-person']);
+        expect(selectConfirmedStoryRelationships(graph, { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }).map(item => item.id)).toEqual(['confirmed-edge']);
+    });
+
+    it('builds Cytoscape nodes and edges only for present people', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [person('p1', 'main'), person('p2', 'main')],
+            relationships: [
+                { id: 'r1', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'p1', toPersonId: 'p2', type: 'spouse', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+                { id: 'r2', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'p1', toPersonId: 'missing', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
+            ],
+        }, 'story-1', 20);
+        const elements = buildStoryPersonGraphElements(graph.people, graph.relationships);
+        expect(elements.nodes).toHaveLength(2);
+        expect(elements.edges).toHaveLength(1);
+        expect(elements.edges[0].data.label).toBe('夫妻');
     });
 
     it('keeps relationships branch- and generation-scoped, and rejects cross-generation edges', () => {
