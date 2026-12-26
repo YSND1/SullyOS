@@ -14,6 +14,7 @@ import {
     buildStoryUserTurnContent,
     buildStoryActorMemoryEnvelope,
     buildStoryCharacterTagsContext,
+    buildBareTheaterActorContext,
     buildStoryArchiveMemoryEnvelope,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
@@ -282,6 +283,18 @@ describe('Story Theater 角色卡标签识别', () => {
 
     it('没有角色标签时不添加空白提示', () => {
         expect(buildStoryCharacterTagsContext({ id: 'actor-empty', name: '无标签' } as CharacterProfile)).toBe('');
+    });
+
+    it('不启用角色记忆的剧情上下文也会携带标签', () => {
+        const prompt = buildBareTheaterActorContext({
+            id: 'actor-a',
+            name: '苏予',
+            systemPrompt: '角色资料',
+            tags: ['探花', '书生'],
+        } as CharacterProfile);
+        expect(prompt).toContain('苏予 的角色卡标签');
+        expect(prompt).toContain('- 探花');
+        expect(prompt).toContain('- 书生');
     });
 });
 
