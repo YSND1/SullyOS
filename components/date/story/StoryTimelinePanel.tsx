@@ -126,7 +126,7 @@ export default function StoryTimelinePanel({ entry, entries, initialFloorId, onB
         if (!messages) return [];
         const byId = new Map(messages.map((row, index) => [row.id, index + 1]));
         const rows = messages.filter(row => storyFloorDate(row)).map(row => ({
-            key: 'floor-' + row.id, floor: byId.get(row.id)!, label: storyFloorDate(row), content: row.content,
+            key: 'floor-' + row.id, floor: byId.get(row.id)!, label: storyFloorDate(row), content: row.type === 'image' ? '[图片附件]' : row.content,
         }));
         if (entry.branch?.storyDate) rows.push({
             key: 'fork', floor: messages.filter(row => row.metadata?.theaterInheritedFloor).length, label: entry.branch.storyDate, content: '分支起点',
