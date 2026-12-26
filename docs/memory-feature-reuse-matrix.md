@@ -22,12 +22,11 @@
 |---|---|---|---|
 | 人物知情 / 信念 / 事实分离 | Kallamo + Kataki（行为基准）+ Gamentic（MIT witness ledger）+ Bragi（MIT gate）+ Serene Pub | Kallamo 定义数据契约；Gamentic 记录事件发生时的 witness / private recipient；Bragi 在召回前执行确定性 holder gate；Kataki 锁定无知识来源不得召回；Serene 补关系可见性 | 分成两个必要阶段：写入时确定谁有资格记住，检索时确定当前 speaker 是否有资格看到；共用一个 Epistemic contract，不建多套数据库 |
 | 提取质量门 | Kallamo + Smart Memory（分类/UI 对照） | 按公开 durable/transient taxonomy 和拒绝原因独立实现；不复制 AGPL 代码 | 在写入前拦截场景噪声、低质量和无证据候选 |
-| NPC 知识泄漏审查 | Bragi + Kataki | 优先评估 Bragi MIT 的确定性边界纯模块；用 Kataki 的“缺少 knowledge row 则即使语义命中也不得召回”建立黑盒测试 | 先确定性 fail-closed，再把 LLM audit 作为低频第二道保险 |
+| NPC 知识泄漏审查 | Gamentic + Bragi + Kataki | Gamentic 写入 witness / audience stamp；Bragi 在检索前执行确定性边界；Kataki 提供“缺少 knowledge row 即使语义命中也不得召回”的行为基准 | 写入和读取两阶段都要有保护，且权限 gate 必须早于 BM25 / vector top-k |
 | 故事时间与记忆淡化 | Kataki + Aventuras | Kataki 作为多世记忆衰减 / 跨故事身份链接行为基准；Aventuras 作为可计算区间修复基准；均不直接移植其当前代码 | 自然语言时间保持 opaque；只有明确可计算历法才允许区间协调 |
 | 分支与回滚 | Kallamo + Aventuras + Noveler | Kallamo draft/promote/discard；Aventuras restore guard 行为；Noveler 的 MIT branch transaction/tree 做实现补充参考 | 生成 revision 的派生状态必须按 story / generation / branch 安全回滚 |
 | 消息树 / Story Map | ChungusHub + Noveler | 按公开树不变量 clean-room 实现消息 DAG / tidy-tree；Noveler 提供 MIT 简单 BranchTree UI 对照 | 消息级 DAG 与世界线 Story Branch 是两个层级 |
 | Lore / 人物知识 / History / Graph 整合工作台 | Serene Pub + Luker + Smart Memory | 借用多视图与五种认知状态的工作区设计，保留 SullyOS React / Cytoscape / Dagre | 不引入第二图库、第二检索引擎或新的持久化运行时 |
-| Lore / 人物知识 / History / Graph 整合工作台 | Serene Pub + Luker | 借用多视图组织和 Lens 思路，保留 SullyOS React / Cytoscape / Dagre | Serene 功能组合更贴近群像知识；Luker 更适合通用 Graph/Table/Timeline Lens |
 | 世界 / Campaign / Scene 生命周期 | Grimoire | 仅作数据组织参考，许可证确认前不复制代码 | 实际产品已有 Chronicle / Scene / Relationship 存储；但根目录未发现许可证 |
 | 分支世界创建、配置、导航 | SullyOS 原生 | 保留并调整信息架构，不移植第三方替代 | 已有世界索引、创建配置、权限、触发、进入 / 返回和回带审核 |
 | 向量 / BM25 / RAG | SullyOS 原生 | 继续使用现有引擎，只补权限预过滤、质量和检索测试 | 再接 Kallamo / Serene / ChronicleDB 的检索引擎会造成重复 |
