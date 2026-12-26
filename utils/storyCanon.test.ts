@@ -148,6 +148,31 @@ describe('Story Canon archive', () => {
         expect(edited.revisions[0].version).toBe(1);
     });
 
+    it('normalizes stable person/entity IDs and keeps them in revision history', () => {
+        const original = {
+            ...canon('linked-rule', secondLife),
+            personIds: ['person-1', 'person-1', '  ', 42],
+            entityIds: ['white-tower', 'white-tower'],
+        };
+        const normalized = normalizeStoryCanonArchive({
+            schema: 'sullyos.story-canon',
+            version: 1,
+            storyId: 'story-1',
+            records: [original],
+        }, 'story-1', 20);
+        expect(normalized.records[0].personIds).toEqual(['person-1']);
+        expect(normalized.records[0].entityIds).toEqual(['white-tower']);
+
+        const edited = reviseStoryCanonRecord(normalized.records[0], {
+            personIds: ['person-2'],
+            entityIds: ['north-gate'],
+        }, 30);
+        expect(edited.personIds).toEqual(['person-2']);
+        expect(edited.entityIds).toEqual(['north-gate']);
+        expect(edited.revisions[0].personIds).toEqual(['person-1']);
+        expect(edited.revisions[0].entityIds).toEqual(['white-tower']);
+    });
+
     it('preserves lifecycle fields in revision snapshots and allows story-time bounds to be cleared', () => {
         const original = {
             ...canon('dated-rule', secondLife),
