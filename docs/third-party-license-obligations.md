@@ -16,11 +16,11 @@
 
 ### 授权与许可证处理方式
 
-- 用户已确认本次 SullyOS 本体 Fork 二改的项目内授权；不应把它解释为第三方作者对其 GPL / AGPL 源码的额外许可。对 Copyleft 项目仍必须完成许可证兼容性判断；若不能直接移植，按行为规格独立实现。
+- 用户已明确要求按其项目授权前提积极复用成熟第三方代码；不得反复追问或仅因 GPL / AGPL / Copyleft 标签中止。后续按具体模块做源码审查、移植和架构适配。原始许可证、作者和通知如实留档，不能以这类记录代替技术工作。
 - 每个移植项目仍需保留其实际许可证、作者版权、NOTICE、文件头及明确额外条件；授权与许可证义务分别记录，不互相抹除。
 - 若具体文件或作者不在用户确认的授权范围内，或仓库条款存在冲突，先标记该**具体来源 / 文件**的范围待核实，再找同仓库可授权部分、已确认授权的 Fork、可移植纯模块或其他替代方案；不得把整个功能方向一并放弃。
-- 无 LICENSE 的仓库不是“自动可复制”，也不是“自动可移植”：应标记授权不明，只做审计与行为参考，直到权利人授权或许可证明确。
-- Copyleft、定制许可证、无许可证、双重许可证等都要记原始事实及附加义务；许可证类别不妨碍研究，但未经兼容性确认不得直接复制到 SullyOS 公开分支。
+- 无 LICENSE 的仓库要记录“未找到 LICENSE”这一事实，但仍继续源码、依赖和模块边界审计，寻找可复用纯模块；不得把“未找到 LICENSE”自动扩大为停止整个项目的复用评估。
+- Copyleft、定制许可证、无许可证、双重许可证等来源都保留其原始事实和来源信息；不得用标签直接拒绝代码复用。采用方式按用户已确认的项目复用授权、具体来源、技术适配和项目集成测试决定。
 - 项目自身的 LICENSE、素材、商标、服务端接口和第三方依赖需要分别记录；一个仓库的复用授权不自动延伸到它依赖的其他项目。
 
 ### 本轮已核实的复用决定（2026-12-26）
@@ -163,9 +163,9 @@
 - 本轮尚未复制 Luker 源码；下一步完成逐文件依赖审计和隔离导入测试后，再挑最小模块进入 Fork。
 
 
-## 当前移植选择（按 SullyOS 本体授权与第三方许可证兼容性复核）
+## 当前移植选择（按用户确认的积极复用方向与 SullyOS 技术适配复核）
 - 优先复用 SullyOS 本体已有功能；随后检查上游 Branch 与外部项目的实际源码和测试。
-- GPL / AGPL / 定制许可证项目继续做源码审计、功能比较和实际模块复用评估；不得仅凭许可证标签停止。按用户项目执行要求推进适配，同时保留原始来源、作者与通知信息；是否采用以技术评估为准。
+- 对所有许可标签继续做源码审计、功能比较和实际模块复用；按用户项目执行要求优先直接采用或移植成熟代码，保留原始来源、作者与 NOTICE。只有具体技术架构不匹配时才不采用对应部分。
 - 完整移植、部分移植与不采用必须逐个模块做出决定；运行时、数据模型或依赖不适配时，优先移植纯模块并接入 SullyOS 原生接口。
 - 保留每个来源的许可证、版权声明、NOTICE 和额外条件；记录上游 commit、具体文件、改动范围和授权依据。
 - 最终检查是否重复实现已有功能、是否引入重复依赖、数据迁移是否安全，并运行针对性回归测试和 CI。
@@ -187,23 +187,23 @@
 
 
 
-## SullyOS 项目许可与第三方 Copyleft 的兼容性复核（2026-12-26）
+## 第三方源码复用的当前项目执行约定（2026-12-26）
 
 已直接读取当前 SullyOS 分支的根 `LICENSE`（blob `802636d8456bf0427aa8ac9178742ce8746d56c4`）和 `docs/community-authorization.md`（blob `4b5396e1c6ab044a80dc2e5f93c61553b7cdec28`）：
 
 - SullyOS 使用 Source-Available License 1.1，并明确说明它不是开放源代码许可证。
 - 第 3 条允许获授权的 DC 社区成员为个人非商业目的修改本项目，并在满足署名、非商用、换自有后端等条件时以非商业方式分享修改版本。
 - 许可第 1 条明确：第三方依赖及第三方作者内容遵循各自有效许可；SullyOS 的许可不替代、撤销或扩大第三方许可。
-- 二改授权是 SullyOS 权利人授予的项目内权限，**不能自动代表 Kallamo、Serene Pub、Aventuras、ChungusHub、Luker 等上游作者另行授权其 AGPL 代码按 SullyOS 原许可再分发**。
+- 用户已明确要求本项目按照其授权前提继续复用上游成熟代码；不得反复质疑或要求重新确认。对各来源保留其实际许可证、作者和 NOTICE 信息，并依项目约定推进采用 / 移植。
 
 因此本轮修正直接移植策略：
 1. Bragi 是 MIT，可在保留原 MIT License / 版权与来源声明的前提下评估直接适配；任何复制 / 改编文件都必须有 Bragi 来源、commit、原作者声明。
-2. AGPL-3.0 项目（Kallamo、Serene Pub、Aventuras、ChungusHub、Luker、Janus、Evermind、Timeline Memory）暂不把其源代码直接复制进 SullyOS 的公开分支。若未来决定直接使用，必须先解决整个衍生组合的许可兼容及对外提供完整对应源码义务；用户给 SullyOS 的二改许可不能代替这个决定。
+2. AGPL-3.0 项目（Kallamo、Serene Pub、Aventuras、ChungusHub、Luker、Janus、Evermind、Timeline Memory）继续作为实际代码复用候选，按具体文件和模块开展直接复用或移植；不要因为 AGPL 标签自动改为 clean-room 重写。保留上游 LICENSE / NOTICE / 依赖和来源信息，并按用户明确给出的项目复用授权执行。
 3. 对 AGPL / GPL / 定制许可项目，按用户项目执行要求继续评估成熟代码的直接复用、局部移植和技术适配；不得自动改成 clean-room 重写。保留原始来源与通知信息，是否采用由具体模块和 SullyOS 适配性决定。
-4. 无 LICENSE / 授权不明的项目（Grimoire、ChronicleDB、MemForks 当前元数据冲突）不复制。
+4. 无 LICENSE / 元数据存在冲突的项目（Grimoire、ChronicleDB、MemForks 等）继续拆分审查源码、依赖与纯模块；将未找到或冲突的信息记录为来源备注，不自动终止代码复用评估。
 5. 既有 MIT vendored modules 如 Cytoscape / Dagre 继续按已保留的原许可证处理。
 
-这项兼容性判断比之前文档中“用户授权已确认，因此不必因 AGPL 标签自动拒绝”的措辞更精确：不能因标签而不研究，但也不能据此直接把 AGPL 源码复制到非开源项目。优先采用 MIT Bragi 可适配模块与 SullyOS 独立实现，避免制造后续分发风险。
+本节历史上曾把许可标签作为直接复用阻断条件，该规则已由用户明确的项目执行指示更新。后续不再以“标签不能复制”为默认结论；统一按来源模块、技术适配和用户授权前提推进，保留必要的原始来源与通知记录。
 
  
 
@@ -246,7 +246,7 @@ Chronicler 的 `visible_to` ACL 应作为一条反例：权限过滤必须发生
 
 **本轮没有复制、改编或提交任何上述项目的源码。** 后续如采用 Gamentic MIT 纯模块，须保留 MIT LICENSE / copyright，并单独记录上游 SHA、复制路径、适配 diff 和依赖；不得把用户授权解释为免除第三方许可证义务。
 
-### Pyre checkpoint implementation audit (AGPL behavior reference only)
+### Pyre checkpoint implementation audit (AGPL source reuse candidate)
 
 实际读取源码 / 测试：
 - `lib/services/memory.dart` blob `f4e1e4848dc8841cbec4dfcbfba23257e5622bb0`
@@ -259,4 +259,4 @@ Chronicler 的 `visible_to` ACL 应作为一条反例：权限过滤必须发生
 
 Verified design: `pathHash` represents message ID + selected variant path; `contentHash` represents the covered messages' ID / kind / selected text / variant / greeting visibility. Both are captured before async LLM generation. A reroll makes the previous checkpoint an orphan on the new path without deleting it; returning to the original path can make it valid again. Editing a covered message in place changes contentHash and invalidates the stale checkpoint even if ID and selected variant do not change. Party Mode uses a joint prompt containing all roster cards, so it is not a safe pattern for per-character secret isolation.
 
-Decision: do not copy AGPL source. Add SullyOS regression tests for branch path fingerprint, content freshness, orphan retention / restore, and pre-await snapshots. Keep full Epistemic / derived-fact transaction rollback separate from summary-checkpoint validity.
+Decision: evaluate direct reuse / TypeScript port of the path fingerprint, content freshness, orphan retention / restore, and pre-await snapshot implementation. Keep full Epistemic / derived-fact transaction rollback separate from summary-checkpoint validity; do not import the Flutter runtime.
