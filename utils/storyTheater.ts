@@ -20,13 +20,14 @@ import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfi
 import { IS_IOS_PACKAGE } from './iosPackage';
 import { hasReliableMessageTimestamp } from './storyTheaterTimeline';
 import { storyFloorDate } from './storyChronology';
+import { isImageValue } from './blobRef';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
     return characters.some(char => entry.characterIds.includes(char.id)
         || (!entry.writesToCharacterMemory && entry.mask?.type === 'character' && entry.mask.id === char.id));
 }
-export interface StoryApiMessage { role: StoryApiRole; content: string; }
+export interface StoryApiMessage { role: StoryApiRole; content: any; }
 
 export interface StoryPromptSlots {
     actors: string;
@@ -176,7 +177,7 @@ export const formatStoryTheaterExport = (
         const speaker = message.role === 'user' ? userLabel : message.role === 'assistant' ? '剧场正文' : '系统';
         lines.push('', `[${formatStoryExportTime(message.timestamp)}] ${speaker}`);
         if (!entry.writesToCharacterMemory && storyFloorDate(message)) lines.push(`剧情时间：${storyFloorDate(message)}`);
-        lines.push(message.content?.trim() || '（无内容）');
+        lines.push(message.type === 'image' ? '[图片附件]' : String(message.content || '').trim() || '（无内容）');
     }
     return `\uFEFF${lines.join('\n')}`;
 };
@@ -1429,7 +1430,7 @@ export const formatActorRecentMessages = (
     const withTimestamps = options?.includeTimestamps === true && char.timeAwarenessEnabled !== false;
     const rows = messages.map(message => {
         const speaker = message.role === 'user' ? `记忆中的你（${originalUser}）` : message.role === 'assistant' ? char.name : '系统';
-        const clean = String(message.content || '')
+        const clean = message.type === 'image' ? '[发送了一张图片]' : String(message.content || '')
             .replace(/<scene_header\b[^>]*>[\s\S]*?<\/scene_header\s*>/gi, '')
             .replace(/data:[^\s]+/gi, '[媒体]')
             .trim()
@@ -1458,7 +1459,7 @@ export const buildStoryHistory = (messages: Message[], includeStoryDates = false
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
     const latest = messages[messages.length - 1];
     if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived) return '';
-    return String(latest.content || '').trim();
+    return latest.type === 'image' ? '请结合上次发送的图片继续剧情。' : String(latest.content || '').trim();
 };
 
 export const estimateStoryTokens = (text: string): number => {
@@ -1516,7 +1517,7 @@ export const storyTimelineTimestampForCharacter = (entry: StoryTheaterEntry, cha
 export const createStoryTheaterMirrorMessage = (
     entry: StoryTheaterEntry,
     charId: string,
-    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'> & { metadata?: Record<string, unknown> },
+    central: Pick<Message, 'id' | 'role' | 'type' | 'content' | 'timestamp'> & { metadata?: Record<string, unknown> },
 ): Omit<Message, 'id'> => {
     const memoryStoryScope = entry.memoryIdentity ? {
         storyId: entry.memoryIdentity.storyId,
@@ -1527,7 +1528,7 @@ export const createStoryTheaterMirrorMessage = (
         confidence: 'user_confirmed' as const,
     } : undefined;
     return {
-        charId, role: central.role, type: 'text', content: central.content, timestamp: central.timestamp,
+        charId, role: central.role, type: central.type || 'text', content: central.content, timestamp: central.timestamp,
         metadata: {
             source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
             theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
