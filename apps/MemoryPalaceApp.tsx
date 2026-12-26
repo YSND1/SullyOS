@@ -52,6 +52,7 @@ import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterl
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import TokenImg from '../components/os/TokenImg';
 import MemoryOrganizerPanel from '../components/memoryPalace/MemoryOrganizerPanel';
+import MemoryOrganizerRulesPanel from '../components/memoryPalace/MemoryOrganizerRulesPanel';
 import StoryTimelinePanel from '../components/date/story/StoryTimelinePanel';
 import { getStoryBranchFamily } from '../utils/storyTheaterBranches';
 import { normalizeStoryTheater } from '../utils/storyTheater';
@@ -798,7 +799,7 @@ export default function MemoryPalaceApp() {
     };
     const [selectGroupId, setSelectGroupId] = useState(GROUP_FILTER_ALL); // 选角色页的分组筛选
 
-    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes' | 'organizer' | 'organizerTimeline'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
+    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes' | 'organizer' | 'organizerRules' | 'organizerTimeline'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
     const [organizerTimelineState, setOrganizerTimelineState] = useState<{ entry: StoryTheaterEntry; entries: StoryTheaterEntry[]; floorId?: number } | null>(null);
     useEffect(() => {
         const reveal = () => {
@@ -3396,6 +3397,7 @@ export default function MemoryPalaceApp() {
             charId={char.id}
             charName={char.name}
             onBack={() => setView('palace')}
+            onOpenRules={() => setView('organizerRules')}
             onOpenSource={source => void openOrganizerSource(source)}
             onEdit={node => openMemory(node, 'organizer')}
             activeRecallScope={char.memoryPalaceRecallScope}
@@ -3409,6 +3411,17 @@ export default function MemoryPalaceApp() {
                     addToast('记忆召回范围保存失败：' + (error instanceof Error ? error.message : String(error)), 'error');
                     throw error;
                 }
+            }}
+        />;
+    }
+
+    if (view === 'organizerRules' && char) {
+        return <MemoryOrganizerRulesPanel
+            value={memoryPalaceConfig.organizerPrompt}
+            onBack={() => setView('organizer')}
+            onSave={async value => {
+                updateMemoryPalaceConfig({ organizerPrompt: value });
+                addToast('记忆整理规范已保存，只作用于记忆宫殿整理任务', 'success');
             }}
         />;
     }
@@ -3477,7 +3490,7 @@ export default function MemoryPalaceApp() {
     // 走到这里时只有全局配置页可能没有 char（上面的 picker 分支兜住了其它 view），
     // 下面各个角色视图都带上 char 判断，免得从选人页直接进全局配置时读空角色崩掉
 
-    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings' && view !== 'organizer' && view !== 'organizerTimeline') {
+    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings' && view !== 'organizer' && view !== 'organizerRules' && view !== 'organizerTimeline') {
         return (
             <div style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16, paddingTop: SAFE_PAD_TOP, maxHeight: '100%', overflowY: 'auto' }}>
                 <div style={{ marginBottom: 8 }}>
