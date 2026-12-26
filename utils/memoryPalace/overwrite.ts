@@ -255,7 +255,7 @@ function prepareIncoming(
                     const linkedBox = sourceBoxById.get(effectiveBoxId);
                     if (!selectedBoxIds.has(effectiveBoxId) || invalidBoxIds.has(effectiveBoxId)
                         || !acceptedBoxIds.has(effectiveBoxId) || !linkedBox
-                        || !nodeIdsInBox(linkedBox).includes(node.id)) {
+                        || !ownedNodeIdsInBox(linkedBox).includes(node.id)) {
                         acceptedNodeIds.delete(node.id);
                         skip(node.id, '节点和事件盒成员清单不一致或事件盒未通过完整性检查；为避免悬空引用而跳过');
                         changed = true;
