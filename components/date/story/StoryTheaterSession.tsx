@@ -1142,14 +1142,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 ? (previousUser?.type === 'image' ? '请根据之前发送的图片重新生成这段剧情。' : String(previousUser?.content || '').trim() || openingPrompt)
                 : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || (hasSelectedImages ? '请结合我发送的图片推进当前剧情。' : getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : ''))));
             if (!text && !hasSelectedImages) return;
+            const pendingUserTurn = latest?.role === 'user' ? collectUserTurn(before, before.length) : [];
+            const pendingTextRow = [...pendingUserTurn].reverse().find(message => message.type !== 'image');
             const retry = !isReroll && !hasSelectedImages && latest?.role === 'user'
-                && (latest.content === text || (!typedText && Boolean(getPendingStoryRetryInput(before))));
-            const retryUserTurn = retry ? collectUserTurn(before, before.length) : [];
+                && (latest.content === text || pendingTextRow?.content === text || (!typedText && Boolean(getPendingStoryRetryInput(before))));
+            const retryUserTurn = retry ? pendingUserTurn : [];
             // 重新生成与失败重试都从消息标记恢复“继续”，模型始终收到模式专属调度词；
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
             const isContinueTurn = isReroll
                 ? previousUser?.metadata?.theaterContinue === true
-                : continueRequested || (retry && latest?.metadata?.theaterContinue === true);
+                : continueRequested || (retry && (latest?.metadata?.theaterContinue === true || pendingTextRow?.metadata?.theaterContinue === true));
             const modelText = isContinueTurn ? buildStoryContinueInstruction(promptIdentityName) : text;
             const draftAffinityInputs = affinityEnabled ? actors.map(actor => {
                 const draft = affinityDrafts[actor.id] || EMPTY_AFFINITY_DRAFT;
@@ -1165,23 +1167,30 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const userMessageIds = new Set<number>(userTurnRows.map(message => message.id));
             const imageRefs = userTurnRows.filter(message => message.type === 'image').map(message => String(message.content || '')).filter(Boolean);
             if (!isReroll && !assistantOpening && !retry) {
+                // Prepare and persist every image first. A decode/compression failure must not
+                // leave a text-only turn in the story that looks like a successful image send.
+                const selectedImageTokens: string[] = [];
+                for (const file of selectedFiles) {
+                    const blob = await processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
+                    const { token } = await putImageBlobDeduped(blob);
+                    selectedImageTokens.push(token);
+                }
                 const userMessageId = await saveCentralAndMirrors('user', text, {
                     ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
                     ...(isContinueTurn ? { theaterContinue: true } : {}),
                 });
                 userMessageIds.add(userMessageId);
-                for (const [index, file] of selectedFiles.entries()) {
-                    const blob = await processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
-                    const { token } = await putImageBlobDeduped(blob);
+                for (const [index, token] of selectedImageTokens.entries()) {
                     const imageMessageId = await saveCentralAndMirrors('user', token, {
                         theaterImageAttachment: true,
                         theaterImageIndex: index + 1,
-                        theaterImageCount: selectedFiles.length,
+                        theaterImageCount: selectedImageTokens.length,
                     }, 'image');
                     userMessageIds.add(imageMessageId);
                     imageRefs.push(token);
                 }
                 if (hasSelectedImages) setSelectedImages([]);
+                savedInput = !continueRequested && (!!typedText || hasSelectedImages);
             }
             if (!isReroll && !assistantOpening && (typedText || hasSelectedImages) && entry.branch?.world && !entry.branch.world.entryRequestSent) {
                 await onEntryChange({
@@ -1192,7 +1201,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }
             if (!isReroll && !assistantOpening) {
                 if (typedText) setIgnoredCompassTriggerText('');
-                savedInput = !continueRequested && (!!typedText || hasSelectedImages);
                 await loadMessages();
             }
             throwIfAborted(generation.signal);
@@ -1355,7 +1363,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         } catch (error: any) {
             if (generation.signal.aborted) {
                 // 已发出的推进留在楼层里。清掉输入框中的副本，让用户只需写补充内容。
-                if (savedInput) setInput(current => current === input ? '' : current);
+                if (savedInput) {
+                    setInput(current => current === input ? '' : current);
+                    setSelectedImages([]);
+                }
                 return;
             }
             generation.finish(false);
