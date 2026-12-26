@@ -684,7 +684,13 @@ export async function retrieveMemories(
                 ...(contextQueryTrimmed ? [contextQuery] : []),
                 ...(doRerank ? [joinedUserQuery] : []),
             ];
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+            // Remote match_vectors currently filters by charId and applies match_count
+            // before returning. It cannot enforce Story / Generation / Branch scope.
+            // Use one local role-wide vector snapshot for scoped recall so the whitelist
+            // is applied before cosine ranking and Top-K.
+            const useRemoteVector = recallOptions?.storyScope
+                ? false
+                : await canSearchRemote(remoteVectorConfig, charId);
             const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
                 tRetrieve(`getEmbeddings(${queriesToEmbed.length})`, 'NET', getEmbeddings(queriesToEmbed, embeddingConfig)),
                 tRetrieve('MemoryNodeDB.getByCharId', 'IDB', MemoryNodeDB.getByCharId(charId)),
@@ -709,7 +715,7 @@ export async function retrieveMemories(
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
-                    allNodes: scopedNodes,
+                    allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                 }).then(pathResults => path.scope === 'event_box'
@@ -719,7 +725,7 @@ export async function retrieveMemories(
             const contextPromise = contextQueryTrimmed
                 ? hybridSearch(contextQuery, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[searchPaths.length],
-                    allNodes: scopedNodes,
+                    allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                 })
@@ -739,7 +745,7 @@ export async function retrieveMemories(
             const rerankPoolPromise: Promise<ScoredMemory[]> = doRerank
                 ? hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                     queryVector: queryVectors[queriesToEmbed.length - 1],
-                    allNodes: scopedNodes,
+                    allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                 }).catch(e => {
@@ -863,7 +869,7 @@ export async function retrieveMemories(
             console.log(`🏰 [Retrieve] 多路检索汇总：${effectiveSpikes.length} 个原始 spike + ${routerSpikes.length} 个 Resolver 补救 query + ${contextResults.length > 0 ? 'context' : '无 context'} → 合并 top ${results.length}`);
         } else {
             // 冷启动兜底：仅用 fallback 单 query
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
             const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
                 storyScope: recallOptions?.storyScope,
