@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Eye, RotateCcw, Save } from '@phosphor-icons/react';
+import { ArrowLeft, Eye } from '@phosphor-icons/react';
 import {
     buildMemoryOrganizerPrompt,
     DEFAULT_MEMORY_ORGANIZER_PROMPT,
@@ -81,7 +81,7 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                     <button type="button" onClick={() => { setDraft(DEFAULT_MEMORY_ORGANIZER_PROMPT); setSaved(false); }}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 9, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', fontSize: 11, fontWeight: 650 }}>
-                        <RotateCcw size={13} />恢复预置规范
+                        恢复预置规范
                     </button>
                     <button type="button" onClick={() => setShowPreview(value => !value)}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 9, border: '1px solid #c7d2fe', background: '#eef2ff', color: '#4338ca', fontSize: 11, fontWeight: 650 }}>
@@ -105,7 +105,7 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
                 <button type="button" disabled={saving} onClick={() => void save()}
                     style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '12px 14px', border: 0, borderRadius: 11, background: saving ? '#a5b4fc' : '#4f46e5', color: '#fff', fontSize: 12, fontWeight: 750 }}>
-                    <Save size={15} />{saving ? '保存中…' : '保存整理规范'}
+                    {saving ? '保存中…' : '保存整理规范'}
                 </button>
                 {saved && <span role="status" style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>已保存</span>}
             </div>
