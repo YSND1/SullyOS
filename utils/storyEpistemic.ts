@@ -201,14 +201,21 @@ export function evaluateStoryEpistemicAccess(
     }
     // Generation identity never bypasses branch history. A confirmed reincarnation link
     // authorizes personal continuity, not facts created after this branch forked.
-    if (requester.scope.branchId !== record.scope.branchId) {
-        const recordBranchCutoff = requester.ancestorCutoffs?.[record.scope.branchId];
-        const sourceBranchCutoff = requester.ancestorCutoffs?.[record.source.sourceBranchId];
-        if (!Number.isFinite(recordBranchCutoff) || !Number.isFinite(sourceBranchCutoff)) {
+    const recordIsInherited = requester.scope.branchId !== record.scope.branchId;
+    const sourceIsInherited = requester.scope.branchId !== record.source.sourceBranchId;
+    if (recordIsInherited || sourceIsInherited) {
+        const recordBranchCutoff = recordIsInherited
+            ? requester.ancestorCutoffs?.[record.scope.branchId]
+            : Number.POSITIVE_INFINITY;
+        const sourceBranchCutoff = sourceIsInherited
+            ? requester.ancestorCutoffs?.[record.source.sourceBranchId]
+            : Number.POSITIVE_INFINITY;
+        if ((recordIsInherited && !Number.isFinite(recordBranchCutoff))
+            || (sourceIsInherited && !Number.isFinite(sourceBranchCutoff))) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
-        if (!Number.isFinite(record.source.sourceFloor)
-            || (record.source.sourceFloor as number) > (sourceBranchCutoff as number)) {
+        if (sourceIsInherited && (!Number.isFinite(record.source.sourceFloor)
+            || (record.source.sourceFloor as number) > (sourceBranchCutoff as number))) {
             return { allowed: false, reason: 'branch_cutoff_exceeded' };
         }
     }
