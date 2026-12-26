@@ -11,6 +11,7 @@ import {
 import { deleteVector } from './supabaseVector';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
+import { PLATE_ENTRY_CAPS, PLATE_ROOMS } from './types';
 
 export type MemoryPalaceOverwriteScope =
     | { mode: 'character' }
