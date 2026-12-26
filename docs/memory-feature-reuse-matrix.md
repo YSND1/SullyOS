@@ -256,8 +256,8 @@
 - 不另建第二套人物关系图：复用 `StoryPersonRecord` / `StoryPersonIdentityLink`。Epistemic record 只引用稳定 `personId` / `entityId`，不重存名字和关系档案。
 - 不把新的 holder scope 塞进 `MemoryNode.charId`：它会混淆存储线程与人物身份，也会破坏 legacy memory / group memory / Story Theater mirror 的现有语义。
 - 不把 `StoryCanon` 改为“角色记忆”：Canon 保持世界层事实；Knowledge / Belief 用 evidence ref 关联 Canon。
-- `MemoryStoryRecallScope.sharedWorldlines` 是一个宽范围 Story continuity recall 开关，不能代替已确认的 same-person / reincarnation identity link。跨 Generation 召回必须按 person identity link + 允许的记忆类型 / audience 显式授权，不能仅因同一个 Story ID 或名字相同而打开。
-- `selectVisibleStoryPeople` / `selectVisibleStoryRelationships` / Story Canon selector 现在接收 ancestorBranchIds，但没有对每个祖先应用 forkFloor 截断。新增 selector 需要接收 `ancestorCutoffs: Record<branchId, floor>` 或等价的有序 lineage entries，并拒绝晚于 child fork point 的来源。
+- `MemoryStoryRecallScope.sharedWorldlines` 是用户在 Story Theater Editor 明确选择的宽范围 Story continuity recall 开关；UI 文字明确允许同一 story continuity 下的其他分支和世代参与召回。它可以表达用户对故事层公共资料的明确共享意愿，但当前实现只按 `storyId` 放行，**没有检查每条个人记忆的 person identity link / audience**。因此该开关不能单独授权跨世私人亲历、秘密、个人记忆；这些仍必须按 user-confirmed same-person / reincarnation link + record type + audience 逐条放行。公开 Canon / 世界共享档案可由独立 visibility policy 决定，不能将角色个人记忆等同于公共资料。
+- `selectVisibleStoryPeople` / `selectVisibleStoryRelationships` / Story Canon selector 现在接收 ancestorBranchIds，但没有对每个祖先应用 forkFloor 截断。新增 selector 需要接收 `ancestorCutoffs: Record<branchId, floor>` 或等价的有序 lineage entries，并拒绝晚于 child fork point 的来源。 同一缺口也存在于 `StoryTheaterSession` 的 `storyRecallScope.allowedBranchIds`：它把 parent/root branch ID 全量放入集合，没有一并传入各祖先的 fork floor；`canRecallMemoryStoryScope` 对 branch ID 匹配即放行，会让 fork 之后才写入父分支的 source records 对子分支可见。
 - `selectConfirmedPersonIdentityLinks` 目前返回 `user_confirmed` **或** `source_verified` 的链接；这只适合人物身份资料 / 关系呈现，不能直接作为跨世个人记忆授权。用户对苏予多世剧情要求严格区分身份：任何跨 Generation 的个人记忆 / 知情共享必须额外要求 `reviewStatus === 'user_confirmed'` 且 link type 为 `same_person` 或 `reincarnation_of`。`parallel_version_of` / `same_name_only` 不授权记忆共享；source_verified 不能替代用户确认。
 - IndexedDB `runMemoryTransaction` 要求 body 所有请求在同一笔事务中完成；LLM / 网络调用必须在事务外。推荐调用前取 revision snapshot，模型返回后开启短 readwrite transaction，核对 snapshot 未变化后原子 promote，否则 discard / retry。
 
@@ -741,6 +741,8 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 54. **user-space isolation**：同名人物在两个 UserSpace 中的 Epistemic records、秘密、witness 和 disclosure 互不可读；备份只导出当前空间，除非明确执行 device-wide backup。
 55. **cross-life user confirmation**：`source_verified` identity link 不得授权跨 Generation 的私有 Knowledge / Memory；必须有 user_confirmed `same_person` / `reincarnation_of` link，并按记录类型与 audience 单独决定可共享内容。
 56. **parallel-version / same-name isolation**：`parallel_version_of` 和 `same_name_only` 只用于身份 / 关系展示，不共享个人记忆、秘密或 witness；即使姓名、外貌、角色卡相同也不得放行。
+57. **shared-story is not identity proof**：`memoryRecallMode=shared_story` 可让用户明确共享同一 Story 家族的公共故事资料，但不能绕过跨 Generation 私人记忆的 user-confirmed `same_person` / `reincarnation_of` 链接和记录 audience；缺身份链接时公共 Canon 可按自身 scope 共享，私人 Knowledge / Memory 必须拒绝。
+58. **ancestor fork-floor cutoff**：子分支召回祖先来源时，必须按每一级 ancestor 的 forkFloor / source origin cutoff 截断；父分支 fork 后新增的事件、Knowledge、Canon 与 recap 不得进入先前已经分叉的 child，即使其 branchId 属于 ancestor allow-list。
 
 46. **Story Theater roster is not witness**：角色只在 `entry.characterIds` 中、但未参与 / 目击 / 听到对应楼层时，不得因 `storyTheaterMemoryRecipientIds` 自动获得该楼层个人记忆。
 47. **Story Theater no blanket mirror**：`writesToCharacterMemory` 的兼容同步路径不能把整段中央 assistant 正文无条件镜像给所有 actors；需根据每个角色的事件级 audience / evidence 决定写入内容，未知受众时保留中央原文但不扩大个人记忆。
