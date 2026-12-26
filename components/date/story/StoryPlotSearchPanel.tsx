@@ -3,6 +3,7 @@ import { ArrowRight, MagnifyingGlass, X } from '@phosphor-icons/react';
 import type { Message, StoryTheaterEntry } from '../../../types';
 import { DB } from '../../../utils/db';
 import { storyTheaterThreadId } from '../../../utils/storyTheater';
+import { matchesAllSearchTerms } from '../../../utils/storyTextSearch';
 import { getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
 
 interface SearchHit {
@@ -84,10 +85,8 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
     const results = useMemo(() => {
         const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
         if (!terms.length) return [];
-        return hits.filter(hit => {
-            const text = hit.content.toLocaleLowerCase();
-            return terms.every(term => text.includes(term));
-        }).sort((a,b) => b.recordedAt - a.recordedAt).slice(0,100);
+        return hits.filter(hit => matchesAllSearchTerms(hit.content, query))
+            .sort((a,b) => b.recordedAt - a.recordedAt).slice(0,100);
     }, [hits, query]);
 
     return (
