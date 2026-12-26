@@ -297,6 +297,8 @@ export async function importMemoryPalace(
                 summaryNodeId: remapId(nodeIdMap, b.summaryNodeId) ?? null,
                 liveMemoryIds: (b.liveMemoryIds || []).map(id => nodeIdMap.get(id)).filter(Boolean) as string[],
                 archivedMemoryIds: (b.archivedMemoryIds || []).map(id => nodeIdMap.get(id)).filter(Boolean) as string[],
+                summaryCoveredMemoryIds: b.summaryCoveredMemoryIds
+                    ?.map(id => nodeIdMap.get(id)).filter((id): id is string => !!id),
                 predecessorBoxId: remapId(boxIdMap, b.predecessorBoxId),
                 // Undo records contain source database IDs and cannot be replayed after identity remapping.
                 relationHistory: undefined,
