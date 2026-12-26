@@ -167,11 +167,11 @@
 - [x] 已有多路候选融合、去重、EventBox 折叠和自动向量化 / consolidation；七种 MemoryRoom 是记忆分类，不是七套数据库。
 - [x] retrieveMemories / hybridSearch 等原生路径保留普通经历记忆的生命周期和召回职责。
 - [ ] 按真实角色对话建立召回准确率、来源可解释性、冲突更正、旧记忆召回、速度和 token 成本基准。
-- [ ] 修复向量召回的范围过滤顺序：已发现原实现先从角色向量集合取 Top-K，再过滤 Story / Generation / Branch；实现已提交，正在等待类型检查、故事范围回归测试和生产构建确认。
+- [ ] 修复向量召回的范围过滤顺序：已将 Story / Generation / Branch 硬过滤前移到向量相似度评分和 Top-K 之前；有故事范围时使用预过滤后的本地向量候选，避开只按 charId 截断的远程 RPC。回归测试加入兄弟分支高相似度干扰项、未分类 / archived / unembedded 排除；当前最新 HEAD 的类型检查与生产构建结果仍待 CI 最终确认。
 - [ ] 明确自动归档、consolidation 和异常恢复的触发条件；不把尚未验证的固定夜间七通道流程写成既有能力。
 - [ ] 普通经历记忆与正式设定 Canon 保持独立检索通道，之后由 prompt 组装层按权限合并。
 
-## 1.0.11 正式设定库与设定向量化（规划，尚未实现）
+## 1.0.11 正式设定库与设定向量化（Story Theater 结构化管理已实现；向量化与语义召回待完成）
 
 用户提出部分长期设定也需要向量化，以便角色能够根据语义找回世界规则、人物背景、关系背景和其他长期设定。该需求已纳入 Story Archive 1.0 的长期设计。
 
@@ -206,21 +206,33 @@
 - 当前 MemoryNode / MemoryVector / EventBox 是普通经历记忆的成熟管线，设定库应有独立记录类型、召回入口和生命周期，避免被普通记忆衰减、压缩、合并和删除逻辑误处理。
 - 源码适配核查（2026-12-26）：现有 embedding.ts 提供 OpenAI 兼容的 getEmbedding / getEmbeddings；但 MemoryVector 绑定 memoryId + charId，vectorizeAndStore 只接收 MemoryNode 并在同一角色普通记忆向量间做语义去重，本地 MemoryVectorDB 与远程 memory_vectors / RPC 也按普通记忆节点组织。因此不能把 Canon 直接塞入现有普通记忆写入链路或云表。
 - 复用现有 Embedding API 客户端、向量格式归一化、余弦相似度 / Worker 等底层能力；Canon 使用独立 StoryCanonRecord、StoryCanonVector 类型与专属索引命名空间。底层可继续复用 SullyOS 的 IndexedDB / openDB，不另建一套完整数据库；本地对象存储与云端表 / RPC 的选择以备份迁移和远程同步审计为准。
+- 开源项目研究结论（2026-12-26）：Anchor Memory 的确定性预筛 + 有界候选重排 / fail-closed；VectFox LoreBase 的按场景选条目与注入预算；Serene Pub 的 World Lore / Character Lore 分离和角色知情范围；Nexus 的显式 Story Scope 与读写权限；Graphiti 的事实有效时间和来源 episode；Mem0 的语义 / BM25 / 实体多信号融合。具体许可和不复制范围见 docs/third-party-license-obligations.md。这些项目提供设计参考，不是已移植依赖。
 - 长设定允许按语义段落分块；每个向量块保存 Canon ID、版本、块序号、正文哈希、Embedding 模型和维度。召回命中后回到原始 Canon 记录去重并组装，不能把孤立片段当成完整规则。
 - Canon 召回必须先做 Character / Story / Generation / Branch / World 和人物知情权限硬过滤，再计算向量相似度并选 Top-K；关键词 / 精确字段查询与语义召回互补，相似度不能越过分支或世代边界。
 - 普通经历记忆的向量检索与 Canon 设定检索保持独立生命周期；不让 Canon 进入普通 MemoryNode 的重要性衰减、EventBox 压缩、普通记忆去重或自动清理。
 
-### 状态
-- [ ] StoryCanonRecord 数据模型。
-- [ ] 用户手动创建、编辑、确认和废止正式设定。
-- [ ] 设定来源引用和版本历史。
-- [ ] 设定可见范围：角色 / 故事 / 世代 / 分支 / 明确允许的后代分支。
-- [ ] 复用现有 Embedding API 生成设定向量。
-- [ ] 设定专属语义召回与关键词召回。
-- [ ] 结构化硬过滤先于向量相似度排序。
-- [ ] 内容编辑、删除、废止、重嵌入和模型更换时的向量一致性。
-- [ ] AI 自动抽取只产生待审核候选。
-- [ ] 与人物关系、事件、角色知情范围和 prompt 生成联动。
+### 当前实现状态
+
+- [x] StoryCanonRecord / StoryCanonArchive / StoryCanonRevision 数据契约：稳定 ID、类别、正文、标签、Story / Generation / Branch 范围、审核状态、故事有效时间、版本快照、废止状态。
+- [x] 正式设定管理入口只存在 Story Theater / 剧情模式的故事列表中；普通聊天和 Memory Palace 没有 Canon 管理入口。
+- [x] 手动创建、编辑、审核状态调整、废止 / 恢复和版本历史浏览。
+- [x] 故事 / 世代 / 分支可见范围过滤；故事级共享必须显式选择，分支设定默认只在本分支可见，后代继承必须显式开启。
+- [x] source_verified 没有可验证原文证据时自动降为待审核；只有用户确认，或具备来源证据的原文核实记录，才通过 prompt-eligible selector。
+- [x] 设定写入采用 IndexedDB 单笔事务：事务内重新读取最新故事主线、校验 Canon 版本，再只更新 storyCanon 字段；冲突时拒绝写入，不覆盖同时发生的剧情、人物关系或分支设置。
+- [x] Canon 范围隔离、审核状态、版本历史、废止和故事时间编辑回归测试已加入 CI 测试清单。
+- [x] 已完成开源设计研究和许可证复核；没有把 AGPL / GPL 或许可证资料冲突项目的代码复制进 SullyOS。
+
+### 尚未实现（不得标记为已交付）
+
+- [ ] Story Theater 原文楼层选择器、来源跳转和证据摘录；当前数据模型可保存来源，但 UI 尚未接入选择器。
+- [ ] Story Canon 专属向量索引与 StoryCanonVector 持久化；当前结构化档案尚未生成 Embedding。
+- [ ] 复用现有 Embedding API 生成 / 更新 / 删除 Canon 向量；正文内容哈希、分块和模型维度一致性治理。
+- [ ] Canon 独立语义 + BM25 / 精确字段混合召回、候选预算和按当前回复选取必要条目的机制。
+- [ ] 召回前按角色知情范围、Story / Generation / Branch / World 完成硬过滤，再做相似度排序和 Top-K。
+- [ ] 将已审核 Canon 接入 Story Theater 的角色 Prompt；目前 prompt-eligible selector 只是可测试的安全筛选函数，尚未接入生成链路。
+- [ ] AI 自动抽取候选、原文证据绑定、审核收件箱与撤销工作流。
+- [ ] 与人物关系、事件关系图、角色知情范围、秘密可见性及遗忘 / 恢复联动。
+- [ ] 将 Canon 正文、版本、来源与专属向量纳入 Story Theater JSON / 整机备份、导入、恢复和回滚测试。
 
 ## 1.0.12 人物知情范围、秘密与角色视角隔离
 - [ ] 为人物建立与事件 / Canon 关联的知情记录，明确区分亲历、目击、听说、被告知、怀疑、误解、只知道一部分、不知道、忘记、恢复记忆和被隐瞒。
@@ -300,5 +312,9 @@
 - 08:09:59：统一 1.0.1–1.0.13 功能模块编号，补充 Canon 独立设定索引、知识范围隔离和备份迁移设计；提交 `9bc78697c7c0770ce49024d2d937ae01dd1d8e9d`（仅文档，未修改功能代码）。
 - 08:10:55：将路线图模块目录与实际开发时间线同步，记录这轮文档整理的提交时间；提交 `aa7e3c91309760a37092dfc4ce1c4007b6944682`（仅文档整理，未修改功能代码）。
 - 08:12:18：核实 `hybridSearch` 先做向量 Top-K、后做故事范围过滤的召回顺序缺口，并将其登记为 1.0.10 待修复项；提交 `c8f62ba770c5d9f461e38bdfb2ccc21c5dba5486`（架构审计文档，未修改功能代码）。
+- **08:28:32–08:29:32**：新增 Story Canon 类型、结构化档案规范化、故事 / 世代 / 分支范围隔离、审核状态及版本快照；为兄弟分支、跨世代和无证据记录增加测试。
+- **08:31:24–08:31:46**：在 Story Theater 故事列表内增加正式设定库入口，完成结构化设定手动创建、编辑、审核、废止和历史浏览；不在普通聊天或 Memory Palace 增加入口。
+- **08:32:44–08:33:23**：将 Canon 隔离测试纳入 CI；将 Canon 保存改为单笔 IndexedDB 原子事务和版本冲突保护，避免覆盖并发剧情更新。
+- **08:33:46**：补充 Anchor Memory、VectFox、Nexus、Serene Pub、Graphiti 和 Mem0 的长剧情检索设计研究与许可证核验；仅作架构参考，未复制其受限代码。
 
 
