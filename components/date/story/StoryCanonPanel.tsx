@@ -183,7 +183,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     ));
 
     const buildSemanticResults = async () => {
-        if (!needle) {
+        if (!query.trim()) {
             setFeedback('请先输入一个问题或关键词。');
             return;
         }
