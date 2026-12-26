@@ -922,7 +922,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             storyScope: storyRecallScope,
             epistemicAccess: sharedSceneEpistemicAccess,
         });
-    }, [entry, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId]);
+    }, [entry, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId, storyRecallScope, sharedSceneEpistemicAccess]);
 
     const applyActorMemoryPipeline = useCallback(async () => {
         if (!entry.writesToCharacterMemory || memoryPipelineLock.current) return;
@@ -1335,7 +1335,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             // Story summaries currently have no holder/audience provenance. Keep them out
             // whenever characters participate; only a user-facing narrator-only session
             // may receive the omniscient archive summary until per-holder summaries exist.
-            const summaries = actors.length === 0
+            const summaries = actors.length === 0 && mask.selection.type === 'user'
                 ? storySummaryBoxes(promptEntry.archives).map((box, index) => `事件盒 ${index + 1}：${box.summary}`).join('\n\n')
                 : '';
             const scenario = [
