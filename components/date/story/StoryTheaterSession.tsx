@@ -458,7 +458,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
         const targetCharacter = characters.find(character => character.id === targetCharId);
         if (!targetCharacter) {
-            addToast('找不到要同步到的角色，请刷新剧情后重试。', 'warning');
+            addToast('找不到要同步到的角色，请刷新剧情后重试。', 'info');
             return;
         }
         if (syncingStoryMessageId !== null) return;
