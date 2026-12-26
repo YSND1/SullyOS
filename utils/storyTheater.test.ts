@@ -45,6 +45,7 @@ import {
     resolveStoryPresetDocument,
     resolveStoryTheaterMask,
     selectStoryArchiveBatch,
+    resolveStoryTheaterKnowledgeStamp,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
     formatStoryTheaterExport,
@@ -85,6 +86,55 @@ describe('聊天与剧情模式双向同步契约', () => {
         });
         expect(buildStoryChatSyncMetadata({ ...input, direction: 'story_to_chat', targetThreadId: 'char-2' }).deliveryId)
             .not.toBe(metadata.deliveryId);
+    });
+});
+
+describe('Story Theater 人物知情镜像边界', () => {
+    const entry = {
+        characterIds: ['actor-a', 'actor-b'],
+        mask: { type: 'character', id: 'mask-char' },
+    } as any;
+
+    it('名单或开关本身不构成目击证据；缺少消息级 audience/acquisition 时不创建镜像', () => {
+        expect(resolveStoryTheaterKnowledgeStamp(entry, undefined)).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {})).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, { theaterKnowledgeAudience: 'public_story' })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: 'heard',
+        })?.recipientCharacterIds).toEqual(['actor-a', 'actor-b', 'mask-char']);
+    });
+
+    it('只有明确 recipients 才镜像给被点名的角色，不把整份 cast 自动扩展为收件人', () => {
+        const stamp = resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeTellerCharacterId: 'actor-a',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b', 'actor-b', 'not-in-cast'],
+        });
+        expect(stamp).toEqual({
+            audience: 'recipients',
+            acquisition: 'reported',
+            recipientCharacterIds: ['actor-b'],
+            tellerCharacterId: 'actor-a',
+        });
+    });
+
+    it('报告型知识必须指定告知者；未知受众和名单外角色全部拒绝', () => {
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+        })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'narrator_only',
+            theaterKnowledgeAcquisition: 'seen',
+        })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'heard',
+            theaterKnowledgeRecipientCharacterIds: ['not-in-cast'],
+        })).toBeUndefined();
     });
 });
 
