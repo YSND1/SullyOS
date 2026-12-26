@@ -5783,8 +5783,12 @@ export const DB = {
           await clearAndAdd(STORE_STORY_THEATERS, data.storyTheaters, '剧情剧场', false);
           data.storyTheaters = undefined;
       }, data.storyTheaters?.length || 0);
-      await runSection('剧情正式设定向量', data.storyCanonVectors !== undefined, async () => {
-          await clearAndAdd(STORE_STORY_CANON_VECTORS, data.storyCanonVectors, '剧情正式设定向量', false);
+      // A legacy full backup may contain Story Theater entries but no Canon vector
+      // field. Replacing the story family must clear derived vectors as well, or
+      // orphaned vectors from a newer local backup could linger indefinitely.
+      const restoreCanonVectors = data.storyCanonVectors !== undefined || data.storyTheaters !== undefined;
+      await runSection('剧情正式设定向量', restoreCanonVectors, async () => {
+          await clearAndAdd(STORE_STORY_CANON_VECTORS, data.storyCanonVectors || [], '剧情正式设定向量', false);
           data.storyCanonVectors = undefined;
       }, data.storyCanonVectors?.length || 0);
       await runSection('剧情预设', data.storyTheaterPresets !== undefined, async () => {
