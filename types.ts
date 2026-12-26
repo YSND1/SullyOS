@@ -2699,6 +2699,8 @@ export interface StoryTheaterEntry {
     };
     /** 用户确认的故事连续性与世代；旧剧情未设置时保持未分类，不自动猜测。 */
     memoryIdentity?: StoryTheaterMemoryIdentity;
+    /** 默认只召回当前分支与明确祖先；只有用户主动选择时才跨兄弟分支/世代共享。 */
+    memoryRecallMode?: 'branch' | 'shared_story';
     /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
     branchWorldTriggerConfig?: StoryBranchTriggerConfig;
     /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
