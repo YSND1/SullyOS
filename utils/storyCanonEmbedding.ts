@@ -3,6 +3,7 @@ import type { EmbeddingConfig } from './memoryPalace/types';
 import { DB } from './db';
 import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings } from './memoryPalace/embedding';
 import {
+    normalizeStoryCanonArchive,
     selectPromptEligibleStoryCanonRecords,
     type StoryCanonRecallScope,
 } from './storyCanon';
@@ -112,7 +113,10 @@ function isPromptApproved(record: StoryCanonRecord): boolean {
 
 async function readLatestStoryCanonRecord(record: StoryCanonRecord): Promise<StoryCanonRecord> {
     const root = (await DB.getStoryTheaters()).find(entry => entry.id === record.scope.storyId && !entry.branch);
-    const latest = root?.storyCanon?.records.find(item => item.id === record.id);
+    const latestArchive = root?.storyCanon
+        ? normalizeStoryCanonArchive(root.storyCanon, record.scope.storyId)
+        : undefined;
+    const latest = latestArchive?.records.find(item => item.id === record.id);
     if (!latest
         || latest.version !== record.version
         || latest.active !== record.active
@@ -217,7 +221,9 @@ export async function searchStoryCanonRecords(
 
     if (archive.storyId !== requestedScope.storyId) return [];
     const latestRoot = (await DB.getStoryTheaters()).find(entry => entry.id === archive.storyId && !entry.branch);
-    const latestArchive: StoryCanonArchive | undefined = latestRoot?.storyCanon;
+    const latestArchive: StoryCanonArchive | undefined = latestRoot?.storyCanon
+        ? normalizeStoryCanonArchive(latestRoot.storyCanon, archive.storyId)
+        : undefined;
     // The persisted story root is the authority. Do not fall back to a stale UI
     // snapshot if the archive was deleted or the root disappeared in another tab.
     if (!latestRoot || !latestArchive) return [];
