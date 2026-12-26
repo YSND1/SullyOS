@@ -77,6 +77,29 @@ describe('fictional story branches', () => {
         expect((await MemoryNodeDB.getById(nodes[0].id))?.content).toBe('shared');
     });
 
+    it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
+        const { entry, ids } = await seed();
+        const removed = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '待删除分支' });
+        const sibling = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '保留分支' });
+        const removedNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id));
+        const siblingNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id));
+        expect(removedNodes.length).toBeGreaterThan(0);
+        expect(siblingNodes.length).toBeGreaterThan(0);
+
+        await deleteStoryTheaterData(removed);
+
+        const remaining = await DB.getStoryTheaters();
+        expect(remaining.map(item => item.id)).toContain(entry.id);
+        expect(remaining.map(item => item.id)).toContain(sibling.id);
+        expect(remaining.map(item => item.id)).not.toContain(removed.id);
+        expect((await floors(entry)).map(row => row.content)).toHaveLength(7);
+        expect(await floors(removed)).toEqual([]);
+        expect((await floors(sibling)).map(row => row.content)).toEqual((await floors(removed)).length
+            ? [] : ['1', '2', '3', '4', '5']);
+        expect(await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id))).toEqual([]);
+        expect((await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id))).length).toBe(siblingNodes.length);
+    });
+
     it('keeps legacy vector boxes at the tip; restores original floors at an earlier fork with uncertain provenance', async () => {
         const { entry, ids } = await seed(true);
         const tip = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids.at(-1)!, name: '续篇', storyDate: '前世' });
