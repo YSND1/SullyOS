@@ -199,7 +199,7 @@
 
 ### 新增高价值来源
 
-- **Aventuras（AGPL-3.0，v0.7.14）**：`src/lib/services/storyTime/reconcile.ts` 提供纯 `reconcileRange`，对 entry durations / inter-entry gaps 按锚点和用户输入进行稳定的区间时间协调，测试覆盖幂等、比例、未知时长、逆向时间、用户行动瞬时点和空档。它的 `RetryService` 在任何 mutation 前核对 storyId + branchId，防止跨分支回滚；分支实体快照和 COW migration 值得参考。优先审计 / 适配纯时间区间算法和回滚 guard，不搬桌面壳或整套数据层。
+- **Aventuras（README 声明 AGPL-3.0、v0.7.14；本轮未发现可核实许可证文件）**：`src/lib/services/storyTime/reconcile.ts` 提供纯 `reconcileRange`，对 entry durations / inter-entry gaps 按锚点和用户输入进行稳定的区间时间协调，测试覆盖幂等、比例、未知时长、逆向时间、用户行动瞬时点和空档。它的 `RetryService` 在任何 mutation 前核对 storyId + branchId，防止跨分支回滚；分支实体快照和 COW migration 值得参考。优先把纯时间区间算法和回滚 guard 转为行为 / 测试规格，在 SullyOS 原生数据模型中独立实现；不复制源码，不搬桌面壳或整套数据层。
 - **Bragi（MIT）**：`knowledge_boundary.py`、`npc_knowledge_audit_service.py` 与测试明确实现按人物过滤知识来源、消息 visibility 和目标；区分 knows / may_know / does_not_know，超大 cast 场景 fail closed；另有结构化 NPC 知识泄漏审核。优先适配确定性知识过滤规则与测试，LLM audit 只能作为第二道保险。
 - **ChungusHub（AGPL-3.0，v1.1.1）**：纯 `message-tree.ts`、`story-map-layout.ts` 与 tests 覆盖 active path、兄弟回复、子树 BFS、删除影响范围、tidy-tree 布局、多根 forest、Canon path 标记和长树非递归遍历。优先审查纯 TypeScript 树算法，和 SullyOS 世界线 Branch 模型分层映射。
 - **Serene Pub develop**：比 main README 更完整的活动开发分支，含 `entryKnowledge.ts`、characterLoreVisibility、relationshipVisibility、RAG context scope 和大量 NarrativeGraph 集成测试。知识 tie / Lore visibility / 时间线归属与 branch fork date 都值得继续审计。
@@ -217,7 +217,7 @@
 
 ### 暂定实施选择
 
-1. 知识层：Kallamo 契约和质量门 + Bragi 确定性边界 / 泄漏测试 + Serene 的 knowledge ties / relationship visibility；整合成 SullyOS 的单一模型。
+1. 知识层：以 Kallamo 契约 / 质量门规格定义字段，以 Kataki 的硬知识门控和多世记忆测试定义行为，以 Bragi MIT 确定性边界作为首个可复用模块候选，再参考 Serene / Smart Memory 的可见性语义；合并成 SullyOS 单一 Epistemic contract。Kallamo / Serene / Smart Memory 均不复制源码；Kataki 无 LICENSE。
 2. 时间层：Aventuras `reconcileRange` 作为纯算法起点；先完成 StoryTime adapter / branch-boundary tests。
 3. 分支层：ChungusHub message DAG 作为消息级树算法起点；现有 Story Branch 保留为世界线层。
 4. 工作台：先复用 SullyOS React / Cytoscape / Dagre，之后再适配 Luker / Serene 多视图交互。
@@ -274,12 +274,44 @@
 1. **Epistemic data contract + retrieval / prompt gate**：以 Kallamo 作为事实 / Knowledge / Belief / Memory / Observation / Awareness 数据契约与 durable / transient quality gate 的主要来源；用 Bragi 的确定性 visibility rule、fail-closed 与 leak audit 作为边界 / 测试参考；用 Serene 的 knowledge ties / kept-from / secret-acknowledged-public 作为可见性补充。所有重复机制合并成 SullyOS 一套数据模型。
 2. **Turn revision / derived state rollback**：以 Kallamo replacement draft 为事务参考；补消息 revision ID、source-linked derived records 和按 Story / Generation / Branch 校验的 commit / discard / supersede。
 3. **分支状态标签来源与可撤销**：为 AI 状态差异添加来源 turn / revision，用户手工状态不被自动覆盖；重生成只撤销当前旧 revision 的 AI delta。
-4. **Message DAG + Story Map**：审阅并可能移植 ChungusHub 的纯 `message-tree.ts` / `story-map-layout.ts`；先设计消息 ID、父子、active path、Canon path 和删除 / 重试语义，不修改现有世界线 Branch。
+4. **Message DAG + Story Map**：把 ChungusHub 的 `message-tree.ts` / `story-map-layout.ts` 当作行为规格，clean-room 实现需要的树不变量和布局；AGPL 源码不复制。先设计消息 ID、父子、active path、Canon path 和删除 / 重试语义，不修改现有世界线 Branch。
 5. **Story-time repair**：把 Aventuras `reconcileRange` 先做成独立适配器原型与性质测试；不把自然语言日期标签改成数字时间。
 6. **造梦罗盘入口**：两个一等主任务继续保持等权；已存在向导与分支创建服务，但索引页缺直接创建入口。实现时在 `BranchWorldIndexPanel` 增加创建入口，选择父世界 / 主线后复用现有 `CompassWizard` 与 `createCompassBranch`。
 7. **统一 Lens / 工作台**：先保持现有 EventBox、PersonGraph、Canon、Timeline 各自 schema；复用 Cytoscape / Dagre，后续把 Luker / Serene 的多视图导航适配成同一个浏览与编辑壳。
 
 本轮新增源码审计与架构文档，不等同于上述功能已经实现。当前仍没有复制 / 移植 Kallamo、Bragi、Serene、Aventuras 或 ChungusHub 源码。用户端桌面实测、浏览器流程和 Android 实机验收按用户要求暂缓；类型检查、回归测试和 CI 继续。
+
+## 2026-12-26 第五轮源码对照：Kataki / Smart Memory / Noveler / Quillgon / Lorekeeper / Pyre
+
+本轮已把新发现的候选纳入 [SullyOS 已有实现与开源复用总矩阵](./memory-feature-reuse-matrix.md)，并更新 [第三方许可证义务清单](./third-party-license-obligations.md)。本轮基线为 PR #1 当前分支；具体上游 commit / blob、源码路径、测试与许可证证据以总矩阵为准。
+
+### 新候选的定位
+
+- **Kataki**：当前最接近苏予复杂剧情中“角色是否能知道 / 回忆秘密”的行为基准。其 hard gate 让知识资格先于语义相关性；支持亲历、目击、被告知、耳闻、谣言、推断，记忆随故事时间变淡，并显式限制跨故事回忆为同一角色的过去自己。仓库 README 写明 Licence TBD / all rights reserved，且为 pre-alpha；不复制源码，只把这些不变量变成 SullyOS 的自动化测试。
+- **Smart Memory**：最接近已有群聊产品界面的逐角色 `knows / suspects / unaware / believes / hiding` 五类视角，以及关系历史、场景历史、剧情线索和记忆图。其 name-keyed 知识存储、跨聊天共享和 checkpoint 不自动回滚是明显限制；AGPL-3.0，行为 / UI 参考，不复制源码。
+- **Bragi**：目前最值得作为实际窄模块适配对象的成熟来源。MIT 许可；确定性 knowledge boundary、来源可见性、fail-closed 和结构化漏泄审查已有源文件与单测。先评估其 Python 规则映射到 SullyOS TypeScript holder / source / Story scope 的最小接口；保留 MIT LICENSE / copyright。不可把 LLM leak audit 当成第一道访问控制。
+- **Noveler**：MIT 分支事务和 TimelineTree 值得比较；branch-scoped relationship / event 可复制以及可视化树有参考价值，但角色档案项目级共享，不能代替人物知识模型；不另建第二套 world memory database。
+- **Quillgon**：MIT continuity checks 可作后续“角色未知事实 / 事件顺序 / payoff”自动审核候选，暂不属于核心角色扮演记忆引擎。
+- **Lorekeeper**：章节原文证据 quote、源文本 fingerprint 和 stale memory detection 非常贴合“记忆必须回溯原文”；但其 Source Available Non-Commercial 是自定义许可，只参考行为和测试，不复制代码。
+- **Pyre**：README 将 1.2 作为首个非 beta release line，Android / Desktop / Web local-first 角色扮演成品值得以后统一体验；但目前尚未核实它有稳定的 person-level epistemic hard gate、三世身份和生成副作用事务；AGPL-3.0，不搬 runtime。
+
+### 纠正 Aventuras 的许可证记录
+
+此前路线图曾将 Aventuras 写成“已核实根 LICENSE.md 为 AGPL-3.0”。这是不准确的。本轮递归检查仓库 master tree `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`，没有发现根 LICENSE / LICENSE.md / COPYING / NOTICE。README 声明 AGPL-3.0，但本轮没有许可证原文可供核对。后续统一写为“README 声明 AGPL-3.0，许可证文本 / 范围待上游澄清”；不得声称已读取并核实根 LICENSE，也不复制其源码。
+
+### 当前最适配的组合，不是单一整套成品
+
+1. **数据契约 / 提取质量**：以 Kallamo 的公开 contract 与 durable/transient taxonomy 为规格；在 SullyOS 原生 schema 中独立实现。
+2. **知识资格硬门**：以 Kataki 的“无明确知识来源则不得召回”作为验收不变量；用 Bragi MIT 的 deterministic boundary 作为代码适配首选。
+3. **关系与可见性**：参考 Serene 的 secret / acknowledged / public 和 Smart Memory 的 knows / suspects / unaware / believes / hiding，但最终统一到一个 holder-scoped model。
+4. **事务回滚**：参考 Kallamo draft/promote/discard、Bragi/Noveler 的事务和来源校验行为；生成 revision 对派生记忆的变更必须按 story / generation / branch 安全回滚。
+5. **多世记忆衰减**：Kataki 只作为行为规格；跨世只可通过用户确认的同一角色身份链接授权，不能按名字合并。
+6. **消息树**：ChungusHub 只作为 message DAG 行为规格；Noveler 提供 MIT branch tree 的辅助对照。Message DAG 与世界线 Branch 分层。
+7. **连续性校验 / 原文证据**：Quillgon / Lorekeeper 作为后续候选；优先先建苏予剧情测试样本，避免引入两个重复的自动审核服务。
+
+**本轮没有复制或改编新候选代码，也没有安装任何第三方桌面或移动应用。** 用户端实机测试暂缓；我们继续完成源码、许可、架构和自动化测试审查。
+
+---
 
 ## 交接必读：成熟项目生态优先搜索，禁止过早自研
 
