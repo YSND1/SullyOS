@@ -119,6 +119,9 @@ export default function MemoryEventGraphPanel({
     addRelationRef.current = onAddRelation;
     relationTypeRef.current = relationType;
     const [query, setQuery] = useState('');
+    const [connectMode, setConnectMode] = useState(false);
+    const connectModeRef = useRef(false);
+    connectModeRef.current = connectMode;
     const [sourceBoxId, setSourceBoxId] = useState(boxes[0]?.id || '');
     const [targetBoxId, setTargetBoxId] = useState(boxes[1]?.id || '');
     const [relationType, setRelationType] = useState<LinkType>('causal');
@@ -228,12 +231,18 @@ export default function MemoryEventGraphPanel({
                 },
             });
             cyRef.current = cy;
-            // Drag from one event node and release on another to create a directed MemoryLink.
+            cy.nodes().forEach(node => {
+                if (connectModeRef.current) node.ungrabify();
+                else node.grabify();
+            });
+            // In connect mode, drag from one event node and release on another to create a directed MemoryLink.
             // A click (same start/end node) only selects the node and never creates an edge.
             cy.on('tapstart', 'node', event => {
+                if (!connectModeRef.current) return;
                 dragSourceBoxRef.current = String(event.target.data('boxId') || '');
             });
             cy.on('tapend', 'node', event => {
+                if (!connectModeRef.current) return;
                 const connection = resolveGraphNodeConnection(
                     dragSourceBoxRef.current,
                     event.target.data('boxId'),
@@ -286,6 +295,17 @@ export default function MemoryEventGraphPanel({
         });
     }, [query, elements]);
 
+    const toggleConnectMode = () => {
+        const next = !connectModeRef.current;
+        connectModeRef.current = next;
+        dragSourceBoxRef.current = null;
+        setConnectMode(next);
+        cyRef.current?.nodes().forEach(node => {
+            if (next) node.ungrabify();
+            else node.grabify();
+        });
+    };
+
     const zoom = (delta: number) => {
         const cy = cyRef.current;
         if (!cy) return;
@@ -305,6 +325,10 @@ export default function MemoryEventGraphPanel({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, padding: 9, borderBottom: '1px solid #f1f5f9' }}>
             <input value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索事件盒、记忆或标签"
                 aria-label="搜索事件关系图" style={{ minWidth: 0, flex: 1, border: '1px solid #e2e8f0', borderRadius: 9, padding: '8px 10px', fontSize: 11 }} />
+            <button type="button" onClick={toggleConnectMode} aria-pressed={connectMode}
+                style={{ border: connectMode ? '1px solid #6d5bd0' : '1px solid #e2e8f0', borderRadius: 8, background: connectMode ? '#ede9fe' : '#f8fafc', color: connectMode ? '#5b21b6' : '#475569', padding: '0 10px', fontSize: 10, fontWeight: 700 }}>
+                {connectMode ? '退出连线模式' : '连线模式'}
+            </button>
             <button type="button" onClick={() => zoom(0.2)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px' }}>＋</button>
             <button type="button" onClick={() => zoom(-0.2)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px' }}>−</button>
             <button type="button" onClick={() => cyRef.current?.fit(undefined, 24)} style={{ borderRadius: 8, background: '#f1f5f9', padding: '0 10px', fontSize: 10 }}>适应画布</button>
@@ -312,7 +336,7 @@ export default function MemoryEventGraphPanel({
         <div ref={containerRef} role="img" aria-label="事件盒关系图" style={{ width: '100%', height: 'min(55vh, 500px)', minHeight: 300, background: '#fafafa' }} />
         {feedback && <div role="status" style={{ padding: '7px 11px', color: '#475569', fontSize: 10 }}>{feedback}</div>}
         <div style={{ padding: 9, borderTop: '1px solid #f1f5f9', fontSize: 10, color: '#64748b' }}>
-            把一个事件节点拖到另一个节点，可按当前选中的关系类型直接连线 · 点击节点可选择 · 拖动画布平移 · 滚轮缩放 · 箭头表示方向
+            {connectMode ? '连线模式已开启：拖动一个事件节点并释放到另一个节点，可按当前选中的关系类型直接创建连线。' : '开启连线模式后，可拖动一个事件节点到另一个节点建立关系。'} 点击节点可选择 · 拖动画布平移 · 滚轮缩放 · 箭头表示方向
         </div>
 
         <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
