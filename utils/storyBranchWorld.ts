@@ -8,11 +8,11 @@ import type {
 } from '../types';
 
 export const DEFAULT_BRANCH_WORLD_CATEGORIES: StoryBranchWorldCategory[] = [
-    { id: 'compass', label: '造梦罗盘世界', kind: 'compass' },
-    { id: 'natural_dream', label: '自然梦境', kind: 'natural_dream' },
-    { id: 'roleplay', label: '临时角色扮演', kind: 'roleplay' },
-    { id: 'hypothesis', label: '假设体验', kind: 'hypothesis' },
-    { id: 'other', label: '其他分支世界', kind: 'other' },
+    { id: 'compass', label: '造梦罗盘世界' },
+    { id: 'natural_dream', label: '自然梦境' },
+    { id: 'roleplay', label: '临时角色扮演' },
+    { id: 'hypothesis', label: '假设体验' },
+    { id: 'other', label: '其他分支世界' },
 ];
 
 export const BRANCH_WORLD_KIND_LABELS: Record<StoryBranchWorldKind, string> = {
@@ -104,10 +104,10 @@ export function normalizeBranchWorldTriggerConfig(
     const categories = categorySource.flatMap((item, index) => {
         const id = String(item?.id || `world-category-${index + 1}`).trim().slice(0, 80);
         const label = String(item?.label || '').trim().slice(0, 40);
-        const kind = (['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other'] as string[]).includes(item?.kind) ? item.kind : 'other';
         if (!id || id === 'unclassified' || !label || seenCategoryIds.has(id)) return [];
         seenCategoryIds.add(id);
-        return [{ id, label, kind }];
+        // Ignore legacy category.kind metadata. World behavior belongs to world.kind.
+        return [{ id, label }];
     }).slice(0, 40);
     return {
         enabled: value?.enabled !== false,
@@ -171,7 +171,11 @@ function participantPrompt(world: StoryBranchWorldConfig): string {
 }
 
 /** A compact, explicit system block for the active branch only. */
-export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTags: StoryBranchStatusTag[] = []): string {
+export function buildBranchWorldPrompt(
+    world?: StoryBranchWorldConfig,
+    statusTags: StoryBranchStatusTag[] = [],
+    categories: StoryBranchWorldCategory[] = [],
+): string {
     if (!world) return '';
     const allowed = [
         ['认知/记忆认知变化', world.allowedChanges.cognition],
@@ -187,7 +191,7 @@ export function buildBranchWorldPrompt(world?: StoryBranchWorldConfig, statusTag
         .join('\n');
     const lines = [
         '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
-        `世界分类：${world.categoryId === 'unclassified' ? '未分类' : BRANCH_WORLD_KIND_LABELS[world.kind]}`,
+        `世界主要分类：${world.categoryId === 'unclassified' ? '未分类' : categories.find(category => category.id === (world.categoryId || world.kind))?.label || ((world.categoryId || world.kind) === world.kind ? BRANCH_WORLD_KIND_LABELS[world.kind] : '未分类')}`,
         ...(world.kind === 'compass' ? ['造梦罗盘的设定：这是天道赠予苏予的礼物，是他开启、管理和修改分支世界的凭证。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
         `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,

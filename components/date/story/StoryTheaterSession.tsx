@@ -1292,7 +1292,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const scenario = [
                 `### 当前剧情\n标题：${entry.title}\n前提：${entry.premise || '沿用已经发生的正文自然继续。'}`,
                 storyTimelinePrompt(promptEntry, current),
-                buildBranchWorldPrompt(promptEntry.branch?.world, promptEntry.branchWorldStatusTags),
+                buildBranchWorldPrompt(
+                    promptEntry.branch?.world,
+                    promptEntry.branchWorldStatusTags,
+                    (worldTriggerConfig || entry.branchWorldTriggerConfig)?.categories || [],
+                ),
                 buildBranchWorldReturnContext(promptEntry.branchWorldReturnNotes || [], !promptEntry.branch),
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
                 vectorRecall ? buildStoryArchiveMemoryEnvelope(vectorRecall) : '',

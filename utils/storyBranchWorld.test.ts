@@ -76,10 +76,20 @@ describe('branch world creation and status protocol', () => {
             { id: 'dreams', label: '梦境合集', kind: 'natural_dream' },
         ] });
         expect(custom.categories).toEqual([
-            { id: 'my-worlds', label: '我的架空世界', kind: 'compass' },
-            { id: 'dreams', label: '梦境合集', kind: 'natural_dream' },
+            { id: 'my-worlds', label: '我的架空世界' },
+            { id: 'dreams', label: '梦境合集' },
         ]);
         expect(normalizeBranchWorldTriggerConfig({ categories: [] }).categories).toEqual([]);
+    });
+
+    it('keeps user-defined classification independent from the internal world behavior kind', () => {
+        const config = normalizeBranchWorldTriggerConfig({
+            categories: [{ id: 'cyber', label: '赛博都市', kind: 'compass' } as any],
+        });
+        const customWorld = { ...world(), kind: 'natural_dream' as const, categoryId: 'cyber' };
+        const prompt = buildBranchWorldPrompt(customWorld, [], config.categories);
+        expect(prompt).toContain('世界主要分类：赛博都市');
+        expect(prompt).not.toContain('造梦罗盘的设定');
     });
 
     it('respects negation and nested-world settings', () => {

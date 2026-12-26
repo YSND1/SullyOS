@@ -134,14 +134,18 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setView('session');
     }, []);
 
-    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, category: import('../../../types').StoryBranchWorldCategory | null) => {
+    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, categoryId: string | null) => {
         if (!entry.branch) return;
         const root = entries.find(item => item.id === entry.branch?.rootId);
         const existing = entry.branch.world;
-        const nextWorld = category
+        const legacyKinds = ['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other'];
+        const legacyKind = categoryId && legacyKinds.includes(categoryId)
+            ? categoryId as 'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other'
+            : 'other';
+        const nextWorld = categoryId
             ? existing
-                ? { ...existing, kind: category.kind, categoryId: category.id }
-                : { ...createLegacyBranchWorldConfig(entry, category.kind), categoryId: category.id }
+                ? { ...existing, categoryId }
+                : { ...createLegacyBranchWorldConfig(entry, legacyKind), categoryId }
             : existing ? { ...existing, categoryId: 'unclassified' } : undefined;
         const saved = await saveStoryTheaterPreservingArchives({
             ...entry,
@@ -150,7 +154,10 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         });
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
         setActiveEntry(current => current?.id === saved.id ? saved : current);
-        addToast(category ? `已将世界归入「${category.label}」` : '世界已转为未分类；原始剧情和记忆均保留', 'success');
+        const categoryLabel = categoryId
+            ? root?.branchWorldTriggerConfig?.categories?.find(item => item.id === categoryId)?.label || '自定义分类'
+            : '';
+        addToast(categoryId ? `已将世界归入「${categoryLabel}」` : '世界已转为未分类；原始剧情和记忆均保留', 'success');
     }, [addToast, entries]);
 
     const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {

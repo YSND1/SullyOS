@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
-import type { StoryBranchTriggerConfig, StoryBranchWorldCategory, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
     onBack: () => void;
     onOpen: (entry: StoryTheaterEntry) => void;
     onSaveRootTriggerConfig: (entry: StoryTheaterEntry, config: StoryBranchTriggerConfig) => Promise<void> | void;
-    onClassifyLegacyBranch: (entry: StoryTheaterEntry, category: StoryBranchWorldCategory | null) => Promise<void> | void;
+    onClassifyLegacyBranch: (entry: StoryTheaterEntry, categoryId: string | null) => Promise<void> | void;
     onDelete: (entry: StoryTheaterEntry) => void;
 }
 
@@ -36,7 +36,6 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
     const [phrase, setPhrase] = useState('');
     const [phraseKind, setPhraseKind] = useState<StoryBranchWorldKind>('compass');
     const [categoryName, setCategoryName] = useState('');
-    const [categoryKind, setCategoryKind] = useState<StoryBranchWorldKind>('other');
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -80,7 +79,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
         const label = categoryName.trim();
         if (!label || categories.some(item => item.label.toLocaleLowerCase() === label.toLocaleLowerCase()) || categories.length >= 40) return;
         const id = `world-category-${Date.now()}`;
-        setConfig(current => ({ ...current, categories: [...(current.categories || []), { id, label, kind: categoryKind }] }));
+        setConfig(current => ({ ...current, categories: [...(current.categories || []), { id, label }] }));
         setCategoryName('');
     }
 
@@ -148,13 +147,11 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                         <div className='space-y-2'>
                             {categories.map(category => <div key={category.id} className='flex items-center gap-2 rounded-xl bg-stone-50 p-2'>
                                 <input aria-label='分类名称' defaultValue={category.label} onBlur={event => renameCategory(category.id, event.target.value)} className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px]' />
-                                <span className='max-w-[42%] truncate text-[9px] text-slate-400'>{BRANCH_WORLD_KIND_LABELS[category.kind]}</span>
                                 <button type='button' onClick={() => deleteCategory(category.id)} className='px-1 text-[10px] text-rose-500'>删除</button>
                             </div>)}
                         </div>
-                        <div className='mt-2 grid grid-cols-[1fr_1fr_auto] gap-2'>
+                        <div className='mt-2 grid grid-cols-[1fr_auto] gap-2'>
                             <input value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder='新分类名称' className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]' />
-                            <select value={categoryKind} onChange={event => setCategoryKind(event.target.value as StoryBranchWorldKind)} className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[9px]'>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
                             <button type='button' onClick={addCategory} disabled={!categoryName.trim() || categories.length >= 40} className='rounded-xl bg-violet-100 px-3 text-[10px] font-bold text-violet-700 disabled:opacity-30'><Plus size={14} /></button>
                         </div>
                     </div>
@@ -188,8 +185,8 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                                 <div className='-mt-1 flex items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
                                     <span className='text-[9px] text-slate-500'>世界分类</span>
                                     <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={world && (world.categoryId === 'unclassified' || !categories.some(option => option.id === (world.categoryId || world.kind))) ? 'unclassified' : world?.categoryId || world?.kind || 'unclassified'} onChange={event => {
-                                        const category = categories.find(option => option.id === event.target.value) || null;
-                                        void onClassifyLegacyBranch(item, category);
+                                        const categoryId = event.target.value === 'unclassified' ? null : event.target.value;
+                                        void onClassifyLegacyBranch(item, categoryId);
                                     }} className='ml-auto max-w-[65%] rounded-lg border border-slate-200 bg-stone-50 px-2 py-1.5 text-[9px]'>
                                         <option value='unclassified'>未分类</option>
                                         {categories.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}

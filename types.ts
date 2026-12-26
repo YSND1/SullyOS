@@ -2602,11 +2602,10 @@ export interface StoryBranchParticipantSetup {
 }
 
 export interface StoryBranchWorldCategory {
-    /** Stable ID; category labels may be renamed without changing branch identity. */
+    /** Stable ID; category labels may be renamed without changing world identity. */
     id: string;
+    /** User-managed display name. It never controls world-generation behavior. */
     label: string;
-    /** Keeps semantic world behavior (for example, compass-specific prompt rules) separate from the user-facing category name. */
-    kind: StoryBranchWorldKind;
 }
 
 export interface StoryBranchWorldConfig {
