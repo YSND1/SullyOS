@@ -12,13 +12,13 @@ import type {
 } from '../../../types';
 import { makeStoryTheaterId } from '../../../utils/storyTheater';
 import { DB } from '../../../utils/db';
+import { matchesAllSearchTerms } from '../../../utils/storyTextSearch';
 import { getEmbeddingConfig } from '../../../utils/memoryPalace/embedding';
 import { indexStoryCanonRecord, removeStoryCanonVectorIndex, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
 import {
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
     normalizeStoryCanonArchive,
-    matchesStoryCanonRecordQuery,
     reviseStoryCanonRecord,
     selectPromptEligibleStoryCanonRecords,
     selectVisibleStoryCanonRecords,
@@ -164,7 +164,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         ...(generationId ? { generationId } : {}),
     }, ancestorIds).map(record => record.id)), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds]);
     const filteredRecords = useMemo(() => visibleRecords.filter(record => {
-        if (!matchesStoryCanonRecordQuery(record, query)) return false;
+        if (!matchesAllSearchTerms([record.title, record.category, record.content, ...record.tags].join('\n'), query)) return false;
         if (filter === 'prompt') return promptEligibleIds.has(record.id);
         if (filter === 'review') return record.reviewStatus === 'pending_review' || record.reviewStatus === 'ai_inferred';
         return true;
