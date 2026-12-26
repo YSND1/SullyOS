@@ -198,7 +198,10 @@ export function evaluateStoryEpistemicAccess(
             || !canShareStoryEpistemicAcrossGenerations(requester.personId, record.holderPersonId, identityLinks)) {
             return { allowed: false, reason: 'cross_generation_unconfirmed' };
         }
-    } else if (requester.scope.branchId !== record.scope.branchId) {
+    }
+    // Generation identity never bypasses branch history. A confirmed reincarnation link
+    // authorizes personal continuity, not facts created after this branch forked.
+    if (requester.scope.branchId !== record.scope.branchId) {
         const recordBranchCutoff = requester.ancestorCutoffs?.[record.scope.branchId];
         const sourceBranchCutoff = requester.ancestorCutoffs?.[record.source.sourceBranchId];
         if (!Number.isFinite(recordBranchCutoff) || !Number.isFinite(sourceBranchCutoff)) {
