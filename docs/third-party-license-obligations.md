@@ -183,3 +183,23 @@
 
 本表不替代逐文件来源记录。任何实际复制仍须记录具体 path、blob/commit、版权和依赖许可，遵守适用条件；用户对 SullyOS Fork 二改的授权不能自动扩大为第三方作者对所有依赖和素材的授权。
 
+
+
+## SullyOS 项目许可与第三方 Copyleft 的兼容性复核（2026-12-26）
+
+已直接读取当前 SullyOS 分支的根 `LICENSE`（blob `802636d8456bf0427aa8ac9178742ce8746d56c4`）和 `docs/community-authorization.md`（blob `4b5396e1c6ab044a80dc2e5f93c61553b7cdec28`）：
+
+- SullyOS 使用 Source-Available License 1.1，并明确说明它不是开放源代码许可证。
+- 第 3 条允许获授权的 DC 社区成员为个人非商业目的修改本项目，并在满足署名、非商用、换自有后端等条件时以非商业方式分享修改版本。
+- 许可第 1 条明确：第三方依赖及第三方作者内容遵循各自有效许可；SullyOS 的许可不替代、撤销或扩大第三方许可。
+- 二改授权是 SullyOS 权利人授予的项目内权限，**不能自动代表 Kallamo、Serene Pub、Aventuras、ChungusHub、Luker 等上游作者另行授权其 AGPL 代码按 SullyOS 原许可再分发**。
+
+因此本轮修正直接移植策略：
+1. Bragi 是 MIT，可在保留原 MIT License / 版权与来源声明的前提下评估直接适配；任何复制 / 改编文件都必须有 Bragi 来源、commit、原作者声明。
+2. AGPL-3.0 项目（Kallamo、Serene Pub、Aventuras、ChungusHub、Luker、Janus、Evermind、Timeline Memory）暂不把其源代码直接复制进 SullyOS 的公开分支。若未来决定直接使用，必须先解决整个衍生组合的许可兼容及对外提供完整对应源码义务；用户给 SullyOS 的二改许可不能代替这个决定。
+3. AGPL 项目的公开规则、数据结构和算法行为可以作为需求与测试基准；SullyOS 应用自身数据模型独立实现，不复制代码表达。若需要做到 clean-room，开发者只保留行为规格 / 测试用例，不把 AGPL 函数逐行翻译成 SullyOS。
+4. 无 LICENSE / 授权不明的项目（Grimoire、ChronicleDB、MemForks 当前元数据冲突）不复制。
+5. 既有 MIT vendored modules 如 Cytoscape / Dagre 继续按已保留的原许可证处理。
+
+这项兼容性判断比之前文档中“用户授权已确认，因此不必因 AGPL 标签自动拒绝”的措辞更精确：不能因标签而不研究，但也不能据此直接把 AGPL 源码复制到非开源项目。优先采用 MIT Bragi 可适配模块与 SullyOS 独立实现，避免制造后续分发风险。
+
