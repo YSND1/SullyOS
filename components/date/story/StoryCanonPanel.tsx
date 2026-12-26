@@ -102,7 +102,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     ), [entries, rootEntry.id]);
     const [branchId, setBranchId] = useState(initialBranchId);
     const [archive, setArchive] = useState<StoryCanonArchive>(() =>
-        normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id), rootEntry.id)
+        normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.updatedAt || rootEntry.createdAt), rootEntry.id)
     );
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<ReviewFilter>('all');
@@ -122,7 +122,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const [formValidTo, setFormValidTo] = useState('');
 
     useEffect(() => {
-        setArchive(normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id), rootEntry.id));
+        setArchive(normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.updatedAt || rootEntry.createdAt), rootEntry.id));
     }, [rootEntry.id, rootEntry.storyCanon]);
 
     useEffect(() => {
@@ -321,7 +321,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
             <section className='mx-auto max-w-5xl space-y-3'>
                 <div className='rounded-2xl border border-violet-200 bg-violet-50/70 p-3'>
                     <div className='flex items-center gap-2 text-[10px] font-bold text-violet-900'><ShieldCheck size={15} /> 只在当前剧情模式使用</div>
-                    <p className='mt-1 text-[9px] leading-5 text-violet-900/80'>这里保存世界规则、人物背景和长期约定。普通聊天和 Memory Palace 不会出现设定管理入口；未经确认的设定不会进入角色正式提示词。</p>
+                    <p className='mt-1 text-[9px] leading-5 text-violet-900/80'>这里保存世界规则、人物背景和长期约定。普通聊天和 Memory Palace 不会出现设定管理入口。当前尚未接通 Canon 到角色提示词的召回，所以本模块不会声称设定已自动注入。</p>
                     <p className='mt-1 text-[9px] leading-5 text-violet-800/70'>当前已实现结构化设定、范围隔离和版本记录；专属向量索引及语义召回尚未接通。</p>
                 </div>
 
@@ -360,7 +360,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                         <label className='text-[9px] font-semibold text-slate-500'>设定类型<select value={formCategory} onChange={event => setFormCategory(event.target.value as StoryCanonCategory)} className={`${fieldClass} mt-1`}>{CATEGORY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
                         <label className='text-[9px] font-semibold text-slate-500'>归属范围<select value={formScopeLevel} onChange={event => changeScopeLevel(event.target.value as StoryCanonScopeLevel)} className={`${fieldClass} mt-1`}><option value='branch'>当前分支</option><option value='generation' disabled={!generationId}>当前世代</option><option value='story'>整个故事家族（跨世代）</option></select></label>
                         {formScopeLevel === 'branch' && <label className='flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[9px] text-slate-600 sm:col-span-2'><input type='checkbox' checked={formInherit} onChange={event => setFormInherit(event.target.checked)} />允许明确的后代分支继承此设定</label>}
-                        <label className='text-[9px] font-semibold text-slate-500'>审核状态<select value={formStatus === 'source_verified' ? 'user_confirmed' : formStatus} onChange={event => setFormStatus(event.target.value as StoryCanonReviewStatus)} className={`${fieldClass} mt-1`}><option value='user_confirmed'>用户确认</option><option value='pending_review'>待审核</option><option value='rejected'>已否定</option><option value='ai_inferred' disabled>AI 推断（仅自动候选）</option></select></label>
+                        <label className='text-[9px] font-semibold text-slate-500'>审核状态<select value={formStatus === 'source_verified' ? 'user_confirmed' : formStatus} onChange={event => setFormStatus(event.target.value as StoryCanonReviewStatus)} className={`${fieldClass} mt-1`}><option value='user_confirmed'>用户确认</option><option value='source_verified' disabled>原文核实（需来源证据）</option><option value='pending_review'>待审核</option><option value='rejected'>已否定</option><option value='ai_inferred' disabled>AI 推断（仅自动候选）</option></select></label>
                         <label className='text-[9px] font-semibold text-slate-500'>故事时间·生效起点<input value={formValidFrom} onChange={event => setFormValidFrom(event.target.value)} className={`${fieldClass} mt-1`} placeholder='例如：兰历 38 年' /></label>
                         <label className='text-[9px] font-semibold text-slate-500'>故事时间·失效终点<input value={formValidTo} onChange={event => setFormValidTo(event.target.value)} className={`${fieldClass} mt-1`} placeholder='未注明可留空' /></label>
                         <label className='text-[9px] font-semibold text-slate-500 sm:col-span-2'>标签（逗号分隔）<input value={formTags} onChange={event => setFormTags(event.target.value)} className={`${fieldClass} mt-1`} placeholder='例如：白塔、禁令、世界规则' /></label>
