@@ -41,7 +41,7 @@
 |---|---|---|---|
 | [SillyTavern User Persona Forge](https://github.com/unfallen-314/SillyTavern-UserPersonaForge) | MIT | 身份模板、留空交给 AI 生成、生成后编辑与重生成 | 保留原作者版权声明和 MIT LICENSE；只移植与罗盘身份字段相关的小块 |
 | [SillyTavern Timelines](https://github.com/SillyTavern/SillyTavern-Timelines) | MIT | 分支时间轴、跳转来源、分支搜索交互 | 保留版权和 LICENSE；适配 SullyOS 的 IndexedDB 与 Story Theater，不直接依赖酒馆运行时 |
-| [Lorebook Manager](https://github.com/XaYS-101/Lorebook-Manager-Silly-Tavern) | MIT | 搜索过滤、高亮、定位导航 | 保留版权和 LICENSE；只借鉴搜索/导航实现，不把世界书搜索当剧情搜索引擎 |
+| [Lorebook Manager](https://github.com/XaYS-101/Lorebook-Manager-Silly-Tavern) | MIT | 跨书索引、搜索结果片段与定位导航 | 核心多词 AND 规则已由 SullyOS 本体提供并抽成共享工具，故不移植重复实现；只有未来确实需要跨档案索引 / 片段导航时，再移植其适配层并保留 MIT 声明。 |
 | [BetterSimTracker](https://github.com/ghostd93/BetterSimTracker) | MIT | 状态变化追踪的实现参考 | 项目 README 标注维护状态不活跃；不作为核心依赖，采用前先检查当前代码与许可证 |
 | [Graphiti](https://github.com/getzep/graphiti) | Apache-2.0 | 时态事实图、事实有效区间（valid_at / invalid_at）、来源 episode | 许可允许在保留 LICENSE / NOTICE 的前提下复用；但它是 Python + 图数据库框架，本项目暂不引入其运行时依赖，仅借鉴数据治理模型 |
 
