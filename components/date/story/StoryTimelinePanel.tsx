@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, GitBranch } from '@phosphor-icons/react';
+import { ArrowLeft, GitBranch, Trash } from '@phosphor-icons/react';
 import type { Message, StoryTheaterEntry } from '../../../types';
 import { DB } from '../../../utils/db';
 import { storyTheaterThreadId } from '../../../utils/storyTheater';
@@ -18,6 +18,7 @@ interface Props {
     onBack: () => void;
     onSwitch: (entry: StoryTheaterEntry) => Promise<void>;
     onFork: (entry: StoryTheaterEntry) => void;
+    onDelete: (entry: StoryTheaterEntry) => void;
 }
 
 function branchTree(family: StoryTheaterEntry[]) {
@@ -34,7 +35,7 @@ function branchTree(family: StoryTheaterEntry[]) {
     return rows;
 }
 
-export default function StoryTimelinePanel({ entry, entries, initialFloorId, onBack, onSwitch, onFork }: Props) {
+export default function StoryTimelinePanel({ entry, entries, initialFloorId, onBack, onSwitch, onFork, onDelete }: Props) {
     const [messages, setMessages] = useState<Message[] | null>(null);
     const [floorNumber, setFloorNumber] = useState('');
     const [floorDate, setFloorDate] = useState('');
@@ -151,7 +152,8 @@ export default function StoryTimelinePanel({ entry, entries, initialFloorId, onB
         <header className="story-safe-header shrink-0 border-b border-slate-200">
             <div className="h-16 flex items-center gap-3 px-3">
                 <button disabled={working} type="button" aria-label="返回剧情" onClick={onBack} className="h-11 w-11 grid place-items-center"><ArrowLeft size={20} /></button>
-                <div className="min-w-0"><h2 className="text-base font-semibold">分支时间轴</h2><p className="text-xs truncate text-slate-500">{entry.title}</p></div>
+                <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">分支时间轴</h2><p className="text-xs truncate text-slate-500">{entry.title}</p></div>
+                {entry.branch && <button type="button" disabled={working} onClick={() => onDelete(entry)} aria-label={`删除分支 ${entry.branch.name}`} title="删除当前分支" className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-rose-100 bg-white text-rose-500 disabled:opacity-40"><Trash size={17} /></button>}
             </div>
         </header>
         <main className="story-page-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-24">
