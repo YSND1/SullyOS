@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EmbeddingConfig, StoryCanonArchive, StoryCanonRecord, StoryCanonScope, StoryTheaterEntry } from '../types';
+import type { StoryCanonArchive, StoryCanonRecord, StoryCanonScope, StoryTheaterEntry } from '../types';
+import type { EmbeddingConfig } from './memoryPalace/types';
 import * as embedding from './memoryPalace/embedding';
 import { DB } from './db';
 import {
