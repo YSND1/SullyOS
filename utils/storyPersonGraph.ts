@@ -48,7 +48,7 @@ function normalizeEvidenceRefs(value: unknown, storyId: string, scope?: StoryPer
         if (seen.has(key)) return [];
         seen.add(key);
         const label = safeText(raw.storyTime?.label, 120);
-        const confidence = raw.storyTime?.confidence === 'inherited' ? 'inherited' : 'explicit';
+        const confidence: 'explicit' | 'inherited' = raw.storyTime?.confidence === 'inherited' ? 'inherited' : 'explicit';
         const originBranchId = safeId(raw.originBranchId);
         return [{
             kind: 'story_theater' as const,
@@ -101,9 +101,9 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         const name = safeText(item?.name, 160);
         const scope = normalizeScope(item?.scope, targetStoryId);
         if (!id || !name || !scope || peopleById.has(id)) return [];
-        const aliases = [...new Set((Array.isArray(item.aliases) ? item.aliases : [])
-            .map((alias: unknown) => safeText(alias, 160))
-            .filter((alias: string) => alias && alias.toLocaleLowerCase() !== name.toLocaleLowerCase()))].slice(0, 100);
+        const aliases: string[] = Array.from(new Set<string>((Array.isArray(item.aliases) ? item.aliases : [])
+            .map((alias: unknown): string => safeText(alias, 160))
+            .filter((alias: string) => alias && alias.toLocaleLowerCase() !== name.toLocaleLowerCase()))).slice(0, 100);
         const state = ['active', 'deceased', 'missing', 'unknown'].includes(item.state) ? item.state : 'unknown';
         const record: StoryPersonRecord = {
             id, scope, name, aliases,
