@@ -25,7 +25,7 @@ import BackButton from '../components/os/BackButton';
 import Switch from '../components/os/Switch';
 import {
     MemoryRoom, MemoryNode, ROOM_CONFIGS, ROOM_LABELS, getRoomLabel,
-    MemoryNodeDB, MemoryVectorDB, AnticipationDB, MemoryLinkDB, EventBoxDB, RoomPlateDB,
+    MemoryNodeDB, AnticipationDB, MemoryLinkDB, EventBoxDB,
     migrateOldMemories, runCognitiveDigestion, AUTO_DIGEST_ROUNDS, getDigestRoundCount,
     getAvailableMonths, getAvailableChunks,
     detectPersonalityStyle,
