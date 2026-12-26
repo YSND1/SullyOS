@@ -1479,7 +1479,12 @@ export const buildStoryHistory = (messages: Message[], includeStoryDates = false
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
     const latest = messages[messages.length - 1];
     if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived) return '';
-    return latest.type === 'image' ? '请结合上次发送的图片继续剧情。' : String(latest.content || '').trim();
+    let start = messages.length - 1;
+    while (start > 0 && messages[start - 1].role === 'user') start -= 1;
+    const userTurn = messages.slice(start).filter(message => !message.metadata?.theaterArchived);
+    const text = [...userTurn].reverse().find(message => message.type !== 'image');
+    return text ? String(text.content || '').trim()
+        : userTurn.some(message => message.type === 'image') ? '请结合上次发送的图片继续剧情。' : '';
 };
 
 export const estimateStoryTokens = (text: string): number => {
