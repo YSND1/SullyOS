@@ -251,6 +251,41 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(invalid.skippedIncoming.some(item => item.id === 'declared-box')).toBe(true);
     });
 
+    it('protects a scoped EventBox when an out-of-scope node points to it but is absent from its member list', () => {
+        const targetNode = node('target-member', scopeA, { eventBoxId: 'box-a' });
+        const siblingNode = node('sibling-hidden-member', scopeB, { eventBoxId: 'box-a' });
+        const current = snapshot({
+            nodes: [targetNode, siblingNode],
+            eventBoxes: [box('box-a', scopeA, ['target-member'])],
+        });
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('replacement', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+
+        expect(plan.deleteNodeIds).toEqual([]);
+        expect(plan.deleteEventBoxIds).toEqual([]);
+        expect(plan.protectedNodes.map(item => item.id)).toContain('target-member');
+        expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-a');
+    });
+
+    it('protects an EventBox when a listed member explicitly points to another box', () => {
+        const conflicting = node('conflicting-member', scopeA, { eventBoxId: 'other-box' });
+        const current = snapshot({
+            nodes: [conflicting],
+            eventBoxes: [box('box-a', scopeA, ['conflicting-member'])],
+        });
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('replacement', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+
+        expect(plan.deleteNodeIds).toEqual([]);
+        expect(plan.deleteEventBoxIds).toEqual([]);
+        expect(plan.protectedNodes.map(item => item.id)).toContain('conflicting-member');
+        expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-a');
+    });
+
     it('reuses vectors only when the destination model exactly matches the export', () => {
         const incomingNode = node('vector-node', scopeA);
         const vector: ExportedVector = {
