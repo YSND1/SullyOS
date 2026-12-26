@@ -175,7 +175,7 @@
 |---|---|---|---|
 | [Kallamo](https://github.com/Kallamo/Kallamo) | main `5bf4f66fa11f0a80458a407d224604f9e70e4d8c`，release v2.0.3 | AGPL-3.0 | 重点审计 Narrative contracts / taxonomy / quality gate / epistemic resolver / turn-draft rollback；当前仅作源码与行为规格参考，不复制代码，除非另行解决许可兼容性。 |
 | [Serene Pub](https://github.com/doolijb/serene-pub) | main 较旧；本轮活动分支 develop `2ce65d4511117c83a17bfe5ab25394e457cbecc7` | 根 `LICENSE` 已核实 AGPL-3.0 | 可审 Knowledge tie、character visibility、relationship visibility、Graph provenance 与 RAG scoping。移植前要映射 Svelte/server 依赖。 |
-| [Aventuras](https://github.com/AventurasTeam/Aventuras) | master `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`，release v0.7.14 | AGPL-3.0 | 审计 `reconcileRange` 与 Story / Branch retry guard；当前仅作行为规格参考，不复制代码。 |
+| [Aventuras](https://github.com/AventurasTeam/Aventuras) | master `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`，README 声明 v0.7.14 / AGPL-3.0 | README 声明 AGPL-3.0；但递归仓库树未发现根 LICENSE / LICENSE.md / COPYING / NOTICE，许可证文本与范围尚未核实 | 审计 `reconcileRange` 与 Story / Branch retry guard；只作行为规格参考，不复制代码，等上游澄清许可证。 |
 | [Bragi](https://github.com/chasepd/bragi) | main `4cf204bd98500cf786cd226033a9fff6b0545edf` | 根 `LICENSE` 已核实 MIT | 可以直接评估知识边界纯模块和测试的适配 / 移植；Python 服务 / DB / provider runtime 不搬。 |
 | [ChungusHub](https://github.com/patcireamo/ChungusHub) | main `2014f40c3b9346f190bdfea538e59099ac7ca747`，release v1.1.1 | AGPL-3.0 | 审计 `message-tree.ts` / `story-map-layout.ts` 与测试；当前仅作行为规格参考，不复制代码。 |
 | [Grimoire](https://github.com/maoweiming/grimoire) | main `251b5a14de88ac1a12360d4ad4bdb3b69ef64757` | 根目录未发现 LICENSE | World/Campaign/Scene/Chronicle 代码与测试确实存在；仅参考，不复制代码。World-to-Campaign three-way sync spec 仍是设计稿。 |
@@ -202,4 +202,24 @@
 5. 既有 MIT vendored modules 如 Cytoscape / Dagre 继续按已保留的原许可证处理。
 
 这项兼容性判断比之前文档中“用户授权已确认，因此不必因 AGPL 标签自动拒绝”的措辞更精确：不能因标签而不研究，但也不能据此直接把 AGPL 源码复制到非开源项目。优先采用 MIT Bragi 可适配模块与 SullyOS 独立实现，避免制造后续分发风险。
+
+ 
+
+## 2026-12-26 第四轮新增候选：许可证事实与采用边界
+
+| 项目 | 上游审计版本 / 真实许可证事实 | 代码与行为审计范围 | 决定 |
+|---|---|---|---|
+| [Kataki](https://github.com/KatakiRPAI/kataki) | main tree `97361e36d3416739964ca0cc04ef51badbf7d194`；README 明确 Licence TBD / all rights reserved；递归树未发现 LICENSE / COPYING / NOTICE | `models.py`、`retrieve.py`、`mind.py`、`clock.py` 与 retrieve / mind / clock 测试 | 授权不明，不复制或改编代码。只将其 hard epistemic gate、跨故事 own-self link、story-time forgetting 和 abandoned-branch 测试作为用户需求的行为基准。 |
+| [Smart Memory](https://github.com/senjinthedragon/Smart-Memory) | main tree `a7f6c8e67efb0442921d060e048b40fab00caa07`；根 LICENSE 实际为 AGPL-3.0 | `epistemic.js`、`index.js`、`memory-utils.js`；角色 knows / suspects / unaware / believes / hiding；group chat、relationship history、read-only mode | 不复制 AGPL 代码。将五类认知状态与群像工作区作为对照；注意其 name-keyed、跨聊天共享及 checkpoint 不自动回滚的限制。 |
+| [Noveler](https://github.com/LizardLiang/noveler) | master tree `79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实际为 MIT | `BranchService.ts`、`WorldMemoryService.ts`、`TimelineTree.tsx`；事务式分支复制 branch-scoped relationships / events | MIT 可在保留原 LICENSE / copyright 的前提下评估窄模块；其项目共享角色档案 + branch 关系 / 事件模型不能替代 SullyOS Story / Generation / Branch / person epistemic scope，不引入第二套世界记忆数据库。 |
+| [Quillgon](https://github.com/JeremySNR/quillgon) | main tree `9f6b7022f6f230560c803288a08125a53906e480`；根 LICENSE 实际为 MIT | `packages/core/src/quality/continuity.ts`；unknown-fact、dead-acts、payoff-before-setup、time-backwards、location-jump | 可作为后续连续性审核测试 / 小型纯函数候选；不是核心角色扮演运行时。任何复用须保留 MIT 声明；尚未决定移植。 |
+| [Lorekeeper](https://github.com/verdana/lorekeeper) | tree `20e22e2b30c88d4b07960c73df86797d80ccd8ed`；根 LICENSE 是自定义 Source Available / Non-Commercial，不是 MIT | `src/shared/storyMemory.ts`；证据 quote grounding、章节 fingerprint、stale memory、suggested / confirmed / rejected | 只参考 evidence grounding / stale detection 的行为与测试规格；不复制代码，除非单独确认自定义许可证的范围与衍生义务。 |
+| [Pyre](https://github.com/devemberteam-ops/Pyre) | main tree `17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 LICENSE 实际为 AGPL-3.0；README 将 1.2 定义为首个非 beta release line | README 和实际文件清单确认 Android / Desktop / Web、message variants、checkpoints、lorebook、group / party、Live Sheet / Script；尚未完成角色知识权限和回滚实现细节审计 | 保留为以后统一产品实测对照；不复制 AGPL runtime，不因它功能多就默认替换 SullyOS。 |
+
+### Aventuras 许可证事实更正
+
+此前矩阵曾写“根 LICENSE.md 内容 AGPL-3.0”，这是错误的。对 `AventurasTeam/Aventuras` 的 master tree `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb` 做递归检查后，没有发现根 `LICENSE`、`LICENSE.md`、`COPYING` 或 `NOTICE`。README 声明 AGPL-3.0，但本轮无法核实许可证原文。后续必须以“README 声明 AGPL，许可证文本待上游澄清”记录；不复制代码，也不把 README 声明说成已核对的 LICENSE 文件。
+
+**本轮未复制、改编或提交上述任何新增候选的源代码。** 矩阵记录的是源文件级审计和适配决定；以后如有实际移植，必须单独记录被复制文件、准确 blob / commit、许可证文本、版权 / NOTICE 和依赖义务。
+
 
