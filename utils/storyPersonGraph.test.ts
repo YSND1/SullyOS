@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+    buildStoryEpistemicRecallContextForCharacter,
     buildStoryPersonGraphElements,
     createEmptyStoryPersonGraph,
     normalizeStoryPersonGraph,
@@ -210,6 +211,22 @@ describe('story person graph foundations', () => {
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-3', target)).toBeUndefined();
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-4', target)).toBeUndefined();
         expect(selectUserConfirmedPersonForCharacter(graph, 'matching-name-is-not-a-link', target)).toBeUndefined();
+    });
+
+    it('builds a fail-closed recall context when no explicit profile mapping exists', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                { ...person('confirmed', 'main'), characterProfileId: 'char-1', characterProfileLinkStatus: 'user_confirmed' },
+            ],
+        }, 'story-1', 20);
+        const target = { storyId: 'story-1', branchId: 'main', generationId: 'life-1' };
+        const known = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target);
+        expect(known.requester.personId).toBe('confirmed');
+        const unknown = buildStoryEpistemicRecallContextForCharacter(graph, 'same-name-char', target);
+        expect(unknown.requester.personId).toBe('');
     });
 
     it('refuses ambiguous duplicate confirmed profile bindings', () => {
