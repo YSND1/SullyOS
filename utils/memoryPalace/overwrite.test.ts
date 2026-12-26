@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import type { MemoryPalaceExportFile } from './export';
+import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryStoryScope, RoomPlate } from './types';
+import { planMemoryPalaceOverwrite, type MemoryPalaceOverwriteSnapshot } from './overwrite';
+
+const scopeA: MemoryStoryScope = {
+    storyId: 'story-a', storyLabel: '故事 A',
+    generationId: 'life-2', generationLabel: '第二世',
+    branchId: 'branch-a', confidence: 'user_confirmed',
+};
+const scopeB: MemoryStoryScope = {
+    storyId: 'story-a', storyLabel: '故事 A',
+    generationId: 'life-1', generationLabel: '第一世',
+    branchId: 'branch-b', confidence: 'user_confirmed',
+};
+
+function node(id: string, storyScope?: MemoryStoryScope, extra: Partial<MemoryNode> = {}): MemoryNode {
+    return {
+        id, charId: 'target', content: id, room: 'living_room', tags: [],
+        importance: 5, mood: 'neutral', embedded: false,
+        createdAt: 10, lastAccessedAt: 10, accessCount: 0,
+        ...(storyScope ? { storyScope } : {}),
+        ...extra,
+    };
+}
+
+function box(id: string, storyScope: MemoryStoryScope | undefined, members: string[]): EventBox {
+    return {
+        id, charId: 'target', ...(storyScope ? { storyScope } : {}),
+        name: id, tags: [], summaryNodeId: null,
+        liveMemoryIds: [...members], archivedMemoryIds: [],
+        compressionCount: 0, createdAt: 10, updatedAt: 10, lastCompressedAt: null,
+    };
+}
+
+function sourceFile(nodes: MemoryNode[], boxes: EventBox[] = [], extras: {
+    anticipations?: Anticipation[]; roomPlates?: RoomPlate[];
+} = {}): MemoryPalaceExportFile {
+    return {
+        type: 'sully_memory_palace_export', version: 1, exportedAt: 10,
+        exportedAtISO: new Date(10).toISOString(), includeVectors: false, note: '',
+        characters: [{
+            charId: 'source', charName: 'source',
+            counts: { nodes: nodes.length, eventBoxes: boxes.length, anticipations: 0, vectors: 0 },
+            embeddingModels: [], nodes, eventBoxes: boxes,
+            anticipations: extras.anticipations || [],
+            roomPlates: extras.roomPlates || [],
+        }],
+    };
+}
+
+function snapshot(overrides: Partial<MemoryPalaceOverwriteSnapshot> = {}): MemoryPalaceOverwriteSnapshot {
+    return {
+        nodes: [], eventBoxes: [], vectors: [], links: [],
+        anticipations: [], roomPlates: [], character: { memories: [] },
+        ...overrides,
+    };
+}
+
+describe('Memory Palace overwrite dry-run planner', () => {
+    it('replaces only the exact Story / Generation / Branch and preserves unclassified / sibling rows', () => {
+        const current = snapshot({
+            nodes: [
+                node('old-a1', scopeA),
+                node('old-a2', scopeA),
+                node('old-b', scopeB),
+                node('old-legacy'),
+            ],
+            eventBoxes: [box('box-a', scopeA, ['old-a1', 'old-a2'])],
+        });
+        const incoming = sourceFile([
+            node('new-a', scopeA),
+            node('new-b', scopeB),
+            node('new-legacy'),
+        ], [box('new-box-a', scopeA, ['new-a'])]);
+        const plan = planMemoryPalaceOverwrite(incoming, 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+
+        expect(plan.deleteNodeIds).toEqual(['old-a1', 'old-a2']);
+        expect(plan.deleteEventBoxIds).toEqual(['box-a']);
+        expect(plan.importNodes).toHaveLength(1);
+        expect(plan.importNodes[0].storyScope?.generationId).toBe('life-2');
+        expect(plan.importEventBoxes).toHaveLength(1);
+        expect(plan.replaceAnticipations).toBe(false);
+        expect(plan.replaceRoomPlates).toBe(false);
+        expect(plan.skippedIncoming.some(item => item.id === 'new-legacy')).toBe(true);
+    });
+
+    it('protects cross-scope links, profile-linked memories, and their event-box members', () => {
+        const current = snapshot({
+            nodes: [
+                node('linked', scopeA),
+                node('cross-edge', scopeA),
+                node('ordinary', scopeA),
+                node('sibling', scopeB),
+            ],
+            links: [{
+                id: 'edge-cross', sourceId: 'cross-edge', targetId: 'sibling',
+                type: 'related', strength: 0.5,
+            } as MemoryLink],
+            eventBoxes: [
+                box('box-protected', scopeA, ['linked', 'ordinary']),
+            ],
+            character: { memories: [{ palaceMemoryId: 'linked' }] } as any,
+        });
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('incoming', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+
+        expect(plan.deleteNodeIds).toEqual([]);
+        expect(plan.deleteEventBoxIds).toEqual([]);
+        expect(plan.protectedNodes.map(item => item.id).sort()).toEqual(['cross-edge', 'linked', 'ordinary']);
+        expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-protected');
+    });
+
+    it('protects a source node when an out-of-scope derived memory still depends on it', () => {
+        const current = snapshot({
+            nodes: [
+                node('source-a', scopeA),
+                node('derived-b', scopeB, { sourceId: 'source-a' }),
+                node('unrelated-a', scopeA),
+            ],
+        });
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('replacement-a', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+        expect(plan.deleteNodeIds).toEqual(['unrelated-a']);
+        expect(plan.protectedNodes.map(item => item.id)).toContain('source-a');
+    });
+
+    it('only full-character overwrite may replace unscoped rows, anticipations, and RoomPlates', () => {
+        const oldPlate: RoomPlate = {
+            id: 'target:user_room', charId: 'target', room: 'user_room',
+            entries: [{ id: 'old', text: 'legacy', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 }],
+            updatedAt: 1, version: 1,
+        };
+        const anticipation: Anticipation = {
+            id: 'old-ant', charId: 'target', content: 'old hope',
+            status: 'active', createdAt: 1, anchoredAt: null, resolvedAt: null,
+        };
+        const incomingPlate: RoomPlate = {
+            ...oldPlate, id: 'source:user_room', charId: 'source',
+            entries: [{ id: 'new', text: 'new plate', firstLearnedAt: 2, updatedAt: 2, sourceCount: 1 }],
+        };
+        const full = planMemoryPalaceOverwrite(sourceFile(
+            [node('incoming-unclassified')],
+            [],
+            { anticipations: [{ ...anticipation, id: 'new-ant', charId: 'source' }], roomPlates: [incomingPlate] },
+        ), 'target', { mode: 'character' }, snapshot({
+            nodes: [node('old-unclassified')],
+            anticipations: [anticipation],
+            roomPlates: [oldPlate],
+        }));
+
+        expect(full.deleteNodeIds).toContain('old-unclassified');
+        expect(full.replaceAnticipations).toBe(true);
+        expect(full.replaceRoomPlates).toBe(true);
+        expect(full.importAnticipations).toHaveLength(1);
+        expect(full.importRoomPlates).toHaveLength(1);
+
+        const scoped = planMemoryPalaceOverwrite(sourceFile(
+            [node('incoming-unclassified')],
+            [],
+            { anticipations: [{ ...anticipation, id: 'new-ant', charId: 'source' }], roomPlates: [incomingPlate] },
+        ), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, snapshot({ anticipations: [anticipation], roomPlates: [oldPlate] }));
+
+        expect(scoped.deleteNodeIds).toEqual([]);
+        expect(scoped.replaceAnticipations).toBe(false);
+        expect(scoped.replaceRoomPlates).toBe(false);
+        expect(scoped.importAnticipations).toHaveLength(0);
+        expect(scoped.importRoomPlates).toHaveLength(0);
+    });
+
+    it('never imports an orphaned derived memory or incomplete EventBox', () => {
+        const incoming = sourceFile(
+            [
+                node('parent', scopeA),
+                node('orphan-child', scopeA, { sourceId: 'not-in-export' }),
+                node('box-node', scopeA, { eventBoxId: 'missing-box' }),
+                node('complete-node', scopeA),
+            ],
+            [box('incomplete-box', scopeA, ['complete-node', 'not-in-export'])],
+        );
+        const plan = planMemoryPalaceOverwrite(incoming, 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, snapshot());
+
+        expect(plan.importNodes.map(item => item.id)).toHaveLength(1);
+        expect(plan.importEventBoxes).toHaveLength(0);
+        expect(plan.skippedIncoming.length).toBeGreaterThanOrEqual(3);
+    });
+});
