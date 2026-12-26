@@ -155,8 +155,20 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                             className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
                     </label>
                     {hasMemoryData && <p className='text-[10px] leading-5 text-amber-700'>{hasExistingMirroredMessages && draft.writesToCharacterMemory ? '本剧情已有消息镜像到角色记忆。为防止同一消息流被分配到不同世代，身份字段已锁定；更早的未分类记忆需要在整理器中单独复核。' : '本剧情已有事件盒转入角色记忆。为避免新旧记忆属于不同世代，当前世代身份已锁定；旧记忆可在整理器中单独复核分类。'}</p>}
+                    <div className='mt-2 border-t border-slate-100 pt-3'>
+                        <div className='text-[10px] font-bold text-slate-600'>角色记忆的分支召回范围</div>
+                        <p className='mt-1 text-[9px] leading-4 text-slate-500'>控制角色进入本剧情时，能从记忆宫殿中调取哪些世界线的经历。不会改写或合并原记忆。</p>
+                        <div className='mt-2 grid grid-cols-2 gap-2'>
+                            <button type='button' onClick={() => update('memoryRecallMode', 'branch')} className={`rounded-xl border px-3 py-2.5 text-left ${draft.memoryRecallMode !== 'shared_story' ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-slate-200 bg-stone-50 text-slate-500'}`}>
+                                <strong className='block text-[10px]'>当前分支优先</strong><span className='mt-1 block text-[9px] leading-4'>当前分支与明确继承的祖先；排除兄弟分支和其他世代。</span>
+                            </button>
+                            <button type='button' onClick={() => update('memoryRecallMode', 'shared_story')} className={`rounded-xl border px-3 py-2.5 text-left ${draft.memoryRecallMode === 'shared_story' ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-slate-200 bg-stone-50 text-slate-500'}`}>
+                                <strong className='block text-[10px]'>共享整个故事</strong><span className='mt-1 block text-[9px] leading-4'>允许同一故事连续性下的其他分支和世代参与召回。</span>
+                            </button>
+                        </div>
+                    </div>
                     {identityError && <p role='alert' className='text-[10px] text-rose-600'>{identityError}</p>}
-                </div>}
+                </div>
             </section>
             <section className='pt-6 border-t border-slate-200'>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>03 / Cast</div><h2 className='mt-1 text-lg font-semibold'>让谁参与</h2>
