@@ -187,7 +187,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                                 </div>
                                 <div className='-mt-1 flex items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
                                     <span className='text-[9px] text-slate-500'>世界分类</span>
-                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={world?.categoryId === 'unclassified' ? 'unclassified' : world?.categoryId || world?.kind || 'unclassified'} onChange={event => {
+                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={world && (world.categoryId === 'unclassified' || !categories.some(option => option.id === (world.categoryId || world.kind))) ? 'unclassified' : world?.categoryId || world?.kind || 'unclassified'} onChange={event => {
                                         const category = categories.find(option => option.id === event.target.value) || null;
                                         void onClassifyLegacyBranch(item, category);
                                     }} className='ml-auto max-w-[65%] rounded-lg border border-slate-200 bg-stone-50 px-2 py-1.5 text-[9px]'>
