@@ -86,7 +86,7 @@ export interface StoryEpistemicIdentityLink {
 }
 
 export interface StoryEpistemicRequester {
-    perspective: 'character' | 'narrator';
+    perspective: 'character' | 'narrator' | 'shared_scene';
     /** Stable StoryPersonRecord.id; names and CharacterProfile IDs are not substitutes. */
     personId?: string;
     scope: StoryEpistemicScope;
@@ -214,6 +214,11 @@ export function evaluateStoryEpistemicAccess(
         return { allowed: false, reason: 'report_without_teller' };
     }
 
+    if (requester.perspective === 'shared_scene') {
+        return record.audience === 'public_story'
+            ? { allowed: true, reason: 'allowed' }
+            : { allowed: false, reason: 'audience_denied' };
+    }
     if (requester.perspective === 'narrator') {
         return record.audience === 'public_story' || record.audience === 'narrator_only'
             ? { allowed: true, reason: 'allowed' }
