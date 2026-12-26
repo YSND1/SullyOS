@@ -265,7 +265,7 @@ export function matchesStoryCanonRecordQuery(record: StoryCanonRecord, query: st
     const terms = String(query ?? '')
         .normalize('NFKC')
         .toLocaleLowerCase()
-        .split(/\\s+/u)
+        .split(/\s+/u)
         .filter(Boolean);
     if (terms.length === 0) return true;
 
