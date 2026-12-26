@@ -33,6 +33,7 @@ import { putImageBlobDeduped } from '../../../utils/blobRef';
 import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { MemoryStoryRecallScope } from '../../../utils/memoryPalace/types';
 import { DB } from '../../../utils/db';
+import { buildStoryChatSyncMetadata, emitStoryChatSyncEvent, isStoryChatSyncSupported, STORY_THEATER_SYNC_EVENT, type StoryChatSyncEventDetail } from '../../../utils/storyTheaterSync';
 import { buildBranchWorldPrompt, buildBranchWorldReturnContext, matchBranchWorldTrigger, extractBranchStateUpdates, extractStoryWorldControl, applyBranchStateUpdates, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
@@ -396,6 +397,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [showQuickPreset, setShowQuickPreset] = useState(false);
     const [rerollingId, setRerollingId] = useState<number | null>(null);
     const [messageMenu, setMessageMenu] = useState<Message | null>(null);
+    const [syncingStoryMessageId, setSyncingStoryMessageId] = useState<number | null>(null);
     const [editingMessage, setEditingMessage] = useState<Message | null>(null);
     const [deletingMessage, setDeletingMessage] = useState<Message | null>(null);
     const [editDraft, setEditDraft] = useState('');
@@ -433,6 +435,68 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             throw error;
         }
     }, [threadId]);
+
+    useEffect(() => {
+        const handleStoryChatSync = (event: Event) => {
+            const detail = (event as CustomEvent<StoryChatSyncEventDetail>).detail;
+            if (detail?.direction !== 'chat_to_story' || detail.theaterId !== entry.id) return;
+            void loadMessages().catch(error => console.warn('[StoryTheater] 同步后刷新楼层失败', error));
+        };
+        window.addEventListener(STORY_THEATER_SYNC_EVENT, handleStoryChatSync);
+        return () => window.removeEventListener(STORY_THEATER_SYNC_EVENT, handleStoryChatSync);
+    }, [entry.id, loadMessages]);
+
+    const syncStoryFloorToPhone = useCallback(async (message: Message, targetCharId: string) => {
+        if (entry.writesToCharacterMemory) {
+            addToast('这条剧情已经自动写入角色聊天记忆，无需重复同步。', 'info');
+            return;
+        }
+        if (!isStoryChatSyncSupported(message) || (message.role !== 'user' && message.role !== 'assistant')
+            || (message.type !== 'text' && !(message.role === 'user' && message.type === 'image'))) {
+            addToast('这类楼层暂不支持同步；目前支持文字和用户发送的图片。', 'info');
+            return;
+        }
+        const targetCharacter = characters.find(character => character.id === targetCharId);
+        if (!targetCharacter) {
+            addToast('找不到要同步到的角色，请刷新剧情后重试。', 'warning');
+            return;
+        }
+        if (syncingStoryMessageId !== null) return;
+        const syncMetadata = buildStoryChatSyncMetadata({
+            direction: 'story_to_chat',
+            sourceThreadId: threadId,
+            sourceMessageId: message.id,
+            targetThreadId: targetCharId,
+            theaterId: entry.id,
+            sourceTimestamp: message.timestamp,
+        });
+        setSyncingStoryMessageId(message.id);
+        try {
+            await DB.saveMessageOnce(syncMetadata.deliveryId, {
+                charId: targetCharId,
+                role: message.role,
+                type: message.type,
+                content: message.content,
+                timestamp: message.timestamp,
+                metadata: syncMetadata,
+            });
+            emitStoryChatSyncEvent({
+                direction: 'story_to_chat',
+                sourceThreadId: threadId,
+                sourceMessageId: message.id,
+                targetThreadId: targetCharId,
+                targetCharId,
+                theaterId: entry.id,
+            });
+            setMessageMenu(null);
+            addToast('已同步到「' + targetCharacter.name + '」的手机聊天；不会自动触发角色回复。', 'success');
+        } catch (error: any) {
+            addToast('同步到手机聊天失败：' + (error?.message || error), 'error');
+        } finally {
+            setSyncingStoryMessageId(null);
+        }
+    }, [addToast, characters, entry.id, entry.writesToCharacterMemory, syncingStoryMessageId, threadId]);
+
 
     const reloadHistory = useCallback(() => {
         setHistoryState('loading');
@@ -1609,6 +1673,22 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='mx-auto mb-4 h-1 w-9 rounded-full bg-slate-300' />
                 <div className='flex items-start justify-between gap-4'><div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>{messageMenu.role === 'user' ? '你的推进' : '剧场正文'}{menuActionState?.kind === 'latest_summary_box' ? ` · 事件盒 ${menuActionState.boxNumber}` : menuActionState?.kind === 'locked_archived' ? ` · ${menuActionState.title}` : ''}</div><p className='mt-1 max-w-[75vw] truncate text-xs text-slate-500'>{messageMenu.type === 'image' ? '图片附件' : String(messageMenu.content || '').replace(/<[^>]+>/g, ' ').trim()}</p></div><button onClick={() => setMessageMenu(null)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400'><X size={16} /></button></div>
                 {sessionBusy && <p className='mt-3 text-[10px] text-amber-700'>正在生成或整理剧情，请稍候再操作。</p>}
+                {!entry.writesToCharacterMemory && menuActionState?.kind === 'active'
+                    && isStoryChatSyncSupported(messageMenu) && (
+                    <div className='mt-4 border-y border-slate-200 py-3'>
+                        <div className='mb-2 text-[10px] font-bold text-slate-600'>同步到手机聊天</div>
+                        {actors.length > 0 ? actors.map(actor => (
+                            <button key={actor.id} type='button' disabled={syncingStoryMessageId !== null}
+                                onClick={() => void syncStoryFloorToPhone(messageMenu, actor.id)}
+                                className='flex min-h-11 w-full items-center gap-3 text-left text-xs font-semibold text-violet-700 disabled:opacity-40'>
+                                <span className='h-7 w-7 shrink-0 overflow-hidden rounded-full bg-white'><TokenImg value={actor.avatar} alt='' className='h-full w-full object-cover' /></span>
+                                <span className='min-w-0 flex-1'>同步到 {actor.name}</span>
+                                {syncingStoryMessageId === messageMenu.id ? <SpinnerGap size={13} className='animate-spin' /> : <ArrowBendDownRight size={15} />}
+                            </button>
+                        )) : <p className='text-[10px] text-slate-400'>这条剧情没有可用的角色聊天目标。</p>}
+                        <p className='mt-1 text-[9px] leading-4 text-slate-400'>只会追加到所选角色的聊天记录，不会自动触发模型回复。文字和用户发送的图片可同步。</p>
+                    </div>
+                )}
                 {!entry.writesToCharacterMemory && onOpenTimeline && <button type='button' disabled={sessionBusy} onClick={() => {
                     setMessageMenu(null);
                     onOpenTimeline(messageMenu.id);
