@@ -77,6 +77,7 @@ import {
     resolveStoryPresetDocument,
     selectStoryArchiveBatch,
     storyTheaterMemoryRecipientIds,
+    resolveStoryTheaterKnowledgeStamp,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
@@ -434,6 +435,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const failedArchiveThisTurn = useRef(false);
     const [newReviewId, setNewReviewId] = useState('');
     const memoryPipelineLock = useRef(false);
+    const missingKnowledgeScopeWarningShown = useRef(false);
     const worldlineMemorySyncQueue = useRef<Promise<void>>(Promise.resolve());
     const worldlineMemorySyncAttempts = useRef(new Set<string>());
     const bottomRef = useRef<HTMLDivElement>(null);
@@ -829,10 +831,34 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             theaterInheritedFloor: false,
         })).catch(error => console.warn('[StoryTheater] 楼层来源标记写入失败', { messageId: centralId, error }));
         if (!entry.writesToCharacterMemory) return centralId;
+        const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, centralMetadata);
+        const mirrorActors = knowledgeStamp
+            ? memoryActors.filter(actor => knowledgeStamp.recipientCharacterIds.includes(actor.id))
+            : [];
+        if (mirrorActors.length === 0) {
+            // The character roster and writesToCharacterMemory toggle are not witness evidence.
+            // Keep the central Story Theater message, but do not turn it into every actor's memory.
+            await DB.updateMessageMetadata(centralId, previous => ({
+                ...previous,
+                theaterKnowledgeAudience: 'unknown',
+                theaterMemoryMirrorSkipped: 'missing_explicit_knowledge_scope',
+            })).catch(error => console.warn('[StoryTheater] 知情范围标记写入失败', { messageId: centralId, error }));
+            if (!missingKnowledgeScopeWarningShown.current) {
+                missingKnowledgeScopeWarningShown.current = true;
+                addToast('本轮已保存到剧情原文；由于没有明确标记哪些人物看见、听见或被告知，不会自动写入所有角色的个人记忆。', 'info');
+            }
+            return centralId;
+        }
         const theaterMirrorIds: Record<string, number> = {};
-        for (const actor of memoryActors) {
+        for (const actor of mirrorActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
-                entry, actor.id, { id: centralId, role, type, content, timestamp: now, metadata: centralMetadata },
+                entry, actor.id, {
+                    id: centralId, role, type, content, timestamp: now,
+                    metadata: { ...centralMetadata, theaterKnowledgeAudience: knowledgeStamp.audience,
+                        theaterKnowledgeAcquisition: knowledgeStamp.acquisition,
+                        theaterKnowledgeRecipientCharacterIds: knowledgeStamp.recipientCharacterIds,
+                        ...(knowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: knowledgeStamp.tellerCharacterId } : {}) },
+                },
             ));
         }
         // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
