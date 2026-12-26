@@ -131,6 +131,11 @@ describe('Story Canon archive', () => {
             ],
         };
         expect(selectPromptEligibleStoryCanonRecords(archive, branchRecall).map(row => row.id)).toEqual(['confirmed']);
+        const sourceVerifiedWithoutEvidence = canon('source-no-evidence', secondLife, 'source_verified');
+        expect(selectPromptEligibleStoryCanonRecords({
+            ...archive,
+            records: [...archive.records, sourceVerifiedWithoutEvidence],
+        }, branchRecall).map(row => row.id)).toEqual(['confirmed']);
     });
 
     it('keeps a previous version snapshot when an approved record is edited', () => {
