@@ -42,6 +42,14 @@ function nonEmptyString(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
+function stableIdList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value
+        .filter((item): item is string => typeof item === 'string')
+        .map(item => item.trim())
+        .filter(Boolean))];
+}
+
 function safeTimestamp(value: unknown, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
@@ -138,6 +146,8 @@ function normalizeRevision(value: unknown, storyId: string): StoryCanonRevision 
             : [],
         scope,
         reviewStatus: reviewStatus === 'source_verified' && sourceRefs.length === 0 ? 'pending_review' : reviewStatus,
+        ...(stableIdList(raw.personIds).length ? { personIds: stableIdList(raw.personIds) } : {}),
+        ...(stableIdList(raw.entityIds).length ? { entityIds: stableIdList(raw.entityIds) } : {}),
         sourceRefs,
         ...(nonEmptyString(raw.validFrom) ? { validFrom: nonEmptyString(raw.validFrom) } : {}),
         ...(nonEmptyString(raw.validTo) ? { validTo: nonEmptyString(raw.validTo) } : {}),
@@ -250,6 +260,8 @@ export function snapshotStoryCanonRecord(record: StoryCanonRecord): StoryCanonRe
         tags: [...record.tags],
         scope: { ...record.scope },
         reviewStatus: record.reviewStatus,
+        ...(record.personIds?.length ? { personIds: [...record.personIds] } : {}),
+        ...(record.entityIds?.length ? { entityIds: [...record.entityIds] } : {}),
         sourceRefs: record.sourceRefs.map(ref => ({ ...ref, ...(ref.storyTime ? { storyTime: { ...ref.storyTime } } : {}) })),
         ...(record.validFrom ? { validFrom: record.validFrom } : {}),
         ...(record.validTo ? { validTo: record.validTo } : {}),
@@ -262,7 +274,7 @@ export function snapshotStoryCanonRecord(record: StoryCanonRecord): StoryCanonRe
 export function reviseStoryCanonRecord(
     record: StoryCanonRecord,
     updates: Partial<Pick<StoryCanonRecord,
-        'title' | 'category' | 'content' | 'tags' | 'scope' | 'reviewStatus' | 'sourceRefs' | 'validFrom' | 'validTo' | 'active' | 'supersedesId'>>,
+        'title' | 'category' | 'content' | 'tags' | 'scope' | 'reviewStatus' | 'personIds' | 'entityIds' | 'sourceRefs' | 'validFrom' | 'validTo' | 'active' | 'supersedesId'>>,
     now: number = Date.now(),
 ): StoryCanonRecord {
     // Optional fields such as validFrom / validTo can be explicitly cleared.
@@ -271,7 +283,7 @@ export function reviseStoryCanonRecord(
     const nextSupersedesId = Object.prototype.hasOwnProperty.call(updates, 'supersedesId') ? updates.supersedesId : record.supersedesId;
     const changed = JSON.stringify({
         title: record.title, category: record.category, content: record.content, tags: record.tags,
-        scope: record.scope, reviewStatus: record.reviewStatus, sourceRefs: record.sourceRefs,
+        scope: record.scope, reviewStatus: record.reviewStatus, personIds: record.personIds, entityIds: record.entityIds, sourceRefs: record.sourceRefs,
         validFrom: record.validFrom, validTo: record.validTo, active: record.active, supersedesId: record.supersedesId,
     }) !== JSON.stringify({
         title: updates.title ?? record.title,
@@ -280,6 +292,8 @@ export function reviseStoryCanonRecord(
         tags: updates.tags ?? record.tags,
         scope: updates.scope ?? record.scope,
         reviewStatus: updates.reviewStatus ?? record.reviewStatus,
+        personIds: updates.personIds ?? record.personIds,
+        entityIds: updates.entityIds ?? record.entityIds,
         sourceRefs: updates.sourceRefs ?? record.sourceRefs,
         validFrom: nextValidFrom,
         validTo: nextValidTo,
