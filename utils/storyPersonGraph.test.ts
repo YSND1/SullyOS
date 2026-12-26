@@ -6,6 +6,7 @@ import {
     selectConfirmedStoryPeople,
     selectConfirmedStoryRelationships,
     selectConfirmedPersonIdentityLinks,
+    selectUserConfirmedPersonForCharacter,
     selectVisibleStoryPeople,
     selectVisibleStoryRelationships,
 } from './storyPersonGraph';
@@ -189,6 +190,41 @@ describe('story person graph foundations', () => {
         expect(visible.map(item => item.id)).toEqual(['root-person', 'branch-a-person']);
         expect(selectVisibleStoryRelationships(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, ['main']).map(item => item.id)).toEqual(['r-a']);
         expect(selectVisibleStoryPeople(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-2' }, ['main'])).toEqual([]);
+    });
+
+    it('resolves a character profile only through an explicit user-confirmed link in the exact branch and generation', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                { ...person('confirmed', 'main'), characterProfileId: 'char-1', characterProfileLinkStatus: 'user_confirmed' },
+                { ...person('pending', 'main'), characterProfileId: 'char-2', characterProfileLinkStatus: 'pending_review' },
+                { ...person('other-life', 'main', 'life-2'), characterProfileId: 'char-3', characterProfileLinkStatus: 'user_confirmed' },
+                { ...person('other-branch', 'branch-a'), characterProfileId: 'char-4', characterProfileLinkStatus: 'user_confirmed' },
+            ],
+        }, 'story-1', 20);
+        const target = { storyId: 'story-1', branchId: 'main', generationId: 'life-1' };
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-1', target)?.id).toBe('confirmed');
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-2', target)).toBeUndefined();
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-3', target)).toBeUndefined();
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-4', target)).toBeUndefined();
+        expect(selectUserConfirmedPersonForCharacter(graph, 'matching-name-is-not-a-link', target)).toBeUndefined();
+    });
+
+    it('refuses ambiguous duplicate confirmed profile bindings', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                { ...person('one', 'main'), characterProfileId: 'char-1', characterProfileLinkStatus: 'user_confirmed' },
+                { ...person('two', 'main'), characterProfileId: 'char-1', characterProfileLinkStatus: 'user_confirmed' },
+            ],
+        }, 'story-1', 20);
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-1', {
+            storyId: 'story-1', branchId: 'main', generationId: 'life-1',
+        })).toBeUndefined();
     });
 
     it('does not expose inferred cross-world identity mappings as confirmed identity', () => {
