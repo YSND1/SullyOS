@@ -315,15 +315,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
-    const storyPersonRootEntry = useMemo(() => {
-        const rootId = entry.branch?.rootId || entry.id;
-        return familyEntries.find(item => item.id === rootId) || entry;
-    }, [entry, familyEntries]);
     const storyPersonScope = useMemo(() => ({
-        storyId: storyPersonRootEntry.id,
+        storyId: entry.branch?.rootId || entry.id,
         generationId: entry.memoryIdentity?.generationId || '',
         branchId: entry.id,
-    }), [entry.id, entry.memoryIdentity?.generationId, storyPersonRootEntry.id]);
+    }), [entry.id, entry.branch?.rootId, entry.memoryIdentity?.generationId]);
     const sharedSceneEpistemicAccess = useMemo<StoryEpistemicRecallContext>(() => ({
         requester: { perspective: 'shared_scene', scope: storyPersonScope },
     }), [storyPersonScope]);
@@ -884,7 +880,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const recent = actors.length > 1 ? [] : await loadStoryActorContext(actor, entry.id, limit);
             const epistemicAccess = actors.length > 1
                 ? sharedSceneEpistemicAccess
-                : buildStoryEpistemicRecallContextForCharacter(storyPersonRootEntry.personGraph, actor.id, storyPersonScope);
+                : buildStoryEpistemicRecallContextForCharacter(entry.personGraph, actor.id, storyPersonScope);
             let recalled = '';
             const embedding = memoryPalaceConfig.embedding;
             if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
@@ -904,7 +900,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             blocks.push(`${core}\n${formatActorRecentMessages(actor, recent, userProfile.name, mask.name)}`.trim());
         }
         return blocks.join('\n\n---\n\n');
-    }, [actors, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonRootEntry, storyPersonScope]);
+    }, [actors, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope]);
 
     const buildMaskMemoryContext = useCallback(async (query: string): Promise<string> => {
         const userMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === 'user')?.memoryMode;
@@ -916,7 +912,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const recent = actors.length > 1 ? [] : await loadStoryActorContext(maskCharacter, entry.id, limit);
         const epistemicAccess = actors.length > 1
             ? sharedSceneEpistemicAccess
-            : buildStoryEpistemicRecallContextForCharacter(storyPersonRootEntry.personGraph, maskCharacter.id, storyPersonScope);
+            : buildStoryEpistemicRecallContextForCharacter(entry.personGraph, maskCharacter.id, storyPersonScope);
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (maskCharacter.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
