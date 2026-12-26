@@ -209,4 +209,18 @@ export type { WipeResult } from './wipe';
 
 // 导出 / 导入（接入外置记忆库、跨设备迁移用）
 export { exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile } from './export';
+export {
+    planMemoryPalaceOverwrite,
+    loadMemoryPalaceOverwriteSnapshot,
+    fingerprintMemoryPalaceOverwriteSnapshot,
+    executeMemoryPalaceOverwrite,
+} from './overwrite';
+export type {
+    MemoryPalaceOverwriteScope,
+    MemoryPalaceOverwriteSnapshot,
+    MemoryPalaceOverwritePlan,
+    ExecuteMemoryPalaceOverwriteOptions,
+    ExecuteMemoryPalaceOverwriteResult,
+    OverwriteProtectedItem,
+} from './overwrite';
 export type { MemoryPalaceExportFile, CharacterMemoryPalaceExport, ExportedVector, ImportResult } from './export';
