@@ -9,6 +9,8 @@ import {
     applyStoryPresetChoice,
     BUILTIN_NIGHT_SCREENING_PRESET,
     buildStoryMiniTheaterReminder,
+    buildStoryHistory,
+    buildStoryUserTurnContent,
     buildStoryActorMemoryEnvelope,
     buildStoryArchiveMemoryEnvelope,
     buildStoryAffinityAwarenessReminder,
@@ -48,6 +50,33 @@ import {
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('剧情图片消息', () => {
+    const image = { id: 2, charId: 'story-theater:rain', role: 'user', type: 'image', content: 'blobref:b_story_image', timestamp: 2 } as Message;
+
+    it('把历史图片楼层转换成 OpenAI 多模态消息，而不是把 BlobRef 当普通文本', () => {
+        const [message] = buildStoryHistory([image]);
+        expect(message.role).toBe('user');
+        expect(message.content).toEqual([
+            { type: 'text', text: '[用户在剧情中发送了一张图片]' },
+            { type: 'image_url', image_url: { url: 'blobref:b_story_image' } },
+        ]);
+        expect(getPendingStoryRetryInput([image])).toContain('图片');
+    });
+
+    it('将当前文字与多张图片合成单个多模态用户回合', () => {
+        expect(buildStoryUserTurnContent('继续这段剧情', ['blobref:b_one', 'blobref:b_two'])).toEqual([
+            { type: 'text', text: '继续这段剧情' },
+            { type: 'image_url', image_url: { url: 'blobref:b_one' } },
+            { type: 'image_url', image_url: { url: 'blobref:b_two' } },
+        ]);
+    });
+
+    it('中断重试时保留同一用户回合里的文字与图片楼层', () => {
+        const text = { ...image, id: 1, type: 'text', content: '看看这张图里的细节。' } as Message;
+        expect(getPendingStoryRetryInput([text, image])).toBe('看看这张图里的细节。');
+    });
+});
 
 describe('剧情记忆召回范围默认值', () => {
     it('默认采用分支隔离；只有显式选择时才共享整个故事', () => {
