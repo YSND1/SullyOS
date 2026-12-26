@@ -33,7 +33,7 @@ import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
-import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig } from '../../../utils/storyBranchWorld';
+import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
     onSwitchCompanion: () => void;
