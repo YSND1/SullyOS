@@ -1,6 +1,13 @@
 import type { CharacterMemoryPalaceExport, ExportedVector, MemoryPalaceExportFile } from './export';
 import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryVector, RoomPlate } from './types';
 import type { MemoryStoryScope } from './types';
+import type { RemoteVectorConfig } from './types';
+import type { CharacterProfile } from '../../types';
+import {
+    AnticipationDB, EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB,
+    RoomPlateDB, runMemoryTransaction, txRequest, vecForStorage, ROOM_PLATES_UPDATED_EVENT,
+} from './db';
+import { deleteVector } from './supabaseVector';
 import type { CharacterProfile } from '../../types';
 import { openDB } from '../db';
 import { bm25Index } from './bm25Index';
@@ -27,6 +34,7 @@ export interface OverwriteProtectedItem {
 }
 
 export interface MemoryPalaceOverwritePlan {
+    snapshotFingerprint: string;
     targetCharId: string;
     scope: MemoryPalaceOverwriteScope;
     deleteNodeIds: string[];
@@ -406,4 +414,174 @@ export function planMemoryPalaceOverwrite(
         },
         notes,
     };
+}
+
+
+function fingerprintValue(value: string): string {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index++) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function fingerprintMemoryPalaceOverwriteSnapshot(snapshot: MemoryPalaceOverwriteSnapshot): string {
+    const nodes = [...snapshot.nodes].sort((a, b) => a.id.localeCompare(b.id)).map(node => ({
+        id: node.id, charId: node.charId, content: node.content,
+        storyScope: node.storyScope, sourceRefs: node.sourceRefs, sourceId: node.sourceId,
+        eventBoxId: node.eventBoxId, archived: node.archived, isBoxSummary: node.isBoxSummary,
+        embedded: node.embedded,
+    }));
+    const boxes = [...snapshot.eventBoxes].sort((a, b) => a.id.localeCompare(b.id)).map(box => ({
+        id: box.id, updatedAt: box.updatedAt, storyScope: box.storyScope,
+        summaryNodeId: box.summaryNodeId, liveMemoryIds: box.liveMemoryIds,
+        archivedMemoryIds: box.archivedMemoryIds, summaryCoveredMemoryIds: box.summaryCoveredMemoryIds,
+        predecessorBoxId: box.predecessorBoxId,
+    }));
+    const vectors = [...snapshot.vectors].sort((a, b) => a.memoryId.localeCompare(b.memoryId))
+        .map(vector => ({ memoryId: vector.memoryId, dimensions: vector.dimensions, model: vector.model }));
+    const links = [...snapshot.links].sort((a, b) => a.id.localeCompare(b.id))
+        .map(link => ({ id: link.id, sourceId: link.sourceId, targetId: link.targetId, type: link.type }));
+    const anticipations = [...snapshot.anticipations].sort((a, b) => a.id.localeCompare(b.id));
+    const plates = [...snapshot.roomPlates].sort((a, b) => a.id.localeCompare(b.id));
+    const characterLinks = (snapshot.character?.memories || [])
+        .map(memory => (memory as { palaceMemoryId?: string }).palaceMemoryId)
+        .filter(Boolean).sort();
+    return fingerprintValue(JSON.stringify({ nodes, boxes, vectors, links, anticipations, plates, characterLinks }));
+}
+
+export async function loadMemoryPalaceOverwriteSnapshot(
+    charId: string,
+    character?: Pick<CharacterProfile, 'memories'>,
+): Promise<MemoryPalaceOverwriteSnapshot> {
+    const [nodes, eventBoxes, vectors, anticipations, roomPlates] = await Promise.all([
+        MemoryNodeDB.getByCharId(charId),
+        EventBoxDB.getByCharId(charId),
+        MemoryVectorDB.getAllByCharId(charId),
+        AnticipationDB.getByCharId(charId),
+        RoomPlateDB.getByCharId(charId),
+    ]);
+    const links = await MemoryLinkDB.getByNodeIds(nodes.map(node => node.id));
+    return { nodes, eventBoxes, vectors, links, anticipations, roomPlates, character };
+}
+
+export interface ExecuteMemoryPalaceOverwriteOptions {
+    targetCharId: string;
+    file: MemoryPalaceExportFile;
+    scope: MemoryPalaceOverwriteScope;
+    expectedSnapshotFingerprint: string;
+    expectedEmbeddingModel?: string;
+}
+
+export interface ExecuteMemoryPalaceOverwriteResult {
+    deletedNodes: number;
+    deletedEventBoxes: number;
+    deletedLinks: number;
+    importedNodes: number;
+    importedVectors: number;
+    importedEventBoxes: number;
+    importedAnticipations: number;
+    importedRoomPlateEntries: number;
+    protectedNodes: OverwriteProtectedItem[];
+    protectedEventBoxes: OverwriteProtectedItem[];
+    skippedIncoming: OverwriteProtectedItem[];
+}
+
+/** Execute only after a full backup has been exported and the user confirms the preview. */
+export async function executeMemoryPalaceOverwrite(
+    options: ExecuteMemoryPalaceOverwriteOptions,
+): Promise<ExecuteMemoryPalaceOverwriteResult> {
+    const { targetCharId, file, scope, expectedSnapshotFingerprint, expectedEmbeddingModel } = options;
+    let result: ExecuteMemoryPalaceOverwriteResult | undefined;
+    let deletedIds: string[] = [];
+    let savedNodes: MemoryNode[] = [];
+
+    await runMemoryTransaction([
+        'memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes',
+        'anticipations', 'room_plates', 'characters',
+    ], async tx => {
+        const nodesStore = tx.objectStore('memory_nodes');
+        const vectorsStore = tx.objectStore('memory_vectors');
+        const linksStore = tx.objectStore('memory_links');
+        const boxesStore = tx.objectStore('event_boxes');
+        const anticipationsStore = tx.objectStore('anticipations');
+        const platesStore = tx.objectStore('room_plates');
+        const charactersStore = tx.objectStore('characters');
+
+        const [nodes, boxes, vectors, links, anticipations, plates, character] = await Promise.all([
+            txRequest<MemoryNode[]>(nodesStore.index('charId').getAll(targetCharId)),
+            txRequest<EventBox[]>(boxesStore.index('charId').getAll(targetCharId)),
+            txRequest<MemoryVector[]>(vectorsStore.index('charId').getAll(targetCharId)),
+            txRequest<MemoryLink[]>(linksStore.getAll()),
+            txRequest<Anticipation[]>(anticipationsStore.index('charId').getAll(targetCharId)),
+            txRequest<RoomPlate[]>(platesStore.index('charId').getAll(targetCharId)),
+            txRequest<CharacterProfile | undefined>(charactersStore.get(targetCharId)),
+        ]);
+        const snapshot: MemoryPalaceOverwriteSnapshot = {
+            nodes, eventBoxes: boxes, vectors, links,
+            anticipations, roomPlates: plates, character,
+        };
+        if (fingerprintMemoryPalaceOverwriteSnapshot(snapshot) !== expectedSnapshotFingerprint) {
+            throw new Error('预览后目标数据发生了变化。为保护新记忆，本次覆盖已取消，请重新生成差异预览。');
+        }
+
+        const plan = planMemoryPalaceOverwrite(file, targetCharId, scope, snapshot, { expectedEmbeddingModel });
+        deletedIds = plan.deleteNodeIds;
+        for (const id of plan.deleteNodeIds) {
+            nodesStore.delete(id);
+            vectorsStore.delete(id);
+        }
+        for (const id of plan.deleteEventBoxIds) boxesStore.delete(id);
+        for (const id of plan.deleteLinkIds) linksStore.delete(id);
+        if (plan.replaceAnticipations) {
+            for (const item of anticipations) anticipationsStore.delete(item.id);
+        }
+        if (plan.replaceRoomPlates) {
+            for (const item of plates) platesStore.delete(item.id);
+        }
+
+        for (const node of plan.importNodes) nodesStore.put(node);
+        for (const vector of plan.importVectors) {
+            vectorsStore.put({ ...vector, vector: vecForStorage(vector.vector) });
+        }
+        for (const box of plan.importEventBoxes) boxesStore.put(box);
+        for (const anticipation of plan.importAnticipations) anticipationsStore.put(anticipation);
+        for (const plate of plan.importRoomPlates) platesStore.put(plate);
+        savedNodes = plan.importNodes;
+
+        result = {
+            deletedNodes: plan.deleteNodeIds.length,
+            deletedEventBoxes: plan.deleteEventBoxIds.length,
+            deletedLinks: plan.deleteLinkIds.length,
+            importedNodes: plan.importNodes.length,
+            importedVectors: plan.importVectors.length,
+            importedEventBoxes: plan.importEventBoxes.length,
+            importedAnticipations: plan.importAnticipations.length,
+            importedRoomPlateEntries: plan.counts.importRoomPlateEntries,
+            protectedNodes: plan.protectedNodes,
+            protectedEventBoxes: plan.protectedEventBoxes,
+            skippedIncoming: plan.skippedIncoming,
+        };
+    });
+
+    for (const id of deletedIds) bm25Index.onNodeDeleted(id);
+    if (savedNodes.length) bm25Index.onNodesSaved(savedNodes);
+    notifyMemoryNodesChanged(targetCharId);
+    if (scope.mode === 'character' && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
+            detail: { charId: targetCharId, rooms: ['user_room', 'self_room', 'bedroom', 'study'] },
+        }));
+    }
+
+    // Remote vectors are a derived cache. Delete only IDs removed from local truth.
+    try {
+        const raw = localStorage.getItem('os_remote_vector_config');
+        const remoteConfig = raw ? JSON.parse(raw) as RemoteVectorConfig : undefined;
+        if (remoteConfig?.enabled && remoteConfig.initialized && deletedIds.length) {
+            void Promise.all(deletedIds.map(id => deleteVector(remoteConfig, id).catch(() => false)));
+        }
+    } catch { /* Local database is authoritative; remote cleanup can be retried. */ }
+
+    return result!;
 }
