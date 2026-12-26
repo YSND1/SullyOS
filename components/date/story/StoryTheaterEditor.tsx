@@ -168,7 +168,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                         </div>
                     </div>
                     {identityError && <p role='alert' className='text-[10px] text-rose-600'>{identityError}</p>}
-                </div>
+                </div>}
             </section>
             <section className='pt-6 border-t border-slate-200'>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>03 / Cast</div><h2 className='mt-1 text-lg font-semibold'>让谁参与</h2>
