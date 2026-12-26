@@ -3,6 +3,7 @@ import type {
     StoryBranchTriggerConfig,
     StoryBranchTriggerKeyword,
     StoryBranchWorldCategory,
+    StoryBranchWorldTag,
     StoryBranchWorldConfig,
     StoryBranchWorldKind,
 } from '../types';
@@ -85,6 +86,7 @@ export function createDefaultBranchWorldTriggerConfig(): StoryBranchTriggerConfi
         keywords: DEFAULT_BRANCH_WORLD_TRIGGERS.map(item => ({ ...item })),
         allowNestedWorlds: false,
         categories: DEFAULT_BRANCH_WORLD_CATEGORIES.map(item => ({ ...item })),
+        tags: [],
     };
 }
 
@@ -109,12 +111,28 @@ export function normalizeBranchWorldTriggerConfig(
         // Ignore legacy category.kind metadata. World behavior belongs to world.kind.
         return [{ id, label }];
     }).slice(0, 40);
+    const tagSource = Array.isArray(value?.tags) ? value.tags : [];
+    const seenTagIds = new Set<string>();
+    const tags = tagSource.flatMap((item, index) => {
+        const id = String(item?.id || `world-tag-${index + 1}`).trim().slice(0, 80);
+        const label = String(item?.label || '').trim().slice(0, 40);
+        if (!id || !label || seenTagIds.has(id)) return [];
+        seenTagIds.add(id);
+        return [{ id, label }];
+    }).slice(0, 100);
     return {
         enabled: value?.enabled !== false,
         keywords,
         allowNestedWorlds: value?.allowNestedWorlds === true,
         categories,
+        tags,
     };
+}
+
+export function normalizeBranchWorldTagIds(value: unknown, tags: StoryBranchWorldTag[] = []): string[] {
+    if (!Array.isArray(value)) return [];
+    const validIds = new Set(tags.map(tag => tag.id));
+    return [...new Set(value.map(item => String(item || '').trim()).filter(id => id && validIds.has(id)))].slice(0, 30);
 }
 
 function isNegatedOccurrence(text: string, index: number): boolean {
@@ -175,6 +193,7 @@ export function buildBranchWorldPrompt(
     world?: StoryBranchWorldConfig,
     statusTags: StoryBranchStatusTag[] = [],
     categories: StoryBranchWorldCategory[] = [],
+    tags: StoryBranchWorldTag[] = [],
 ): string {
     if (!world) return '';
     const allowed = [
@@ -192,6 +211,7 @@ export function buildBranchWorldPrompt(
     const lines = [
         '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
         `世界主要分类：${world.categoryId === 'unclassified' ? '未分类' : categories.find(category => category.id === (world.categoryId || world.kind))?.label || ((world.categoryId || world.kind) === world.kind ? BRANCH_WORLD_KIND_LABELS[world.kind] : '未分类')}`,
+        `世界特征标签：${tags.filter(tag => (world.tagIds || []).includes(tag.id)).map(tag => tag.label).join('、') || '无'}`,
         ...(world.kind === 'compass' ? ['造梦罗盘的设定：这是天道赠予苏予的礼物，是他开启、管理和修改分支世界的凭证。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
         `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,

@@ -112,6 +112,8 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
         const world: StoryBranchWorldConfig = {
             version: 1,
             kind,
+            ...(initialWorld?.categoryId ? { categoryId: initialWorld.categoryId } : {}),
+            tagIds: initialWorld?.tagIds || [],
             worldName: worldName.trim(),
             worldNameAuthor,
             creator,

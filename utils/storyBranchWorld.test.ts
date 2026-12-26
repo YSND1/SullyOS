@@ -7,6 +7,7 @@ import {
     extractStoryWorldControl,
     createDefaultBranchWorldTriggerConfig,
     normalizeBranchWorldTriggerConfig,
+    normalizeBranchWorldTagIds,
     extractBranchStateUpdates,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
@@ -82,6 +83,22 @@ describe('branch world creation and status protocol', () => {
         expect(normalizeBranchWorldTriggerConfig({ categories: [] }).categories).toEqual([]);
     });
 
+    it('normalizes a user-managed tag catalogue and filters duplicate or unknown world tag IDs', () => {
+        const config = normalizeBranchWorldTriggerConfig({ tags: [
+            { id: 'white-tower', label: '白塔' },
+            { id: 'white-tower', label: '重复标签' },
+            { id: 'memory-seal', label: '记忆封印' },
+            { id: '', label: '无效标签' },
+        ] });
+        expect(config.tags).toEqual([
+            { id: 'white-tower', label: '白塔' },
+            { id: 'memory-seal', label: '记忆封印' },
+        ]);
+        expect(normalizeBranchWorldTagIds(['white-tower', 'white-tower', 'missing', 'memory-seal'], config.tags)).toEqual([
+            'white-tower', 'memory-seal',
+        ]);
+    });
+
     it('keeps user-defined classification independent from the internal world behavior kind', () => {
         const config = normalizeBranchWorldTriggerConfig({
             categories: [{ id: 'cyber', label: '赛博都市', kind: 'compass' } as any],
@@ -109,6 +126,20 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).toContain('允许中途修改世界：是');
         expect(prompt).toContain('天道赠予苏予的礼物');
         expect(prompt).toContain('造世主导者：角色（苏予）');
+    });
+
+    it('adds user-managed category and tag labels to the active world prompt', () => {
+        const customWorld = { ...world(), categoryId: 'fantasy', tagIds: ['white-tower', 'memory-seal'] };
+        const prompt = buildBranchWorldPrompt(customWorld, [], [
+            { id: 'fantasy', label: '奇幻' },
+        ], [
+            { id: 'white-tower', label: '白塔' },
+            { id: 'memory-seal', label: '记忆封印' },
+            { id: 'unselected', label: '校园' },
+        ]);
+        expect(prompt).toContain('世界主要分类：奇幻');
+        expect(prompt).toContain('世界特征标签：白塔、记忆封印');
+        expect(prompt).not.toContain('世界特征标签：白塔、记忆封印、校园');
     });
 
     it('extracts only structured control metadata and removes it from visible story text', () => {

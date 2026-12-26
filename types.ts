@@ -2608,11 +2608,20 @@ export interface StoryBranchWorldCategory {
     label: string;
 }
 
+export interface StoryBranchWorldTag {
+    /** Stable ID; tag labels may be renamed without rewriting every world. */
+    id: string;
+    /** User-managed feature label. */
+    label: string;
+}
+
 export interface StoryBranchWorldConfig {
     version: 1;
     kind: StoryBranchWorldKind;
     /** User-managed category ID. `unclassified` is an explicit uncategorized state; missing means legacy kind-based fallback. */
     categoryId?: string;
+    /** IDs from the story family's user-managed world-tag catalogue. */
+    tagIds?: string[];
     worldName: string;
     worldNameAuthor: 'user' | 'character';
     creator: StoryBranchAuthor;
@@ -2659,6 +2668,8 @@ export interface StoryBranchTriggerConfig {
     allowNestedWorlds: boolean;
     /** Categories belong to the story family root and are user-editable. */
     categories?: StoryBranchWorldCategory[];
+    /** Feature tags belong to the story family root and may be attached to multiple worlds. */
+    tags?: StoryBranchWorldTag[];
 }
 
 export interface StoryBranchReturnNote {

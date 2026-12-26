@@ -33,7 +33,7 @@ import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
-import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
     onSwitchCompanion: () => void;
@@ -115,16 +115,30 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
         const normalized = normalizeBranchWorldTriggerConfig(config);
         const validIds = new Set((normalized.categories || []).map(category => category.id));
-        const affected = entries.filter(item => item.branch?.rootId === root.id && item.branch.world?.categoryId && item.branch.world.categoryId !== 'unclassified' && !validIds.has(item.branch.world.categoryId));
+        const validTagIds = new Set((normalized.tags || []).map(tag => tag.id));
+        const affected = entries.filter(item => {
+            const world = item.branch?.world;
+            if (item.branch?.rootId !== root.id || !world) return false;
+            const categoryRemoved = !!world.categoryId && world.categoryId !== 'unclassified' && !validIds.has(world.categoryId);
+            const tagRemoved = (world.tagIds || []).some(id => !validTagIds.has(id));
+            return categoryRemoved || tagRemoved;
+        });
         const saved = await saveStoryTheaterPreservingArchives({ ...root, branchWorldTriggerConfig: normalized, updatedAt: Date.now() });
         const reassigned: StoryTheaterEntry[] = [];
         for (const item of affected) {
-            const next = await saveStoryTheaterPreservingArchives({ ...item, branch: { ...item.branch!, world: { ...item.branch!.world!, categoryId: 'unclassified' } }, updatedAt: Date.now() });
+            const world = item.branch!.world!;
+            const categoryValid = !world.categoryId || world.categoryId === 'unclassified' || validIds.has(world.categoryId);
+            const nextWorld = {
+                ...world,
+                ...(!categoryValid ? { categoryId: 'unclassified' } : {}),
+                tagIds: normalizeBranchWorldTagIds(world.tagIds, normalized.tags || []),
+            };
+            const next = await saveStoryTheaterPreservingArchives({ ...item, branch: { ...item.branch!, world: nextWorld }, updatedAt: Date.now() });
             reassigned.push(next);
         }
         setEntries(current => [saved, ...reassigned, ...current.filter(item => item.id !== saved.id && !reassigned.some(next => next.id === item.id))].sort((a,b) => b.updatedAt-a.updatedAt));
         setActiveEntry(current => current ? current.id === saved.id ? saved : reassigned.find(item => item.id === current.id) || current : current);
-        addToast('主线分类设置已保存；被删除分类中的世界已保留并转为未分类', 'success');
+        addToast('主线世界索引设置已保存；已安全清理失效的分类和标签关联', 'success');
     }, [addToast, entries]);
 
     const enterBranchWorld = useCallback(async (next: StoryTheaterEntry) => {
@@ -158,6 +172,26 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             ? root?.branchWorldTriggerConfig?.categories?.find(item => item.id === categoryId)?.label || '自定义分类'
             : '';
         addToast(categoryId ? `已将世界归入「${categoryLabel}」` : '世界已转为未分类；原始剧情和记忆均保留', 'success');
+    }, [addToast, entries]);
+
+    const updateBranchWorldTags = useCallback(async (entry: StoryTheaterEntry, tagIds: string[], tagCatalog: import('../../../types').StoryBranchWorldTag[]) => {
+        if (!entry.branch) return;
+        const root = entries.find(item => item.id === entry.branch?.rootId);
+        if (!root) return;
+        const currentConfig = normalizeBranchWorldTriggerConfig(root.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig());
+        const nextConfig = normalizeBranchWorldTriggerConfig({ ...currentConfig, tags: tagCatalog });
+        const savedRoot = await saveStoryTheaterPreservingArchives({ ...root, branchWorldTriggerConfig: nextConfig, updatedAt: Date.now() });
+        const existingWorld = entry.branch.world;
+        const baseWorld = existingWorld || { ...createLegacyBranchWorldConfig(entry, 'other'), categoryId: 'unclassified' as const };
+        const nextWorld = { ...baseWorld, tagIds: normalizeBranchWorldTagIds(tagIds, nextConfig.tags || []) };
+        const savedBranch = await saveStoryTheaterPreservingArchives({
+            ...entry,
+            branch: { ...entry.branch, world: nextWorld },
+            updatedAt: Date.now(),
+        });
+        setEntries(current => [savedRoot, savedBranch, ...current.filter(item => item.id !== savedRoot.id && item.id !== savedBranch.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current?.id === savedBranch.id ? savedBranch : current);
+        addToast('世界标签已更新', 'success');
     }, [addToast, entries]);
 
     const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
@@ -375,6 +409,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         onOpen={item => { setActiveEntry(item); setView('session'); }}
         onSaveRootTriggerConfig={saveRootWorldTriggers}
         onClassifyLegacyBranch={classifyLegacyBranch}
+        onUpdateWorldTags={updateBranchWorldTags}
         onDelete={item => setDeletingEntry(item)}
     />;
 

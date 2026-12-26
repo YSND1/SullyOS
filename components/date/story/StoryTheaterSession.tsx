@@ -1296,6 +1296,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     promptEntry.branch?.world,
                     promptEntry.branchWorldStatusTags,
                     (worldTriggerConfig || entry.branchWorldTriggerConfig)?.categories || [],
+                    (worldTriggerConfig || entry.branchWorldTriggerConfig)?.tags || [],
                 ),
                 buildBranchWorldReturnContext(promptEntry.branchWorldReturnNotes || [], !promptEntry.branch),
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
