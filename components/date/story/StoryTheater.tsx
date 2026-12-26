@@ -488,7 +488,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                 setView('timeline');
                 trackEvent('从剧情搜索跳转原文');
             }}
-            onBack={() => { setActiveEntry(null); setView('list'); }} onEdit={() => void openEntryEditor(activeEntry)}
+            onBack={() => { setOpenCompassForEntryId(null); setActiveEntry(null); setView('list'); }} onEdit={() => void openEntryEditor(activeEntry)}
             onOpenArchives={() => setView('archives')} onOpenVectorMemory={hasVectorArchive ? () => setView('vectors') : undefined}
             onOpenTimeline={activeEntry.writesToCharacterMemory ? undefined : floorId => {
                 setTimelineFloor(floorId); setView('timeline'); trackEvent('打开剧情分支时间轴');
