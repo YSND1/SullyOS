@@ -28,12 +28,12 @@
 | 来源 | 上游状态 / 许可证 | 具体审查与决定 |
 |---|---|---|
 | SullyOS 原生 `utils/memoryPalace/embedding.ts`、`vectorStore.ts`、IndexedDB 与 Cytoscape loader | 当前 Fork 自身实现 | 优先复用。Canon 已调用原生 Embedding / cosine API，继续保持 Canon 专属数据生命周期，不另建 Embedding 引擎；图谱继续复用现有 Cytoscape + Dagre loader。 |
-| [Lorebook Manager](https://github.com/XaYS-101/Lorebook-Manager-Silly-Tavern) | main `8c476bc364a8820f156c1bae5baa0639003c51d6`；MIT | 已将 `src/search.js` 中多关键词 AND 搜索规则适配到 Story Canon：每个词可以命中标题、类别、正文或标签中的任一字段，所有词都要命中。只采用纯搜索规则，不搬 SillyTavern WorldInfo 缓存、jQuery 弹窗或书籍 API。原 MIT 版权与许可证见 `docs/THIRD_PARTY_NOTICES.md`。 |
+| [Lorebook Manager](https://github.com/XaYS-101/Lorebook-Manager-Silly-Tavern) | main `8c476bc364a8820f156c1bae5baa0639003c51d6`；MIT | 审阅了 `src/search.js` 的多关键词 AND 搜索。最终功能重合审查发现 SullyOS 的 `StoryPlotSearchPanel` 已有同样逻辑，因此没有复制其代码；改为抽取 SullyOS 原生 `terms.every(term => text.includes(term))` 到 `utils/storyTextSearch.ts`，由剧情搜索与 Canon 共用。插件的跨书索引、上下文片段与定位 UI 仅作为未来交互参考，不作为新增依赖。 |
 | [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | main `4caf7d65884b6cd638070d4c9855e50e00e83dff`；AGPL-3.0 | 已审阅 `lorebase-pick-core.js`、`lorebase-reply-core.js`、`lorebase-splitter.js`、`search-pieces-core.js` 与代表性测试。可移植单元包括 TOC 候选表 / 结果解析 / Top-K、跨语言 token 估算与段落窗口拆分；LoreBase 的模型提示、Qdrant 向量后端和 WorldInfo 扫描投递强依赖 SillyTavern。当前 Canon 分块已有标题/标签元数据、段落保留和硬字符上限；暂不搬分块器是因其 token 估算是启发式而非所用 Embedding 提供商的真实 tokenizer，需先做模型基准再判断是否替换。TOC / 预算选择逻辑留作下一阶段候选，必须先完成真实中文检索基准、人物知情过滤与 Prompt 边界设计。整套运行时不适配，不等于禁止其纯模块移植；保留 AGPL-3.0 来源记录。 |
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | main `8971577102d1acfce7794139d0d036a341494a64`；AGPL-3.0 | 已审阅 `branchLorebooks.js` 和对应测试，提取了分支复制、谱系根、身份映射和回滚保护的边界。其语义是复制 SillyTavern 聊天 Lorebook；SullyOS Story Theater 已有分支身份与 Canon 作用范围，不直接复制整套聊天绑定控制器。只有后续确实新增“分支复制设定快照”时，再适配其中纯计划 / 校验函数。 |
 | [SullyOS 原生 Story Canon](../utils/storyCanon.ts) | 本 Fork | Canon 已具备 Story / Generation / Branch 硬隔离、审核、版本与来源；不得另建 Lorebook 平行实体。向量索引保持独立于普通 MemoryVector。 |
 
-这份清单记录“可直接复用的代码”“需要适配的实现”与“来源义务”。用户已确认本次 Fork 二改具有相关代码复用授权；所有采用仍须记录上游来源、原许可证、版权声明与明确附加条件。旧表中的“仅作参考 / 不复制”是此前临时研究结论，不再作为默认禁令，现按本文件开头的授权优先规则重新评估。
+这份清单记录“可直接复用的代码”“需要适配的实现”与“来源义务”。用户已确认本次 Fork 二改具有相关代码复用授权；所有采用仍须记录上游来源、原许可证、版权声明与明确附加条件。旧表中的“仅作参考 / 不复制”是此前临时研究结论，不再作为默认禁令，现按本文件开头的授权优先规则重新评估；若发现 SullyOS 原生功能已覆盖，则明确记录为“本体复用、不移植外部重复实现”。
 
 ## 可考虑直接移植的宽松许可项目
 
