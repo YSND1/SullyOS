@@ -977,3 +977,69 @@ F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compas
 - 未改动 Su Yu 个人 JSON、故事记忆内容、世界观事实或 StoryPerson 个人档案数据。
 - PR #1 继续保持 Open / Draft / Unmerged，未合并、未改为 Ready。
 
+
+
+## 2026-12-26 用户追加需求：记忆整理规范、Generation 自动识别与覆盖导入
+
+> 状态：**正式需求已确认；尚未实现。** 本节是产品与验收约束，不代表已有 UI、Prompt 注入或覆盖导入代码。
+
+### 1. 记忆整理规范（独立 Prompt 区）
+
+在 Memory Organizer / 记忆整理工作台中增加独立的「记忆整理规范」设置区域，不与普通记忆正文、Story Theater 角色聊天 Prompt、API 配置或搜索设置混在一起。
+
+- 首次提供一份预置整理规范，内容整理自此前苏予记忆整理过程中已经确认的工作方法：先核原文、保留来源与时间、区分世代和分支、尊重用户纠错、禁止补造剧情事实、无法确认时标记待核等。
+- 预置内容应抽取成可复用的整理规则；具体剧情事实、人物设定和某一世的事件不能硬编码成所有角色共用的全局规则。必要的苏予专属设定应作为对应 Story 的独立配置。
+- 用户可以查看、编辑、自定义、保存和恢复默认规范；可以清楚地区分预置模板、用户全局补充规则与当前 Story 的专属规则。
+- 整理记忆时，实际使用的有效 Prompt 必须被注入 Memory Organizer 的提取、归档、事件盒整理 / 拆分和校对流程，而不只是保存在一个文本框里。
+- 提供最终 Prompt 预览，便于确认本次整理实际采用了哪些规则；设置应持久化，并能按当前任务 / Story 明确说明生效范围。
+- Prompt 规则的自定义不得解除由代码执行的硬边界：不得伪造来源；不得把 Recorded Time 当成 Story Time；不得把不同 Generation / Branch 混合；不得让 AI 推断覆盖用户确认；不得绕过用户确认和覆盖导入保护。
+- 该规范只作用于记忆整理相关任务，不应无意注入普通角色聊天、Story Theater 或其他无关模型调用。
+
+### 2. Generation / 世代自动识别与规范化
+
+现有 Generation / Generation ID 是正式范围字段，不是普通 Tag。新增功能应复用现有世代模型，不另造“世代标签”或第二套世代目录。
+
+- 记忆整理时由 AI 根据明确剧情证据自动判断所属世代，并直接关联已有的规范 Generation ID；界面显示该世代统一的序号与名称，例如「第二世 · ……」，而不是让用户每条手动输入自由文本。
+- 同一世代的别称、简称或不同写法必须归一到同一个稳定 ID 和规范名称；别名是匹配线索，不是新的 Generation。
+- 识别依据优先使用用户确认的世代目录、原文明确表述、已确认的事件 / 来源关联和故事内部先后关系。现实 Recorded Time 不能用来推算世代，也不能仅凭记忆创建日期或聊天时间判断第一世、第二世或第三世。
+- AI 输出应包含候选 Generation、置信度和支持判断的来源依据，供审计与纠错；高置信且证据充分时可按项目策略自动填入，低置信、证据冲突或缺少证据时必须留在「世代待确认 / 未分配」，不得猜测或强行归类。
+- 不同世代即使人物姓名相同，也不能合并为同一人物经历；跨世身份关系仍须走既有 StoryPersonIdentityLink 的显式确认规则。
+- 用户可在整理工作台纠正识别结果；纠正后要更新关联记录和后续归一规则，同时保留修改前值、来源、修改人和审计历史。用户确认的世代不得被后续 AI 自动改写。
+
+### 3. Memory Palace「覆盖导入」
+
+在现有「合并导入」之外，增加明确的「覆盖导入」模式。当前 importMemoryPalace 的行为是追加式合并：旧数据不清空，节点 / 事件盒 / 期盼会重新生成 ID；新模式必须是单独、显式的导入策略，不能暗中改变现有合并语义。
+
+- 合并导入继续作为当前默认选项；覆盖导入必须由用户主动选择，并明确显示目标角色和覆盖范围。
+- 覆盖范围至少支持「整个目标角色的记忆宫殿」和「指定 Story / Generation / Branch 范围」。范围覆盖只替换范围完全匹配且来源可确认的数据；范围外数据必须保持不变。
+- 指定范围覆盖时，缺少 Story / Generation / Branch 元数据或无法确认归属的旧记忆不得被顺带删除，应保留并列入待确认项。用户明确选择整个角色范围时，才允许替换该角色全量可导入记忆。
+- 覆盖前必须执行 dry-run 和差异预览，列出将新增、替换、删除、保留及待确认的 MemoryNode、EventBox、Anticipation、Vector 和 RoomPlate 数量，并显示目标 Story / Generation / Branch。
+- 实际写入前创建可验证的快照 / 备份；写入采用可恢复的 staged / transactional 流程，失败时恢复原数据。确认界面必须提示覆盖范围和不可恢复风险，禁止一键静默清空。
+- 删除或替换 MemoryNode 时同步处理其向量、EventBox 成员、摘要引用和关联 ID，避免悬空引用或旧向量继续召回新正文。导入文件未包含向量、模型 / 维度不匹配或正文变化时，不能沿用过期向量，应标记待重新向量化。
+- 当前 RoomPlate 以角色 / 房间保存，未带 Story / Generation / Branch 级范围；因此分支或世代级覆盖不得误删全角色 RoomPlate。RoomPlate 只在用户明确选择整个目标角色范围时纳入替换，否则应保留并在预览中说明。
+- 保留原始来源、Story / Generation / Branch、用户确认状态与可恢复 ID 映射；重复执行同一覆盖导入不得制造重复节点或破坏事件盒关联。
+
+### 4. 新增验收场景
+
+83. **Organizer prompt persistence and isolation**：整理规范可编辑、保存、恢复默认；只进入记忆整理管线，不污染普通聊天 / Story Theater Prompt。
+84. **Hard invariants survive prompt customization**：用户自定义文本不能关闭来源真实性、时间区分、世代 / 分支隔离、用户确认优先和安全覆盖等代码硬约束。
+85. **Generation aliases normalize to one identity**：同世代不同名称写法映射到同一个已存在 Generation ID，不创建重复世代。
+86. **Generation inference uses story evidence, not wall-clock time**：不能用 Recorded Time、导入时间或消息时间推断世代。
+87. **Ambiguous generation remains pending**：来源缺失或证据冲突时保持待确认，不自动填错世代。
+88. **Scoped overwrite preserves unrelated scopes**：覆盖一个 Story / Generation / Branch 不影响其他世代、兄弟分支及范围外记忆。
+89. **Scoped overwrite preserves unclassified rows and unscoped RoomPlates**：无范围来源的旧记忆和角色级门牌不得被局部覆盖误删。
+90. **Full-character overwrite requires explicit preview and backup**：整个角色覆盖需要明确确认、快照、差异报告和回滚。
+91. **Overwrite keeps graph and vector integrity**：节点、向量、事件盒、期盼、来源和内部 ID 映射一致；失败能恢复原数据。
+
+### 5. 实施顺序与状态
+
+1. 先盘点 Memory Organizer 的设置持久化、Prompt 构建入口和 API 分工；将预置规范拆成可维护的默认模板与代码级不可覆盖约束。
+2. 复用当前 Generation 目录 / ID、世代范围选择和提取分组逻辑，增加结构化候选、证据引用、置信度、待确认与人工纠错；不要先做自由文本世代输入框。
+3. 审查 utils/memoryPalace/export.ts 与 MemoryNodeDB、MemoryVectorDB、EventBoxDB、AnticipationDB、RoomPlateDB 生命周期，再设计覆盖范围查询、快照、差异和事务恢复；不要直接在现有合并导入函数中插入无范围清空。
+4. 三项都需要单元 / 集成回归、旧格式兼容和范围隔离测试；覆盖导入必须在副本数据上验收，不得对用户唯一的苏予 JSON 或唯一在线记忆库做破坏性试验。
+
+### 当前状态快照（2026-12-26）
+
+- PR #1 基线 HEAD：123c5e9306accf6c0600ced8a5f2322120df46c0，Open / Draft / Unmerged。
+- 该 HEAD 对应 Run 51955686857 类型检查失败，失败点为 MemoryEventGraphPanel.tsx:260 与 StoryPersonGraphPanel.tsx:235 的 Cytoscape 拖拽事件回调参数签名（TS2554 / TS7006）；上游脚本、回归测试和生产构建因类型检查失败而跳过。此问题先于并独立于本节三项新需求，接手后必须优先修复并重新验证。
+- 本节三项属于新增产品需求；写入本文件不代表代码已经实现。
