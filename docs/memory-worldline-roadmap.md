@@ -14,6 +14,150 @@
 - [ ] 每个模块在最终提交前完成重复功能、依赖、数据生命周期、Story / Generation / Branch 范围和 Prompt 注入边界审查，并通过回归测试与 CI。
 - 详细来源、授权记录与采用决定见 [第三方项目移植与社区义务清单](./third-party-license-obligations.md)。
 
+## 2026-12-26 第二轮成熟成品审计：Kallamo / Serene Pub / ChungusHub / Janus / Evermind
+
+本轮用户补充了更贴近完整长剧情工作流的桌面产品。结论：**先停止继续扩张 SullyOS 的功能面，转入成品机制对照、核心引擎审计与统一测试设计；暂不安排用户安装试用，按用户最新决定，等开发功能和对照测试准备好后再统一体验。** 以下记录以本轮实际读取的 GitHub README / 文档源码为依据，产品版本和项目成熟度不能只凭用户贴文中的版本描述认定。
+
+### 1. Kallamo — Narrative State / 角色知情与事务回滚第一优先级
+
+- 仓库：https://github.com/Kallamo/Kallamo
+- 默认分支：`main`
+- 本轮读取的 README blob：`298a691bb43e99bc2b0a005aa4dd58d51e9df6a5`
+- Narrative State 文档 blob：`b39a6806518d2668866fdf80c6eaabd4749cb783`
+- Agentic Retrieval 文档 blob：`c7330e2f1c7cdad6bb5f02a19ab0b9d210f45526`
+- 官方 README 的技术栈说明：Electron + React + SQLite；本地优先，数据保存在用户计算机数据库；README 声明 AGPLv3。
+- 官网 / README 所示当前版本为 2.0.3；需要从 GitHub Releases API 再核对最新 release tag、时间和资产，不能仅靠站点文案判断更新状态。
+
+**已从实际 Narrative State 设计文档核实的机制：**
+- 每次 roleplay reply 后分成 scene pass 和 story pass；scene pass 处理即时状态，story pass 记录长期知识、信念、记忆、事实、关系与 awareness。
+- 采用明确的封闭分类，而非只维护容易被模型绕过的 forbidden-predicate 黑名单；结构化输出 schema 约束允许的类别。
+- 对短暂场景状态、闲聊、日常例行内容有显式 transient 分类，并由质量门拒绝；避免把所有聊天内容永久写回 Prompt。
+- 质量门在 fingerprint / store 前运行，过滤 scene-state、标识符残渣、空泛陈述；逐项报告拒绝原因，并对每种记录设预算。
+- 事实与人物视角记录分开；每条 knowledge / belief / memory 有持有者和引用。区分 hearsay teller、first-hand witness、belief、memory、secret、intent 等。
+- “在场”不等于“知道”：见证传播要求符合参与事件的人物/场景参与条件，附近人物不会被自动补全知情。
+- secret、identity、belief、relationship rupture 和人物主动更正等高影响变化进入审核；普通高置信世界 Lore 不一概要求用户逐条确认。
+- 通过 story refs 对现有记录进行 revise / confirm / end / recall / merge；修改旧条目时使用稳定引用并建立 supersedes 关系。
+- regenerate 会先撤销被替换回复引起的状态变化；若 story pass 正在处理，重生成会等待；已被删除的回复不会留下错误状态。
+- story pass 失败会排队重试并给出诊断；不会把模型推理文本当成剧情事实。
+- 世界时间与现实操作时间区分；剧情中明确时间优先，未说明时长才按动作类型推进故事时钟。
+
+**对 SullyOS 的可借鉴优先级：**
+1. 高：scene / story 两段式处理边界、严格事实持有者与人物知情边界、证据引用、稳定 refs、supersedes、撤销/重做、质量门。
+2. 高：显式的 durable / transient 分类和按记录类型设预算；将“用户说过”与“角色知道”完全分开。
+3. 中：按领域分开的异步 story pass 队列、失败重试、诊断可观测性。
+4. 中：Story clock 对明确故事时间和未注明时长的处理规则。
+5. 需验证：Kallamo 的 Draft Timeline / timeline draft 原始源码如何与实际用户可视化分支能力衔接。底层事务 Draft 不能直接等同完整多世世界树。
+
+**不应直接复制的层：**
+- Electron 桌面壳、SQLite 持久化、Kallamo 自身 workspace / entity schema 和 prompt/runtime 均与 SullyOS 不等价。
+- Kallamo 的世界导出 `.klwb` 不是完整聊天、记忆和剧情状态备份；不得用来声称可直接迁移 SullyOS 数据。
+- 本轮完成文档审计，不表示已安装运行或实测应用，也不表示已移植任何 Kallamo 代码。
+
+### 2. Serene Pub — 多视图 Lore / History / Narrative Graph 集成优先级最高
+
+- 仓库：https://github.com/doolijb/serene-pub
+- 默认分支：`main`
+- README blob：`5d2b20e40935b33952e904d54489abcbaf04955a`
+- 已读取文档：[docs/lorebooks.md](https://github.com/doolijb/serene-pub/blob/main/docs/lorebooks.md)、[docs/chats.md](https://github.com/doolijb/serene-pub/blob/main/docs/chats.md)
+- 许可证：README 明确 AGPL-3.0，并指向根 LICENSE / NOTICE；具体移植仍要核对两者原文和依赖。
+- 官方 README 明确标注 Beta / heavy development；不能宣传为稳定版。
+
+**文档与 README 明确列出的现有能力：**
+- Lorebook 内按不同 tab 管理 World Lore、Character Lore、History 时间线、Graph。
+- Character Lore 为具体人物单独作用域；世界知识与人物私有知识分开。
+- History 使用故事内部日期并有当前时间标记；scene 可被总结并锚定到历史时间。
+- Narrative Graph 从 scene / history 提取人物和实体关系，关系数据可以追溯来源文本并经审核。
+- Relationship Visibility 区分 secret / acknowledged / public；角色根据自身视角回应，一方喜欢不应自动生成双方关系。
+- 长期 RAG 按字符意义检索，并按照角色实际知情范围过滤。
+- Branch Chat 从任意消息复制一条独立 chat，保留当时的角色、Lorebook、设置和此前历史。
+- Chat 文档说明分支会完整复制原 chat 到选定消息为止；这是一种聊天副本，不自动等价于多世身份图或完整的分支设定继承协议。
+
+**对 SullyOS 的价值：**
+- 很适合作为统一记忆工作台和已有模块联动的 UI / 数据组织对照：人物设定、人物秘密、世界事实、时间线、场景摘要、关系图在统一故事工作区可浏览。
+- 优先审计 lorebook schema、character knowledge scoping、graph extraction / source evidence、RAG retrieval filtering、branch copy semantics 和相关 tests。
+- 它的“来源文本 + 审阅”关系编辑值得拿来对照 StoryPersonGraph 的来源证据与审核 UI。
+- 不能因为同一个 Lorebook 内有多个 tab，就把 SullyOS EventBox、StoryPersonGraph、StoryCanon 合并为同一种数据实体。
+
+**限制：**
+- README 明确 Beta，不以功能列表替代稳定性验证。
+- 它的 branch chat 复制单一 chat 历史，不是用户要求的完整多世、多世界、多种梦境/IF 分类管理。
+- 不整套搬入它的 chat server / multiplayer / 数据存储 / prompt runtime。
+
+### 3. ChungusHub — Story Map 聊天版本树审计优先级最高
+
+- 仓库：https://github.com/patcireamo/ChungusHub
+- 默认分支：`main`
+- README blob：`d8d8ef488091fb314dff6af55fda64ff522b8636`
+- GitHub README 明确：chat 是树而不是线；edit / regeneration / fork 成为 branch，不覆盖旧版本；Story Map 将分支画在一个画布上，可命名路径、指定 Canon 并跳转到任意 turn。
+- 官方 README 将其定位为 local-first、privacy-focused LLM roleplay frontend，并支持 SillyTavern character / lorebook / persona 格式。
+- 最新 commit、release、许可证和 Story Map 对应源码路径仍需完整审计；不能仅因 README 已描述而认定实现质量已经验证。
+
+**对 SullyOS 的价值：**
+- 对聊天 turn / swipe / edit / regeneration 的分支树、Canon 路径切换、路径命名和楼层定位很有用。
+- 必须重点审查它如何保存 turn DAG、父子节点、当前活动路径、Canon 指针、branch-level summaries，以及删除 / 重试 / 复制行为。
+- 与 SullyOS 的 Story Branch 区别：它的聊天历史树不等于角色世界身份树；应研究如何让聊天消息 DAG 与 Story / Generation / Branch 范围建立显式映射，而不是直接替换已有 Story Theater Branch 模型。
+
+### 4. Janus — 图原生持久化与长期记忆面板候选
+
+- 仓库：https://github.com/RamishSiddiqui/janus
+- README 当前描述本地优先角色扮演桌面应用，AGPL-3.0。
+- README 记录：分层 context pipeline（token budget / sliding window / rolling summary / vector RAG），可浏览编辑的记忆图，自动提取事实并设置 canon flags，timeline + graph views，cross-character sharing，semantic search；内嵌 SurrealDB。
+- 技术栈：SvelteKit / Svelte 5、Rust、Tauri v2、SurrealDB、rig-core。
+- 该仓库当前规模和 release 成熟度需进一步核实；README 自述不能当作稳定性证明。
+- 优先审查：数据模型、SurrealDB graph edges / query、memory extraction provenance、canon flags、跨人物分享与角色视角过滤、export/import 备份。
+- 不整套搬它的 Tauri / Rust / SurrealDB / Svelte app；更值得研究 graph-native data schema 和可编辑记忆 UI。
+- 它有 cast graph 的说法，但必须检查实际关系方向、双方知情与秘密状态模型，不能把普通图边误认为完整人物知情系统。
+
+### 5. Evermind — 用户可编辑长期事实与分支重写候选
+
+- 仓库：https://github.com/Phobetore/Evermind
+- README blob：`6a928c8557cc254d151040bafe942f448fdf81b0`
+- README 声明 AGPL-3.0-or-later。
+- README 说明：长期事实与摘要持续写入；用户可以编辑摘要、pin facts、删除或添加；支持 swipe / regenerate / edit / 任意消息创建 branch，保留多个版本；Lorebook 根据场景触发；当前 group scenes 和完整关系模型列在 roadmap / coming section，故不能声称已完成多人物关系网络。
+- README 还说明它的记忆主要以事实形式注入，而用户可以设置每次给模型重读多少故事内容。
+- 优先审查：记忆结构、pin / fact retention、regeneration 的 rollback、版本树、Lorebook 触发与数据可导出性。
+- 不把“某人信任/怨恨变化”文字记忆等同于明确的角色知情范围数据模型。
+- 本轮仅读取 README，未做完整源码测试和实际安装。
+
+### 6. 暂定功能优先矩阵（不是产品总排名）
+
+| 目标机制 | 首要审计来源 | SullyOS 现有对应 | 需要进一步验证 |
+|---|---|---|---|
+| 事实与角色视角 / 知情隔离 | Kallamo、Serene Pub | StoryPersonGraph、StoryCanon、MemoryNode | 人物级 evidence、belief、hearsay、witness、unknown、review 状态闭环 |
+| 记忆提取质量门与 durable/transient taxonomy | Kallamo | Memory extraction / consolidation | 分类 schema、噪声过滤、质量诊断、每轮预算 |
+| 关系图与关系可见性 | Serene Pub、Kallamo、Janus | StoryPersonGraph | 单向关系、保密等级、双方各自视角、原文来源和审核 |
+| 场景摘要进入故事历史 | Serene Pub | EventBox、SourceRefs、StoryTimeline | scene capture、摘要与原文关联、剧情时间锚点和合并策略 |
+| Chat turn DAG / 编辑重试分支 | ChungusHub、Evermind、Serene Pub | Story Branch / 消息层操作 | 不能把 chat DAG 和 story-world branch 混同 |
+| 回滚重生成副作用 | Kallamo、Evermind、ChungusHub | IndexedDB 操作历史 / 关系撤销 | 生成操作事务、rollback/replay、并发重试 |
+| 统一故事工作区多视图 | Serene Pub、Luker、Janus | 当前多个独立 panels | 统一 Lens / 工作台，但维持底层 schema 和生命周期 |
+| 世界线导航器（造梦罗盘） | 当前产品都未确认覆盖完整需求 | BranchWorldIndexPanel / CompassWizard | 导航与世界创建配置拆分，罗盘只负责浏览、定位、进入、返回 |
+
+### 7. 关键产品决策：造梦罗盘是导航器，不是世界生成器
+
+用户在本轮明确纠正了产品概念，此定义优先于旧方案中的任何混用：
+
+- **造梦罗盘的本质是世界线导航器。** 核心任务是浏览和导航现有世界线，查看世界信息，选择目标世界，进入目标剧情，返回原世界 / 主线。
+- **世界创建与配置只是辅助能力。** 只有用户需要新增世界时才调用独立的创建 / 配置流程；它不是罗盘默认流程，也不能占据罗盘主界面。
+- 罗盘 UI 应以世界索引 / 世界树 / 搜索 / 标签 / 当前定位 / 进入 / 返回为主。创建新世界是一个次级动作。
+- 进入世界前显示明确的身份、世代、分支和来源信息；进入 / 返回不能自动把 branch facts 写回主线。
+- 导航状态、当前世界和进入 / 返回的记录应可追溯；用户取消导航不应创建任何世界或分支。
+- 现有 `BranchWorldIndexPanel` 与 `CompassWizard` 必须重新做职责审计：索引 / 导航功能应作为罗盘的中心；Wizard 是独立的“创建 / 配置世界”辅助流程，不应等同罗盘。
+
+### 8. 本轮策略调整与后续工作顺序
+
+1. **暂缓扩大功能面**：不再先加新 panels / 新数据表；用户明确暂不进行反复安装 / 实机测试，以免打断持续开发。先由开发侧完成产品源码与架构审计。
+2. **先审 Kallamo 的核心状态模型**：深入其 `src/narrative/`、`src/main/features/narrative/`、回滚事务和 Draft Timeline 实现，找出可直接 / 核心移植的纯模块或可验证设计。
+3. **再审 Serene Pub 的知识分层和 graph provenance**：完整检查 schema / migrations / retrieval / visibility / graph UI / tests，并确认用户知道什么如何编码，而不止是 README 的承诺。
+4. **审 ChungusHub story DAG**：定位 Story Map 组件、树存储结构、branch / canon 路径、消息定位与测试。
+5. **审 Janus 与 Evermind 的补充机制**：优先查 SurrealDB graph schema、可编辑记忆、事实 pin、回滚和导出；按项目成熟度筛选。
+6. **再回到 Luker**：把它的 Lens / graph-ops 与以上产品能力放在同一矩阵中，避免只审单一项目就过早定技术底座。
+7. **建立统一真实剧情测试集**：以用户确认的苏予剧情样本建立不可写入的 fixture；至少覆盖三世区分、前世/今世同名人物、IF/梦境隔离、秘密仅特定人物知晓、关系单向性、故事时间与现实消息时间区分、兄弟分支不可见、生成重试回滚、用户审核和撤销。
+8. **等上述机制与功能达到完整候选状态，再进行用户统一体验 / 浏览器 / Android 验收。** 现在不要让用户安装多个尚未准备好的版本反复测试。
+
+本轮完成仓库 README 与部分设计文档源码读取；未实际启动 Kallamo、Serene Pub、ChungusHub、Janus 或 Evermind；未移植这些项目的代码；不宣称其所有功能均已实测。
+
+---
+
 ## 交接必读：成熟项目生态优先搜索，禁止过早自研
 
 > **这是后续每个开发窗口都必须遵守的工作规则，不是一次性的复盘备注。** 本轮已经暴露出：此前搜索过度集中在独立插件、单项工具和熟悉的项目，未先系统检索成熟的完整客户端 / Fork / 长剧情记忆产品，导致 Luker 这类更完整的实现进入视野太晚。问题在搜索方法，不在用户需求不清楚。
