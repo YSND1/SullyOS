@@ -534,34 +534,35 @@ main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实�
 
 ### B. 多世 / 多世界线 / 记忆时间
 
-9. **跨世同名人物**：第一世与第二世同名但没有 identity link，不共享人物知识或个人记忆。
-10. **确认的同一人物跨世**：只有用户确认的 same-person / reincarnation link 可授权回忆；只开放明确允许的个人记忆，不复制前世 Canon 到今世。
-11. **不同人物的平行版本**：parallel-version link 不自动等于同一人格或共享全部记忆。
-12. **故事时间淡化**：记忆淡化只依据可解释的故事时间跨度和 salience；现实聊天间隔不能替代故事时间，未知历法不能擅自插值。
-13. **分支 future isolation**：子分支只看到 fork floor 之前的父分支来源记录；父分支 fork 之后新增的 Canon / 人物 / 关系不能流入旧 child。
-14. **兄弟分支隔离**：branch A 的私有事件 / Knowledge / summary 永远不能进入 sibling branch B，除非用户显式创建受审查的分享记录。
-15. **废弃分支**：inactive / abandoned / discarded 的消息路径及派生记忆不进入活动路径召回。
+10. **跨世同名人物**：第一世与第二世同名但没有 identity link，不共享人物知识或个人记忆。
+11. **确认的同一人物跨世**：只有用户确认的 same-person / reincarnation link 可授权回忆；只开放明确允许的个人记忆，不复制前世 Canon 到今世。
+12. **不同人物的平行版本**：parallel-version link 不自动等于同一人格或共享全部记忆。
+13. **故事时间淡化**：记忆淡化只依据可解释的故事时间跨度和 salience；现实聊天间隔不能替代故事时间，未知历法不能擅自插值。
+14. **分支 future isolation**：子分支只看到 fork floor 之前的父分支来源记录；父分支 fork 之后新增的 Canon / 人物 / 关系不能流入旧 child。
+15. **兄弟分支隔离**：branch A 的私有事件 / Knowledge / summary 永远不能进入 sibling branch B，除非用户显式创建受审查的分享记录。
+16. **废弃分支**：inactive / abandoned / discarded 的消息路径及派生记忆不进入活动路径召回。
 
 ### C. 生成修订、来源和摘要治理
 
-16. **重生成丢弃旧 revision**：旧 assistant reply 的 provisional Knowledge / Memory / branch state 不再生效；新 revision 的派生状态只在确认后 promote。
-17. **已提交 revision 的受控撤销**：只 supersede 旧 revision 的派生记录；不倒退整个角色 high-water mark，不删除之后其他聊天的有效记忆。
-18. **并发编辑**：生成期间用户改动原文时，整个消息 / derived-state replacement transaction 中止，不能部分替换。
-19. **证据 quote 校验**：candidate evidence 必须能在 source message / chapter 的原文中定位；来源已编辑 / 删除时标 stale 或待复核，不悄悄保留为 source_verified。
-20. **durable / transient**：短暂动作、寒暄、情绪、常规合作不写入长期事实；拒绝原因应可查看，不能静默丢弃。
-21. **摘要覆盖范围**：只有明确记录 covered source IDs 的摘要才可以作为这些 source 的替代；无覆盖证据的旧摘要不能被假定为包含所有成员。
-22. **用户修订优先**：用户手动确认或改写的内容不会被自动去重、抽取或 reroll 静默覆盖；所有 AI changes 可预览、审核、撤销。
-23. **Reroll 后旧 checkpoint orphan**：切换消息 variant / 活动路径后，旧 path 的摘要不得注入新路径；旧 checkpoint 仍保留为 orphan，返回原路径后可恢复有效，不删除原分支摘要。
-24. **覆盖内容编辑失效**：保持 message ID 和 variant 不变，只编辑已覆盖消息正文，也必须让 content fingerprint 变化并使旧摘要 stale。
-25. **Async generation snapshot**：摘要生成调用前捕获 path/content fingerprints；模型请求期间发生消息编辑 / reroll 时，新摘要不得被错误标成当前路径有效。
-26. **Hash collision / canonicalization**：不同消息内容、kind、selected variant、visibility、ID 的不同组合不得因分隔符拼接而碰撞；多 anchor hash 计算需有线性复杂度 / 性能基准。
+17. **重生成丢弃旧 revision**：旧 assistant reply 的 provisional Knowledge / Memory / branch state 不再生效；新 revision 的派生状态只在确认后 promote。
+18. **已提交 revision 的受控撤销**：只 supersede 旧 revision 的派生记录；不倒退整个角色 high-water mark，不删除之后其他聊天的有效记忆。
+19. **并发编辑**：生成期间用户改动原文时，整个消息 / derived-state replacement transaction 中止，不能部分替换。
+20. **证据 quote 校验**：candidate evidence 必须能在 source message / chapter 的原文中定位；来源已编辑 / 删除时标 stale 或待复核，不悄悄保留为 source_verified。
+21. **durable / transient**：短暂动作、寒暄、情绪、常规合作不写入长期事实；拒绝原因应可查看，不能静默丢弃。
+22. **摘要覆盖范围**：只有明确记录 covered source IDs 的摘要才可以作为这些 source 的替代；无覆盖证据的旧摘要不能被假定为包含所有成员。
+23. **用户修订优先**：用户手动确认或改写的内容不会被自动去重、抽取或 reroll 静默覆盖；所有 AI changes 可预览、审核、撤销。
+24. **Reroll 后旧 checkpoint orphan**：切换消息 variant / 活动路径后，旧 path 的摘要不得注入新路径；旧 checkpoint 仍保留为 orphan，返回原路径后可恢复有效，不删除原分支摘要。
+25. **覆盖内容编辑失效**：保持 message ID 和 variant 不变，只编辑已覆盖消息正文，也必须让 content fingerprint 变化并使旧摘要 stale。
+26. **Async generation snapshot**：摘要生成调用前捕获 path/content fingerprints；模型请求期间发生消息编辑 / reroll 时，新摘要不得被错误标成当前路径有效。
+27. **Legacy checkpoint provenance**：旧摘要缺 path/content provenance 时，不得默认为永远有效并覆盖当前原文；迁移时标记 legacy / unknown、限制注入或要求重新核验，不能静默删除原始数据。
+28. **Hash collision / canonicalization**：不同消息内容、kind、selected variant、visibility、ID 的不同组合不得因分隔符拼接而碰撞；多 anchor hash 计算需有线性复杂度 / 性能基准。
 
 ### D. 造梦罗盘与消息树
 
-23. **导航与创建双核心**：罗盘入口可浏览 / 搜索 / 定位 / 进入 / 返回已有世界，也可直接开始创建 / 配置新世界；两条路径都是一等任务。
-24. **创建向导复用**：从索引页开始创建必须复用现有 CompassWizard 和 branch creation service；取消创建不产生 Story / Branch / world record。
-25. **退出回带**：创建配置的 exit carryover = none 时无状态写回；review 时只将用户批准项写回源世界。
-26. **消息 DAG vs 世界线树**：同一个 Story Branch 下可以有多个消息级 edit / retry 分支；消息节点变化不能误改 Story / Generation / Branch 身份。
+29. **导航与创建双核心**：罗盘入口可浏览 / 搜索 / 定位 / 进入 / 返回已有世界，也可直接开始创建 / 配置新世界；两条路径都是一等任务。
+30. **创建向导复用**：从索引页开始创建必须复用现有 CompassWizard 和 branch creation service；取消创建不产生 Story / Branch / world record。
+31. **退出回带**：创建配置的 exit carryover = none 时无状态写回；review 时只将用户批准项写回源世界。
+32. **消息 DAG vs 世界线树**：同一个 Story Branch 下可以有多个消息级 edit / retry 分支；消息节点变化不能误改 Story / Generation / Branch 身份。
 
 这些测试先进入自动化层；只有覆盖并通过后，才安排一次集中式浏览器 / Android 实机验收，而不是让用户反复安装候选产品。
 
