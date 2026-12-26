@@ -6,6 +6,7 @@ import { storyTheaterThreadId } from '../../../utils/storyTheater';
 import TokenImg from '../../os/TokenImg';
 import type { CharacterProfile, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset, UserProfile } from '../../../types';
 import { dedupeTheaterWorldbooks, downloadStoryPreset, estimateStoryTokens, getPresetPromptStats, resolveStoryPresetDocument, resolveStoryTheaterMask, hasStoryTheaterParticipant } from '../../../utils/storyTheater';
+import { buildStoryGenerationOptions, resolveGenerationAlias, type StoryGenerationOption } from '../../../utils/memoryPalace/generationRecognition';
 
 interface Props {
     initial: StoryTheaterEntry;
@@ -36,10 +37,37 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
     const [generationIdentityEnabled, setGenerationIdentityEnabled] = useState(!!initial.memoryIdentity);
     const [generationIdDraft, setGenerationIdDraft] = useState(initial.memoryIdentity?.generationId || '');
     const [generationLabelDraft, setGenerationLabelDraft] = useState(initial.memoryIdentity?.generationLabel || '');
+    const [knownGenerations, setKnownGenerations] = useState<StoryGenerationOption[]>([]);
+    const [generationsLoading, setGenerationsLoading] = useState(true);
+    const [generationMode, setGenerationMode] = useState<'existing' | 'new'>(initial.memoryIdentity ? 'existing' : 'new');
     const [identityError, setIdentityError] = useState('');
     const [hasExistingMirroredMessages, setHasExistingMirroredMessages] = useState(false);
     const hasConvertedMemory = draft.archives.some(archive => Object.keys(archive.memoryConversions || {}).length > 0);
     const hasMemoryData = hasConvertedMemory || (draft.writesToCharacterMemory && hasExistingMirroredMessages);
+    const generationStoryId = draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id;
+    useEffect(() => {
+        let cancelled = false;
+        setGenerationsLoading(true);
+        void DB.getStoryTheaters().then(entries => {
+            if (cancelled) return;
+            const options = buildStoryGenerationOptions(entries, generationStoryId);
+            setKnownGenerations(options);
+            const current = options.find(option => option.generationId === generationIdDraft)
+                || resolveGenerationAlias(generationLabelDraft, options, generationStoryId);
+            if (current) {
+                setGenerationIdDraft(current.generationId);
+                setGenerationLabelDraft(current.label);
+                setGenerationMode('existing');
+            } else if (options.length > 0 && !initial.memoryIdentity) {
+                setGenerationMode('existing');
+            }
+        }).catch(reason => {
+            console.warn('[Story Theater] known generations could not be loaded', reason);
+        }).finally(() => {
+            if (!cancelled) setGenerationsLoading(false);
+        });
+        return () => { cancelled = true; };
+    }, [generationStoryId, initial.id]);
     useEffect(() => {
         let cancelled = false;
         void DB.getMessagesByCharId(storyTheaterThreadId(initial.id), true).then(rows => {
@@ -102,16 +130,37 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
         setSaving(true);
         const archiveAfter = Math.max(2, Math.min(200, Number(draft.archiveAfter) || 40));
         const archiveKeepRecent = Math.max(1, Math.min(archiveAfter - 1, Number(draft.archiveKeepRecent) || 5));
+        if (generationIdentityEnabled && generationsLoading) {
+            setIdentityError('世代目录仍在读取，请稍后再保存。');
+            setSaving(false);
+            return;
+        }
         if (generationIdentityEnabled && (!generationIdDraft.trim() || !generationLabelDraft.trim())) {
-            setIdentityError('请填写世代 ID 和世代名称；未确认的记忆不会被自动归入第一世或第二世。');
+            setIdentityError('请选择已有世代，或创建一个规范世代。来源不明的记忆不会被自动归入某一世。');
+            setSaving(false);
+            return;
+        }
+        const existingAlias = generationIdentityEnabled
+            ? resolveGenerationAlias(generationLabelDraft, knownGenerations, generationStoryId)
+            : undefined;
+        if (existingAlias && existingAlias.generationId !== generationIdDraft.trim()) {
+            setIdentityError(`“${generationLabelDraft}”已是“${existingAlias.label}”的别名，请选择已有世代，不要创建重复世代。`);
+            setSaving(false);
+            return;
+        }
+        const selectedGeneration = generationMode === 'existing'
+            ? knownGenerations.find(option => option.generationId === generationIdDraft.trim())
+            : undefined;
+        if (generationIdentityEnabled && generationMode === 'existing' && knownGenerations.length > 0 && !selectedGeneration) {
+            setIdentityError('请选择一个已有的规范世代，或切换到“新建世代”。');
             setSaving(false);
             return;
         }
         const memoryIdentity = generationIdentityEnabled ? {
             storyId: draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id,
             storyLabel: draft.memoryIdentity?.storyLabel || draft.title.trim(),
-            generationId: generationIdDraft.trim(),
-            generationLabel: generationLabelDraft.trim(),
+            generationId: selectedGeneration?.generationId || generationIdDraft.trim(),
+            generationLabel: selectedGeneration?.label || generationLabelDraft.trim(),
             confirmedBy: 'user' as const,
             updatedAt: Date.now(),
         } : undefined;
@@ -137,23 +186,57 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
             <section className='pt-6 border-t border-slate-200'>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>02 / Continuity</div>
                 <h2 className='mt-1 text-lg font-semibold'>这段剧情属于哪一世</h2>
+                <p className='mt-1 text-[10px] text-slate-500'>{generationsLoading ? '正在读取本故事家族已确认的世代目录…' : '优先选择已有规范世代；创建新世代只需定义一次，后续剧情会复用同一个 ID。'}</p>
                 <p className='mt-1 text-[10px] leading-5 text-slate-500'>只有你明确确认后，真实陪伴会把世代写入角色记忆镜像；虚构剧场会在事件盒转入记忆宫殿时写入。只有同一世代的整批消息才会继承范围，混合批次与旧剧情保持未分类，不会被猜成第一世或第二世。</p>
                 <label className='mt-3 flex items-center gap-2 text-xs font-semibold text-slate-700'>
                     <input type='checkbox' checked={generationIdentityEnabled} disabled={hasMemoryData}
-                        onChange={event => { setGenerationIdentityEnabled(event.target.checked); setIdentityError(''); if (!event.target.checked) { setGenerationIdDraft(''); setGenerationLabelDraft(''); } }}
+                        onChange={event => { setGenerationIdentityEnabled(event.target.checked); setIdentityError(''); if (!event.target.checked) { setGenerationIdDraft(''); setGenerationLabelDraft(''); } else if (knownGenerations.length > 0 && !generationIdDraft) { setGenerationMode('existing'); } }}
                         className='accent-violet-600' />
                     为本剧情明确设置世代归属
                 </label>
                 {generationIdentityEnabled && <div className='mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-violet-100 bg-white p-4'>
                     <div className='text-[10px] text-slate-500'>故事连续性：<strong className='text-slate-700'>{draft.memoryIdentity?.storyLabel || draft.title || '当前故事'}</strong><span className='ml-2 text-slate-400'>({draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id})</span></div>
-                    <label><span className='block text-[10px] font-bold text-slate-500'>世代 ID · 稳定标识</span>
-                        <input value={generationIdDraft} onChange={event => { setGenerationIdDraft(event.target.value); setIdentityError(''); }} placeholder='例如 first-life / second-life' disabled={hasMemoryData}
-                            className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
-                    </label>
-                    <label><span className='block text-[10px] font-bold text-slate-500'>世代名称 · 显示名称</span>
-                        <input value={generationLabelDraft} onChange={event => { setGenerationLabelDraft(event.target.value); setIdentityError(''); }} placeholder='例如 第一世 / 第二世' disabled={hasMemoryData}
-                            className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
-                    </label>
+                    {knownGenerations.length > 0 && <label>
+                        <span className='block text-[10px] font-bold text-slate-500'>选择已有规范世代</span>
+                        <select value={generationMode === 'new' ? '__new__' : generationIdDraft}
+                            onChange={event => {
+                                const value = event.target.value;
+                                setIdentityError('');
+                                if (value === '__new__') {
+                                    setGenerationMode('new');
+                                    setGenerationIdDraft('');
+                                    setGenerationLabelDraft('');
+                                    return;
+                                }
+                                const option = knownGenerations.find(item => item.generationId === value);
+                                if (option) {
+                                    setGenerationMode('existing');
+                                    setGenerationIdDraft(option.generationId);
+                                    setGenerationLabelDraft(option.label);
+                                }
+                            }}
+                            disabled={hasMemoryData || generationsLoading}
+                            className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50'>
+                            <option value=''>请选择一个世代</option>
+                            {knownGenerations.map(option => <option key={option.generationId} value={option.generationId}>{option.label} · {option.generationId}</option>)}
+                            <option value='__new__'>＋ 新建世代（只需定义一次）</option>
+                        </select>
+                        <span className='mt-1 block text-[9px] leading-4 text-slate-400'>同一故事家族中已确认的世代会自动汇总；同一 ID 的其他名称会作为别名，不会创建新世代。</span>
+                    </label>}
+                    {generationMode === 'new' || knownGenerations.length === 0 ? <>
+                        <label><span className='block text-[10px] font-bold text-slate-500'>新世代 ID · 稳定标识</span>
+                            <input value={generationIdDraft} onChange={event => { setGenerationIdDraft(event.target.value); setIdentityError(''); }} placeholder='例如 first-life / second-life' disabled={hasMemoryData}
+                                className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
+                        </label>
+                        <label><span className='block text-[10px] font-bold text-slate-500'>新世代名称 · 规范显示名称</span>
+                            <input value={generationLabelDraft} onChange={event => { setGenerationLabelDraft(event.target.value); setIdentityError(''); }} placeholder='例如 第一世 / 第二世' disabled={hasMemoryData}
+                                className='mt-1 w-full rounded-xl border border-slate-200 bg-stone-50 px-3 py-2.5 text-xs disabled:opacity-50' />
+                        </label>
+                    </> : <div className='rounded-xl bg-violet-50 border border-violet-100 px-3 py-3 text-xs'>
+                        <div className='text-[10px] font-bold text-violet-700'>当前将使用统一世代</div>
+                        <div className='mt-1 font-semibold text-slate-800'>{generationLabelDraft}</div>
+                        <div className='mt-1 text-[10px] text-slate-500'>规范 ID：{generationIdDraft}</div>
+                    </div>}
                     {hasMemoryData && <p className='text-[10px] leading-5 text-amber-700'>{hasExistingMirroredMessages && draft.writesToCharacterMemory ? '本剧情已有消息镜像到角色记忆。为防止同一消息流被分配到不同世代，身份字段已锁定；更早的未分类记忆需要在整理器中单独复核。' : '本剧情已有事件盒转入角色记忆。为避免新旧记忆属于不同世代，当前世代身份已锁定；旧记忆可在整理器中单独复核分类。'}</p>}
                     <div className='mt-2 border-t border-slate-100 pt-3'>
                         <div className='text-[10px] font-bold text-slate-600'>角色记忆的分支召回范围</div>
