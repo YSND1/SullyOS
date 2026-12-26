@@ -227,6 +227,11 @@
 
 ## 2026-12-26 第四轮源码审查：角色上下文边界、重生成事务与实际 UI 闭环
 
+**新增分支继承风险审计：** PersonGraph 和 Canon 的 ancestor selectors 目前按 ancestor branch ID 放行，没有 per-ancestor forkFloor 截断；来源记录中已有 originMessageId / forkFloor，但还没有被 selector 组合成子分支 fork-time visibility。需要测试父分支 fork 之后新增的人物 / 关系 / Canon 不会泄漏到旧子分支；无来源手工设定需要 child-specific base snapshot / hash 和逐条合并审核。详见矩阵 2.11 与架构决策。
+
+
+
+
 **新增原生复用发现：** SullyOS 群聊已有 Round-Robin 按角色独立生成 + public-only orchestration；见矩阵 2.10。Story Theater 的当前问题并非缺少调度器，而是把 actorContexts 与所有 Worldbooks 合并进单个请求，且整段回复会 mirror 给全部 roster actors。下一步先复用 / 泛化现有 per-member pipeline，再新增 Epistemic gate 与基于 presence/witness 的个人记忆写入规则。Narrator 模式另行保留，不强制所有长篇叙事改成轮询对话。
 
 
