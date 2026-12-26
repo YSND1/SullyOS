@@ -1618,6 +1618,17 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
             ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
                 ? { theaterOriginConfidence: 'legacy_fallback' } : {}),
+            // Copy only explicit message-level knowledge metadata; the mirror recipient
+            // itself is not evidence unless resolveStoryTheaterKnowledgeStamp approved it.
+            theaterKnowledgeHolderCharacterId: charId,
+            ...(central.metadata?.theaterKnowledgeAudience === 'public_story' || central.metadata?.theaterKnowledgeAudience === 'recipients'
+                ? { theaterKnowledgeAudience: central.metadata.theaterKnowledgeAudience } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeAcquisition === 'string'
+                ? { theaterKnowledgeAcquisition: central.metadata.theaterKnowledgeAcquisition } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientCharacterIds)
+                ? { theaterKnowledgeRecipientCharacterIds: central.metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerCharacterId === 'string'
+                ? { theaterKnowledgeTellerCharacterId: central.metadata.theaterKnowledgeTellerCharacterId } : {}),
         },
     };
 };
