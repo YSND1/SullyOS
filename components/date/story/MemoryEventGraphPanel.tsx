@@ -9,7 +9,10 @@ export type CytoscapeInstance = {
     fit: (elements?: unknown, padding?: number) => void;
     zoom: (level?: number | { level: number; renderedPosition: { x: number; y: number } }) => number;
     nodes: () => { forEach: (callback: (node: any) => void) => void };
-    on: (event: string, selector: string, callback: (event: any) => void) => void;
+    on: {
+        (event: string, callback: (event: any) => void): void;
+        (event: string, selector: string, callback: (event: any) => void): void;
+    };
     resize: () => void;
 };
 export type CytoscapeFactory = (options: Record<string, unknown>) => CytoscapeInstance;
