@@ -286,6 +286,38 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-a');
     });
 
+    it('allows a revived live member to remain in summaryCoveredMemoryIds', () => {
+        const revived = node('revived-member', scopeA, { eventBoxId: 'source-box' });
+        const sourceBox = box('source-box', scopeA, ['revived-member']);
+        sourceBox.summaryCoveredMemoryIds = ['revived-member'];
+        const plan = planMemoryPalaceOverwrite(
+            sourceFile([revived], [sourceBox]),
+            'target',
+            { mode: 'story_generation_branch', storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a' },
+            snapshot(),
+        );
+
+        expect(plan.importNodes).toHaveLength(1);
+        expect(plan.importEventBoxes).toHaveLength(1);
+        expect(plan.importEventBoxes[0].summaryCoveredMemoryIds).toEqual([plan.importNodes[0].id]);
+    });
+
+    it('rejects an EventBox that lists the same node as both live and archived', () => {
+        const member = node('double-listed', scopeA, { eventBoxId: 'source-box' });
+        const sourceBox = box('source-box', scopeA, ['double-listed']);
+        sourceBox.archivedMemoryIds = ['double-listed'];
+        const plan = planMemoryPalaceOverwrite(
+            sourceFile([member], [sourceBox]),
+            'target',
+            { mode: 'story_generation_branch', storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a' },
+            snapshot(),
+        );
+
+        expect(plan.importNodes).toHaveLength(0);
+        expect(plan.importEventBoxes).toHaveLength(0);
+        expect(plan.skippedIncoming.some(item => item.id === 'source-box')).toBe(true);
+    });
+
     it('reuses vectors only when the destination model exactly matches the export', () => {
         const incomingNode = node('vector-node', scopeA);
         const vector: ExportedVector = {
