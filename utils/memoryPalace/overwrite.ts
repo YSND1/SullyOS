@@ -99,6 +99,15 @@ function nodeIdsInBox(box: EventBox): string[] {
     return uniqueIds(rawNodeIdsInBox(box));
 }
 
+/** Nodes structurally owned by the box; summary coverage may reference predecessor-box nodes. */
+function ownedNodeIdsInBox(box: EventBox): string[] {
+    return uniqueIds([
+        ...(box.liveMemoryIds || []),
+        ...(box.archivedMemoryIds || []),
+        box.summaryNodeId,
+    ]);
+}
+
 function hasMalformedEventBoxMembership(box: EventBox): boolean {
     const live = box.liveMemoryIds || [];
     const archived = box.archivedMemoryIds || [];
@@ -166,11 +175,19 @@ function prepareIncoming(
         const invalidBoxIds = new Set<string>();
         const invalidMemberIds = new Set<string>();
         for (const box of selectedBoxes) {
-            const members = nodeIdsInBox(box);
-            // summaryCoveredMemoryIds may intentionally overlap live / archived IDs
-            // when a revived node is still represented by the box summary.
+            const coveredNodeIds = nodeIdsInBox(box);
+            const ownedNodeIds = ownedNodeIdsInBox(box);
+            // summaryCoveredMemoryIds may overlap live / archived members or refer to
+            // predecessor-box nodes; they are coverage references, not ownership claims.
             if (hasMalformedEventBoxMembership(box)) invalidBoxIds.add(box.id);
-            for (const id of members) {
+            for (const id of coveredNodeIds) {
+                const node = sourceNodeById.get(id);
+                if (!node || !selectedNodeIds.has(id)
+                    || !sameMemoryStoryScope(node.storyScope, box.storyScope)) {
+                    invalidBoxIds.add(box.id);
+                }
+            }
+            for (const id of ownedNodeIds) {
                 const node = sourceNodeById.get(id);
                 const previousBoxId = membershipBoxByNodeId.get(id);
                 if (!node || !selectedNodeIds.has(id)
@@ -192,7 +209,7 @@ function prepareIncoming(
         // A malformed box cannot be imported piecemeal: all of its members stay out.
         for (const box of selectedBoxes) {
             if (!invalidBoxIds.has(box.id)) continue;
-            for (const id of nodeIdsInBox(box)) invalidMemberIds.add(id);
+            for (const id of ownedNodeIdsInBox(box)) invalidMemberIds.add(id);
             skipped.push({ id: box.id, reason: '事件盒成员、节点反向绑定或 Story / Generation / Branch 范围不一致；为避免导入断裂关系而跳过整盒' });
         }
 
@@ -457,10 +474,11 @@ export function planMemoryPalaceOverwrite(
 
         // Validate both directions. A sibling-scope node can still point at this
         // box even when a stale box member array forgot to list it.
+        const ownedMemberIds = new Set(ownedNodeIdsInBox(box));
         const unlistedBackReferences = currentNodes.filter(node =>
-            node.eventBoxId === box.id && !memberIds.has(node.id),
+            node.eventBoxId === box.id && !ownedMemberIds.has(node.id),
         );
-        const conflictingMemberBackReferences = members.some(id => {
+        const conflictingMemberBackReferences = [...ownedMemberIds].some(id => {
             const member = nodeById.get(id);
             return !!member?.eventBoxId && member.eventBoxId !== box.id;
         });
