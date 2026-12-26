@@ -33,7 +33,7 @@
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | main `8971577102d1acfce7794139d0d036a341494a64`；AGPL-3.0 | 已审阅 `branchLorebooks.js` 和测试，提取出分支复制、谱系根、身份映射、回滚保护等行为规格。SullyOS 已有 Story / Generation / Branch 与 Canon scope；无需第二套 Lorebook 控制器。AGPL 源码当前不复制。 |
 | [SullyOS 原生 Story Canon](../utils/storyCanon.ts) | 本 Fork | Canon 已具备 Story / Generation / Branch 硬隔离、审核、版本与来源；不得另建 Lorebook 平行实体。向量索引保持独立于普通 MemoryVector。 |
 
-这份清单记录“可直接复用的代码”“需要适配的实现”与“来源义务”。用户已确认 SullyOS 本体 Fork 二改权限；第三方源代码仍须分别遵守其许可证。MIT 等兼容模块可保留版权与 LICENSE 后评估移植；AGPL / GPL 在本项目 Source-Available License 兼容性未解决前仅作规格参考，不直接复制。若发现 SullyOS 原生功能已覆盖，则明确记录为“本体复用、不移植外部重复实现”。
+这份清单记录“可直接复用的代码”“需要适配的实现”与“来源义务”。注意：这里的“直接复用”仅指许可证兼容、具体授权明确的 MIT / Apache 等模块，不能概括为可以直接复制任意第三方代码。用户已确认 SullyOS 本体 Fork 二改权限；第三方源代码仍须分别遵守其许可证。MIT 等兼容模块可保留版权与 LICENSE 后评估移植；AGPL / GPL 在本项目 Source-Available License 兼容性未解决前仅作规格参考，不直接复制。若发现 SullyOS 原生功能已覆盖，则明确记录为“本体复用、不移植外部重复实现”。
 
 ## 可考虑直接移植的宽松许可项目
 
@@ -59,11 +59,11 @@
 |---|---|---|
 | [SillyTavern CharacterStats](https://github.com/khangdh0202/SillyTavern-CharacterStats) | GPL-3.0 | 参考纯状态模型；当前不复制 GPL-3.0 源码，除非先解决与 SullyOS Source-Available License 的兼容性。 |
 | [NPC State Delta](https://github.com/kohz87/npc_state_delta) | AGPL-3.0 | 可作状态差异行为规格参考；当前不复制 AGPL 源码，除非先解决组合分发和源码提供义务。 |
-| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 纯 TOC / Pick / splitter / search-piece 模块已审查；可以研究候选表、Top-K 解析、token 预算及分块工具；AGPL 代码当前不直接复制，先评估是否由 SullyOS 独立实现。Qdrant、SillyTavern WorldInfo 和模型调用链不整套搬入；先完成真实中文检索基准并确认目标模块收益后再移植。 | 
+| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 纯 TOC / Pick / splitter / search-piece 模块已审查；只提取其行为规格与测试场景，由 SullyOS 独立实现经中文基准验证的候选表、Top-K、token 预算和分块逻辑。AGPL 源码不复制；Qdrant、SillyTavern WorldInfo 和模型调用链不搬入。 | 
 | [Nexus](https://github.com/Bermieee/Nexus) | 许可证资料存在冲突：GitHub 元数据与 LICENSE 文件为 AGPL-3.0，但 README 同时声称尚未授予开源许可 | Story Scope、读写权限、设定审核队列与 write valve 仅作行为规格参考；未厘清许可证冲突前不复制代码。 |
-| [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景；当前 Story Theater 已有世代 / 分支隔离，避免复制整套平行系统。后续如需分支快照复制，直接适配其纯计划 / 校验函数，并保留 AGPL-3.0 来源义务。 |
+| [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景仅作行为规格参考；Story Theater 已有世代 / 分支隔离，无需平行控制器。若需分支快照复制，SullyOS 独立实现相应计划 / 校验规则，不复制 AGPL 源码。 |
 | [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 | AGPL-3.0 | Data Bank / Vector Storage 仅作为公开行为与架构参考；不直接复制核心代码。继续复用 SullyOS 原生 Embedding / IndexedDB。 |
-| [Serene Pub](https://github.com/doolijb/serene-pub) | develop `2ce65d4511117c83a17bfe5ab25394e457cbecc7`；README 明确 Beta | AGPL-3.0 | 审计 Knowledge ties / character visibility / relationship visibility / Graph provenance / RAG scope；当前仅作行为规格参考，不复制代码。 |
+| [Serene Pub](https://github.com/doolijb/serene-pub) | develop `2ce65d4511117c83a17bfe5ab25394e457cbecc7`；README 明确 Beta | AGPL-3.0 | 审计 Knowledge ties / character visibility / relationship visibility / Graph provenance / RAG scope；当前只提取行为规格和测试场景，SullyOS 独立实现，不复制代码。 |
 
 ## 2026-12-26 长剧情与知识召回项目复核
 
@@ -92,7 +92,7 @@
 |---|---|---|
 | [rp-engine](https://github.com/PabloDonkey/rp-engine) — [小规模 pgvector 研究](https://github.com/PabloDonkey/rp-engine/blob/main/docs/research/2026-09-04-pgvector-at-small-scale.md) 与 [ADR-027](https://github.com/PabloDonkey/rp-engine/blob/main/docs/adr/0027-lorebook-paraphrase-gap-trigger-phrases-not-embeddings.md) | 该项目用 4 条手写 Lore、60 条合成消息和三种本地 Embedding 模型做小规模测试；报告中关键词未命中 14/40 条改写消息，Embedding 部分找回，但正确命中与泛化误命中分数重叠，三种模型都没有稳定的单一相似度阈值。该结果是对方自己的合成场景基准，不是 SullyOS 实测，也不能直接外推到大型世界档案。 | 不把余弦相似度当成事实判断或自动 Prompt 注入开关。当前 Canon 向量化由用户逐条手动触发，语义搜索只呈现候选并显示分数；后续必须用用户确认的剧情问题 / 设定制作基准集，比较关键词、向量与混合召回，校准不同模型的阈值和误命中率。 |
 | [SillyTavern Character Memory](https://github.com/bal-spec/sillytavern-character-memory) — [Retrieval & Prompts](https://github.com/bal-spec/sillytavern-character-memory/blob/master/docs/retrieval-and-prompts.md) | 该仓库未提供可核实 LICENSE 文件。 | 借鉴记忆块标题 / 类别 / 标签规格；不复制未许可代码。当前 Canon 分块已覆盖相关元数据。 |
-| [SillyTavern](https://github.com/SillyTavern/SillyTavern) Data Bank / Vector Storage | 上游核心许可为 AGPL-3.0；可用来理解完整切块、Embedding 和生成期检索链路 | 仅作公开行为与架构参考，不复制源码。当前继续复用 SullyOS 自己的 Embedding API、IndexedDB 和 Story Scope。 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) Data Bank / Vector Storage | 上游核心许可为 AGPL-3.0；用于理解切块、Embedding 和生成期检索链路 | 仅作公开行为与架构参考，不复制源码。当前继续复用 SullyOS 自己的 Embedding API、IndexedDB 和 Story Scope。 |
 
 ### 对 Story Canon 语义索引的约束
 
