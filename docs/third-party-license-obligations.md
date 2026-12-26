@@ -52,6 +52,22 @@
 - **版本和来源优先**：事实更正不覆盖旧记录；保留来源、有效时间、审核状态、替代关系和可撤销历史。
 - **许可证 fail-closed**：MIT / Apache-2.0 项目也必须核对具体文件和 NOTICE；AGPL / GPL、许可证缺失或文件与 README 冲突时，只作思路参考，不复制源码。
 
+## 2026-12-26 角色扮演 Lore 检索基准复核
+
+| 项目 / 文档 | 实际研究结果 | SullyOS 的决策 |
+|---|---|---|
+| [rp-engine](https://github.com/PabloDonkey/rp-engine) — [小规模 pgvector 研究](https://github.com/PabloDonkey/rp-engine/blob/main/docs/research/2026-09-04-pgvector-at-small-scale.md) 与 [ADR-027](https://github.com/PabloDonkey/rp-engine/blob/main/docs/adr/0027-lorebook-paraphrase-gap-trigger-phrases-not-embeddings.md) | 该项目用 4 条手写 Lore、60 条合成消息和三种本地 Embedding 模型做小规模测试；报告中关键词未命中 14/40 条改写消息，Embedding 部分找回，但正确命中与泛化误命中分数重叠，三种模型都没有稳定的单一相似度阈值。该结果是对方自己的合成场景基准，不是 SullyOS 实测，也不能直接外推到大型世界档案。 | 不把余弦相似度当成事实判断或自动 Prompt 注入开关。当前 Canon 向量化由用户逐条手动触发，语义搜索只呈现候选并显示分数；后续必须用用户确认的剧情问题 / 设定制作基准集，比较关键词、向量与混合召回，校准不同模型的阈值和误命中率。 |
+| [SillyTavern Character Memory](https://github.com/bal-spec/sillytavern-character-memory) — [Retrieval & Prompts](https://github.com/bal-spec/sillytavern-character-memory/blob/master/docs/retrieval-and-prompts.md) | 文档强调每个记忆块的主题标签、人物名称、单场景聚合和短而聚焦的文本，有助于形成可区分的 Embedding；同时指出向量存储会按块召回，遗漏也可能发生。该仓库未提供可核实 LICENSE 文件。 | 借鉴“每块都带明确标题 / 类型 / 标签，避免长文本被稀释”的格式；不复制代码。Canon 向量块包含设定标题、类别、标签和正文，后续人物关联 UI 可再提供可读名称，不以 opaque ID 代替语义文本。 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) Data Bank / Vector Storage | 上游核心许可为 AGPL-3.0；可研究 Data Bank 的切块、Embedding 和召回体验，但直接复制代码会引入 copyleft 义务。 | 当前仅复用 SullyOS 自己的 Embedding API 与 IndexedDB，不把 SillyTavern 运行时或 AGPL 代码作为依赖。 |
+
+### 对 Story Canon 语义索引的约束
+
+- 向量化是**显式选择的辅助索引**，不是每条设定必须生成向量的要求。短小、精确、适合结构化字段 / 关键词查询的设定可以只保留结构化记录。
+- 当前分块会在正文前加入设定标题、类别和标签，保留段落边界；后续需用真实中文剧情样本验证分块大小、段落重叠和模型差异。
+- 语义结果只是候选。当前 UI 显示候选相似度并要求用户打开完整设定核实；没有“相似度高 = 事实正确”的规则。
+- 角色 Prompt 自动注入必须先有金标准检索测试：包含同义改写、隐喻、近似但不相关、兄弟分支、不同世代、过期规则、被否定规则和角色不知情等负例；报告 Precision / Recall、误注入率、漏召回率和 token 成本。
+- 在基准证明有净收益前，不启用自动全量注入，也不把固定余弦阈值写成适用于所有 Embedding 模型的通用真值。
+
 ## 你需要处理的事情
 
 ### 1. SullyOS 本体授权（与第三方插件许可分开）
