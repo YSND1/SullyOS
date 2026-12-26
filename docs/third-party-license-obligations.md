@@ -64,7 +64,7 @@
 | [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 纯 TOC / Pick / splitter / search-piece 模块已审查；只提取其行为规格与测试场景，由 SullyOS 独立实现经中文基准验证的候选表、Top-K、token 预算和分块逻辑。优先评估纯模块直接复用 / 移植；Qdrant、SillyTavern WorldInfo 和模型调用链不搬入。 | 
 | [Nexus](https://github.com/Bermieee/Nexus) | 许可证资料存在冲突：GitHub 元数据与 LICENSE 文件为 AGPL-3.0，但 README 同时声称尚未授予开源许可 | Story Scope、读写权限、设定审核队列与 write valve 仅作行为规格参考；继续确认冲突对应的具体文件与模块；不因元数据冲突放弃技术评估，并完整记录来源状态。 |
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景仅作行为规格参考；Story Theater 已有世代 / 分支隔离，无需平行控制器。若需分支快照复制，SullyOS 独立实现相应计划 / 校验规则，按项目复用指令继续评估窄模块与依赖适配。 |
-| [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 | AGPL-3.0 | Data Bank / Vector Storage 仅作为公开行为与架构参考；不直接复制核心代码。继续复用 SullyOS 原生 Embedding / IndexedDB。 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 | AGPL-3.0 | 继续检查 Data Bank / Vector Storage 的切块、纯数据处理和调用前置模块；不搬入与 SullyOS 重复的整体 SillyTavern runtime、WorldInfo 注入链和第二套向量存储。 |
 | [Serene Pub](https://github.com/doolijb/serene-pub) | develop `2ce65d4511117c83a17bfe5ab25394e457cbecc7`；README 明确 Beta | AGPL-3.0 | 审计 Knowledge ties / character visibility / relationship visibility / Graph provenance / RAG scope；优先对其知识 ties、visibility、graph provenance 纯逻辑和相关测试做可复用性审计； |
 
 ## 2026-12-26 长剧情与知识召回项目复核
