@@ -282,6 +282,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             setTimelineFloor(undefined);
             setView('session');
         }}
+        onDelete={item => setDeletingEntry(item)}
     />;
     if (view === 'review' && activeEntry?.pendingArchiveReview && !activeEntry.writesToCharacterMemory) return <StoryReviewPanel
         key={activeEntry.pendingArchiveReview.id} entry={activeEntry} draft={activeEntry.pendingArchiveReview}
