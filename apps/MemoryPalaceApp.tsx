@@ -2734,14 +2734,16 @@ export default function MemoryPalaceApp() {
                     title: `导入 ${totalNodes} 条记忆？`,
                     message: (
                         <span className="whitespace-pre-line">
-                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入时一并恢复。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
+                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入时一并恢复。\n${hadVectors ? '· 文件含向量；仅当目标当前 Embedding 模型与来源模型完全一致且数值有效时才会复用，否则对应记忆以未向量化状态导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
                         </span>
                     ),
                     confirmText: '导入合并',
                     variant: 'warning',
                 });
                 if (!confirmed) return;
-                const result = await importMemoryPalace(data, char.id);
+                const result = await importMemoryPalace(data, char.id, {
+                    expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+                });
                 trackEvent('导入记忆宫殿备份');
                 const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
                 const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
@@ -2749,10 +2751,14 @@ export default function MemoryPalaceApp() {
                 const skippedLinkPart = result.skippedLinks > 0
                     ? `；另有 ${result.skippedLinks} 条关系边因端点缺失、跨剧情范围或数据无效而跳过`
                     : '';
+                const skippedVectorPart = result.skippedVectors > 0
+                    ? `；另有 ${result.skippedVectors} 条向量因模型不匹配或数值无效而未复用`
+                    : '';
                 setImportResult(
                     `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}`
                     + skippedLinkPart
-                    + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
+                    + skippedVectorPart
+                    + (hadVectors && result.skippedVectors === 0 ? '' : '（部分或全部记忆可能需要在目标模型下重新向量化）')
                 );
                 await loadStats();
                 return;
