@@ -15,7 +15,7 @@
  */
 
 import { MemoryNodeDB, AnticipationDB, EventBoxDB, MemoryVectorDB, MemoryLinkDB, RoomPlateDB, plateId } from './db';
-import type { MemoryNode, Anticipation, EventBox, MemoryVector, MemoryLink, MemoryStoryScope, RoomPlate, PlateRoom } from './types';
+import type { MemoryNode, Anticipation, EventBox, MemoryVector, MemoryLink, MemoryStoryScope, LinkType, RoomPlate, PlateRoom } from './types';
 import { getRoomLabel, PLATE_ROOMS, PLATE_ENTRY_CAPS } from './types';
 import { memoryContentWithDates, relativeTimeEnabled } from './relativeTime';
 import { notifyMemoryNodesChanged } from './nodeChanges';
@@ -166,6 +166,7 @@ export interface ImportResult {
     nodes: number;
     eventBoxes: number;
     links: number;
+    skippedLinks: number;
     anticipations: number;
     vectors: number;
     /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
@@ -193,6 +194,10 @@ function sameMemoryStoryScope(a?: MemoryStoryScope, b?: MemoryStoryScope): boole
         && a.generationId === b.generationId
         && a.branchId === b.branchId;
 }
+
+const VALID_MEMORY_LINK_TYPES = new Set<LinkType>([
+    'temporal', 'emotional', 'causal', 'person', 'metaphor',
+]);
 
 /** 运行时校验：是不是一份记忆宫殿导出文件 */
 export function isMemoryPalaceExportFile(data: any): data is MemoryPalaceExportFile {
@@ -235,6 +240,7 @@ export async function importMemoryPalace(
     const vectorsToSave: MemoryVector[] = [];
     const boxesToSave: EventBox[] = [];
     const linksToSave: MemoryLink[] = [];
+    let skippedLinks = 0;
     const antsToSave: Anticipation[] = [];
 
     const remapId = (map: Map<string, string>, old?: string | null): string | undefined =>
@@ -299,13 +305,25 @@ export async function importMemoryPalace(
         }
 
         const characterNodeById = new Map((c.nodes || []).map(node => [node.id, node]));
+        const seenLinkKeys = new Set<string>();
         for (const link of c.links || []) {
             const sourceId = remapId(nodeIdMap, link.sourceId);
             const targetId = remapId(nodeIdMap, link.targetId);
             const sourceNode = characterNodeById.get(link.sourceId);
             const targetNode = characterNodeById.get(link.targetId);
             if (!sourceId || !targetId || sourceId === targetId || !sourceNode || !targetNode
-                || !sameMemoryStoryScope(sourceNode.storyScope, targetNode.storyScope)) continue;
+                || !sameMemoryStoryScope(sourceNode.storyScope, targetNode.storyScope)
+                || !VALID_MEMORY_LINK_TYPES.has(link.type)
+                || !Number.isFinite(link.strength) || link.strength < 0 || link.strength > 1) {
+                skippedLinks++;
+                continue;
+            }
+            const key = JSON.stringify([sourceId, targetId, link.type]);
+            if (seenLinkKeys.has(key)) {
+                skippedLinks++;
+                continue;
+            }
+            seenLinkKeys.add(key);
             linksToSave.push({ ...link, id: genLinkId(), sourceId, targetId });
         }
 
@@ -372,6 +390,7 @@ export async function importMemoryPalace(
         nodes: nodesToSave.length,
         eventBoxes: boxesToSave.length,
         links: linksToSave.length,
+        skippedLinks,
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
