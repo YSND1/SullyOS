@@ -999,24 +999,42 @@ export default function MemoryPalaceApp() {
     );
     useEffect(() => {
         let cancelled = false;
+        setOverwriteScopeKey('character');
         if (!char?.id) {
             setOverwriteScopeOptions([]);
-            setOverwriteScopeKey('character');
             return;
         }
-        void MemoryNodeDB.getByCharId(char.id).then(nodes => {
+        void Promise.all([
+            MemoryNodeDB.getByCharId(char.id),
+            DB.getStoryTheaters(),
+        ]).then(([nodes, storyEntries]) => {
             if (cancelled) return;
             const unique = new Map<string, { key: string; label: string }>();
-            for (const node of nodes) {
-                const scope = node.storyScope;
-                if (!scope?.storyId || !scope.generationId || !scope.branchId) continue;
+            const addScope = (scope: { storyId?: string; storyLabel?: string; generationId?: string; generationLabel?: string; branchId?: string }, branchLabel?: string) => {
+                if (!scope.storyId || !scope.generationId || !scope.branchId) return;
                 const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
                 if (!unique.has(key)) {
                     unique.set(key, {
                         key,
-                        label: `${scope.generationLabel || scope.generationId} · ${scope.storyLabel || scope.storyId} · ${scope.branchId}`,
+                        label: `${scope.generationLabel || scope.generationId} · ${scope.storyLabel || scope.storyId} · ${branchLabel || scope.branchId}`,
                     });
                 }
+            };
+            // Existing stored memories retain their exact saved isolation key.
+            for (const node of nodes) addScope(node.storyScope);
+            // Also list explicitly user-confirmed Story Theater identities, so a clean
+            // target can receive one selected generation without first storing any nodes.
+            for (const entry of storyEntries) {
+                if (!entry.characterIds?.includes(char.id)) continue;
+                const identity = entry.memoryIdentity;
+                if (!identity || identity.confirmedBy !== 'user') continue;
+                addScope({
+                    storyId: identity.storyId,
+                    storyLabel: identity.storyLabel,
+                    generationId: identity.generationId,
+                    generationLabel: identity.generationLabel,
+                    branchId: entry.id,
+                }, entry.branch?.name || entry.title);
             }
             setOverwriteScopeOptions([...unique.values()].sort((a, b) => a.label.localeCompare(b.label)));
         }).catch(reason => {
