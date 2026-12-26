@@ -195,6 +195,69 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(importedBox.storyScope).toEqual(scope);
     });
 
+    it('后继事件盒的 summaryCovered 可引用前序盒节点，但不夺走其 eventBoxId', async () => {
+        const src = 'char_src_inherited_summary_coverage';
+        await seedChar(src);
+
+        const previousNode = makeNode('n3', src, {
+            content: '前序事件盒中的原始事实',
+            eventBoxId: 'box2',
+        });
+        await MemoryNodeDB.save(previousNode);
+        const [previousBox] = await EventBoxDB.getByCharId(src);
+        const successorBox: EventBox = {
+            ...previousBox,
+            id: 'box3',
+            name: '后续事件盒',
+            summaryNodeId: 'n4',
+            liveMemoryIds: [],
+            archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2', 'n3'],
+            predecessorBoxId: 'box1',
+            createdAt: 3000,
+            updatedAt: 3000,
+            lastCompressedAt: 3000,
+        };
+        await MemoryNodeDB.save(makeNode('n4', src, {
+            content: '后续摘要节点',
+            eventBoxId: 'box3',
+            isBoxSummary: true,
+        }));
+        await MemoryNodeDB.save({ ...previousNode, eventBoxId: 'box2' });
+        await EventBoxDB.save({
+            ...previousBox,
+            id: 'box2',
+            name: '前序事件盒',
+            summaryNodeId: 'n3',
+            liveMemoryIds: [],
+            archivedMemoryIds: [],
+            createdAt: 2000,
+            updatedAt: 2000,
+            lastCompressedAt: 2000,
+        });
+        await EventBoxDB.save(successorBox);
+
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_inherited_summary_coverage';
+        await importMemoryPalace(file, dst);
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedBoxes = await EventBoxDB.getByCharId(dst);
+        const oldBox = importedBoxes.find(box => box.name === '前序事件盒')!;
+        const newBox = importedBoxes.find(box => box.name === '后续事件盒')!;
+        const oldMember = importedNodes.find(node => node.content === '前序事件盒中的原始事实')!;
+        const nextSummary = importedNodes.find(node => node.content === '后续摘要节点')!;
+
+        expect(importedBoxes).toHaveLength(3);
+        expect(oldMember.eventBoxId).toBe(oldBox.id);
+        expect(nextSummary.eventBoxId).toBe(newBox.id);
+        expect(newBox.predecessorBoxId).toBe(oldBox.id);
+        expect(newBox.summaryCoveredMemoryIds).toContain(oldMember.id);
+        expect(newBox.summaryCoveredMemoryIds).toContain(
+            importedNodes.find(node => node.id === newBox.liveMemoryIds[0])?.id ?? 'n2',
+        );
+    });
+
     it('旧事件盒成员清单唯一归属时，可补齐缺失的节点反向 eventBoxId', async () => {
         const src = 'char_src_legacy_event_backref';
         await seedChar(src);
