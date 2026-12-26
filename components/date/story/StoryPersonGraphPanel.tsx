@@ -107,6 +107,9 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [graphError, setGraphError] = useState('');
+    const [connectMode, setConnectMode] = useState(false);
+    const connectModeRef = useRef(false);
+    connectModeRef.current = connectMode;
     const [profileBindingDraft, setProfileBindingDraft] = useState('');
     const [profileBindingDraftPersonId, setProfileBindingDraftPersonId] = useState('');
 
@@ -206,10 +209,16 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             // Drag between person nodes to prefill both endpoints and open the
             // existing relationship editor. The user still chooses the relation type
             // and direction before the edge is persisted.
+            cy.nodes().forEach(node => {
+                if (connectModeRef.current) node.ungrabify();
+                else node.grabify();
+            });
             cy.on('tapstart', 'node', event => {
+                if (!connectModeRef.current) return;
                 graphDragSourcePersonRef.current = String(event.target.data('personId') || '');
             });
             cy.on('tapend', 'node', event => {
+                if (!connectModeRef.current) return;
                 const connection = resolveGraphNodeConnection(
                     graphDragSourcePersonRef.current,
                     event.target.data('personId'),
@@ -221,6 +230,9 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 setToPersonId(toId);
                 setShowPersonForm(false);
                 setShowRelationshipForm(true);
+                connectModeRef.current = false;
+                setConnectMode(false);
+                cy.nodes().forEach(node => node.grabify());
                 setSelectedPersonId('');
                 setSelectedRelationshipId('');
                 const fromName = visiblePersonById.get(fromId)?.name || '人物 A';
@@ -251,6 +263,17 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             cyRef.current = null;
         };
     }, [elements]);
+
+    const toggleConnectMode = () => {
+        const next = !connectModeRef.current;
+        connectModeRef.current = next;
+        graphDragSourcePersonRef.current = null;
+        setConnectMode(next);
+        cyRef.current?.nodes().forEach(node => {
+            if (next) node.ungrabify();
+            else node.grabify();
+        });
+    };
 
     const persist = async (nextValue: StoryPersonGraph, successMessage: string) => {
         const next = normalizeStoryPersonGraph({ ...nextValue, updatedAt: Date.now() }, rootEntry.id);
@@ -449,8 +472,20 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 {graphError && <div className='rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] text-rose-700'>图形引擎：{graphError}。人物列表仍可继续使用。</div>}
 
                 <section className='overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'>
-                    <div className='flex items-center justify-between border-b border-slate-100 px-3 py-2.5'><div className='flex items-center gap-2 text-[11px] font-semibold text-slate-700'><UsersThree size={15} /> 人物网络图</div><span className='text-[9px] text-slate-400'>点击人物或连线查看详情 · 拖拽人物节点到另一人物以创建关系</span></div>
+                    <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2.5'>
+                        <div className='flex items-center gap-2 text-[11px] font-semibold text-slate-700'><UsersThree size={15} /> 人物网络图</div>
+                        <div className='flex items-center gap-2'>
+                            <span className='text-[9px] text-slate-400'>点击人物或连线查看详情</span>
+                            <button type='button' onClick={toggleConnectMode} aria-pressed={connectMode}
+                                className={`rounded-lg border px-2.5 py-1.5 text-[9px] font-bold ${connectMode ? 'border-violet-400 bg-violet-100 text-violet-800' : 'border-slate-200 bg-white text-slate-600'}`}>
+                                {connectMode ? '退出连线模式' : '连线模式'}
+                            </button>
+                        </div>
+                    </div>
                     <div ref={containerRef} className='w-full bg-gradient-to-br from-violet-50/60 to-stone-50' style={{ height: 340 }} />
+                    <div className='border-t border-slate-100 px-3 py-2 text-[9px] leading-5 text-slate-400'>
+                        {connectMode ? '连线模式已开启：拖动一个人物节点并释放到另一个人物节点，系统会带入两端人物，再由你选择关系类型和方向。' : '开启连线模式后，可直接拖动一个人物节点到另一个人物节点来创建关系。'}
+                    </div>
                     {filteredPeople.length === 0 && <div className='border-t border-slate-100 px-4 py-8 text-center text-[10px] leading-5 text-slate-400'>当前范围还没有人物档案。可以先添加人物，再建立关系。</div>}
                 </section>
 
