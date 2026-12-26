@@ -118,6 +118,27 @@
 - `replaceStoryTheaterReply` 原位替换当前消息；`forkStoryBranch` 创建的是整个 Story Theater 世界线分支并复制一个历史前缀。两者没有构成编辑 / 重试的兄弟消息 DAG。
 - 因此 ChungusHub 的 message-tree + Story Map 仍是独立缺口，但必须作为消息级 revision tree 放在 Story Branch 之下，不可替换世界线导航树。
 
+## 2.9 依赖边界与测试层级复核
+
+本轮检查了候选模块的真实 imports 和测试启动条件，结论如下：
+
+| 模块 | 导入依赖 | 测试层级 | 决策 |
+|---|---|---|---|
+| Kallamo `narrative-taxonomy.ts` | 纯 TypeScript，零 imports；AGPL-3.0 | 行为由 20 项 `narrative-quality.test.ts` 覆盖 | 技术上易隔离，但不直接复制 AGPL 源码；按规则独立实现 |
+| Kallamo `narrative-quality.ts` | 只依赖 Kallamo contracts、taxonomy、memory-relevance 常量 | 纯单测覆盖 durable/transient、缺分类、场景状态、空值、自指、置信度、预算、拒绝原因 | 高价值规格；独立实现，预算重新校准 |
+| Kallamo `story-timelines.ts` | 依赖 `@kallamo/umwelt` Timeline 与 NarrativeWorld | turn replacement 测试启动 SQLite migrations / EntitySystem / StateSystem | 只参考 draft/promote/discard 事务，不搬 Umwelt runtime |
+| Bragi `knowledge_boundary.py` | 依赖 Bragi persistence DTO 与 mention matcher；核心筛选不调用模型 | 11 项纯服务逻辑单测，覆盖 present/mentioned、人物 allow/block、旧边优先级、fail-closed、来源可见性 | MIT；将核心算法适配为 SullyOS TypeScript 窄接口，可作为首个直接复用候选 |
+| Bragi `npc_knowledge_audit_service.py` | Provider、request budget、model preference、SQLite repositories | 2 项服务级测试 | 不直接移植；只作为可选第二层审核 |
+| Bragi `scenario_canon.py` | validator / hash 部分可纯化；compiler 依赖 provider、logger 和 DB 保存事务 | 16+ 测试覆盖 exact evidence quote、原子 claim、known_by 锚定、source hash 变化、并发写冲突 | MIT；可抽取纯 evidence validator / hash 机制并保留许可证 |
+| Serene `characterLoreVisibility.ts` | 依赖 memberIdentity / resolveCharacterName；是编辑界面可见性说明 | 另有对应 UI 测试 | 不能当作真正的 Prompt access gate |
+| Serene `characterLore.ts` | 依赖 BasePromptSession、inPlay、memberIdentity、card decorators、cast tags | 由 Prompt 管线相关测试覆盖 | 参考私有 Lore 只在人物视角出现；不整块移植 |
+| Serene `relationshipVisibility.ts` | 数据库 enum 类型 + shared visibility vocabulary | 3 项纯测试锁定 secret / acknowledged / public 上限及作者 public 保留 | AGPL；只借鉴规则，独立实现 |
+| Serene `judgeEntryKnowledge` | 在 40KB DB-heavy `entryKnowledge.ts` 内；整文件依赖 Drizzle、schema、branch line / story date | 纯 judge 函数自身有单测，覆盖 not-known / kept-from / fork date / line / hand tie 优先级 | AGPL；参考语义，不复制文件 |
+| Aventuras `reconcileRange` | StoryEntry / TimeTracker 类型与 minutes conversion；不依赖 DB / UI | 35+ 范围测试覆盖幂等、比例、反向区间、overlap、未知时长、user action、duration override | AGPL；不复制，独立实现 SullyOS opaque-label adapter |
+| ChungusHub `message-tree.ts` / `story-map-layout.ts` | 仅导入 Message / BranchLabel 类型；算法本身可纯化 | message-tree 有独立测试；布局须补 forest / long tree / active path / Canon path 性质测试 | AGPL；不复制代码，按不变量独立实现 |
+
+**测试层级判断：** 候选项目有很多测试不等于其整套模块可独立移植。必须确认测试是否只跑纯函数，还是启动 DB / Provider / desktop runtime；不能将服务集成测试误写为算法单测。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
