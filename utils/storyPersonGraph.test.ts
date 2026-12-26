@@ -119,11 +119,13 @@ describe('story person graph foundations', () => {
             storyId: 'story-1',
             people: [
                 person('confirmed-person', 'main'),
+                person('confirmed-peer', 'main'),
                 { ...person('inferred-person', 'main'), reviewStatus: 'ai_inferred' },
                 { ...person('unproven-person', 'main'), reviewStatus: 'source_verified', sourceRefs: [], firstSeenRefs: [] },
             ],
             relationships: [
-                { id: 'confirmed-edge', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'inferred-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+                { id: 'confirmed-edge', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'confirmed-peer', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+                { id: 'edge-to-inferred-person', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'inferred-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
                 { id: 'inferred-edge', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'confirmed-person', toPersonId: 'unproven-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'ai_inferred', createdAt: 1, updatedAt: 1 },
             ],
         }, 'story-1', 20);

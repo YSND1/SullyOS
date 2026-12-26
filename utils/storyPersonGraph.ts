@@ -256,9 +256,14 @@ export function selectConfirmedStoryRelationships(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
 ): StoryPersonRelationship[] {
+    const confirmedPersonIds = new Set(
+        selectConfirmedStoryPeople(graph, target, visibleAncestorBranchIds).map(person => person.id),
+    );
     return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds).filter(relationship =>
         relationship.state === 'active'
         && (relationship.reviewStatus === 'user_confirmed' || relationship.reviewStatus === 'source_verified')
+        && confirmedPersonIds.has(relationship.fromPersonId)
+        && confirmedPersonIds.has(relationship.toPersonId)
     );
 }
 

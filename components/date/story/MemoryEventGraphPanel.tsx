@@ -3,7 +3,7 @@ import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
 import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
 
-type CytoscapeInstance = {
+export type CytoscapeInstance = {
     destroy: () => void;
     fit: (elements?: unknown, padding?: number) => void;
     zoom: (level?: number | { level: number; renderedPosition: { x: number; y: number } }) => number;
@@ -11,7 +11,7 @@ type CytoscapeInstance = {
     on: (event: string, selector: string, callback: (event: any) => void) => void;
     resize: () => void;
 };
-type CytoscapeFactory = (options: Record<string, unknown>) => CytoscapeInstance;
+export type CytoscapeFactory = (options: Record<string, unknown>) => CytoscapeInstance;
 const VENDOR_ROOT = `${import.meta.env.BASE_URL}vendor/`;
 const CYTOSCAPE_SCRIPT = `${VENDOR_ROOT}sullyos-cytoscape.min.js`;
 const DAGRE_SCRIPT = `${VENDOR_ROOT}sullyos-dagre.js`;
@@ -57,7 +57,7 @@ function ensureVendorScript(
     });
 }
 
-function loadCytoscape(): Promise<CytoscapeFactory> {
+export function loadCytoscape(): Promise<CytoscapeFactory> {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
         return Promise.reject(new Error('事件图谱只能在浏览器环境中加载'));
     }
