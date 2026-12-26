@@ -124,7 +124,8 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).toContain('进入时封存主线记忆');
         expect(prompt).toContain('等待用户确认后才带回主线');
         expect(prompt).toContain('允许中途修改世界：是');
-        expect(prompt).toContain('天道赠予苏予的礼物');
+        expect(prompt).toContain('造梦罗盘用于浏览、创建、进入和管理分支世界');
+        expect(prompt).not.toContain('天道赠予苏予的礼物');
         expect(prompt).toContain('造世主导者：角色（苏予）');
     });
 
