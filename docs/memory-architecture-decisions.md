@@ -158,3 +158,31 @@ Required:
 
 Do not mark this as solved by filtering siblings alone. Parent future state is also outside the child snapshot.
 
+
+
+## 2026-12-26: Expanded fit matrix for per-character knowledge and story branches
+
+The current source comparison in `docs/memory-feature-reuse-matrix.md` now includes Kallamo, Bragi, Serene Pub, Kataki, Smart Memory, Noveler, ChungusHub, Aventuras, Luker, Quillgon, Lorekeeper and Pyre.
+
+Adopt one coherent architecture, not one database per product:
+
+- **Kallamo** is the closest public contract / taxonomy / quality-gate specification for separating fact, knowledge, belief, observation, awareness and personal memory. It is AGPL-3.0; do not copy its source while SullyOS license compatibility is unresolved. Implement independently against SullyOS types.
+- **Kataki** is the strongest behavioral test benchmark for a hard knowledge gate, hearsay attribution, absent-character denial, abandoned-branch filtering, story-time forgetting and explicit same-person cross-story memory links. The repo says licence TBD / all rights reserved; no source code copying or adaptation.
+- **Bragi** is the highest-priority MIT code-adaptation candidate for deterministic knowledge eligibility, source/message visibility and fail-closed boundaries. Preserve its MIT LICENSE and copyright on any reuse. Model audit is only a second layer, never the access-control mechanism.
+- **Serene Pub** supplies useful relationship visibility and Lore / History / Graph workspace semantics; its code is AGPL and stays a behavior reference.
+- **Smart Memory** is a useful UI and terminology comparison for knows / suspects / unaware / believes / hiding, but name-keyed records and cross-chat non-rollback are insufficient for SullyOS identity and worldline requirements; its code is AGPL.
+- **Noveler** is MIT and can inform branch-tree navigation or transaction patterns, but its project-global character cards and branch-scoped relationship/event records do not replace person-level epistemic state.
+- **ChungusHub** remains the message-DAG / Story Map behavior benchmark; clean-room implement tree invariants, do not copy AGPL source.
+- **Aventuras** remains a story-time reconciliation and restore-scope behavior benchmark. README declares AGPL-3.0, but the audited master tree has no root LICENSE / LICENSE.md / COPYING / NOTICE; actual license text is unresolved. Do not copy its code.
+- **Quillgon** and **Lorekeeper** are optional later checks for continuity auditing and evidence-grounded / stale-memory handling. Lorekeeper uses a custom source-available non-commercial license; do not treat it as MIT.
+- **Pyre** is a later whole-product UX comparator, not a replacement architecture; AGPL-3.0 runtime is not copied.
+
+Implementation order:
+1. Define one SullyOS Epistemic contract with stable person IDs, explicit Story / Generation / Branch, acquisition and evidence, holder-specific knowledge / belief / awareness, visibility and review states.
+2. Apply deterministic knowledge eligibility before BM25 / vector ranking and before any shared Prompt is assembled. Reuse the native GroupChat per-speaker Round-Robin path for character dialogue; keep narrator prose as a separately defined perspective mode.
+3. Attach AI-derived changes to a logical turn + immutable generation revision. Promote only confirmed revisions; discard or supersede only derived changes from a replaced revision, with Story / Generation / Branch guards.
+4. Add source-backed cross-story identity links only after explicit user confirmation; a same name is never enough. Cross-life recall is a perspective permission, not Canon inheritance.
+5. Extend fork visibility to include per-ancestor fork-floor cutoffs and fork-time snapshots for records without source messages.
+
+All Copyleft / unlicensed candidates remain behavior-spec references unless compatibility or explicit authorization is separately resolved. Bragi and Noveler are MIT-compatible source candidates, but only a small pure module should be considered after overlap, dependency, license and test review. Desktop and Android manual acceptance remains paused; automated tests and CI continue.
+
