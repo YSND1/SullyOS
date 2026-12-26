@@ -66,6 +66,7 @@ jobs:
           utils/storyCanon.test.ts
           utils/storyCanonStore.test.ts
           utils/storyCanonVectorStore.test.ts
+          utils/storyCanonEmbedding.test.ts
           utils/db.storyTheater.test.ts
 
       - name: 生产构建验证
