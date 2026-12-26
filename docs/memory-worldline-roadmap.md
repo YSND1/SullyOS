@@ -225,6 +225,52 @@
 
 本轮还没有直接移植上述任何第三方代码。先完成依赖与类型映射、补齐回归夹具和许可记录，再决定最小移植单元。
 
+## 2026-12-26 第四轮源码审查：角色上下文边界、重生成事务与实际 UI 闭环
+
+本轮进一步检查 SullyOS 当前执行路径，而不是只做外部方案的功能列表对比。详细缺口及源文件见 [memory-feature-reuse-matrix.md](./memory-feature-reuse-matrix.md)，架构约束见 [memory-architecture-decisions.md](./memory-architecture-decisions.md)。
+
+### 1. 角色知情隔离的实际集成点
+
+- `components/date/story/StoryTheaterSession.tsx` SHA `a49259a37d0ec70a328035ca97b52f397b265c7a`：`buildActorContexts` 遍历所有 actors，分别加载个人最近消息和可选向量记忆，再拼接成一个公共 `actorContext`，放入单次生成请求。
+- 同一文件中的 `selectedBooks` 从 `memoryActors` 合并所有参与角色的挂载世界书；请求只调用一次 `ContextBuilder.buildWorldbookRequest`，并以逗号拼接的全部角色名作为 `charName`。
+- `utils/context.ts` SHA `51c98a81d4ff0c78ca898448a1aa18f4f001ce62`：`buildWorldbookRequest` 根据合并后的角色名、用户和历史做触发 / 排序，不知道每条 Lore 的持有人以及某个 NPC 的真实知识状态。
+- `memoryMode` 只控制是否携带参与者自己的既有角色记忆，不是逐条知识权限。
+- 因此当前有“每个角色各自的个人资料与记忆块”，但没有“同一条事实只有具备证据的角色能在自己的视角使用”的确定性闭环。模型会在同一个请求里看到多个角色的上下文，不能仅凭 Prompt 声明证明不会串用。
+- 这项功能不能简化成给 StoryPersonGraph 增加一个 knows tag。必须把持有者、事实 / 信念 / 目击 / 转述、证据、可见性和 review state 分开，并设计多角色输出的 speaker routing / per-speaker context isolation / output validation。
+
+### 2. 重生成事务：消息正文可原位替换，但派生记忆尚未证明能一起回滚
+
+- `utils/storyTheaterReply.ts` SHA `dc4f3835c61a7f27223663a503201b69d44265ce`：会验证中央消息与所有镜像是否在生成期间发生变化，再原位替换中央正文和镜像；保留相同消息 ID。这是应保留的原子消息写入步骤。
+- `utils/storyTheaterReply.test.ts` SHA `c028ac188c6f14c50e73268cdae2880535886cea`：现有测试覆盖中央 / 镜像原位替换与并发修改拒绝，没有覆盖已派生的 MemoryNode / EventBox / Character Knowledge / branch status 是否被撤销。
+- `utils/memoryPalace/pipeline.ts` SHA `43cff4a40d54cf476673fdc84792432c51ebc4cf`：按每个 charId 的消息 ID 高水位处理新缓冲区，成功入库后推进水位。同一个已处理 ID 被重写后，不会自然因正文变动而再次进入 `id > highWaterMark` 提取路径。
+- `types.ts` SHA `614fb9aeb6ac01302bff8167c604ccf7c4d263bd`：AI / 用户分支状态标签没有来源消息或 generation revision ID；`applyBranchStateUpdates` 只有 add / resolve，不能准确找到“这条被替换的回复之前产生的哪些状态差异”。
+- 所以当前消息原子替换成功，不能代表已由旧回复产生的长期记忆、事件盒摘要和 AI 状态标签也已回滚。必须做源消息级 revision / supersedes / invalidation；不可粗暴回退整个角色高水位，因为该角色普通聊天、见面和其他剧情共用时间线。
+- Kallamo 的 per-turn draft / replacement draft 提供事务模式；Aventuras 的 storyId + branchId restore guard 提供快照范围校验。先设计一个可测试的最小 turn revision contract，再实现。
+
+### 3. 消息历史树与世界线树是两层
+
+- `types.ts` 的 Message 目前有 ID、线程、角色、内容、时间、metadata 和可选 replyTo 引用，没有 parentMessageId / sibling branch / active leaf 的消息 DAG。
+- `forkStoryBranch` 是从某个历史楼层创建独立世界线副本；`replaceStoryTheaterReply` 是替换当前消息；它们没有组成 ChungusHub 那种任意编辑 / 重试的兄弟消息树。
+- 因此 ChungusHub 的 Message Tree / Story Map 算法值得作为独立模块候选；它应从属于某个 Story Branch，不能与 Story / Generation / Branch 的世界线树合并为一棵树。
+
+### 4. 故事时间：保留字符串锚点，只在可计算历法范围内使用区间算法
+
+- `utils/storyChronology.ts` SHA `d3fbd190678e51b75ade3f1358e10397c49d13cd` 使用 `theaterStoryDate` 文本、分支 fork date / opening date 和 following anchor 构建故事时间提示；如“兰历三十二年六月”“上元节”“深夜”都可能是有效标签。
+- Aventuras `reconcileRange` 是分钟 / 时间跨度可计算区间模型，不能把 SullyOS 任意标签直接转成分钟或现实时间戳。
+- 只在用户声明历法、事件时长和起止锚点可计算的范围里适配区间权重算法；否则保留 opaque anchors，不自动插值、排序或改写。
+
+### 5. 本轮之后的代码优先级（测试先行，用户实机验收暂缓）
+
+1. **Epistemic data contract + retrieval / prompt gate**：以 Kallamo 作为事实 / Knowledge / Belief / Memory / Observation / Awareness 数据契约与 durable / transient quality gate 的主要来源；用 Bragi 的确定性 visibility rule、fail-closed 与 leak audit 作为边界 / 测试参考；用 Serene 的 knowledge ties / kept-from / secret-acknowledged-public 作为可见性补充。所有重复机制合并成 SullyOS 一套数据模型。
+2. **Turn revision / derived state rollback**：以 Kallamo replacement draft 为事务参考；补消息 revision ID、source-linked derived records 和按 Story / Generation / Branch 校验的 commit / discard / supersede。
+3. **分支状态标签来源与可撤销**：为 AI 状态差异添加来源 turn / revision，用户手工状态不被自动覆盖；重生成只撤销当前旧 revision 的 AI delta。
+4. **Message DAG + Story Map**：审阅并可能移植 ChungusHub 的纯 `message-tree.ts` / `story-map-layout.ts`；先设计消息 ID、父子、active path、Canon path 和删除 / 重试语义，不修改现有世界线 Branch。
+5. **Story-time repair**：把 Aventuras `reconcileRange` 先做成独立适配器原型与性质测试；不把自然语言日期标签改成数字时间。
+6. **造梦罗盘入口**：两个一等主任务继续保持等权；已存在向导与分支创建服务，但索引页缺直接创建入口。实现时在 `BranchWorldIndexPanel` 增加创建入口，选择父世界 / 主线后复用现有 `CompassWizard` 与 `createCompassBranch`。
+7. **统一 Lens / 工作台**：先保持现有 EventBox、PersonGraph、Canon、Timeline 各自 schema；复用 Cytoscape / Dagre，后续把 Luker / Serene 的多视图导航适配成同一个浏览与编辑壳。
+
+本轮新增源码审计与架构文档，不等同于上述功能已经实现。当前仍没有复制 / 移植 Kallamo、Bragi、Serene、Aventuras 或 ChungusHub 源码。用户端桌面实测、浏览器流程和 Android 实机验收按用户要求暂缓；类型检查、回归测试和 CI 继续。
+
 ## 交接必读：成熟项目生态优先搜索，禁止过早自研
 
 > **这是后续每个开发窗口都必须遵守的工作规则，不是一次性的复盘备注。** 本轮已经暴露出：此前搜索过度集中在独立插件、单项工具和熟悉的项目，未先系统检索成熟的完整客户端 / Fork / 长剧情记忆产品，导致 Luker 这类更完整的实现进入视野太晚。问题在搜索方法，不在用户需求不清楚。
