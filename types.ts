@@ -2907,6 +2907,23 @@ export interface StoryCanonRecord extends StoryCanonRevision {
     revisions: StoryCanonRevision[];
 }
 
+/** Derived semantic index for one approved Story Canon paragraph/chunk. */
+export interface StoryCanonVector {
+    id: string;
+    storyId: string;
+    recordId: string;
+    recordVersion: number;
+    chunkIndex: number;
+    chunkCount: number;
+    /** Fingerprint of the normalized record text and retrieval metadata. */
+    contentHash: string;
+    model: string;
+    dimensions: number;
+    /** Float values are stored as number[] so FullBackupData JSON round-trips exactly. */
+    vector: number[];
+    createdAt: number;
+}
+
 export interface StoryCanonArchive {
     schema: 'sullyos.story-canon';
     version: 1;
@@ -5062,6 +5079,8 @@ export interface FullBackupData {
     groups?: GroupProfile[];
     messages?: Message[];
     storyTheaters?: StoryTheaterEntry[];
+    /** Story Canon's derived vectors are backed up separately from ordinary MemoryVectors. */
+    storyCanonVectors?: StoryCanonVector[];
     storyTheaterPresets?: StoryTheaterPreset[];
     storyTheaterMasks?: StoryTheaterMask[];
     customThemes?: ChatTheme[];
