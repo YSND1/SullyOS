@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import {
+    createEmptyStoryPersonGraph,
+    normalizeStoryPersonGraph,
+    selectConfirmedPersonIdentityLinks,
+    selectVisibleStoryPeople,
+    selectVisibleStoryRelationships,
+} from './storyPersonGraph';
+
+const source = (branchId: string, messageId = 1) => ({
+    kind: 'story_theater' as const,
+    storyId: 'story-1',
+    branchId,
+    messageId,
+    originMessageId: messageId,
+    recordedAt: 1000 + messageId,
+});
+
+const person = (id: string, branchId: string, generationId = 'life-1') => ({
+    id,
+    scope: { storyId: 'story-1', branchId, generationId },
+    name: id,
+    aliases: [],
+    state: 'active',
+    firstSeenRefs: [source(branchId)],
+    sourceRefs: [source(branchId)],
+    reviewStatus: 'source_verified',
+    createdAt: 1,
+    updatedAt: 1,
+});
+
+describe('story person graph foundations', () => {
+    it('creates an empty, versioned graph bound to one story family', () => {
+        expect(createEmptyStoryPersonGraph('story-1', 10)).toEqual({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [],
+            relationships: [],
+            identityLinks: [],
+            updatedAt: 10,
+        });
+    });
+
+    it('drops malformed, duplicate, and foreign-story people without guessing identities', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                person('p1', 'main'),
+                person('p1', 'branch-a'),
+                { ...person('p2', 'main'), scope: { storyId: 'story-other', branchId: 'main', generationId: 'life-1' } },
+                { ...person('p3', 'main'), name: '  ' },
+            ],
+            relationships: [],
+            identityLinks: [],
+        }, 'story-1', 20);
+        expect(graph.people.map(item => item.id)).toEqual(['p1']);
+    });
+
+    it('deduplicates aliases and evidence references while retaining original floor identity', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [{
+                ...person('p1', 'main'),
+                aliases: ['谢寻', ' 谢寻 ', 'Xie Xun', 'p1'],
+                sourceRefs: [source('main', 7), source('main', 7), { ...source('main', 8), originMessageId: 0 }],
+            }],
+        }, 'story-1', 20);
+        expect(graph.people[0].aliases).toEqual(['谢寻', 'Xie Xun', 'p1']);
+        expect(graph.people[0].sourceRefs).toHaveLength(1);
+        expect(graph.people[0].sourceRefs[0].originMessageId).toBe(7);
+    });
+
+    it('keeps relationships branch- and generation-scoped, and rejects cross-generation edges', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                person('p1', 'main', 'life-1'),
+                person('p2', 'main', 'life-1'),
+                person('p3', 'main', 'life-2'),
+            ],
+            relationships: [
+                { id: 'r1', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'p1', toPersonId: 'p2', type: 'spouse', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'source_verified', createdAt: 1, updatedAt: 1 },
+                { id: 'r2', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'p1', toPersonId: 'p3', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [source('main')], reviewStatus: 'source_verified', createdAt: 1, updatedAt: 1 },
+            ],
+        }, 'story-1', 20);
+        expect(graph.relationships.map(item => item.id)).toEqual(['r1']);
+    });
+
+    it('exposes ancestor history only when explicitly supplied; sibling branches remain hidden', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [
+                person('root-person', 'main'),
+                person('branch-a-person', 'branch-a'),
+                person('branch-b-person', 'branch-b'),
+            ],
+            relationships: [
+                { id: 'r-main', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
+                { id: 'r-a', scope: { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-a-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
+                { id: 'r-b', scope: { storyId: 'story-1', branchId: 'branch-b', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-b-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
+            ],
+        }, 'story-1', 20);
+        const visible = selectVisibleStoryPeople(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, ['main']);
+        expect(visible.map(item => item.id)).toEqual(['root-person', 'branch-a-person']);
+        expect(selectVisibleStoryRelationships(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, ['main']).map(item => item.id)).toEqual(['r-a']);
+        expect(selectVisibleStoryPeople(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-2' }, ['main'])).toEqual([]);
+    });
+
+    it('does not expose inferred cross-world identity mappings as confirmed identity', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [person('p1', 'main'), person('p2', 'branch-a', 'life-2')],
+            identityLinks: [
+                { id: 'inferred', fromPersonId: 'p1', toPersonId: 'p2', type: 'reincarnation_of', sourceRefs: [], reviewStatus: 'ai_inferred', createdAt: 1, updatedAt: 1 },
+                { id: 'confirmed', fromPersonId: 'p1', toPersonId: 'p2', type: 'reincarnation_of', sourceRefs: [source('branch-a')], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+            ],
+        }, 'story-1', 20);
+        expect(selectConfirmedPersonIdentityLinks(graph, 'p1').map(item => item.id)).toEqual(['confirmed']);
+    });
+});

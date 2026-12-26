@@ -2706,6 +2706,128 @@ export interface StoryTheaterMemoryIdentity {
     updatedAt: number;
 }
 
+/**
+ * Story-person graph records are stored on the story-family root entry.
+ * Every person and relationship still carries an explicit narrative scope.
+ */
+export type StoryPersonReviewStatus =
+    | 'user_confirmed'
+    | 'source_verified'
+    | 'ai_inferred'
+    | 'pending_review'
+    | 'rejected';
+
+export interface StoryPersonScope {
+    storyId: string;
+    /** Missing means the generation has not been explicitly classified; it is not a wildcard. */
+    generationId?: string;
+    /** The branch where this person/relationship fact was established. */
+    branchId: string;
+}
+
+export interface StoryPersonEvidenceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    recordedAt: number;
+    storyTime?: {
+        label: string;
+        confidence: 'explicit' | 'inherited';
+    };
+}
+
+export type StoryPersonState = 'active' | 'deceased' | 'missing' | 'unknown';
+
+export interface StoryPersonRecord {
+    id: string;
+    scope: StoryPersonScope;
+    name: string;
+    aliases: string[];
+    role?: string;
+    identitySummary?: string;
+    state: StoryPersonState;
+    firstSeenRefs: StoryPersonEvidenceRef[];
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export type StoryPersonRelationshipType =
+    | 'parent'
+    | 'child'
+    | 'sibling'
+    | 'relative'
+    | 'friend'
+    | 'lover'
+    | 'spouse'
+    | 'mentor'
+    | 'student'
+    | 'superior'
+    | 'subordinate'
+    | 'master'
+    | 'servant'
+    | 'colleague'
+    | 'ally'
+    | 'enemy'
+    | 'rival'
+    | 'other';
+
+export interface StoryPersonStoryTime {
+    label: string;
+    confidence: 'explicit' | 'inherited' | 'unknown';
+}
+
+export interface StoryPersonRelationship {
+    id: string;
+    scope: StoryPersonScope;
+    fromPersonId: string;
+    toPersonId: string;
+    type: StoryPersonRelationshipType;
+    customLabel?: string;
+    direction: 'directed' | 'mutual';
+    state: 'active' | 'ended' | 'uncertain';
+    validFrom?: StoryPersonStoryTime;
+    validTo?: StoryPersonStoryTime;
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    /** A new relationship episode can supersede an older one without deleting its history. */
+    supersedesRelationshipId?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export type StoryPersonIdentityLinkType =
+    | 'same_person'
+    | 'reincarnation_of'
+    | 'parallel_version_of'
+    | 'same_name_only';
+
+export interface StoryPersonIdentityLink {
+    id: string;
+    fromPersonId: string;
+    toPersonId: string;
+    type: StoryPersonIdentityLinkType;
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface StoryPersonGraph {
+    schema: 'sullyos.story-person-graph';
+    version: 1;
+    storyId: string;
+    people: StoryPersonRecord[];
+    relationships: StoryPersonRelationship[];
+    identityLinks: StoryPersonIdentityLink[];
+    updatedAt: number;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
@@ -2723,6 +2845,8 @@ export interface StoryTheaterEntry {
     memoryIdentity?: StoryTheaterMemoryIdentity;
     /** 默认只召回当前分支与明确祖先；只有用户主动选择时才跨兄弟分支/世代共享。 */
     memoryRecallMode?: 'branch' | 'shared_story';
+    /** 独立人物关系网仅保存在故事家族根剧情；每条人物/关系自身仍携带 Story/Generation/Branch 范围。 */
+    personGraph?: StoryPersonGraph;
     /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
     branchWorldTriggerConfig?: StoryBranchTriggerConfig;
     /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
