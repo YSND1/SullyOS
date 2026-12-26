@@ -133,37 +133,49 @@ function prepareIncoming(
         const selectedBoxIds = new Set(selectedBoxes.map(box => box.id));
         const incomingVectors = vectorByMemoryId(source.vectors);
 
-        const acceptedNodeIds = new Set<string>();
-        for (const node of selectedNodes) {
-            if (node.sourceId && !selectedNodeIds.has(node.sourceId)) {
-                skipped.push({ id: node.id, reason: '派生记忆的来源记忆不在本次覆盖范围内；保留在待处理清单' });
-                continue;
-            }
-            if (node.eventBoxId && !selectedBoxIds.has(node.eventBoxId)) {
-                skipped.push({ id: node.id, reason: '关联事件盒不在本次覆盖范围内或来源不完整；为避免悬空引用而跳过' });
-                continue;
-            }
-            acceptedNodeIds.add(node.id);
-        }
+        const acceptedNodeIds = new Set<string>(selectedNodeIds);
+        const skippedIds = new Set<string>();
+        const skip = (id: string, reason: string) => {
+            if (skippedIds.has(id)) return;
+            skippedIds.add(id);
+            skipped.push({ id, reason });
+        };
+        let acceptedBoxIds = new Set<string>();
+        let changed = true;
+        while (changed) {
+            changed = false;
+            acceptedBoxIds = new Set(selectedBoxes.filter(box =>
+                nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
+            ).map(box => box.id));
 
-        const acceptedBoxIds = new Set<string>();
+            for (const node of selectedNodes) {
+                if (!acceptedNodeIds.has(node.id)) continue;
+                if (node.sourceId && !acceptedNodeIds.has(node.sourceId)) {
+                    acceptedNodeIds.delete(node.id);
+                    skip(node.id, '派生记忆的源记忆未能完整导入；为避免丢失来源链而跳过');
+                    changed = true;
+                    continue;
+                }
+                if (node.eventBoxId) {
+                    const linkedBox = sourceBoxById.get(node.eventBoxId);
+                    if (!selectedBoxIds.has(node.eventBoxId) || !acceptedBoxIds.has(node.eventBoxId)
+                        || !linkedBox || !nodeIdsInBox(linkedBox).includes(node.id)) {
+                        acceptedNodeIds.delete(node.id);
+                        skip(node.id, '节点和事件盒成员清单不一致或事件盒未通过完整性检查；为避免悬空引用而跳过');
+                        changed = true;
+                    }
+                }
+            }
+        }
+        // Any box whose full membership is not inside the final accepted node set stays out.
+        acceptedBoxIds = new Set(selectedBoxes.filter(box =>
+            nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
+        ).map(box => box.id));
         for (const box of selectedBoxes) {
-            const members = nodeIdsInBox(box);
-            if (members.some(id => !acceptedNodeIds.has(id))) {
-                skipped.push({ id: box.id, reason: '事件盒含有本次未导入的成员 / 摘要来源；为避免断链而跳过' });
-                continue;
-            }
-            acceptedBoxIds.add(box.id);
-        }
-
-        // If an accepted node points to a box rejected because of incomplete coverage, do not import it unboxed.
-        for (const node of selectedNodes) {
-            if (acceptedNodeIds.has(node.id) && node.eventBoxId && !acceptedBoxIds.has(node.eventBoxId)) {
-                acceptedNodeIds.delete(node.id);
-                skipped.push({ id: node.id, reason: '所属事件盒未通过完整性检查；记忆本身也暂不导入' });
+            if (!acceptedBoxIds.has(box.id)) {
+                skip(box.id, '事件盒含有本次未导入的成员 / 摘要来源；为避免断链而跳过');
             }
         }
-
         const nodeMap = new Map<string, string>();
         const boxMap = new Map<string, string>();
         for (const id of acceptedNodeIds) nodeMap.set(id, makeId('mn'));
@@ -247,6 +259,27 @@ function prepareIncoming(
         }
     }
 
+    if (plates.length > 0) {
+        const merged = new Map<RoomPlate['room'], RoomPlate>();
+        for (const plate of plates) {
+            if (!(PLATE_ROOMS as string[]).includes(plate.room)) continue;
+            const current = merged.get(plate.room);
+            if (!current) {
+                merged.set(plate.room, plate);
+                continue;
+            }
+            const seen = new Set(current.entries.map(entry => entry.text.trim()));
+            for (const entry of plate.entries) {
+                const text = entry.text.trim();
+                if (!text || seen.has(text) || current.entries.length >= PLATE_ENTRY_CAPS[plate.room]) continue;
+                seen.add(text);
+                current.entries.push({ ...entry, text, id: makeId('pe') });
+            }
+            current.updatedAt = Math.max(current.updatedAt, plate.updatedAt);
+            current.version = Math.max(current.version, plate.version);
+        }
+        plates.splice(0, plates.length, ...merged.values());
+    }
     return { nodes, vectors, boxes, anticipations, plates, skipped };
 }
 
