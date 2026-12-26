@@ -853,6 +853,8 @@ export interface HotNewsSnapshot {
 
 export interface MemoryPalaceBackupConfig {
   relativeTimeAnnotations?: boolean;
+  /** User-editable instructions used only by Memory Palace organization tasks. */
+  organizerPrompt?: string;
   embedding: {
     baseUrl: string;
     apiKey: string;
