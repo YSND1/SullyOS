@@ -81,6 +81,43 @@
 
 因此**不移植另一个完整 RAG / 向量引擎**。需要增强的是：每个知识记录的持有者与可见性、提取质量门，以及检索前的认知权限过滤和漏召回 / 误召回基准。
 
+### 2.5 Story Theater 的角色上下文并未形成确定性知情边界
+
+本轮对 `StoryTheaterSession`、`ContextBuilder` 和 MemoryPalace pipeline 做了代码路径审查：
+- `components/date/story/StoryTheaterSession.tsx` blob `a49259a37d0ec70a328035ca97b52f397b265c7a`：`buildActorContexts` 会遍历所有演员，为每人读取各自的聊天近况与可选向量记忆，再把多个角色上下文拼接成一个 `actorContext` 字符串，统一放入同一次 Story Theater 模型请求的 `slots.actors`。
+- 同文件的 `selectedBooks` 从 `memoryActors` 的挂载世界书合并去重，然后一次性传给 `ContextBuilder.buildWorldbookRequest`；传入的 `charName` 是所有 actor 名称合并字符串。最终解析后的世界书块进入同一个生成 Prompt。
+- `StoryBranchParticipantSetup.memoryMode` 只控制是否携带某参与者的角色既有记忆（retain / sealed）；它不表示该角色在当前剧情中对每条事实的知情状态。
+- `utils/context.ts` blob `51c98a81d4ff0c78ca898448a1aa18f4f001ce62` 的 `buildWorldbookRequest` 通过角色名、用户名、消息历史和 worldbook 触发规则解析条目，没有人物级 Knowledge holder / knownBy 访问过滤。
+- `retrieveMemories` 已能按 Story / Generation / Branch 过滤某个角色自己的 MemoryNode，但当前多演员组装会把各自候选结果拼到同一个模型请求中；没有独立的 per-actor epistemic eligibility / evidence gate。
+- `StoryPersonGraph` 和 `StoryCanon` 有来源与审核状态，但一个关系 / Canon 被确认，不等于每个角色知道它。
+
+**判断：** 目前已有角色个人档案和私人记忆容器，但同一模型请求会看到多个参演角色的个人上下文。提示词写“各角色只知道自己知道的事情”不能替代可验证的访问控制。需要建立逐人物 Knowledge / Belief / Observation / Awareness，并明确多角色生成时采用“角色独立上下文 + 发言者路由 / 输出审核”还是其他可测试架构。不能简单在 `StoryPersonGraph` 加一列 `knows` 就宣称完成。
+
+### 2.6 重生成目前是消息原位替换，不是完整状态事务
+
+已核实的代码与测试：
+- `utils/storyTheaterReply.ts` blob `dc4f3835c61a7f27223663a503201b69d44265ce`：`replaceStoryTheaterReply` 验证旧中央消息和所有镜像仍未被用户改动，再以事务原位替换中央回复及各角色镜像，保留 message ID；这是正确的消息级并发保护。
+- `utils/storyTheaterReply.test.ts` blob `c028ac188c6f14c50e73268cdae2880535886cea`：测试覆盖原位原子替换、镜像同步和并发编辑冲突回滚；**没有测试**已提交的长期记忆、角色知情、Story Canon 或分支状态是否随旧回复回滚 / 重建。
+- `utils/memoryPalace/pipeline.ts` blob `43cff4a40d54cf476673fdc84792432c51ebc4cf`：日常记忆提取只处理消息 ID 大于 `getReliableMemoryPalaceHighWaterMark(charId)` 的缓冲区，成功入库后推进高水位。重生成是原位修改同一个消息 ID；若该 ID 已越过水位，替换后的内容不会因为消息正文变化而自然重新进入缓冲区。
+- `types.ts` blob `614fb9aeb6ac01302bff8167c604ccf7c4d263bd` 的 `StoryBranchStatusTag` 记录 source user/ai，但没有 originating message / generation revision ID；`applyBranchStateUpdates` 对现有状态执行 add / resolve，没有按被替换 turn 撤销旧 AI 状态差异。
+- 因此旧回复若已生成长期 MemoryNode 或 AI branch status，原位替换消息本身不足以证明这些派生状态也已撤销。对角色镜像的编辑 / 重生成同样需要检查与其来源关联的已提交记忆。
+
+**判断：** 当前消息原子替换功能应保留；真正缺口是带 source message + revision identity 的派生状态事务。应采用 Kallamo turn draft / replacement draft 的隔离思路，并结合 Aventuras 的 story / branch restore guard：每轮提取产生 provisional delta；确认后 promote；reroll / delete 丢弃旧 revision 的未确认数据，并对已确认、可追溯的派生记录做受控 supersede / undo。不得盲目把全角色高水位倒回，否则会重跑其他聊天来源。
+
+### 2.7 故事时间当前有锚点，但没有区间协调
+
+- `utils/storyChronology.ts` blob `d3fbd190678e51b75ade3f1358e10397c49d13cd` 读取每条消息的 `theaterStoryDate` 字符串、分支 fork 的 storyDate / openingDate，以及显式 `theaterFollowingAnchor`；用于当前时间锚点和提示词，不推算固定流速。
+- SullyOS story labels 可以是自然文本（如“兰历三十二年六月”“上元节前夜”“深夜”），不能强行转换为现实时间戳。
+- 还没有审到等价于 Aventuras `reconcileRange` 的“锚点之间按 entry duration / gap 稳定分配区间、用户预览后再提交”的模块。
+
+**采用边界：** 只有用户为某个 Story / Generation 声明了可计算的历法 / 时间单位，才能将 Aventuras 的纯区间加权算法放入 adapter；任意文本标签继续作为 opaque anchors，不由算法自动排序 / 插值。
+
+### 2.8 消息级历史目前没有独立 DAG
+
+- `types.ts` 当前 `Message` 主要字段是 id / charId / role / content / timestamp / metadata，另有可选 `replyTo` 显示引用；没有 parentMessageId、branch path 或 active leaf 契约。
+- `replaceStoryTheaterReply` 原位替换当前消息；`forkStoryBranch` 创建的是整个 Story Theater 世界线分支并复制一个历史前缀。两者没有构成编辑 / 重试的兄弟消息 DAG。
+- 因此 ChungusHub 的 message-tree + Story Map 仍是独立缺口，但必须作为消息级 revision tree 放在 Story Branch 之下，不可替换世界线导航树。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
