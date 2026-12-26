@@ -262,6 +262,8 @@
 - 通过 SceneSnapshot 中的出场人物、最新消息点名人物、CharacterKnowledgeEdge 和 MessageVisibility 计算可用目标。
 - 对每个角色分别做 allow / block，支持 knows / may_know / does_not_know；检查知识来源消息是否对该人物可见。
 - 场景角色规模超限时 fail closed，而不是为了方便扩大可见范围。
+- **重要调用约束**：`allowed_character_scoped_targets` 返回的是按目标聚合的 allow labels（如“角色 A knows”），并不是一个可直接注入公共 Prompt 的全局允许列表。只要至少一个角色可用，该目标就可能留在聚合结果中；调用方必须按当前发言者 / 当前角色把 scope labels 投影为个人上下文，再注入 Prompt。把聚合结果直接发给所有 cast actors 会重新制造知识泄漏。
+- 该模块的 `character_scope_for_turn` 区分 present 和 mentioned；目前真正授予 scoped targets 的主要条件是角色处于 scene snapshot 的 present 集合，mention 不自动等于知情。其 `knowledge_edge_allows_prompt_use` 检查 knows 或达到阈值的 may_know；acquisition method 和 evidence quote 的真实性仍应由 SullyOS 自己的上游提取验证 / evidence validator 保障，不能把 Bragi 单函数当作完整 epistemic truth engine。
 - 另有结构化 NPC knowledge leak audit，支持 soft-fail / hard-fail；把输入标为不可信证据，检测角色使用了证据不能证明其知道的事实。
 - Bragi 的审计器适合作为第二道检查，不可取代确定性检索过滤，也不可在未基准测试时每轮强制调用。
 
@@ -495,6 +497,7 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 5. **耳闻 / 偷听**：只有消息或场景证据显示人物实际听见时才授予 overheard；不可因为 transcript 中存在秘密就授予所有角色。
 6. **谣言与推断**：rumor / inferred 不能被提升为 first-hand truth；Belief 必须与 Canon truth 分离。
 7. **不知道与隐藏**：unaware / kept-from / secret visibility 会产生 fail-closed 结果；不允许模型生成的自然语言说明覆盖确定性规则。
+8. **混合 cast 投影**：同一目标对 A 可见、对 B 不可见时，检索聚合结果不得作为公共块注入；A 的私有块可见，B 的上下文必须为空。后续关系 / 角色循环只用自己的 scoped projection。
 8. **关系单向性**：A 的 affection / suspicion 不会自动变成 B 的相互感情或知情事实；secret / acknowledged / public 变更需要证据或用户确认。
 
 ### B. 多世 / 多世界线 / 记忆时间
