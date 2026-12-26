@@ -197,6 +197,13 @@ describe('Story Epistemic access gate', () => {
         expect(evaluateStoryEpistemicAccess(record({ audience: 'narrator_only' }), requester()).allowed).toBe(false);
     });
 
+    it('keeps shared-scene context public-only and separate from narrator-only knowledge', () => {
+        const shared = requester({ perspective: 'shared_scene', personId: undefined });
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'public_story' }), shared).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'narrator_only' }), shared).allowed).toBe(false);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'holder_only' }), shared).allowed).toBe(false);
+    });
+
     it('grants recipient-only records to explicit recipients, not the whole cast', () => {
         const value = record({ audience: 'recipients', recipientPersonIds: ['person-b'] });
         expect(evaluateStoryEpistemicAccess(value, requester({ personId: 'person-b' })).allowed).toBe(true);
