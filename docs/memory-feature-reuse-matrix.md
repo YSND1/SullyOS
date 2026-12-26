@@ -772,3 +772,90 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 - Grimoire 根目录未发现 LICENSE；ChronicleDB README 说明许可待定；MemForks 许可元数据不一致。没有许可证证据时不复制代码。
 - 本文没有声称已移植 Kallamo / Serene / Aventuras / Bragi / ChungusHub / Luker 的代码；先完成映射、依赖分析、许可检查与最小模块测试。
 - 用户端桌面安装、真实剧情测试、浏览器完整交互和 Android 实机验收均未完成；按用户决定暂缓。
+
+
+## 2026-12-26 本轮最终功能重合矩阵：以实际代码复用为默认路线
+
+> 本节是当前执行结论，优先级高于本文更早阶段的临时决定。之前若出现“AGPL / GPL / 无 LICENSE 所以不复制、只独立实现”等表述，均视为当时的阶段性审计备注；不得再作为当前工作的默认阻断条件。用户已明确要求积极复用成熟实现，不反复向用户确认授权。对具体代码继续评估直接复用、局部移植和 TypeScript / React 适配，保留来源和原始许可证记录。只有技术栈、依赖、运行时、功能重合或维护性确实不适配时，才排除对应模块。
+
+### A. 功能级总表
+
+| 功能域 | SullyOS 当前真实实现 | 最有价值的外部实现 | 重合 / 缺口 | 当前复用决定 |
+|---|---|---|---|---|
+| Story / Generation / Branch 身份 | `StoryTheaterEntry.memoryIdentity`、`branch.parentId/rootId/forkFloor`、`MemoryStoryScope`、`MemorySourceRef`；向量与 BM25 检索前已有 Story Scope 过滤 | Kallamo、Serene Pub、Noveler、Gamentic | 基础范围已经有；每个祖先 forkFloor 的逐层截止和手工设定 fork-time snapshot 尚缺 | 保留原生标识与 IndexedDB；移植 / 适配 Noveler 的分支事务和来源谱系小模块；Gamentic 的事件来源戳写入模式可以适配 |
+| 世界事实与角色知识 | StoryCanon 管“世界成立的事实”；StoryPersonGraph 管人物 / 关系身份；MemoryNode 管角色聊天记忆，但没有 holder-level acquisition / audience / witness | Kallamo `contracts.ts` / `narrative-taxonomy.ts` / `epistemic-resolver.ts`；Serene `entryKnowledge.ts` / `relationshipVisibility.ts`；Smart Memory `epistemic.js` | 最大缺口：Knowledge / Belief / Observation / Awareness / Personal Memory / Fact 未形成统一可查询契约 | 优先移植 Kallamo 的契约字段与质量门逻辑，适配 Serene 的知识可见性 / 关系隐私判定，稳定 holder 使用 StoryPersonRecord ID |
+| 写入时目击与受众 | `storyTheaterMemoryRecipientIds` 直接返回演员名单；`saveCentralAndMirrors` 把同一中央回复镜像给所有 `memoryActors` | Gamentic witness ledger、private beat recipient、character recap | 严重缺口：名单不是在场证据；同场也不必然听见；之后 location 不能反推当时目击 | 移植 Gamentic 的事件时点 stamp / recipient-only 写入 / stale cursor guard 的核心算法；把“同地点全员目击”改成显式 participant / seen / heard / overheard / reported evidence |
+| 读取时人物权限 | `retrieveMemories` / `hybridSearch` 已在 Top-K 前执行 Story Scope 过滤，但没有 holder / audience gate | Bragi `knowledge_boundary.py`、Serene `judgeEntryKnowledge`、Kataki retrieval tests、Chronicler ACL semantics | 严重缺口：对一个角色有效的召回结果可能进入共享多演员 prompt；缺失权限元数据没有统一 fail-closed 契约 | 将 Bragi deterministic holder / visibility gate 移植为 TS 纯函数；先过滤 holder / audience / evidence，再进入 BM25 / vector / rerank；Bragi aggregate result 必须投影到当前 speaker |
+| Story Theater 多演员 prompt | `buildActorContexts` 分别读取演员的上下文后 join 成一个 `actorContext`；所有选中 Worldbooks 合并到一个 `buildWorldbookRequest` | SullyOS GroupChat Round-Robin `requestPipeline.ts` / `orchestrate.ts` | 已有可直接复用的 per-speaker request、private context、public-only orchestrator；Story Theater 没有接入 | 复用原生 Round-Robin member pipeline / shared-scene dedupe / public-only orchestration，不建第二个调度器；保留明确 Narrator mode |
+| 私有 Worldbook | `dedupeTheaterWorldbooks(memoryActors)` 汇总世界书；`selectedBooks` 统一投进共享 prompt；`memoryMode=sealed` 不阻止该路径 | SullyOS `buildGroupWorldbookRequest` / `buildGroupSharedScene` | 现有 GroupChat 已区分 shared books 与 owner-specific books，Story Theater 未复用 | 复用原生 owner attribution + shared-book resolution；私有 book 不入公共 narrator / actor prompt，除非明确授权 |
+| durable / transient 质量门 | Memory extraction / consolidation 已有，未确认存在对剧情候选的完整持久性分类闭环 | Kallamo `narrative-quality.ts` / `narrative-taxonomy.ts`；Smart Memory | 质量门和拒绝原因需要接到正式入库之前 | 移植 Kallamo 的候选分类 / quality gate 逻辑，预算按 SullyOS 中文剧情基准重新校准 |
+| 提取候选来源校验 | 有 MemorySourceRef、StoryPersonEvidenceRef、StoryCanon sourceRefs；已有用户审核状态 | Bragi `scenario_canon.py`、Lorekeeper `storyMemory.ts` | 有来源字段，但逐字证据定位、source hash 变化后的 stale 状态未覆盖全部派生记录 | 复用 / 移植 evidence validator、quote anchoring、fingerprint stale detection；接入原生 revision |
+| 生成 / 重生成回滚 | `replaceStoryTheaterReply` 原子替换中央消息与 mirror；记忆 high-water mark 按 message ID 推进；branch status 没有 source revision 关联 | Kallamo turn draft / replacement draft；Pyre `chat_fingerprint.dart`；LettuceAI `cycle-restore.ts` | 主要缺口：旧回复已经派生的记忆 / Canon / 状态不能整体回滚或重新提取 | 移植 draft / promote / discard 与双 hash checkpoint；全部改成 IndexedDB 短事务 + revision CAS，保留 orphan 供恢复 |
+| 分支继承 forkFloor | PersonGraph / Canon selector 接收 ancestor branch IDs，但没有每条祖先边的 forkFloor cutoff | Noveler、Gamentic、Serene Pub、ChungusHub | 父分支在孩子 fork 后新增的未来事实可能错误流入旧 child；多层 fork 也需各层截止 | 优先适配 ancestorCutoffs 有序映射；无 source 的手工项目采用 child-specific base hash / snapshot 和 conflict preview |
+| 时间线和时间修复 | `storyChronology.ts` 保留故事日期字符串、openingDate、followingAnchor 和真实记录时间 | Aventuras `reconcileRange` | 锚点存在；只有用户定义可计算历法时的区间分配 / 异常诊断缺失 | 移植纯区间 reconciliation 算法到 TS adapter；opaque 日期不插值、不强转 Unix timestamp |
+| 消息编辑 / 重试树 | Story Branch 是世界线分支；`replaceStoryTheaterReply` 是当前消息原位替换；Message 没有完整 parent / active leaf DAG | ChungusHub `message-tree.ts` / `story-map-layout.ts`、Noveler branch tree | 消息 DAG 缺失，与世界线树不可混同 | 复用成熟 tree / layout 算法并适配现有消息结构；一条 Story Branch 下允许消息 revision tree |
+| Lens / 统一工作台 | EventBox、PersonGraph、Canon、Timeline、Plot Search 有独立 panels；图形用 Cytoscape + Dagre | Luker graph-ops / Lens model / schema-editor；Serene Graph / History / Lore workspace | 数据层有多个成熟实体，视图间缺少统一选择、筛选、编辑历史和来源导航 | 优先移植 Luker 纯 graph-ops / Lens data model / editor operations；保留 SullyOS Cytoscape / Dagre，不引入第二图库 |
+| 造梦罗盘 | `BranchWorldIndexPanel` 负责已有世界浏览 / 搜索 / 进入 / 返回；`CompassWizard` 负责创建 / 配置；`createCompassBranch` 负责事务 | SullyOS 原生为首选；Noveler / SillyTavern Timelines 仅作导航 UI 对照 | 创建配置能力已有，但索引页缺少一等“创建新世界”入口 | 复用 CompassWizard + createCompassBranch；增加索引页主入口；取消无副作用 |
+| 备份 / 迁移 / 删除 | DB_VERSION 82；`FullBackupData.storyTheaters` / `storyCanonVectors`；原生 export / import / store lifecycle | Kallamo backup / Serene migrations / Pyre checkpoints / LettuceAI cycle dependencies | Epistemic records 尚无完整备份和级联删除路径；UserSpace 隔离要共同覆盖 | 不另建数据库；先设计同库 v83 store / indexes，再同时改 FullBackupData、paged export、restore、story deletion cascade 和 UserSpace 测试 |
+| 运行时 / 技术栈 | 浏览器 React / TypeScript / IndexedDB；现有 ContextBuilder、Memory Palace、Cytoscape / Dagre | Bragi Python、Gamentic Python + SQLite、Kallamo TypeScript / Node、Serene TypeScript / SvelteKit + Drizzle、Pyre Flutter / Dart、Luker JS / SillyTavern hooks | 不是所有完整产品 runtime 都能直接搬；但纯逻辑和契约可移植 | 不搬 Python / SQLite、Flutter、Electron 或第二套数据库整体 runtime；按模块抽离并移植到 SullyOS TS / IndexedDB |
+
+### B. 候选项目逐个代码复用判定
+
+| 候选 | 当前源码 / 代表模块 | 与 SullyOS 的最小技术映射 | 采用状态 |
+|---|---|---|---|
+| SullyOS native GroupChat | `utils/groupChat/requestPipeline.ts`、`orchestrate.ts`、tests | per-member generation、public-only orchestration、shared/owner worldbook assignment | **直接复用**；Story Theater 当前多演员生成的底座 |
+| Bragi（MIT） | `knowledge_boundary.py`、`npc_knowledge_audit_service.py`、`scenario_canon.py` | Python DTO 映射到 TS `EpistemicRecord` / `SpeakerScope`；核心 gate 无模型调用，可做纯函数适配 | **优先移植** deterministic knowledge boundary；model audit 只作第二道保险 |
+| Gamentic（MIT） | witness stamping、private recipients、per-character recap、stale cursor | 事件写入时生成 holder / acquisition / source stamp；Python / SQLite storage 改用已有 IndexedDB | **优先移植核心逻辑**，不搬整套 Python engine；禁止按 location 推定 witness |
+| Kallamo（AGPL-3.0） | `src/narrative/contracts.ts`、`narrative-taxonomy.ts`、`validation.ts`、`epistemic-resolver.ts`、`narrative-quality.ts`、turn draft | TypeScript contracts 可以与 SullyOS 类型映射；只取需要的 record / taxonomy / quality gate / revision module | **优先代码复用 / 局部适配**；不搬 Umwelt / SQLite / Electron runtime |
+| Serene Pub（AGPL-3.0，develop） | `entryKnowledge.ts`、`characterLoreVisibility.ts`、`relationshipVisibility.ts`、Graph provenance / RAG scope | 对 `judgeEntryKnowledge` / visibility resolver 做 TS 类型适配；Drizzle / SvelteKit 数据层接回 SullyOS 原生 Story scope | **优先移植纯规则**；不以整套 Serene store 替换 IndexedDB |
+| Luker（AGPL-3.0） | `graph-ops.js`、`lens/model.js`、`lens/schema/schema-model.js`、`lens/edit/edit-model.js`、Graph / Table / Timeline | 纯 graph ops / data model 移植为 TS；视图层按 React / 当前 Cytoscape 组件封装 | **第一优先工作台复用对象**；排除 FloorState / WorldInfo / prompt hooks 依赖 |
+| Pyre（AGPL-3.0） | `memory.dart`、`chat_fingerprint.dart`、`MemoryCheckpoint` | 将 pathHash / contentHash / orphan restore / in-flight snapshot 移植为 TS；接 message revision ID | **优先移植算法**；不搬 Flutter / Dart app runtime |
+| Noveler（MIT） | branch transaction、TimelineTree、parent-child branch models | 映射到 Story / Generation / Branch + forkFloor；避免复制 project-global character card | **作为分支事务和导航补充候选** |
+| ChungusHub（AGPL-3.0） | `message-tree.ts`、`story-map-layout.ts` | 对消息 DAG 和多根树布局做 TS 接入；Story Branch 仍保留世界线语义 | **优先移植树算法**，不是新建世界线数据库 |
+| Aventuras（README 声明 AGPL，根 LICENSE 文件未找到） | `reconcileRange`、RetryService guard、restore preview | TS pure adapter，保留故事日期 opaque label；只在明确可计算历法时 reconcile | **评估并移植有用纯算法**；不搬整体 runtime |
+| Smart Memory（AGPL-3.0） | `epistemic.js`、`memory-utils.js`、群像 / 知情状态 UI | 将状态语义映射到 holder-scoped Epistemic records；避免以 name 作为身份和跨聊天共享 | **优先复用可适配状态表达**；不使用其不可回滚路径 |
+| Kataki（README Licence TBD / all rights reserved，未发现 LICENSE） | `retrieve.py`、`mind.py`、`clock.py` 与知识 gate / forgetting tests | 将测试变成 SullyOS 回归样本；若具体可移植模块采用，按本项目已确定的代码复用授权与来源记录处理 | **保留行为测试作为硬指标，同时继续源码复用评估** |
+| Lorekeeper（自定义 Source Available / Non-Commercial） | `storyMemory.ts` evidence quote、source fingerprint、stale review | 移植 quote validator / hash logic，review 状态落入来源 revision | **可做小模块移植评估**，保留自定义许可条款信息 |
+| LettuceAI（AGPL-3.0） | `cycle-restore.ts`、branch operation ID / revision | 把依赖检查与幂等操作移植到 IndexedDB short transaction | **优先评估回滚纯逻辑**；不引入第二套数据库 |
+| Vibe Tavern（AGPL-3.0） | persona、chat branch、experience、lorebook graph、mobile | 分模块检查真正可复用的 UI / state helper；不搬 SillyTavern 全套 runtime | **后续逐模块复用审计**，不可只因项目整体过大而放弃窄模块 |
+| ChronicleDB / Grimoire / MemForks | 多源图 / 向量、World-Campaign-Chronicle、immutable DAG | 只拆出不与本体重复的数据结构 / transaction primitives；不要引入第二套 RAG / graph engine | **继续源码审查和适配，不把整套 runtime 搬入** |
+
+### C. 知识隔离的代码实施顺序（本矩阵之后直接执行）
+
+1. **统一契约**：建立一个 SullyOS Epistemic contract，区分 Fact / Observation / Awareness / Knowledge / Belief / NarrativeMemory；每条记录必须有 stable holderPersonId、Story / Generation / Branch scope、acquisition、audience / visibility、source evidence、review state、record status 和 generationRevisionId。
+2. **写入时 stamping**：从中央 Story Theater 原文生成事件级知识记录。只有显式参加、看见、听见、偷听或被某人告知的稳定 person ID 才能成为 holder；单纯在 roster、在同一个地点或在演员列表中都不算 witness。事件发生时写入证据，之后不能由角色当前地点倒推过去。
+3. **读取时 gate**：Bragi-style deterministic gate 必须位于 BM25 / vector candidate Top-K、rerank、worldbook trigger expansion 和 prompt assembly 之前。缺 holder / audience / evidence / scope 时 fail closed；跨 Generation 只接受 user_confirmed same_person / reincarnation_of link，same_name_only / parallel_version_of 不授权共享。
+4. **逐人物生成**：复用 SullyOS GroupChat Round-Robin；每个 actor prompt 只包含自己 holder 的知识 / 记忆和真正 shared public scene。Narrator 是独立权限视角，不能把 Narrator 的全知信息塞入人物对白。编排器只看公开草稿，不看 privateLines。
+5. **来源与版本**：所有候选在 LLM 请求前取 immutable source revision snapshot；生成后用短 IndexedDB transaction 做 CAS promote。Reroll / edit 只 supersede 该 source revision 派生内容，旧 revision 留档可恢复；不倒退角色全局 high-water mark。
+6. **备份后再启用存储**：Epistemic store 落地前同时设计 DB v83 migration、索引、FullBackupData、paged export、restore、story / branch delete cascade 与 UserSpace 隔离；不允许只提交 CRUD store 后把备份留空。
+
+### D. 本轮新增回归测试（接续原有编号 1–56）
+
+57. **Bragi holder gate before Top-K**：构造大量相关但当前 speaker 不可见的候选，先执行 holder / audience gate 后进行 vector / BM25 Top-K；未授权项不得挤掉当前角色可见项。
+58. **Missing epistemic metadata fail closed**：无 holder、无 audience、无 source evidence、缺 Story / Generation / Branch 中任一必要范围的 record，不得进入任何角色 prompt。
+59. **Roster is not witness**：演员只在 `entry.characterIds` 中，不自动成为任何 source event 的 witness / recipient。
+60. **Same-location is not witness**：同一地点的其他角色不自动获得正在发生的对话、私语或秘密事件。
+61. **Acquisition semantics**：participant / seen / heard / overheard / reported / inferred 分别保存；reported 必须携带 teller / disclosure source，first-hand observation 不虚构 teller。
+62. **Private disclosure does not widen source audience**：从 holder A 向 B 告知秘密时，新建 B 的 report record；不得把 A 原始 private record 的 recipient list 全局扩大。
+63. **Character prompt isolation**：A 的 private Worldbook / Knowledge / Belief 不出现在 B 的 actor prompt、narrator shared scene 或 orchestrator input。
+64. **Narrator is not character knowledge**：Narrator 可在显式 narrator mode 使用 narrator-visible facts；角色对白和角色行动仍按该角色自己的 holder projection 检查。
+65. **Per-speaker aggregate projection**：外部 gate 如返回聚合 allowed targets，必须按当前 holder id 投影；不能将 A 的 allow 结果传给 B。
+66. **Cross-generation confirmation**：只有 user_confirmed same_person / reincarnation_of 可授权个人知识跨世召回；source_verified、parallel_version_of、same_name_only 均不授权。
+67. **Fork ancestor floor cutoff**：父分支在 child forkFloor 之后新增或更新的 record，对该 child 不可见；多个 nested fork 各自应用本层截止。
+68. **No-source base snapshot conflict**：无消息来源的手工 Canon / Person setting 在 fork 时保存 child base hash；父后续更改不得覆盖 child，冲突需 accept-parent / keep-child。
+69. **Revision replacement transaction**：替换已生成消息时，只撤销旧 generationRevisionId 的 AI-derived Memory / Knowledge / status；新 revision promote 后才成为当前有效状态。
+70. **Revision CAS conflict**：模型请求期间用户编辑消息、重试或创建 branch，旧请求结果不得提交；保留 orphan 记录并报告 stale revision。
+71. **User edit protection**：用户手动编辑或确认的事实不能被自动 rollback 覆盖；冲突必须保留用户修改并提示。
+72. **Backup round trip**：完整备份导出 / 导入保留所有 Epistemic holder、acquisition、audience、source ref、fork cutoff、revision 和 status。
+73. **UserSpace isolation**：不同 UserSpace 中即使 holder ID / 角色卡名称一样，Knowledge / Belief / witness / private Lore 仍完全隔离。
+74. **Story deletion cascade**：删除 Story / Branch 时清除其 Epistemic records、派生索引、source links 与 mirror references，并可安全恢复或原子完成。
+75. **Sealed mode closes every private channel**：memoryMode=sealed 不注入个人历史、私人 Worldbook、Knowledge / Belief 或私语记录；public shared scene 另行处理。
+76. **Worldbook owner visibility**：只挂载于 actor A 的 Worldbook，不得因 `selectedWorldbookIds` 被合并就进入 actor B prompt；显式 shared owner / narrator permission 才能共享。
+
+### E. 当前实际执行点
+
+- 本轮开始核对时 PR #1 HEAD 为 `52b7bbedb3fd8dfa41d9bd57c60485c0b99e11d6`；后续文档提交以 GitHub 当前 PR HEAD 为准。
+- `docs/third-party-license-obligations.md` 已更新：把“许可证标签默认阻断代码复用”改为“按具体模块和技术适配优先复用 / 移植”；继续清理历史条目中残留的过时禁用语句。
+- 尚未新增 Epistemic object store，也尚未更改 Story Theater 的镜像写入行为；应先落实纯 TypeScript gate / source contract 和自动化测试，再做 holder ID 映射与数据迁移设计。
+- 当前执行第一优先级：复用 Bragi 的确定性 gate + Kallamo 的 taxonomy / contract + Gamentic 的事件时点 witness；在 SullyOS 原生 Round-Robin / Memory Palace / IndexedDB 上实现，不引入第二套 runtime。
+
