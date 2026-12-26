@@ -167,6 +167,7 @@ export interface ImportResult {
     eventBoxes: number;
     links: number;
     skippedLinks: number;
+    skippedVectors: number;
     anticipations: number;
     vectors: number;
     /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
@@ -213,6 +214,7 @@ export function isMemoryPalaceExportFile(data: any): data is MemoryPalaceExportF
 export async function importMemoryPalace(
     file: MemoryPalaceExportFile,
     targetCharId: string,
+    options: { expectedEmbeddingModel?: string } = {},
 ): Promise<ImportResult> {
     if (!isMemoryPalaceExportFile(file)) {
         throw new Error('文件格式不对：不是 SullyOS·糯米机 记忆宫殿导出文件');
@@ -241,6 +243,7 @@ export async function importMemoryPalace(
     const boxesToSave: EventBox[] = [];
     const linksToSave: MemoryLink[] = [];
     let skippedLinks = 0;
+    let skippedVectors = 0;
     const antsToSave: Anticipation[] = [];
 
     const remapId = (map: Map<string, string>, old?: string | null): string | undefined =>
@@ -250,7 +253,17 @@ export async function importMemoryPalace(
         // 节点
         for (const n of c.nodes || []) {
             const newId = nodeIdMap.get(n.id)!;
-            let hasVector = vectorByOldId.has(n.id);
+            const exportedVector = vectorByOldId.get(n.id);
+            let hasVector = !!exportedVector
+                && !!options.expectedEmbeddingModel
+                && !!exportedVector.model
+                && exportedVector.model === options.expectedEmbeddingModel
+                && Number.isInteger(exportedVector.dimensions)
+                && exportedVector.dimensions > 0
+                && exportedVector.vector.length === exportedVector.dimensions
+                && exportedVector.vector.every(value =>
+                    Number.isFinite(value) && Number.isFinite(Math.fround(value)),
+                );
             // 去掉导出时附加的 roomLabel 字段，只保留 MemoryNode 自身的字段
             const { roomLabel, relativeTimeExport, ...rest } = n as ReadableExportNode & { roomLabel?: string };
             if (relativeTimeExport) {
@@ -261,10 +274,10 @@ export async function importMemoryPalace(
                 } else {
                     // The exported readable text was edited: preserve it, never silently replace it or reuse stale vectors.
                     delete rest.relativeTimeAnchor;
-                    vectorByOldId.delete(n.id);
                     hasVector = false;
                 }
             }
+            if (exportedVector && !hasVector) skippedVectors++;
             nodesToSave.push({
                 ...rest,
                 id: newId,
@@ -275,14 +288,13 @@ export async function importMemoryPalace(
                 embedded: hasVector,
             });
 
-            if (hasVector) {
-                const v = vectorByOldId.get(n.id)!;
+            if (hasVector && exportedVector) {
                 vectorsToSave.push({
                     memoryId: newId,
                     charId: targetCharId,
-                    vector: Float32Array.from(v.vector),
-                    dimensions: v.dimensions,
-                    model: v.model,
+                    vector: Float32Array.from(exportedVector.vector),
+                    dimensions: exportedVector.dimensions,
+                    model: exportedVector.model,
                 });
             }
         }
@@ -393,6 +405,7 @@ export async function importMemoryPalace(
         eventBoxes: boxesToSave.length,
         links: linksToSave.length,
         skippedLinks,
+        skippedVectors,
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
