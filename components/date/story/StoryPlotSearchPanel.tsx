@@ -83,8 +83,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
     }, [family]);
 
     const results = useMemo(() => {
-        const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-        if (!terms.length) return [];
+        if (!query.trim()) return [];
         return hits.filter(hit => matchesAllSearchTerms(hit.content, query))
             .sort((a,b) => b.recordedAt - a.recordedAt).slice(0,100);
     }, [hits, query]);
