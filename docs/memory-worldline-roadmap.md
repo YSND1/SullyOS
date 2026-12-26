@@ -319,6 +319,59 @@
 
 ---
 
+## 2026-12-26 第六轮源码对照：事件级知情与撤销边界（Gamentic / Chronicler / LettuceAI / Dunoon Daemon）
+
+本轮在此前 Kallamo / Bragi / Serene / Kataki / Pyre 等审计基础上，进一步审阅 Gamentic、Chronicler + YantrikDB、Dunoon Daemon、LettuceAI 与 Vibe Tavern 的 README、LICENSE、关键源文件和测试。详细来源 / blob / 许可事实记录于：
+- [已有实现与开源复用总矩阵](./memory-feature-reuse-matrix.md)
+- [第三方许可证义务清单](./third-party-license-obligations.md)
+- [记忆架构决策](./memory-architecture-decisions.md)
+
+### 本轮优先级变化
+
+1. **Gamentic（MIT）升为事件知情写入层的首要窄模块候选。** 它在每条 beat 写入时固定 witness / private recipient，并据此生成各角色独立的近期记忆和长期 recap；有晚到角色、私聊泄漏、导入 ID 映射、stale recap 等自动化测试。可参考其 witness stamp / per-person recap 的纯规则和测试，但不能照搬“同一地点所有人都是 witness”。SullyOS 必须进一步区分 participant、seen、heard、overheard、reported，并使用 stable person ID + Story / Generation / Branch + source refs。
+2. **Bragi（MIT）仍是检索时确定性知识资格 gate 的首要候选。** Gamentic 在写入时回答“谁有资格记住”；Bragi 在检索时回答“当前 speaker 有资格看到什么”。两者是串联的两个阶段，不可只实现其中一个。Bragi 的聚合 allow target 必须按 speaker 投影，不能成为共享 prompt 块。
+3. **SullyOS 原生 GroupChat Round-Robin 已经有逐角色独立上下文管线。** 不移植第二套多角色调度器；把 Epistemic gate / witness-aware retrieval 接到现有每名成员的 prepare / recall / prompt 路径。导演模式和 Story Theater 的共享叙述请求仍需单独定义“全知旁白”与角色发言/角色视角的边界。
+4. **Chronicler（MIT）是有价值的 ACL 反例，而不是直接复用方案。** 它的测试证明“秘密在 A 的私聊，只有明确告诉 B 后才应给 B 新建 audience 记录”；但当前客户端是在 YantrikDB top-k 返回后才过滤 ACL，缺少 visible_to 的旧记录默认放行，session summary 无条件 global audience。应将“检索前 ACL”“缺失 audience fail closed”“分享创建新来源记录”列为验收，不引入 YantrikDB graph/vector 引擎。
+5. **LettuceAI（AGPL）补足撤销依赖检查的测试规格。** 撤销 memory cycle 前检查后续依赖、用户手动编辑、任务运行状态；其 branch revision / operation ID 和 transaction 机制是行为对照，不复制代码。
+6. **Dunoon Daemon（MIT）适合提供并发 / 原子写入原则，不需要搬文件存储。** SullyOS 已有 IndexedDB transactions 和现有锁；仅把 per-persona generation token、stale background task rejection 加入审查清单，不建立第二套 memory transaction framework。
+7. **Vibe Tavern（AGPL，NOTICE 明示有 SillyTavern 改编代码）** 是后续完整产品 UX / 分支与移动体验对照；本轮没有深入它的记忆实现，不列为代码移植来源。
+
+### 对 SullyOS 现状的进一步判断
+
+- EventBox、StoryPersonGraph、StoryCanon、Story / Generation / Branch 已形成数据与范围基础，但尚无完整的 event-time witness ledger，也没有 holder-scoped Knowledge / Belief / Awareness 与 acquisition / disclosure 链。
+- Story Theater 目前能为演员分别计算近史 / 向量 recall，但最终将各角色块 join 为一个叙述请求；这不等同每个角色独立发言人的权限隔离。对旁白可保留必要的全知叙述能力，但所有以具体角色为视角的对白 / 行动判断，必须使用该角色的 witness / knowledge projection，并在抽取或提交关系 / 事实更新前再次校验来源。
+- saveCentralAndMirrors / storyTheaterMemoryRecipientIds 以 roster 为基础同步角色记忆，并非按本条消息的 witness / perception 授权。真实陪伴可有显式共同记忆规则；虚构剧场必须按逐条事件 audience 约束，不应将演员名单当成听见 / 看见证明。
+- replaceStoryTheaterReply 已能在同一 IDB transaction 中替换中央回复和对应 mirrors，且在原消息内容变化时 abort；但 EventBox、Knowledge、关系、Canon 等 AI 派生数据尚未统一绑定 generation revision，尚不是完整的派生状态回滚事务。
+- GroupChat Round-Robin 已有独立 per-member context / memory recall / privateLines 不进入编排器等路径；优先复用它的独立上下文生成形态，不重做 scheduler。仍要在当前代码和测试中补齐 epistemic projection 与 source evidence。
+
+### 当前最适配的组合
+
+| 层 | 方案 | 作用 |
+|---|---|---|
+| 数据契约与质量门 | Kallamo 的公开 contract / taxonomy 作为 clean-room 规格 | 统一事实、Knowledge、Belief、Awareness、Observation、Memory 与 durable/transient |
+| 写入时知情证明 | Gamentic MIT 的 witness stamping + per-character recap 机制 | 事件写入时固定参与 / 目击 / 私密 audience，给每个人维护自己的记忆来源窗口 |
+| 检索时权限 | Bragi MIT 的 deterministic boundary 作为最小适配候选；Kataki 作为行为基准 | 在 embedding / BM25 ranking 之前 fail closed，speaker-specific projection |
+| 场景公开 / 私密 | Chronicler 的“新 disclosure 生成新 audience record”测试语义；不采用其现有 post-top-k ACL 实现 | 不扩大原记录 audience，保留披露源 / teller / recipient |
+| 时间与跨世 | Kataki 的跨故事同一自我 link / story-time fading 行为规格 | 只通过用户确认的身份链接授权，不按姓名合并 |
+| 摘要有效性 | Pyre pathHash + contentHash 双指纹行为规格 | reroll / variant / 原文编辑后正确 stale / orphan / restore |
+| 撤销依赖 | LettuceAI cycle restore 的冲突检查行为规格 | 如果下游已依赖或用户改过内容，阻止静默回滚 |
+| 并发与任务 | SullyOS IDB transaction + Dunoon 的 stale generation token 原则 | 同一 persona / branch 后台任务不覆盖较新数据 |
+| 消息树与视图 | ChungusHub / Noveler / Luker 的树视图和 Lens 行为规格 | message DAG 与世界线 branch 分层，保留现有 panels/schema |
+
+### 开工顺序（实机验收暂缓）
+
+1. 先写一份 SullyOS Epistemic / Observation / Disclosure 数据契约，确认 stable person ID、source refs、acquisition、audience、状态与 Story / Generation / Branch。
+2. 先做 Gamentic witness-stamp 的 TypeScript 最小实现与测试映射；不复制 Python / SQLite runtime。补充同地但未听见不算 witness、晚到不继承、私聊 audience、混合 public/private echo、ID remap 和 legacy unknown 测试。
+3. 再适配 Bragi 确定性检索前 gate；接入当前 BM25 / vector candidate filter，并按当前 speaker 分别投影；缺失 ACL 默认 fail closed。
+4. 在 Story Theater 区分全知旁白和角色 POV；补 per-character Knowledge / Belief / Witness gating，不把 actors roster 或共享世界书视为 knowledge proof。
+5. 将 central message / mirror / EventBox / PersonGraph / Canon 等派生记录与不可变 generation revision 关联；沿用现有 IDB transaction 做 promote / supersede / rollback，保护用户编辑与后续生成。
+6. 将 Pyre / Lettuce 的双指纹、orphan summary、依赖检查、operation idempotency 转为测试规格，映射到 SullyOS 原生 revision / source graph。
+7. 先完成上述自动化测试、代码审查和 CI；用户端桌面 / 浏览器 / Android 实机验收继续暂停，等功能候选全部通过代码审核后集中进行。
+
+**本轮没有移植第三方代码，也没有安装 / 实测任何桌面应用。** Gamentic / Bragi 是新的 MIT 窄模块候选；当前先审接口、依赖与 native overlap，只有确认有复用收益才开始实际复制 / 适配。
+
+---
+
 ## 交接必读：成熟项目生态优先搜索，禁止过早自研
 
 > **这是后续每个开发窗口都必须遵守的工作规则，不是一次性的复盘备注。** 本轮已经暴露出：此前搜索过度集中在独立插件、单项工具和熟悉的项目，未先系统检索成熟的完整客户端 / Fork / 长剧情记忆产品，导致 Luker 这类更完整的实现进入视野太晚。问题在搜索方法，不在用户需求不清楚。
