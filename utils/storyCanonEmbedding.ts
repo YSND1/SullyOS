@@ -75,12 +75,16 @@ export function chunkStoryCanonRecord(
     maxChars: number = STORY_CANON_CHUNK_CHARS,
 ): StoryCanonChunk[] {
     if (!Number.isSafeInteger(maxChars) || maxChars < 300) throw new Error('Story Canon 分块长度无效');
-    const metadata = [
-        record.title.slice(0, 180),
-        `设定类型：${record.category}`,
-        record.tags.length ? `标签：${record.tags.join('、').slice(0, 180)}` : '',
-    ].filter(Boolean).join('\n');
-    const bodyBudget = Math.max(1, maxChars - metadata.length - 2);
+    // Reserve at least half of every chunk for actual Canon content. Titles and
+    // tags are useful retrieval context, but must never consume the whole chunk.
+    const metadataBudget = Math.floor(maxChars / 2);
+    const title = record.title.slice(0, Math.min(120, metadataBudget));
+    const category = `设定类型：${record.category}`;
+    const tagsPrefix = record.tags.length ? '\n标签：' : '';
+    const metadata = [title, category].filter(Boolean).join('\n')
+        + (tagsPrefix ? `${tagsPrefix}${record.tags.join('、').slice(0, Math.max(0, metadataBudget - title.length - category.length - tagsPrefix.length - 2))}` : '');
+    const safeMetadata = metadata.slice(0, metadataBudget);
+    const bodyBudget = maxChars - safeMetadata.length - 2;
     const paragraphs = record.content
         .replace(/\r\n/g, '\n')
         .split(/\n\s*\n/)
@@ -100,7 +104,7 @@ export function chunkStoryCanonRecord(
 
     return grouped.map((part, index) => ({
         index,
-        text: `${metadata}\n\n${part}`,
+        text: `${safeMetadata}\n\n${part}`,
     }));
 }
 
