@@ -214,7 +214,7 @@
 | [Noveler](https://github.com/LizardLiang/noveler) | master tree `79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实际为 MIT | `BranchService.ts`、`WorldMemoryService.ts`、`TimelineTree.tsx`；事务式分支复制 branch-scoped relationships / events | MIT 可在保留原 LICENSE / copyright 的前提下评估窄模块；其项目共享角色档案 + branch 关系 / 事件模型不能替代 SullyOS Story / Generation / Branch / person epistemic scope，不引入第二套世界记忆数据库。 |
 | [Quillgon](https://github.com/JeremySNR/quillgon) | main tree `9f6b7022f6f230560c803288a08125a53906e480`；根 LICENSE 实际为 MIT | `packages/core/src/quality/continuity.ts`；unknown-fact、dead-acts、payoff-before-setup、time-backwards、location-jump | 可作为后续连续性审核测试 / 小型纯函数候选；不是核心角色扮演运行时。任何复用须保留 MIT 声明；尚未决定移植。 |
 | [Lorekeeper](https://github.com/verdana/lorekeeper) | tree `20e22e2b30c88d4b07960c73df86797d80ccd8ed`；根 LICENSE 是自定义 Source Available / Non-Commercial，不是 MIT | `src/shared/storyMemory.ts`；证据 quote grounding、章节 fingerprint、stale memory、suggested / confirmed / rejected | 只参考 evidence grounding / stale detection 的行为与测试规格；不复制代码，除非单独确认自定义许可证的范围与衍生义务。 |
-| [Pyre](https://github.com/devemberteam-ops/Pyre) | main tree `17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 LICENSE 实际为 AGPL-3.0；README 将 1.2 定义为首个非 beta release line | README 和实际文件清单确认 Android / Desktop / Web、message variants、checkpoints、lorebook、group / party、Live Sheet / Script；尚未完成角色知识权限和回滚实现细节审计 | 保留为以后统一产品实测对照；不复制 AGPL runtime，不因它功能多就默认替换 SullyOS。 |
+| [Pyre](https://github.com/devemberteam-ops/Pyre) | main tree `17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 LICENSE 实际为 AGPL-3.0；README 将 1.2 定义为首个非 beta release line | `memory.dart` / `chat_fingerprint.dart` / `MemoryCheckpoint` 实现 pathHash + contentHash 双指纹、分支 orphan 保留、覆盖消息编辑失效、异步生成前快照；Party Mode 测试确认所有角色卡进入 joint prompt，非私有知识隔离 | 不复制 AGPL runtime；把 checkpoint 指纹与 orphan 恢复行为作为测试规格；Party Mode 不作为人物知情隔离来源。 |
 
 ### Aventuras 许可证事实更正
 
@@ -223,3 +223,19 @@
 **本轮未复制、改编或提交上述任何新增候选的源代码。** 矩阵记录的是源文件级审计和适配决定；以后如有实际移植，必须单独记录被复制文件、准确 blob / commit、许可证文本、版权 / NOTICE 和依赖义务。
 
 
+
+
+### Pyre checkpoint implementation audit (AGPL behavior reference only)
+
+实际读取源码 / 测试：
+- `lib/services/memory.dart` blob `f4e1e4848dc8841cbec4dfcbfba23257e5622bb0`
+- `lib/services/chat_fingerprint.dart` blob `4023fa01fb6124d098aa15a966d7b857a45efd9d`
+- `lib/models/models.dart` blob `ea08db0ee034a7e544636e613e8bb0f473279c50`
+- `test/memory_test.dart` blob `5f6c1f4df4107cb363876c4b632cc0b28ea2a1cd`
+- `test/checkpoint_rolling_recap_test.dart` blob `b6d6acc01e51b684ad636adf198e8530b1ec8a01`
+- `test/party_mode_test.dart` blob `97c206f34522c226c10548e08025f2e5355a0f3b`
+- `test/lorebook_scope_injection_test.dart` blob `7f1b9079d64ec18953252d84cf209e8c5329a852`
+
+Verified design: `pathHash` represents message ID + selected variant path; `contentHash` represents the covered messages' ID / kind / selected text / variant / greeting visibility. Both are captured before async LLM generation. A reroll makes the previous checkpoint an orphan on the new path without deleting it; returning to the original path can make it valid again. Editing a covered message in place changes contentHash and invalidates the stale checkpoint even if ID and selected variant do not change. Party Mode uses a joint prompt containing all roster cards, so it is not a safe pattern for per-character secret isolation.
+
+Decision: do not copy AGPL source. Add SullyOS regression tests for branch path fingerprint, content freshness, orphan retention / restore, and pre-await snapshots. Keep full Epistemic / derived-fact transaction rollback separate from summary-checkpoint validity.
