@@ -145,9 +145,9 @@
 - [ ] 发布二改版前仍需用户确认官方 Discord 二改资格，并履行署名、非商业和自建后端要求。
 
 #### 开源项目研究记录（2026-12-26；先借鉴设计，不默认移植代码）
-- **VectFox / LoreBase**（AGPL-3.0，依赖 Qdrant）：把经历事件与 Lorebook 条目区分；按当前回复场景选择少量完整设定条目，再受 token 预算控制。适合借鉴“设定条目独立管理、按当前剧情选择注入、可检查召回结果”的交互；不直接复制代码，也不引入 Qdrant。
-- **Anchor Memory**（当前仓库未发现 LICENSE 文件，代码复用许可未核实）：使用确定性预筛选、有限候选的 LLM 重排和失败时 fail-closed。只借鉴检索流程思想；许可确认前不复制代码。
-- **Nexus**（AGPL-3.0）：其 Story Scope、按故事绑定的读写权限、Lore temporal status、review queue 和 write valve 值得作为设定权限与审核工作台的设计参考；不直接移植源码。
+- **VectFox / LoreBase**（AGPL-3.0，依赖 Qdrant）：已检查其 LoreBase 纯模块。场景候选表、选择结果解析、Top-K 和 token 预算可以单独移植；Qdrant 与 SillyTavern WorldInfo 扫描 / Prompt 投递不适合整套搬入。当前 Canon 的范围过滤、审核与完整记录召回已有实现；候选选择与预算注入须先完成中文误召回基准和角色知情过滤，再决定最小移植模块。用户授权允许在范围内直接 / 部分移植，AGPL 来源义务需保留。
+- **Anchor Memory**（当前检索未发现 LICENSE 文件）：确定性预筛选、有限候选 LLM 重排和 fail-closed 值得检查。用户已确认本次 Fork 二改具备相关代码复用授权，因此不因未发现 LICENSE 就自动拒绝；下一步应读取具体候选筛选 / 排序模块和测试，记录授权覆盖范围及文件来源，再与 SullyOS 原生 BM25 / vector / entity recall 重合审查。尚未移植该项目代码。
+- **Nexus**（AGPL-3.0，README 与 LICENSE / 元数据曾存在表述冲突）：Story Scope、读写权限、Lore temporal status、review queue 和 write valve 值得研究。用户授权允许在适用范围内复用；具体移植前需核对目标纯模块和依赖，优先评估 Story Scope / 写入闸门 / 审核队列，不整套引入服务端运行时。
 - **Graphiti**（Apache-2.0）：Python 时态知识图谱框架，事实边记录 `valid_at` / `invalid_at` 与来源 episode，可借鉴“事实有效期 + 来源证据 + 历史变化”的数据治理方式；其图数据库驱动与服务端依赖不适合直接作为 SullyOS 浏览器端运行依赖。
 - **SillyTavern MemoryBooks**（AGPL-3.0）：可参考分支 Lorebook 管理、数据校验和回滚场景；不直接复制代码。
 - **适配结论**：现阶段没有发现值得直接引入的整套运行时依赖。优先把成熟设计转化为 SullyOS 原生 TypeScript / IndexedDB 模块；将来若选定具体文件复用，必须再审具体文件版权头、依赖和许可证，并按要求补 LICENSE / NOTICE。
@@ -225,7 +225,7 @@
 - Mem0：语义、BM25 和实体信号融合。
 - rp-engine：小规模合成 Lore 检索试验中，Embedding 未形成对所有模型都可靠的相似度阈值；不应把候选分数当成正确率。
 - SillyTavern Character Memory：主题标签和短而聚焦的文本块有助于检索，但其独立扩展没有可核实 LICENSE。
-- 许可核验、研究链接和不复制范围见 docs/third-party-license-obligations.md；本轮未复制 AGPL / GPL、无许可证或许可冲突项目的源码。
+- 上游源码审查、授权记录、直接 / 部分移植决定与许可证义务见 docs/third-party-license-obligations.md。本阶段暂未合并 VectFox / Anchor Memory / Nexus 的源代码，原因是还需完成检索基准、目标数据模型和运行时适配评估，不是因为 AGPL / GPL 或未发现 LICENSE 自动禁止复用。
 
 ## 1.0.12 人物知情范围、秘密与角色视角隔离
 - [ ] 为人物建立与事件 / Canon 关联的知情记录，明确区分亲历、目击、听说、被告知、怀疑、误解、只知道一部分、不知道、忘记、恢复记忆和被隐瞒。
