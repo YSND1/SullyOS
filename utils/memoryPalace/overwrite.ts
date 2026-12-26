@@ -168,6 +168,15 @@ function prepareIncoming(
         const sourceBoxById = new Map(sourceBoxes.map(box => [box.id, box]));
         const selectedNodes = sourceNodes.filter(node => matchesScope(scope, node.storyScope));
         const selectedNodeIds = new Set(selectedNodes.map(node => node.id));
+        if (scope.mode !== 'character') {
+            for (const node of sourceNodes) {
+                if (selectedNodeIds.has(node.id)) continue;
+                skipped.push({
+                    id: node.id,
+                    reason: '记忆没有与当前所选 Story / Generation / Branch 完全匹配的范围标记；为避免猜测世代或混入其他剧情，未导入',
+                });
+            }
+        }
         const selectedBoxes = sourceBoxes.filter(box => matchesScope(scope, box.storyScope));
         const selectedBoxIds = new Set(selectedBoxes.map(box => box.id));
         const incomingVectors = vectorByMemoryId(source.vectors);
