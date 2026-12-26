@@ -17,6 +17,7 @@ import { MemoryNodeDB, AnticipationDB, EventBoxDB, MemoryVectorDB, RoomPlateDB, 
 import type { MemoryNode, Anticipation, EventBox, MemoryVector, RoomPlate, PlateRoom } from './types';
 import { getRoomLabel, PLATE_ROOMS, PLATE_ENTRY_CAPS } from './types';
 import { memoryContentWithDates, relativeTimeEnabled } from './relativeTime';
+import { notifyMemoryNodesChanged } from './nodeChanges';
 
 type ReadableExportNode = MemoryNode & { relativeTimeExport?: { version: 1; originalContent: string } };
 
@@ -322,6 +323,13 @@ export async function importMemoryPalace(
                 plateEntriesImported += added;
             }
         }
+    }
+
+    // The organizer may be open while an import finishes. Emit one final
+    // invalidation only after nodes, vectors, boxes, anticipations and plates
+    // have all been persisted, so readers never refresh against a half-import.
+    if (nodesToSave.length || boxesToSave.length || antsToSave.length || plateEntriesImported) {
+        notifyMemoryNodesChanged(targetCharId);
     }
 
     return {
