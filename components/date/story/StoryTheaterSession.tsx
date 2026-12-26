@@ -900,7 +900,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             blocks.push(`${core}\n${formatActorRecentMessages(actor, recent, userProfile.name, mask.name)}`.trim());
         }
         return blocks.join('\n\n---\n\n');
-    }, [actors, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope]);
+    }, [actors, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, entry.personGraph]);
 
     const buildMaskMemoryContext = useCallback(async (query: string): Promise<string> => {
         const userMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === 'user')?.memoryMode;
@@ -933,7 +933,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return `${core}\n${formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)}`.trim();
-    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonRootEntry, storyPersonScope]);
+    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, entry.personGraph]);
 
     const independentRecall = useCallback(async (query: string, recent: Message[], activeEntry: StoryTheaterEntry = entry): Promise<string> => {
         if (activeEntry.writesToCharacterMemory || !activeEntry.archives.some(archive => archive.strategy === 'vector')) return '';
