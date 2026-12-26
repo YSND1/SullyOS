@@ -575,7 +575,7 @@
 - [ ] 发布二改版前仍需用户确认官方 Discord 二改资格，并履行署名、非商业和自建后端要求。
 
 #### 开源项目研究记录（2026-12-26；先借鉴设计，不默认移植代码）
-- **VectFox / LoreBase**（AGPL-3.0，依赖 Qdrant）：已检查其 LoreBase 纯模块。场景候选表、选择结果解析、Top-K 和 token 预算可以单独移植；Qdrant 与 SillyTavern WorldInfo 扫描 / Prompt 投递不适合整套搬入。当前 Canon 的范围过滤、审核与完整记录召回已有实现；候选选择与预算注入须先完成中文误召回基准和角色知情过滤，再决定最小移植模块。其 AGPL 行为与测试可作规格参考；在许可兼容性解决前不直接复制源码，SullyOS 可按需求独立实现。
+- **VectFox / LoreBase**（AGPL-3.0，依赖 Qdrant）：已检查其 LoreBase 纯模块。场景候选表、选择结果解析、Top-K 和 token 预算可作为行为规格；当前不复制 AGPL 源码。Qdrant 与 SillyTavern WorldInfo 扫描 / Prompt 投递也不适合整套搬入。当前 Canon 的范围过滤、审核与完整记录召回已有实现；只有完成中文误召回基准和角色知情过滤后，才决定 SullyOS 原生候选选择 / 预算逻辑是否有真实缺口。
 - **Anchor Memory**（当前检索未发现 LICENSE 文件）：确定性预筛选、有限候选 LLM 重排和 fail-closed 值得检查。SullyOS 二改授权不替代该项目作者的代码授权；没有 LICENSE 时只做公开行为研究，除非取得权利人许可，不复制代码。下一步可审查候选筛选 / 排序规格并与原生 BM25 / vector / entity recall 重合对照。尚未移植代码。
 - **Nexus**（AGPL-3.0，README 与 LICENSE / 元数据曾存在表述冲突）：Story Scope、读写权限、Lore temporal status、review queue 和 write valve 值得研究。AGPL 代码不直接复制；只研究 Story Scope / 写入闸门 / 审核队列的行为规格，在 SullyOS 原生架构中独立实现，不整套引入服务端运行时。
 - **Graphiti**（Apache-2.0）：Python 时态知识图谱框架，事实边记录 `valid_at` / `invalid_at` 与来源 episode，可借鉴“事实有效期 + 来源证据 + 历史变化”的数据治理方式；其图数据库驱动与服务端依赖不适合直接作为 SullyOS 浏览器端运行依赖。
