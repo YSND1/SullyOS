@@ -5484,8 +5484,33 @@ export default function MemoryPalaceApp() {
                     {/* 结构化导入：把本系统导出的 JSON 合并回当前角色（跨设备迁移 / 恢复） */}
                     <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #dbeafe' }}>
                         <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 10, lineHeight: 1.6 }}>
-                            已经是 SullyOS·糯米机 记忆宫殿 JSON 的文件无需清洗，可直接合并进 <b>{char.name}</b>（追加，不覆盖）。
+                            已经是 SullyOS·糯米机 记忆宫殿 JSON 的文件无需清洗。默认使用合并导入；也可以先查看差异、下载完整备份，再覆盖整个角色或指定世代 / 分支范围。
                         </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7, marginBottom: 10 }}>
+                            <button type="button" onClick={() => setImportMode('merge')} disabled={importing}
+                                style={{ padding: '9px 8px', borderRadius: 10, border: importMode === 'merge' ? '1px solid #2563eb' : '1px solid #d1d5db', background: importMode === 'merge' ? '#eff6ff' : '#fff', color: importMode === 'merge' ? '#1d4ed8' : '#6b7280', fontSize: 11, fontWeight: 750 }}>
+                                合并导入（追加）
+                            </button>
+                            <button type="button" onClick={() => setImportMode('overwrite')} disabled={importing}
+                                style={{ padding: '9px 8px', borderRadius: 10, border: importMode === 'overwrite' ? '1px solid #dc2626' : '1px solid #d1d5db', background: importMode === 'overwrite' ? '#fef2f2' : '#fff', color: importMode === 'overwrite' ? '#b91c1c' : '#6b7280', fontSize: 11, fontWeight: 750 }}>
+                                覆盖导入（先备份）
+                            </button>
+                        </div>
+                        {importMode === 'overwrite' && (
+                            <div style={{ marginBottom: 10, padding: 11, borderRadius: 11, border: '1px solid #fecaca', background: '#fff7f7' }}>
+                                <label style={{ display: 'block', fontSize: 10, fontWeight: 750, color: '#991b1b', marginBottom: 5 }}>
+                                    选择覆盖范围
+                                </label>
+                                <select value={overwriteScopeKey} onChange={event => setOverwriteScopeKey(event.target.value)} disabled={importing}
+                                    style={{ width: '100%', padding: '9px 10px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#7f1d1d', fontSize: 11 }}>
+                                    <option value="character">整个角色的记忆宫殿</option>
+                                    {overwriteScopeOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+                                </select>
+                                <div style={{ marginTop: 6, fontSize: 10, lineHeight: 1.6, color: '#991b1b' }}>
+                                    局部覆盖只处理 Story / Generation / Branch 完全匹配的数据；未分类旧记忆、范围外分支、角色级门牌和没有世代字段的期盼都会保留。任何来源链不完整或仍被其他范围引用的记录也会受到保护。
+                                </div>
+                            </div>
+                        )}
 
                         {importResult && (
                             <div style={{ fontSize: 12, marginBottom: 8, color: importResult.startsWith('[err]') ? '#dc2626' : importResult.startsWith('[warn]') ? '#d97706' : '#16a34a' }}>
@@ -5505,15 +5530,17 @@ export default function MemoryPalaceApp() {
                             disabled={importing}
                             style={{
                                 width: '100%', padding: '10px 0', borderRadius: 12,
-                                border: '1px solid #bfdbfe', fontWeight: 700, fontSize: 13,
-                                color: '#1d4ed8', background: 'white',
+                                border: importMode === 'overwrite' ? '1px solid #fca5a5' : '1px solid #bfdbfe',
+                                fontWeight: 700, fontSize: 13,
+                                color: importMode === 'overwrite' ? '#b91c1c' : '#1d4ed8',
+                                background: importMode === 'overwrite' ? '#fff7f7' : 'white',
                                 cursor: importing ? 'not-allowed' : 'pointer',
                             }}
                         >
                             {importing ? '导入中…' : (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                                     <Icon name="document" size={13} />
-                                    <span>从 SullyOS·糯米机 JSON 导入</span>
+                                    <span>{importMode === 'overwrite' ? '选择 JSON 文件并预览覆盖差异' : '从 SullyOS·糯米机 JSON 合并导入'}</span>
                                 </span>
                             )}
                         </button>
