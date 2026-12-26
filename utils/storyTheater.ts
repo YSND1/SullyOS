@@ -1542,7 +1542,7 @@ export const storyTimelineTimestampForCharacter = (entry: StoryTheaterEntry, cha
 export const createStoryTheaterMirrorMessage = (
     entry: StoryTheaterEntry,
     charId: string,
-    central: Pick<Message, 'id' | 'role' | 'type' | 'content' | 'timestamp'> & { metadata?: Record<string, unknown> },
+    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'> & { type?: Message['type']; metadata?: Record<string, unknown> },
 ): Omit<Message, 'id'> => {
     const memoryStoryScope = entry.memoryIdentity ? {
         storyId: entry.memoryIdentity.storyId,
