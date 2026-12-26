@@ -3425,9 +3425,18 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             addToast('这类消息暂不支持同步。', 'info');
             return;
         }
-        const target = storySyncTargets.find(item => item.id === storyId);
+        let currentEntries: StoryTheaterEntry[];
+        try {
+            currentEntries = await DB.getStoryTheaters();
+        } catch (error: any) {
+            addToast(`重新读取剧情列表失败：${error?.message || error}`, 'error');
+            return;
+        }
+        setStorySyncTargets(currentEntries);
+        const target = currentEntries.find(item => item.id === storyId);
         if (!target) {
-            addToast('这条剧情已不在列表中，请重新选择。', 'warning');
+            addToast('这条剧情已被删除或移出列表，请重新选择。', 'warning');
+            setModalType('none');
             return;
         }
         const targetThreadId = storyTheaterThreadId(target.id);
