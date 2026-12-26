@@ -227,6 +227,11 @@
 
 ## 2026-12-26 第四轮源码审查：角色上下文边界、重生成事务与实际 UI 闭环
 
+**新增原生复用发现：** SullyOS 群聊已有 Round-Robin 按角色独立生成 + public-only orchestration；见矩阵 2.10。Story Theater 的当前问题并非缺少调度器，而是把 actorContexts 与所有 Worldbooks 合并进单个请求，且整段回复会 mirror 给全部 roster actors。下一步先复用 / 泛化现有 per-member pipeline，再新增 Epistemic gate 与基于 presence/witness 的个人记忆写入规则。Narrator 模式另行保留，不强制所有长篇叙事改成轮询对话。
+
+
+
+
 本轮进一步检查 SullyOS 当前执行路径，而不是只做外部方案的功能列表对比。详细缺口及源文件见 [memory-feature-reuse-matrix.md](./memory-feature-reuse-matrix.md)，架构约束见 [memory-architecture-decisions.md](./memory-architecture-decisions.md)。
 
 ### 1. 角色知情隔离的实际集成点
