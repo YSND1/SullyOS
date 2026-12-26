@@ -250,6 +250,28 @@ export async function importMemoryPalace(
         (old && map.has(old)) ? map.get(old)! : undefined;
 
     for (const c of file.characters) {
+        // Legacy exports may have complete EventBox member lists but missing node.eventBoxId.
+        // Infer the reverse reference only when exactly one box claims the node.
+        const boxesByMemberId = new Map<string, Set<string>>();
+        for (const box of c.eventBoxes || []) {
+            const memberIds = [
+                ...(box.liveMemoryIds || []),
+                ...(box.archivedMemoryIds || []),
+                ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+                ...(box.summaryCoveredMemoryIds || []),
+            ];
+            for (const id of memberIds) {
+                if (!id) continue;
+                const boxIds = boxesByMemberId.get(id) || new Set<string>();
+                boxIds.add(box.id);
+                boxesByMemberId.set(id, boxIds);
+            }
+        }
+        const uniqueBoxByMemberId = new Map(
+            [...boxesByMemberId].filter(([, boxIds]) => boxIds.size === 1)
+                .map(([nodeId, boxIds]) => [nodeId, [...boxIds][0]]),
+        );
+
         // 节点
         for (const n of c.nodes || []) {
             const newId = nodeIdMap.get(n.id)!;
@@ -282,7 +304,7 @@ export async function importMemoryPalace(
                 ...rest,
                 id: newId,
                 charId: targetCharId,
-                eventBoxId: remapId(boxIdMap, n.eventBoxId),
+                eventBoxId: remapId(boxIdMap, n.eventBoxId || uniqueBoxByMemberId.get(n.id)),
                 sourceId: remapId(nodeIdMap, n.sourceId),
                 // 带向量才算已嵌入；不带向量的节点标记未嵌入，等后续重建向量
                 embedded: hasVector,
