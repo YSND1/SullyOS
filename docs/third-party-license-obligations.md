@@ -27,8 +27,30 @@
 | [SillyTavern CharacterStats](https://github.com/khangdh0202/SillyTavern-CharacterStats) | GPL-3.0 | 可参考状态模型，不复制实现；如要复制，先审查整个衍生作品的许可与对应源码提供义务 |
 | [NPC State Delta](https://github.com/kohz87/npc_state_delta) | AGPL-3.0 | 暂不复制代码；网络提供服务时的对应源码义务需要特别评估 |
 | [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 按场景选择 Lore 条目并限制注入 token 预算；只借鉴交互 / 检索思路，不引入 Qdrant 或复制源码 | 
-| [Nexus](https://github.com/Bermieee/Nexus) | AGPL-3.0 | Story Scope、读写权限、设定审核队列与 write valve；只作架构参考，不复制源码 |
+| [Nexus](https://github.com/Bermieee/Nexus) | 许可证资料存在冲突：GitHub 元数据与 LICENSE 文件为 AGPL-3.0，但当前 README 同时声称尚未授予开源许可 | Story Scope、读写权限、设定审核队列与 write valve；许可冲突解决前不复制、不打包、不分发源码 |
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景；只作设计参考，不复制源码 |
+| [Serene Pub](https://github.com/doolijb/serene-pub) | AGPL-3.0 | World Lore / Character Lore 分离、角色知情范围 RAG、秘密/公开关系可见性；只作设计参考，不复制源码 |
+
+## 2026-12-26 长剧情与知识召回项目复核
+
+本轮检查的是仓库当前 README / LICENSE / GitHub 元数据与代表性源码，不把项目介绍中的性能数字直接视为可复现结论。
+
+| 项目 | 设计启发 | SullyOS 的取舍 |
+|---|---|---|
+| [Anchor Memory](https://github.com/kenny019/anchor-memory) | 确定性预筛 → 有上限的候选集 → LLM 重排；调用失败时 fail-closed，不注入降级记忆 | 采用候选池上限、来源可解释和失败时不注入未验证结果的思路；仓库未见 LICENSE，不复制代码 |
+| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | 根据当前场景挑选所需 Lore 条目，而不是每次关键词命中就注入整条；可用小模型或较强模型选择，并控制注入数量 / token 预算 | Canon 召回应先找候选，再选本轮真正需要的设定；返回完整设定条目而不是孤立片段。当前 LICENSE 文件与 GitHub 元数据为 AGPL-3.0，README badge 标示 GPLv3；按实际 LICENSE 处理，不复制 |
+| [Nexus](https://github.com/Bermieee/Nexus) | Story Scope 必须由当前故事显式授权；读范围和写范围分离；多世界不明确时 fail-closed | Canon 的跨世代共享必须显式选择，不能因全局开关或相似度自动扩大范围。该仓库 README 与 LICENSE / GitHub 元数据许可表述冲突，先不复制 |
+| [Serene Pub](https://github.com/doolijb/serene-pub) | World Lore 和 Character Lore 分开；角色只能检索自己有权知道的内容；关系存在 secret / acknowledged / public 可见级别 | 把“世界事实是否成立”与“当前角色是否知道”分开建模；知情权限过滤先于向量排序。AGPL-3.0，只作架构参考 |
+| [Graphiti](https://github.com/getzep/graphiti) | Episode 来源、事实 valid_at / invalid_at、关系随时间变化，以及向量 + BM25 + 图遍历混合查询 | Canon 保留生效 / 失效故事时间、来源楼层和版本替代关系；不引入 Python + Neo4j / FalkorDB 等运行时 |
+| [Mem0](https://github.com/mem0ai/mem0) | Apache-2.0；语义、BM25、实体信号互补融合 | 借鉴多信号召回，但不照搬其 add-only 更新策略；Canon 必须支持用户纠错、废止、版本回滚和来源审核 |
+
+### 这轮确认的实现原则
+
+- **Canon 属于 Story Theater**：建立、编辑、审核和废止只通过剧情模式里的故事 / 分支入口管理；普通聊天和 Memory Palace 不增加设定库入口。
+- **世界 Lore 与角色知识分离**：世界范围设定不等于每个角色天然知情；将人物知情权限接入后，先过滤可见范围，再做向量 / 关键词检索。
+- **选条目而非塞整本**：召回候选需要按本轮问题筛选，并受注入 token 预算约束；被选中时读取完整 Canon 记录及有效版本。
+- **版本和来源优先**：事实更正不覆盖旧记录；保留来源、有效时间、审核状态、替代关系和可撤销历史。
+- **许可证 fail-closed**：MIT / Apache-2.0 项目也必须核对具体文件和 NOTICE；AGPL / GPL、许可证缺失或文件与 README 冲突时，只作思路参考，不复制源码。
 
 ## 你需要处理的事情
 
