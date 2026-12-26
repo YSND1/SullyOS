@@ -40,6 +40,7 @@ import {
   remapBasedOnLabels,
 } from './roomPlateCore';
 import type { PlateRoom, RoomPlate } from './types';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 const HEADER = '🚪 [RoomPlate:云端]';
 
@@ -299,6 +300,7 @@ export const submitPlateConsolidation = async (args: {
     charName: args.charName,
     userName: args.userName,
     identityContext: args.identityContext,
+    organizerRules: readMemoryOrganizerPrompt(),
     rooms,
     materials: args.materials,
     snapshotAt: args.snapshotAt,
