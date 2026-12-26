@@ -415,6 +415,9 @@ export async function saveStoryCanonArchiveAtomic(
                 if (currentVersion !== expectedUpdatedAt) {
                     throw new Error('这份设定档案已在其他页面更新。请返回剧情列表后重新打开设定库，避免覆盖新内容。');
                 }
+                if (archive.schema !== 'sullyos.story-canon' || archive.storyId !== rootId) {
+                    throw new Error('设定档案与当前故事主线不匹配，已拒绝保存。');
+                }
                 const nextArchive = normalizeStoryCanonArchive(archive, rootId, Date.now());
                 saved = {
                     ...existing,
