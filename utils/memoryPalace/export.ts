@@ -165,6 +165,7 @@ export async function exportMemoryPalace(
 export interface ImportResult {
     nodes: number;
     eventBoxes: number;
+    skippedEventBoxes: number;
     links: number;
     skippedLinks: number;
     skippedVectors: number;
@@ -194,6 +195,22 @@ function sameMemoryStoryScope(a?: MemoryStoryScope, b?: MemoryStoryScope): boole
     return a.storyId === b.storyId
         && a.generationId === b.generationId
         && a.branchId === b.branchId;
+}
+
+function hasMalformedEventBoxMembership(box: EventBox): boolean {
+    const live = box.liveMemoryIds || [];
+    const archived = box.archivedMemoryIds || [];
+    const covered = box.summaryCoveredMemoryIds || [];
+    const hasDuplicates = (ids: string[]) => new Set(ids).size !== ids.length;
+    const archivedIds = new Set(archived);
+    return live.some(id => !id)
+        || archived.some(id => !id)
+        || covered.some(id => !id)
+        || (typeof box.summaryNodeId === 'string' && !box.summaryNodeId)
+        || hasDuplicates(live)
+        || hasDuplicates(archived)
+        || hasDuplicates(covered)
+        || live.some(id => archivedIds.has(id));
 }
 
 const VALID_MEMORY_LINK_TYPES = new Set<LinkType>([
@@ -242,6 +259,7 @@ export async function importMemoryPalace(
     const vectorsToSave: MemoryVector[] = [];
     const boxesToSave: EventBox[] = [];
     const linksToSave: MemoryLink[] = [];
+    let skippedEventBoxes = 0;
     let skippedLinks = 0;
     let skippedVectors = 0;
     const antsToSave: Anticipation[] = [];
@@ -250,28 +268,60 @@ export async function importMemoryPalace(
         (old && map.has(old)) ? map.get(old)! : undefined;
 
     for (const c of file.characters) {
-        // Legacy exports may have complete EventBox member lists but missing node.eventBoxId.
-        // Infer the reverse reference only when exactly one box claims the node.
+        const sourceNodes = c.nodes || [];
+        const sourceBoxes = c.eventBoxes || [];
+        const sourceNodeById = new Map(sourceNodes.map(node => [node.id, node]));
+        const sourceBoxById = new Map(sourceBoxes.map(box => [box.id, box]));
         const boxesByMemberId = new Map<string, Set<string>>();
-        for (const box of c.eventBoxes || []) {
+        const invalidBoxIds = new Set<string>();
+
+        for (const box of sourceBoxes) {
             const memberIds = [
                 ...(box.liveMemoryIds || []),
                 ...(box.archivedMemoryIds || []),
                 ...(box.summaryNodeId ? [box.summaryNodeId] : []),
                 ...(box.summaryCoveredMemoryIds || []),
             ];
-            for (const id of memberIds) {
-                if (!id) continue;
+            if (hasMalformedEventBoxMembership(box)) invalidBoxIds.add(box.id);
+            for (const id of new Set(memberIds.filter((value): value is string => typeof value === 'string' && value.length > 0))) {
                 const boxIds = boxesByMemberId.get(id) || new Set<string>();
                 boxIds.add(box.id);
                 boxesByMemberId.set(id, boxIds);
+                const node = sourceNodeById.get(id);
+                if (!node || (node.eventBoxId && node.eventBoxId !== box.id)
+                    || !sameMemoryStoryScope(node.storyScope, box.storyScope)) {
+                    invalidBoxIds.add(box.id);
+                }
             }
         }
+
+        // Nodes assigned to a box must also appear in that box's explicit member lists.
+        for (const node of sourceNodes) {
+            if (!node.eventBoxId) continue;
+            if (!sourceBoxById.has(node.eventBoxId)
+                || !boxesByMemberId.get(node.id)?.has(node.eventBoxId)) {
+                if (sourceBoxById.has(node.eventBoxId)) invalidBoxIds.add(node.eventBoxId);
+            }
+        }
+
+        // One node cannot belong to multiple EventBoxes. Drop every conflicting box
+        // rather than leave duplicate membership or guess the user's intended owner.
+        for (const boxIds of boxesByMemberId.values()) {
+            if (boxIds.size > 1) for (const boxId of boxIds) invalidBoxIds.add(boxId);
+        }
+
+        const validBoxIds = new Set(sourceBoxes
+            .filter(box => !invalidBoxIds.has(box.id))
+            .map(box => box.id));
+        skippedEventBoxes += invalidBoxIds.size;
+
+        // Legacy exports may have complete EventBox member lists but missing node.eventBoxId.
+        // Infer the reverse reference only when exactly one valid box claims the node.
         const uniqueBoxByMemberId = new Map<string, string>();
         for (const [nodeId, boxIds] of boxesByMemberId) {
             if (boxIds.size !== 1) continue;
             const [boxId] = boxIds;
-            if (boxId) uniqueBoxByMemberId.set(nodeId, boxId);
+            if (boxId && validBoxIds.has(boxId)) uniqueBoxByMemberId.set(nodeId, boxId);
         }
 
         // 节点
@@ -306,7 +356,12 @@ export async function importMemoryPalace(
                 ...rest,
                 id: newId,
                 charId: targetCharId,
-                eventBoxId: remapId(boxIdMap, n.eventBoxId || uniqueBoxByMemberId.get(n.id)),
+                eventBoxId: remapId(
+                    boxIdMap,
+                    n.eventBoxId && validBoxIds.has(n.eventBoxId)
+                        ? n.eventBoxId
+                        : uniqueBoxByMemberId.get(n.id),
+                ),
                 sourceId: remapId(nodeIdMap, n.sourceId),
                 // 带向量才算已嵌入；不带向量的节点标记未嵌入，等后续重建向量
                 embedded: hasVector,
@@ -325,6 +380,7 @@ export async function importMemoryPalace(
 
         // 事件盒
         for (const b of c.eventBoxes || []) {
+            if (!validBoxIds.has(b.id)) continue;
             const newBoxId = boxIdMap.get(b.id)!;
             boxesToSave.push({
                 ...b,
@@ -335,7 +391,9 @@ export async function importMemoryPalace(
                 archivedMemoryIds: (b.archivedMemoryIds || []).map(id => nodeIdMap.get(id)).filter(Boolean) as string[],
                 summaryCoveredMemoryIds: b.summaryCoveredMemoryIds
                     ?.map(id => nodeIdMap.get(id)).filter((id): id is string => !!id),
-                predecessorBoxId: remapId(boxIdMap, b.predecessorBoxId),
+                predecessorBoxId: b.predecessorBoxId && validBoxIds.has(b.predecessorBoxId)
+                    ? remapId(boxIdMap, b.predecessorBoxId)
+                    : undefined,
                 // Undo records contain source database IDs and cannot be replayed after identity remapping.
                 relationHistory: undefined,
                 membershipHistory: undefined,
@@ -427,6 +485,7 @@ export async function importMemoryPalace(
     return {
         nodes: nodesToSave.length,
         eventBoxes: boxesToSave.length,
+        skippedEventBoxes,
         links: linksToSave.length,
         skippedLinks,
         skippedVectors,
