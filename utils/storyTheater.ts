@@ -1446,13 +1446,33 @@ export const formatActorRecentMessages = (
     return `### ${char.name} 最近携带的专属原文上下文（${messages.length} 条）\n以下记录只属于「${char.name}」与原互动对象「${originalUser}」，不得并入其他角色的经历。${identityReminder}\n${rows.join('\n')}`;
 };
 
+export const buildStoryUserTurnContent = (text: string, imageRefs: string[] = []): any => {
+    const images = imageRefs.filter(isImageValue);
+    if (images.length === 0) return text;
+    return [
+        ...(text ? [{ type: 'text', text }] : []),
+        ...images.map(url => ({ type: 'image_url', image_url: { url } })),
+    ];
+};
+
+export const storyApiContentText = (content: any): string => Array.isArray(content)
+    ? content.filter(part => part?.type === 'text').map(part => String(part.text || '')).join('\n')
+    : String(content ?? '');
+
 export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && message.role !== 'system')
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(message => {
         const date = includeStoryDates && storyFloorDate(message);
-        const text = String(message.content || '');
-        return { role: message.role as StoryApiRole, content: date ? `【剧情时间：${date}】\n${text}` : text };
+        const prefix = date ? '【剧情时间：' + date + '】\n' : '';
+        if (message.type === 'image') {
+            const image = String(message.content || '');
+            const label = prefix + (isImageValue(image) ? '[用户在剧情中发送了一张图片]' : '[图片数据已不可用]');
+            return { role: message.role as StoryApiRole, content: isImageValue(image)
+                ? [{ type: 'text', text: label }, { type: 'image_url', image_url: { url: image } }]
+                : label };
+        }
+        return { role: message.role as StoryApiRole, content: prefix + String(message.content || '') };
     });
 
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
