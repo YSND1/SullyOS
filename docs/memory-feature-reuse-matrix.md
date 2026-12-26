@@ -262,6 +262,28 @@
 
 **存储结论（待 schema migration review）：** 当前 IndexedDB version 82 已有 `story_theaters` 与 `story_canon_vectors` 专用 store，Memory Palace 另有 nodes / vectors / links / event_boxes 等 store。若 epistemic records 规模上升，优先评估在同一数据库新增按 storyId / generationId / branchId / holderPersonId / sourceEventId / generationRevisionId 建索引的专用 object store；不要把大量 knowledge history 塞进 StoryTheaterEntry 根对象，更不能新增第二个数据库或向量引擎。正式决定前先完成 query-pattern / migration / backup / import-export 审计。
 
+## 2.13 新增持久化数据的完整生命周期审核（不能只验本地读写）
+
+IndexedDB 主库当前为 `DB_VERSION = 82`，用户空间通过 `spaceDatabaseName('AetherOS_Data', id)` 使用独立数据库；v82 已为 Story Canon 建立单独的 `story_canon_vectors` store。新增 Epistemic store 前必须列出完整改动清单：
+
+1. **Schema / migration**：如确需独立 `story_epistemic_records`，升级到 v83；在 `onupgradeneeded` 幂等建表及索引，考虑老库版本并行迁移、打开期间 versionchange、索引重建和升级失败恢复。
+2. **类型 / 索引**：补 `FullBackupData` 的稳定字段；索引至少需评估 `storyId`、`generationId`、`branchId`、`holderPersonId`、`sourceEventId`、`generationRevisionId`、`sourceMessageId` / `originBranchId`；具体索引按真实 query plans 选择，避免过度索引。
+3. **导出 / 备份**：`exportFullData` 的 store Promise.all、分页 shard / manifest / format compatibility、backup mode 和隐私过滤必须包含新 store。大规模记忆数据不能简单无限制 `getAll()` 后放入一个 JSON 数组。
+4. **导入 / 恢复**：`importFullData.availableStores`、清理旧记录、逐表 `runSection` / `clearAndAdd` / page writer、旧备份缺字段时的兼容行为都必须同步更新。导入后检查 source refs、holder IDs、branch IDs 和 revision references 的完整性，不得把丢失 evidence 的记录默认公开。
+5. **删除 / 清理**：`deleteStoryTheater` 需在一个短 IDB transaction 中级联删除其 Epistemic records / Canon vectors / derived indexes；分支删除、Story family deletion、用户空间删除、全部本地数据清理也需列出级联范围，不能留下孤儿私人记忆。
+6. **用户空间隔离**：每个 UserSpace 有独立 IndexedDB 数据库；新 store 应自然保持空间隔离，不得另放在全局 localStorage。跨空间备份导入不得让一个空间的秘密进入另一个空间。
+7. **诊断 / 回滚**：schema upgrade 中止、备份写入失败、部分恢复失败和删除取消都要能报告并保证数据可恢复；失败时不能留下 message 已删除但 Epistemic rows 仍活着的半状态。
+8. **测试 / 文档**：补 migration from v82、empty old backup、full backup round-trip、story deletion cascade、branch deletion、user-space isolation 和 large archive sharding 的自动化测试；同步 backup format docs / import UI / storage diagnostics。
+
+相关现有代码：
+- `utils/db.ts` blob `1679167b40c5200a0c0cdcd5d1f2185d860fb8d3`：DB_VERSION 82、STORE_STORY_THEATERS、STORE_STORY_CANON_VECTORS、onupgradeneeded、export / import / deleteStoryTheater。
+- `types.ts` blob `614fb9aeb6ac01302bff8167c604ccf7c4d263bd`：`FullBackupData` 已有 `storyTheaters` / `storyCanonVectors` 字段，但还没有 Epistemic archives。
+- `utils/backupFormat.ts` blob `0ba8ba14b98e92dbbe64d371e759212542ac9825`：当前完整备份格式 / 分片器，新增记录量应评估是否走分页。
+- `utils/userSpaces.ts` blob `bd7d9a625b8c31ceafd47870256109451890819b`：每用户空间数据库名隔离。
+- `utils/memoryPalace/db.ts` 的 `runMemoryTransaction` 只允许在 IDB transaction 中 await 同一事务请求；不能跨网络 / LLM await。
+
+**决策：** 新 Epistemic store 仍只是待评估的最小持久化形态，不能先建表再补备份。先完成契约与查询矩阵，证明独立 store 比追加 StoryTheaterEntry 根对象更合适，再同步做 migration / full-backup / import / delete / per-space isolation，之后才允许进入产品代码实现。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
@@ -713,6 +735,9 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 43. **撤销依赖保护**：如果后续 memory cycle / event 已依赖待撤销 revision，或者用户已经手动编辑，撤销必须停止并展示冲突，不得覆盖。
 44. **per-person prompt scope**：群聊轮询中每个 speaker 只拿自己的 Knowledge / Belief / witness projection；共享场景块不得含某一成员的私密 recap。
 45. **per-turn source and branch guard**：同一 beat / memory 必须保留生成 revision、Story / Generation / Branch 与来源消息引用；父分支未来事件不可因祖先 ID 共享而进入 child。
+52. **Epistemic full-backup round trip**：完整备份导出 / 导入必须保留 witness、holder、acquisition、audience、source refs、revision / branch scope；旧备份缺省字段进入 legacy_unknown，不自动 public。
+53. **Story family deletion cascade**：删除 Story / Branch 时 Epistemic records、Canon vectors、派生索引与 message mirrors 在一致事务或安全可恢复的分阶段流程中清除；不得残留孤儿私人记忆。
+54. **user-space isolation**：同名人物在两个 UserSpace 中的 Epistemic records、秘密、witness 和 disclosure 互不可读；备份只导出当前空间，除非明确执行 device-wide backup。
 
 46. **Story Theater roster is not witness**：角色只在 `entry.characterIds` 中、但未参与 / 目击 / 听到对应楼层时，不得因 `storyTheaterMemoryRecipientIds` 自动获得该楼层个人记忆。
 47. **Story Theater no blanket mirror**：`writesToCharacterMemory` 的兼容同步路径不能把整段中央 assistant 正文无条件镜像给所有 actors；需根据每个角色的事件级 audience / evidence 决定写入内容，未知受众时保留中央原文但不扩大个人记忆。
