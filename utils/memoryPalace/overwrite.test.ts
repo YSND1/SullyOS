@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MemoryPalaceExportFile } from './export';
+import type { ExportedVector, MemoryPalaceExportFile } from './export';
 import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryStoryScope, RoomPlate } from './types';
 import { fingerprintMemoryPalaceOverwriteSnapshot, planMemoryPalaceOverwrite, type MemoryPalaceOverwriteSnapshot } from './overwrite';
 
@@ -34,7 +34,7 @@ function box(id: string, storyScope: MemoryStoryScope | undefined, members: stri
 }
 
 function sourceFile(nodes: MemoryNode[], boxes: EventBox[] = [], extras: {
-    anticipations?: Anticipation[]; roomPlates?: RoomPlate[];
+    anticipations?: Anticipation[]; roomPlates?: RoomPlate[]; vectors?: ExportedVector[];
 } = {}): MemoryPalaceExportFile {
     return {
         type: 'sully_memory_palace_export', version: 1, exportedAt: 10,
@@ -45,6 +45,7 @@ function sourceFile(nodes: MemoryNode[], boxes: EventBox[] = [], extras: {
             embeddingModels: [], nodes, eventBoxes: boxes,
             anticipations: extras.anticipations || [],
             roomPlates: extras.roomPlates || [],
+            vectors: extras.vectors,
         }],
     };
 }
@@ -198,6 +199,33 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(scoped.replaceRoomPlates).toBe(false);
         expect(scoped.importAnticipations).toHaveLength(0);
         expect(scoped.importRoomPlates).toHaveLength(0);
+    });
+
+    it('reuses vectors only when the destination model exactly matches the export', () => {
+        const incomingNode = node('vector-node', scopeA);
+        const vector: ExportedVector = {
+            memoryId: 'vector-node', dimensions: 2, model: 'embed-v1', vector: [0.1, 0.2],
+        };
+        const incoming = sourceFile([incomingNode], [], { vectors: [vector] });
+        const scope = {
+            mode: 'story_generation_branch' as const,
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        };
+        const matching = planMemoryPalaceOverwrite(incoming, 'target', scope, snapshot(), {
+            expectedEmbeddingModel: 'embed-v1',
+        });
+        expect(matching.importVectors).toHaveLength(1);
+        expect(matching.importNodes[0].embedded).toBe(true);
+
+        const mismatched = planMemoryPalaceOverwrite(incoming, 'target', scope, snapshot(), {
+            expectedEmbeddingModel: 'embed-v2',
+        });
+        expect(mismatched.importVectors).toHaveLength(0);
+        expect(mismatched.importNodes[0].embedded).toBe(false);
+
+        const unconfigured = planMemoryPalaceOverwrite(incoming, 'target', scope, snapshot());
+        expect(unconfigured.importVectors).toHaveLength(0);
+        expect(unconfigured.importNodes[0].embedded).toBe(false);
     });
 
     it('never imports an orphaned derived memory or incomplete EventBox', () => {
