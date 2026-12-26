@@ -535,8 +535,11 @@ main tree SHA `c276ae2efb85e63243325438faa02f90d509a82d`；v2.1.0；根 LICENSE 
 
 已审查的源文件：
 - `memory_transactions.py` — blob `f45ba0906d080a4e8b3cfa272ac9bcbca4011d55`
-- `memory_context.py` — blob `a637164...`
-- `memory_integrity.py` — blob `954a340...`
+- `memory_context.py` — blob `a637164d65186bea5095a16e7e1a7c561ba459d2`
+- `memory_integrity.py` — blob `954a3403521f5251a451b4c7bb90f6a57cfde715`
+- `memory_lifecycle.py` — blob `794f50156757a643639bee16d353b46b3f06c99f` (purge invalidates in-flight generation token)
+- `memory_semantics.py` — blob `a6fb3885a8321fd7d5877ff6679f56f7e03c2964` (primary-model ranking / supersession; not a replacement for SullyOS native Embedding / BM25)
+- `memory_transfer.py` — blob `083350ffaa3ffd4f06ee52065b71c072b1bca46c` (explicit opt-in cross-persona second-hand insight with provenance)
 
 可借鉴：persona scoped lock、memory generation counter 使 stale background task 失效、原子 JSON 写入（temp → fsync → replace）、按语义保护长期事实并排除当前输入重复记忆。
 
