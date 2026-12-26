@@ -136,7 +136,7 @@
 | Serene `characterLore.ts` | 依赖 BasePromptSession、inPlay、memberIdentity、card decorators、cast tags | 由 Prompt 管线相关测试覆盖 | 参考私有 Lore 只在人物视角出现；不整块移植 |
 | Serene `relationshipVisibility.ts` | 数据库 enum 类型 + shared visibility vocabulary | 3 项纯测试锁定 secret / acknowledged / public 上限及作者 public 保留 | AGPL；只借鉴规则，独立实现 |
 | Serene `judgeEntryKnowledge` | 在 40KB DB-heavy `entryKnowledge.ts` 内；整文件依赖 Drizzle、schema、branch line / story date | 纯 judge 函数自身有单测，覆盖 not-known / kept-from / fork date / line / hand tie 优先级 | AGPL；参考语义，不复制文件 |
-| Aventuras `reconcileRange` | StoryEntry / TimeTracker 类型与 minutes conversion；不依赖 DB / UI | 35+ 范围测试覆盖幂等、比例、反向区间、overlap、未知时长、user action、duration override | AGPL；不复制，独立实现 SullyOS opaque-label adapter |
+| Aventuras `reconcileRange` | StoryEntry / TimeTracker 类型与 minutes conversion；不依赖 DB / UI | 35+ 范围测试覆盖幂等、比例、反向区间、overlap、未知时长、user action、duration override | README 声明 AGPL-3.0，但仓库树没有根 LICENSE 文件；许可范围未确认，不复制，独立实现 SullyOS opaque-label adapter |
 | ChungusHub `message-tree.ts` / `story-map-layout.ts` | 仅导入 Message / BranchLabel 类型；算法本身可纯化 | message-tree 有独立测试；布局须补 forest / long tree / active path / Canon path 性质测试 | AGPL；不复制代码，按不变量独立实现 |
 
 **测试层级判断：** 候选项目有很多测试不等于其整套模块可独立移植。必须确认测试是否只跑纯函数，还是启动 DB / Provider / desktop runtime；不能将服务集成测试误写为算法单测。
@@ -244,7 +244,7 @@
 - 当前场景 perceived / heard 记忆不通过长期耐久性门，避免把即时状态都永久写入。
 - StoryTimelines 使用 turn-specific draft / replacement draft，将尚未确认的状态放在草稿里；重生成 / 删除可丢弃草稿，确认操作再 promote。它不是 SullyOS 的世界线分支树，而是“单轮状态变更事务”的实现参考。
 
-决定：**优先核心移植 / 适配模型与质量门；不搬 Electron / SQLite / Umwelt / Prompt runtime。** 数值预算必须通过 SullyOS 测试样本校准，不直接照抄 Kallamo 数字。
+决定：**Kallamo 是最贴近目标的 Narrative State 数据契约和质量门规格来源，但 AGPL-3.0 与 SullyOS 当前 Source-Available License 的兼容性尚未解决，因此不复制或逐行翻译其源码。** 依据公开契约、功能行为和测试不变量，在 SullyOS 原生 Story / Generation / Branch / IndexedDB 架构中独立实现；不搬 Electron / SQLite / Umwelt / Prompt runtime。数值预算必须通过 SullyOS 真实样本校准，不直接照抄 Kallamo 数字。
 
 ### 3.2 Bragi — 确定性人物知情边界 + NPC 知识泄漏审核（高优先，MIT）
 
