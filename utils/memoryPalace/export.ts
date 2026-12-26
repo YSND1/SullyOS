@@ -4,8 +4,9 @@
  * 把某个角色（或全部角色）的记忆宫殿数据打包成可读 + 可机读的 JSON，
  * 方便用户接入自己的外置记忆库。
  *
- * 导出内容：记忆节点（content/room/importance/mood/tags/时间…）、事件盒、期盼。
+ * 导出内容：记忆节点（content/room/importance/mood/tags/时间…）、事件盒、关系边、期盼与门牌。
  *
+ * 关系边随节点范围导出，导入时重新映射节点 ID 并拒绝跨世代 / 分支连接；旧版备份没有 links 字段时仍可读取。
  * 向量（includeVectors）：可选。
  *   - 关掉：文件小，但目标侧需自行重新向量化。
  *   - 打开：连 embedding 向量一起导出。**只要继续用同一个 embedding 模型 +
@@ -65,8 +66,8 @@ const NOTE_WITH_VECTORS =
     'vectors 为 embedding 向量，按 memoryId 与 nodes 对应：只要接入方继续用同一个 embedding 模型 + 维度即可直接复用，无需重新向量化；换模型则向量作废（每条带 model/dimensions 便于核对）。';
 
 const NOTE_NO_VECTORS =
-    'nodes 即每一条记忆，content 为正文，room 为所属房间（含义见 roomLabel）；eventBoxes 为事件盒（summaryNodeId 指向整合回忆节点）。' +
-    '本次未导出向量（仅文本结构），接入方需要语义检索时请在目标侧自行重新向量化。';
+    'nodes 即每一条记忆，content 为正文，room 为所属房间（含义见 roomLabel）；eventBoxes 为事件盒（summaryNodeId 指向整合回忆节点）；links 为记忆关系图关联边。' +
+    '本次未导出向量（仅文本与关系结构），接入方需要语义检索时请在目标侧自行重新向量化。';
 
 /** 收集单个角色的记忆宫殿数据 */
 async function collectCharacter(
