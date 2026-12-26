@@ -1,17 +1,15 @@
-import type { CharacterMemoryPalaceExport, ExportedVector, MemoryPalaceExportFile } from './export';
-import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryVector, RoomPlate } from './types';
-import type { MemoryStoryScope } from './types';
-import type { RemoteVectorConfig } from './types';
+import type { ExportedVector, MemoryPalaceExportFile } from './export';
+import type {
+    Anticipation, EventBox, MemoryLink, MemoryNode, MemoryVector, MemoryStoryScope,
+    RemoteVectorConfig, RoomPlate,
+} from './types';
 import type { CharacterProfile } from '../../types';
 import {
     AnticipationDB, EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB,
     RoomPlateDB, runMemoryTransaction, txRequest, vecForStorage, ROOM_PLATES_UPDATED_EVENT,
 } from './db';
 import { deleteVector } from './supabaseVector';
-import type { CharacterProfile } from '../../types';
-import { openDB } from '../db';
 import { bm25Index } from './bm25Index';
-import { vecForStorage } from './db';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 
 export type MemoryPalaceOverwriteScope =
