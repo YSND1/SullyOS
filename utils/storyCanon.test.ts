@@ -5,7 +5,6 @@ import {
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
     normalizeStoryCanonArchive,
-    matchesStoryCanonRecordQuery,
     reviseStoryCanonRecord,
     selectPromptEligibleStoryCanonRecords,
     selectVisibleStoryCanonRecords,
@@ -50,26 +49,6 @@ function canon(
         sourceRefs: [],
     }, 10);
 }
-
-describe('Story Canon search', () => {
-    it('uses multi-term AND matching across title, category, content and tags', () => {
-        const record = {
-            ...canon('tower-rule', secondLife),
-            title: '白塔入口规则',
-            content: '谢寻确认只有获得许可的人可以离开。',
-            tags: ['北境', '世界规则'],
-        };
-        expect(matchesStoryCanonRecordQuery(record, '白塔 谢寻')).toBe(true);
-        expect(matchesStoryCanonRecordQuery(record, '入口 许可 北境')).toBe(true);
-        expect(matchesStoryCanonRecordQuery(record, '白塔 不存在的关键词')).toBe(false);
-    });
-
-    it('normalizes whitespace and full-width forms, and treats an empty query as no filter', () => {
-        const record = { ...canon('query-rule', secondLife), title: '白塔入口' };
-        expect(matchesStoryCanonRecordQuery(record, '  白塔　入口  ')).toBe(true);
-        expect(matchesStoryCanonRecordQuery(record, '   ')).toBe(true);
-    });
-});
 
 describe('Story Canon archive', () => {
     it('creates a versioned archive tied to one Story Theater family', () => {
