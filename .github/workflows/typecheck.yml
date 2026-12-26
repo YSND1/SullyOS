@@ -65,6 +65,7 @@ jobs:
           utils/storyTheaterMemoryConversion.test.ts
           utils/storyCanon.test.ts
           utils/storyCanonStore.test.ts
+          utils/storyCanonVectorStore.test.ts
           utils/db.storyTheater.test.ts
 
       - name: 生产构建验证
