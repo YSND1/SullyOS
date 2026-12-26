@@ -1127,14 +1127,24 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (rerollTarget && !isReroll) return;
             const openingPrompt = `请直接写出「${entry.title}」的第一幕。${entry.premise ? `剧情介绍：${entry.premise}` : '没有额外剧情介绍，请根据角色、世界与预设自然建立场景。'}直接开始，不要求补充信息，也不要替当前由你执笔的身份做重大决定。`;
             const typedText = input.trim();
+            const selectedFiles = selectedImages;
+            const hasSelectedImages = selectedFiles.length > 0;
             const rerollIndex = isReroll ? before.findIndex(message => message.id === rerollTarget?.id) : -1;
-            const previousUser = rerollIndex > 0 ? [...before.slice(0, rerollIndex)].reverse().find(message => message.role === 'user') : undefined;
-            const assistantOpening = !isReroll && !continueRequested && before.length === 0 && entry.openingMode === 'assistant' && !typedText;
+            const collectUserTurn = (rows: Message[], end: number) => {
+                let start = end;
+                while (start > 0 && rows[start - 1].role === 'user') start -= 1;
+                return rows.slice(start, end);
+            };
+            const previousUserTurn = isReroll ? collectUserTurn(before, rerollIndex) : [];
+            const previousUser = [...previousUserTurn].reverse().find(message => message.type !== 'image') || previousUserTurn[previousUserTurn.length - 1];
+            const assistantOpening = !isReroll && !continueRequested && before.length === 0 && entry.openingMode === 'assistant' && !typedText && !hasSelectedImages;
             const text = isReroll
-                ? (previousUser?.content.trim() || openingPrompt)
-                : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : '')));
-            if (!text) return;
-            const retry = !isReroll && latest?.role === 'user' && latest.content === text;
+                ? (previousUser?.type === 'image' ? '请根据之前发送的图片重新生成这段剧情。' : String(previousUser?.content || '').trim() || openingPrompt)
+                : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || (hasSelectedImages ? '请结合我发送的图片推进当前剧情。' : getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : ''))));
+            if (!text && !hasSelectedImages) return;
+            const retry = !isReroll && !hasSelectedImages && latest?.role === 'user'
+                && (latest.content === text || (!typedText && Boolean(getPendingStoryRetryInput(before))));
+            const retryUserTurn = retry ? collectUserTurn(before, before.length) : [];
             // 重新生成与失败重试都从消息标记恢复“继续”，模型始终收到模式专属调度词；
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
             const isContinueTurn = isReroll
@@ -1145,20 +1155,35 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 const draft = affinityDrafts[actor.id] || EMPTY_AFFINITY_DRAFT;
                 return normalizeAffinityInput({ ...draft, characterId: actor.id, characterName: actor.name }, actor);
             }).filter((value): value is StoryAffinityInput => Boolean(value)) : [];
-            const savedAffinityInputs = affinityInputsFromMessage(isReroll ? previousUser : retry ? latest : undefined, actors);
+            const savedAffinitySource = isReroll ? previousUser : retry
+                ? ([...retryUserTurn].reverse().find(message => message.type !== 'image') || retryUserTurn[retryUserTurn.length - 1])
+                : undefined;
+            const savedAffinityInputs = affinityInputsFromMessage(savedAffinitySource, actors);
             const rerollAffinityInputs = isReroll ? affinityInputsFromMessage(rerollTarget, actors) : [];
             const affinityInputs = savedAffinityInputs.length > 0 ? savedAffinityInputs : rerollAffinityInputs.length > 0 ? rerollAffinityInputs : draftAffinityInputs;
-            const userMessageId = isReroll
-                ? (previousUser?.id || 0)
-                : assistantOpening
-                    ? 0
-                    : retry
-                        ? latest.id
-                        : await saveCentralAndMirrors('user', text, {
-                            ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
-                            ...(isContinueTurn ? { theaterContinue: true } : {}),
-                        });
-            if (!isReroll && !assistantOpening && typedText && entry.branch?.world && !entry.branch.world.entryRequestSent) {
+            const userTurnRows = isReroll ? previousUserTurn : retry ? retryUserTurn : [];
+            const userMessageIds = new Set<number>(userTurnRows.map(message => message.id));
+            const imageRefs = userTurnRows.filter(message => message.type === 'image').map(message => String(message.content || '')).filter(Boolean);
+            if (!isReroll && !assistantOpening && !retry) {
+                const userMessageId = await saveCentralAndMirrors('user', text, {
+                    ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
+                    ...(isContinueTurn ? { theaterContinue: true } : {}),
+                });
+                userMessageIds.add(userMessageId);
+                for (const [index, file] of selectedFiles.entries()) {
+                    const blob = await processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
+                    const { token } = await putImageBlobDeduped(blob);
+                    const imageMessageId = await saveCentralAndMirrors('user', token, {
+                        theaterImageAttachment: true,
+                        theaterImageIndex: index + 1,
+                        theaterImageCount: selectedFiles.length,
+                    }, 'image');
+                    userMessageIds.add(imageMessageId);
+                    imageRefs.push(token);
+                }
+                if (hasSelectedImages) setSelectedImages([]);
+            }
+            if (!isReroll && !assistantOpening && (typedText || hasSelectedImages) && entry.branch?.world && !entry.branch.world.entryRequestSent) {
                 await onEntryChange({
                     ...entry,
                     branch: { ...entry.branch, world: { ...entry.branch.world, entryRequestSent: true } },
@@ -1167,7 +1192,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }
             if (!isReroll && !assistantOpening) {
                 if (typedText) setIgnoredCompassTriggerText('');
-                savedInput = !continueRequested && !!typedText;
+                savedInput = !continueRequested && (!!typedText || hasSelectedImages);
                 await loadMessages();
             }
             throwIfAborted(generation.signal);
@@ -1181,7 +1206,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const current = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
                 .sort((a, b) => a.id - b.id);
-            const history = current.filter(message => message.id !== userMessageId && message.id !== rerollTarget?.id);
+            const history = current.filter(message => !userMessageIds.has(message.id) && message.id !== rerollTarget?.id);
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             throwIfAborted(generation.signal);
@@ -1205,16 +1230,20 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const affinityAwarenessReminder = affinityInputs.map(item => buildStoryAffinityAwarenessReminder(item, item.characterName || '当前角色')).filter(Boolean).join('\n\n');
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
-            const historyMessages = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory).map(message => ({
-                ...message,
-                content: '[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
-            }));
-            const pendingTurn = { role: 'user' as const, content: modelInput };
+            const historyMessages = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory).map(message => {
+                const prefix = '[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n';
+                return { ...message, content: Array.isArray(message.content)
+                    ? [{ type: 'text', text: prefix }, ...message.content]
+                    : prefix + message.content };
+            });
+            const worldbookHistory = historyMessages.map(message => ({ ...message, content: storyApiContentText(message.content) }));
+            const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(modelInput, imageRefs) };
+            const worldbookPendingTurn = { role: 'user' as const, content: modelInput };
             let compiled!: ReturnType<typeof compileStoryPreset>;
             const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
                 scene: 'apps.storyTheater',
                 books: selectedBooks, userName: promptIdentityName, charName: actors.map(actor => actor.name).join('、'),
-                history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? historyMessages : []), pendingTurn],
+                history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? worldbookHistory : []), worldbookPendingTurn],
                 render: slots => {
                     compiled = compileStoryPreset({
                         preset: effectivePreset, userName: promptIdentityName, characterNames: actors.map(actor => actor.name),
@@ -1247,7 +1276,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (promptEntry.forceUserLastMessage && payload[payload.length - 1]?.role !== 'user') {
                 payload.push({ role: 'user', content: '请按以上要求继续本轮剧情。' });
             }
-            let promptTokenCount = estimateStoryTokens(payload.map(message => `${message.role}\n${message.content}`).join('\n'));
+            let promptTokenCount = estimateStoryTokens(payload.map(message => `${message.role}\n${typeof message.content === 'string' ? message.content : JSON.stringify(message.content)}`).join('\n'));
             let promptTokenCountExact = false;
             setContextTokens(promptTokenCount);
             setContextTokensExact(false);
@@ -1348,7 +1377,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, creatingBranchWorld, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, onEntryChange, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, creatingBranchWorld, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, selectedImages, loadMessages, mask, onEntryChange, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
