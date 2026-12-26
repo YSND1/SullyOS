@@ -135,6 +135,16 @@
 - [x] 已登记 Another Universe 的定制许可、署名、开源、非商业和源码提供义务。
 - [ ] 发布二改版前仍需用户确认官方 Discord 二改资格，并履行署名、非商业和自建后端要求。
 
+#### 开源项目研究记录（2026-12-26；先借鉴设计，不默认移植代码）
+- **VectFox / LoreBase**（AGPL-3.0，依赖 Qdrant）：把经历事件与 Lorebook 条目区分；按当前回复场景选择少量完整设定条目，再受 token 预算控制。适合借鉴“设定条目独立管理、按当前剧情选择注入、可检查召回结果”的交互；不直接复制代码，也不引入 Qdrant。
+- **Anchor Memory**（当前仓库未发现 LICENSE 文件，代码复用许可未核实）：使用确定性预筛选、有限候选的 LLM 重排和失败时 fail-closed。只借鉴检索流程思想；许可确认前不复制代码。
+- **Nexus**（AGPL-3.0）：其 Story Scope、按故事绑定的读写权限、Lore temporal status、review queue 和 write valve 值得作为设定权限与审核工作台的设计参考；不直接移植源码。
+- **Graphiti**（Apache-2.0）：Python 时态知识图谱框架，事实边记录 `valid_at` / `invalid_at` 与来源 episode，可借鉴“事实有效期 + 来源证据 + 历史变化”的数据治理方式；其图数据库驱动与服务端依赖不适合直接作为 SullyOS 浏览器端运行依赖。
+- **SillyTavern MemoryBooks**（AGPL-3.0）：可参考分支 Lorebook 管理、数据校验和回滚场景；不直接复制代码。
+- **适配结论**：现阶段没有发现值得直接引入的整套运行时依赖。优先把成熟设计转化为 SullyOS 原生 TypeScript / IndexedDB 模块；将来若选定具体文件复用，必须再审具体文件版权头、依赖和许可证，并按要求补 LICENSE / NOTICE。
+
+
+
 ## 1.0.8 图片与多模态剧情楼层
 - [x] 优先复用 SullyOS 原生图片选择器、processImageToBlob、putImageBlobDeduped、BlobRef、ChatImage 和原生 Message。
 - [x] 图片二进制与图片识别分离；剧情与普通聊天同步复用 BlobRef，不重复复制图片内容。
@@ -157,13 +167,16 @@
 - [x] 已有多路候选融合、去重、EventBox 折叠和自动向量化 / consolidation；七种 MemoryRoom 是记忆分类，不是七套数据库。
 - [x] retrieveMemories / hybridSearch 等原生路径保留普通经历记忆的生命周期和召回职责。
 - [ ] 按真实角色对话建立召回准确率、来源可解释性、冲突更正、旧记忆召回、速度和 token 成本基准。
-- [ ] 修复向量召回的范围过滤顺序：当前 hybridSearch 先从角色向量集合取 Top-K，再对命中结果做 Story / Generation / Branch 过滤；不可见分支可能占据候选名额。必须改为先硬过滤允许范围内的向量 / 节点，再计算相似度和 Top-K，并补充跨世代、兄弟分支与高相似干扰项测试。
+- [ ] 修复向量召回的范围过滤顺序：已发现原实现先从角色向量集合取 Top-K，再过滤 Story / Generation / Branch；实现已提交，正在等待类型检查、故事范围回归测试和生产构建确认。
 - [ ] 明确自动归档、consolidation 和异常恢复的触发条件；不把尚未验证的固定夜间七通道流程写成既有能力。
 - [ ] 普通经历记忆与正式设定 Canon 保持独立检索通道，之后由 prompt 组装层按权限合并。
 
 ## 1.0.11 正式设定库与设定向量化（规划，尚未实现）
 
 用户提出部分长期设定也需要向量化，以便角色能够根据语义找回世界规则、人物背景、关系背景和其他长期设定。该需求已纳入 Story Archive 1.0 的长期设计。
+
+- **产品入口约束（用户已确认）**：Story Canon 的创建、浏览、编辑、审核和废止入口只放在 Story Theater / 剧情模式，按故事家族及当前世代 / 分支管理；不在普通聊天界面或 Memory Palace 中增加 Canon 管理入口。普通记忆宫殿继续管理角色经历记忆。Embedding API 仍复用现有配置，但配置复用不意味着入口放在记忆宫殿。
+- Prompt 注入时使用独立的正式设定区块，并按当前剧情范围和当前角色知情权限选择；不把设定注入普通聊天的经历记忆通道。
 
 ### 适合向量化的设定
 - 世界观和世界规则的长文本解释。
