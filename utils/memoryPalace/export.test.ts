@@ -72,7 +72,7 @@ describe('记忆宫殿导出 / 导入', () => {
             if (detail?.charId) refreshEvents.push(detail.charId);
         };
         window.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
-        let result;
+        let result: Awaited<ReturnType<typeof importMemoryPalace>>;
         try {
             result = await importMemoryPalace(file, dst);
         } finally {
