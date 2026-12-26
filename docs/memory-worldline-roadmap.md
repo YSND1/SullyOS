@@ -149,7 +149,7 @@
 - **Anchor Memory**（当前检索未发现 LICENSE 文件）：确定性预筛选、有限候选 LLM 重排和 fail-closed 值得检查。用户已确认本次 Fork 二改具备相关代码复用授权，因此不因未发现 LICENSE 就自动拒绝；下一步应读取具体候选筛选 / 排序模块和测试，记录授权覆盖范围及文件来源，再与 SullyOS 原生 BM25 / vector / entity recall 重合审查。尚未移植该项目代码。
 - **Nexus**（AGPL-3.0，README 与 LICENSE / 元数据曾存在表述冲突）：Story Scope、读写权限、Lore temporal status、review queue 和 write valve 值得研究。用户授权允许在适用范围内复用；具体移植前需核对目标纯模块和依赖，优先评估 Story Scope / 写入闸门 / 审核队列，不整套引入服务端运行时。
 - **Graphiti**（Apache-2.0）：Python 时态知识图谱框架，事实边记录 `valid_at` / `invalid_at` 与来源 episode，可借鉴“事实有效期 + 来源证据 + 历史变化”的数据治理方式；其图数据库驱动与服务端依赖不适合直接作为 SullyOS 浏览器端运行依赖。
-- **SillyTavern MemoryBooks**（AGPL-3.0）：可参考分支 Lorebook 管理、数据校验和回滚场景；不直接复制代码。
+- **SillyTavern MemoryBooks**（AGPL-3.0）：已检查分支 Lorebook 复制、谱系根、身份映射和回滚测试。当前 SullyOS 用 Story / Generation / Branch scope 管理同一档案，不需要复制一套分支 Lorebook 控制器；若后续增加分支设定快照复制，可直接适配其纯复制计划与校验函数，并保留 AGPL-3.0 来源义务。
 - **适配结论**：现阶段没有发现值得直接引入的整套运行时依赖。优先把成熟设计转化为 SullyOS 原生 TypeScript / IndexedDB 模块；将来若选定具体文件复用，必须再审具体文件版权头、依赖和许可证，并按要求补 LICENSE / NOTICE。
 
 
