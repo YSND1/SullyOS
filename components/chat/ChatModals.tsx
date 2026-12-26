@@ -957,13 +957,6 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                             复制文字
                         </button>
                     )}
-                    {selectedMessage && onOpenStorySync && selectedMessage.role !== 'system'
-                        && (selectedMessage.type === 'text' || selectedMessage.type === 'image')
-                        && !selectedMessage.metadata?.storyChatSync && (
-                        <button onClick={onOpenStorySync} className="w-full py-3 bg-violet-50 text-violet-700 font-medium rounded-2xl active:bg-violet-100 transition-colors flex items-center justify-center gap-2">
-                            同步到剧情模式
-                        </button>
-                    )}
                     {selectedMessage && onToggleMessageFavorite && (
                         <button onClick={() => { onToggleMessageFavorite(); setModalType('none'); }} className={`w-full py-3 font-medium rounded-2xl transition-colors flex items-center justify-center gap-2 ${messageFavorited ? 'bg-slate-50 text-primary active:bg-slate-100' : 'bg-slate-50 text-slate-700 active:bg-slate-100'}`}>
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={messageFavorited ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.5} className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="m11.48 3.499-2.13 4.316-4.763.692c-.963.14-1.348 1.323-.651 2.002l3.447 3.36-.814 4.744c-.165.96.842 1.691 1.703 1.238L12.532 17.6l4.26 2.24c.862.453 1.869-.278 1.704-1.238l-.814-4.744 3.447-3.36c.697-.679.312-1.862-.651-2.002l-4.763-.692-2.13-4.316c-.43-.873-1.675-.873-2.105.011Z" /></svg>
@@ -993,7 +986,15 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                     <button onClick={onDeleteMessage} className="w-full py-3 bg-red-50 text-red-500 font-medium rounded-2xl active:bg-red-100 transition-colors flex items-center justify-center gap-2">
                         删除消息
                     </button>
-                </>}</div>
+                </>}
+                    {selectedMessage && onOpenStorySync && selectedMessage.role !== 'system'
+                        && (selectedMessage.type === 'text' || selectedMessage.type === 'image')
+                        && !selectedMessage.metadata?.storyChatSync && (
+                        <button onClick={onOpenStorySync} className="w-full py-3 bg-violet-50 text-violet-700 font-medium rounded-2xl active:bg-violet-100 transition-colors flex items-center justify-center gap-2">
+                            同步到剧情模式
+                        </button>
+                    )}
+                </div>
             </Modal>
 
             <Modal isOpen={modalType === 'story-sync'} title="选择目标剧情" onClose={() => setModalType('none')}>
