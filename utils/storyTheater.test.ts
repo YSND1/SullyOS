@@ -49,6 +49,15 @@ import {
     makeStoryTheaterFileName,
 } from './storyTheater';
 
+describe('剧情记忆召回范围默认值', () => {
+    it('默认采用分支隔离；只有显式选择时才共享整个故事', () => {
+        const draft = createStoryTheaterDraft();
+        expect(normalizeStoryTheater(draft).memoryRecallMode).toBe('branch');
+        expect(normalizeStoryTheater({ ...draft, memoryRecallMode: 'shared_story' }).memoryRecallMode).toBe('shared_story');
+        expect(normalizeStoryTheater({ ...draft, memoryRecallMode: 'unknown' as any }).memoryRecallMode).toBe('branch');
+    });
+});
+
 describe('剧情接口报错诊断', () => {
     it('保留上游 400 的具体原因', () => {
         expect(describeStoryApiError(400, { error: { message: 'context_length_exceeded: maximum 32768' } }))
