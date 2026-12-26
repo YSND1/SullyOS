@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 import Modal, { MODAL_DANGER_BUTTON_CLASS, MODAL_PRIMARY_BUTTON_CLASS, MODAL_SECONDARY_BUTTON_CLASS } from '../os/Modal';
 import TokenImg from '../os/TokenImg';
 import EmojiImage from './EmojiImage';
-import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig } from '../../types';
+import { CharacterProfile, Message, EmojiCategory, DailySchedule, ScheduleSlot, ApiPreset, APIConfig, StoryTheaterEntry } from '../../types';
 import ScheduleCard from '../schedule/ScheduleCard';
 import EmotionSettingsPanel from './EmotionSettingsPanel';
 import ChatInputSettings from './ChatInputSettings';
@@ -67,6 +67,8 @@ interface ChatModalsProps {
 
     // Selection Props
     selectedMessage: Message | null;
+    storySyncTargets?: StoryTheaterEntry[];
+    storySyncBusy?: boolean;
     selectedEmoji: {name: string, url: string} | null;
     selectedCategory: EmojiCategory | null;
     activeCharacter: CharacterProfile;
@@ -94,6 +96,8 @@ interface ChatModalsProps {
     onConfirmEditMessage: () => void;
     onDeleteMessage: () => void;
     onCopyMessage: () => void;
+    onOpenStorySync?: () => void;
+    onSyncMessageToStory?: (storyId: string) => void;
     onCalibrateTurn?: () => void;
     onToggleMessageFavorite?: () => void;
     messageFavorited?: boolean;
@@ -276,13 +280,13 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     newEmojiName, setNewEmojiName, onRenameEmoji,
     archivePrompts, selectedPromptId, setSelectedPromptId,
     editingPrompt, setEditingPrompt, isSummarizing, archiveProgress,
-    selectedMessage, selectedEmoji, selectedCategory, activeCharacter, messages,
+    selectedMessage, storySyncTargets = [], storySyncBusy = false, selectedEmoji, selectedCategory, activeCharacter, messages,
     allHistoryMessages = [], historyLoaded, onWaterlineSaved,
     contextRangeSnapshot,
     onTransfer, onSaveSettings,
     onOpenHistoryCleanup,
     onArchive, onCreatePrompt, onEditPrompt, onSavePrompt, onDeletePrompt,
-    onSetHistoryStart, onRestoreAdaptiveContext, onJumpToMessageInChat, onEnterSelectionMode, onReplyMessage, onEditMessageStart, onConfirmEditMessage, onDeleteMessage, onCopyMessage, onCalibrateTurn, onToggleMessageFavorite, messageFavorited, onDeleteEmoji, onDeleteCategory, onRenameCategory, onDownloadCategory,
+    onSetHistoryStart, onRestoreAdaptiveContext, onJumpToMessageInChat, onEnterSelectionMode, onReplyMessage, onEditMessageStart, onConfirmEditMessage, onDeleteMessage, onCopyMessage, onOpenStorySync, onSyncMessageToStory, onCalibrateTurn, onToggleMessageFavorite, messageFavorited, onDeleteEmoji, onDeleteCategory, onRenameCategory, onDownloadCategory,
     allCharacters = [], onSaveCategoryVisibility,
     translationEnabled, onToggleTranslation, translationExpanded, onSetTranslationMode, translationStyle = 'bubble', subtitleSettings = DEFAULT_SUBTITLE_SETTINGS, onSetSubtitleSettings, translateSourceLang, translateTargetLang, onSetTranslateSourceLang, onSetTranslateLang,
     appearanceFonts, appearanceFontId, xhsEnabled, onToggleXhs,
@@ -953,6 +957,13 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                             复制文字
                         </button>
                     )}
+                    {selectedMessage && onOpenStorySync && selectedMessage.role !== 'system'
+                        && (selectedMessage.type === 'text' || selectedMessage.type === 'image')
+                        && !selectedMessage.metadata?.storyChatSync && (
+                        <button onClick={onOpenStorySync} className="w-full py-3 bg-violet-50 text-violet-700 font-medium rounded-2xl active:bg-violet-100 transition-colors flex items-center justify-center gap-2">
+                            同步到剧情模式
+                        </button>
+                    )}
                     {selectedMessage && onToggleMessageFavorite && (
                         <button onClick={() => { onToggleMessageFavorite(); setModalType('none'); }} className={`w-full py-3 font-medium rounded-2xl transition-colors flex items-center justify-center gap-2 ${messageFavorited ? 'bg-slate-50 text-primary active:bg-slate-100' : 'bg-slate-50 text-slate-700 active:bg-slate-100'}`}>
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={messageFavorited ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.5} className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="m11.48 3.499-2.13 4.316-4.763.692c-.963.14-1.348 1.323-.651 2.002l3.447 3.36-.814 4.744c-.165.96.842 1.691 1.703 1.238L12.532 17.6l4.26 2.24c.862.453 1.869-.278 1.704-1.238l-.814-4.744 3.447-3.36c.697-.679.312-1.862-.651-2.002l-4.763-.692-2.13-4.316c-.43-.873-1.675-.873-2.105.011Z" /></svg>
@@ -983,6 +994,19 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                         删除消息
                     </button>
                 </>}</div>
+            </Modal>
+
+            <Modal isOpen={modalType === 'story-sync'} title="选择目标剧情" onClose={() => setModalType('none')}>
+                <div className="space-y-2">
+                    {storySyncTargets.length === 0 ? <p className="py-4 text-center text-sm text-slate-400">暂时没有可选的剧情模式。</p> : storySyncTargets.map(entry => (
+                        <button key={entry.id} type="button" disabled={storySyncBusy} onClick={() => onSyncMessageToStory?.(entry.id)}
+                            className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left active:bg-violet-50 disabled:opacity-40">
+                            <strong className="block text-sm text-slate-700">{entry.title}</strong>
+                            <span className="mt-1 block text-[11px] text-slate-400">{entry.branch?.name || '主线'} · {entry.characterIds.length} 位角色</span>
+                        </button>
+                    ))}
+                    <p className="pt-2 text-[10px] leading-5 text-slate-400">同步会在目标剧情中追加一层，不会自动调用模型续写。文字和用户发送的图片可同步。</p>
+                </div>
             </Modal>
             
              <Modal
