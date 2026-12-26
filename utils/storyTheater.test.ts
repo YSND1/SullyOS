@@ -1,5 +1,6 @@
 import { ContextBuilder } from './context';
 import { describe, expect, it } from 'vitest';
+import { buildStoryChatSyncMetadata, createStoryChatSyncDeliveryId, isStoryChatSyncSupported } from './storyTheaterSync';
 import type { CharacterProfile, Message, StoryTheaterPreset, UserProfile } from '../types';
 import { STORY_PRESET_SIMPLE_CHOICES } from '../components/date/story/StoryPresetMaker';
 import {
@@ -50,6 +51,42 @@ import {
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('聊天与剧情模式双向同步契约', () => {
+    it('只允许文字和用户图片同步，并阻止同步副本再次来回复制', () => {
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'text' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'assistant', type: 'text' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'image' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'assistant', type: 'image' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'voice' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'system', type: 'text' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'text', metadata: { storyChatSync: { version: 1 } } })).toBe(false);
+    });
+
+    it('为同一来源、目标生成稳定 deliveryId，并保存可追溯的同步来源', () => {
+        const input = {
+            direction: 'chat_to_story' as const,
+            sourceThreadId: 'char-1',
+            sourceMessageId: 42,
+            targetThreadId: 'story-theater:main',
+            theaterId: 'main',
+            sourceTimestamp: 123456,
+        };
+        const metadata = buildStoryChatSyncMetadata(input);
+        expect(metadata.deliveryId).toBe(createStoryChatSyncDeliveryId('chat_to_story', 'char-1', 42, 'story-theater:main'));
+        expect(metadata.storyChatSync).toEqual({
+            version: 1,
+            direction: 'chat_to_story',
+            sourceThreadId: 'char-1',
+            sourceMessageId: 42,
+            targetThreadId: 'story-theater:main',
+            theaterId: 'main',
+            sourceTimestamp: 123456,
+        });
+        expect(buildStoryChatSyncMetadata({ ...input, direction: 'story_to_chat', targetThreadId: 'char-2' }).deliveryId)
+            .not.toBe(metadata.deliveryId);
+    });
+});
 
 describe('剧情图片消息', () => {
     const image = { id: 2, charId: 'story-theater:rain', role: 'user', type: 'image', content: 'blobref:b_story_image', timestamp: 2 } as Message;
