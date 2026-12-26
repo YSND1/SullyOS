@@ -25,7 +25,7 @@ import BackButton from '../components/os/BackButton';
 import Switch from '../components/os/Switch';
 import {
     MemoryRoom, MemoryNode, ROOM_CONFIGS, ROOM_LABELS, getRoomLabel,
-    MemoryNodeDB, AnticipationDB, MemoryLinkDB, EventBoxDB,
+    MemoryNodeDB, MemoryVectorDB, AnticipationDB, MemoryLinkDB, EventBoxDB, RoomPlateDB,
     migrateOldMemories, runCognitiveDigestion, AUTO_DIGEST_ROUNDS, getDigestRoundCount,
     getAvailableMonths, getAvailableChunks,
     detectPersonalityStyle,
@@ -33,6 +33,7 @@ import {
     reviveArchivedMemory,
     wipeAllMemoryPalace,
     exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile,
+    planMemoryPalaceOverwrite, loadMemoryPalaceOverwriteSnapshot, executeMemoryPalaceOverwrite,
     DigestReportDB, PLATE_TITLES,
     bootstrapPlatesFromHistory, markPlateBootstrapDone,
     getBootstrapResume, setBootstrapResume, clearBootstrapResume,
@@ -47,6 +48,7 @@ import {
     batchUpdateMemoryDates,
 } from '../utils/memoryPalace';
 import type { Anticipation, MigrationProgress, DigestResult, MemoryLink, EventBox, DigestReport, PartialDateDraft, MemorySourceRef } from '../utils/memoryPalace';
+import type { MemoryPalaceOverwriteScope } from '../utils/memoryPalace';
 import { confirmExportSafety } from '../utils/exportGuard';
 import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterlinePreset, Message, StoryTheaterEntry } from '../types';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -982,6 +984,9 @@ export default function MemoryPalaceApp() {
     // 导入记忆
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState<string | null>(null);
+    const [importMode, setImportMode] = useState<'merge' | 'overwrite'>('merge');
+    const [overwriteScopeKey, setOverwriteScopeKey] = useState('character');
+    const [overwriteScopeOptions, setOverwriteScopeOptions] = useState<Array<{ key: string; label: string }>>([]);
     const importInputRef = React.useRef<HTMLInputElement>(null);
     // 从其它应用搬来的原始文本：同一次清洗结果双写向量宫殿与神经链接角色档案。
     const [externalMemoryText, setExternalMemoryText] = useState('');
@@ -992,6 +997,34 @@ export default function MemoryPalaceApp() {
         () => getExternalMemoryLengthInfo(externalMemoryText),
         [externalMemoryText],
     );
+    useEffect(() => {
+        let cancelled = false;
+        if (!char?.id) {
+            setOverwriteScopeOptions([]);
+            setOverwriteScopeKey('character');
+            return;
+        }
+        void MemoryNodeDB.getByCharId(char.id).then(nodes => {
+            if (cancelled) return;
+            const unique = new Map<string, { key: string; label: string }>();
+            for (const node of nodes) {
+                const scope = node.storyScope;
+                if (!scope?.storyId || !scope.generationId || !scope.branchId) continue;
+                const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
+                if (!unique.has(key)) {
+                    unique.set(key, {
+                        key,
+                        label: `${scope.generationLabel || scope.generationId} · ${scope.storyLabel || scope.storyId} · ${scope.branchId}`,
+                    });
+                }
+            }
+            setOverwriteScopeOptions([...unique.values()].sort((a, b) => a.label.localeCompare(b.label)));
+        }).catch(reason => {
+            console.warn('[Memory Palace] failed to load overwrite scope options', reason);
+            if (!cancelled) setOverwriteScopeOptions([]);
+        });
+        return () => { cancelled = true; };
+    }, [char?.id]);
 
     // 关联记忆状态（记忆详情页展示 EventBox 兄弟 + 兼容展示遗留 causal link）
     const [linkedMemories, setLinkedMemories] = useState<LinkedMemoryUI[]>([]);
@@ -2660,10 +2693,9 @@ export default function MemoryPalaceApp() {
         }
     };
 
-    /** 选了导入文件后：解析 JSON → 校验 → 合并进当前角色的记忆宫殿。 */
+    /** 解析 JSON；默认追加合并，也可先预览、备份后执行安全覆盖。 */
     const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const fileObj = e.target.files?.[0];
-        // 清空 input，方便重复选同一个文件也能再次触发 onChange
         if (importInputRef.current) importInputRef.current.value = '';
         if (!fileObj || !char) return;
         setImporting(true);
@@ -2675,27 +2707,114 @@ export default function MemoryPalaceApp() {
                 setImportResult('[err]这不是 SullyOS·糯米机 记忆宫殿导出文件');
                 return;
             }
-            const totalNodes = data.characters.reduce((s, c) => s + (c.nodes?.length || 0), 0);
+            const totalNodes = data.characters.reduce((sum, item) => sum + (item.nodes?.length || 0), 0);
             const hadVectors = data.includeVectors;
-            const confirmed = await requestConfirm({
-                title: `导入 ${totalNodes} 条记忆？`,
-                message: (
-                    <span className="whitespace-pre-line">
-                        {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
-                    </span>
-                ),
-                confirmText: '导入合并',
+
+            if (importMode === 'merge') {
+                const confirmed = await requestConfirm({
+                    title: `导入 ${totalNodes} 条记忆？`,
+                    message: (
+                        <span className="whitespace-pre-line">
+                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
+                        </span>
+                    ),
+                    confirmText: '导入合并',
+                    variant: 'warning',
+                });
+                if (!confirmed) return;
+                const result = await importMemoryPalace(data, char.id);
+                trackEvent('导入记忆宫殿备份');
+                const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
+                const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+                setImportResult(
+                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
+                    + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
+                );
+                await loadStats();
+                return;
+            }
+
+            let scope: MemoryPalaceOverwriteScope;
+            if (overwriteScopeKey === 'character') {
+                scope = { mode: 'character' };
+            } else {
+                const [storyId, generationId, branchId] = JSON.parse(overwriteScopeKey) as [string, string, string];
+                scope = { mode: 'story_generation_branch', storyId, generationId, branchId };
+            }
+            const snapshot = await loadMemoryPalaceOverwriteSnapshot(char.id, char);
+            const plan = planMemoryPalaceOverwrite(data, char.id, scope, snapshot, {
+                expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+            });
+            if (plan.importNodes.length === 0) {
+                setImportResult('[warn]导入文件中没有与所选覆盖范围完全匹配、且来源关联完整的记忆。为避免误清空目标数据，本次不执行覆盖。');
+                return;
+            }
+            const scopeLabel = scope.mode === 'character'
+                ? `整个角色【${char.name}】`
+                : `${scope.generationId} / ${scope.branchId}`;
+            const previewLines = [
+                `覆盖范围：${scopeLabel}`,
+                '',
+                `将删除：${plan.counts.deleteNodes} 条旧记忆、${plan.counts.deleteVectors} 条旧向量、${plan.counts.deleteEventBoxes} 个事件盒、${plan.counts.deleteLinks} 条关联边。`,
+                `将导入：${plan.counts.importNodes} 条记忆、${plan.counts.importVectors} 条向量、${plan.counts.importEventBoxes} 个事件盒。`,
+                scope.mode === 'character'
+                    ? `全角色门牌替换 ${plan.counts.replaceRoomPlates} 块、期盼替换 ${plan.counts.replaceAnticipations} 条。`
+                    : '局部覆盖会保留所有 RoomPlate 和期盼（它们没有世代 / 分支范围字段）。',
+                `受保护并保留：${plan.protectedNodes.length} 条记忆、${plan.protectedEventBoxes.length} 个事件盒。`,
+                `来源不完整 / 不匹配而跳过：${plan.skippedIncoming.length} 项。`,
+                '',
+                ...plan.notes,
+                '',
+                '受保护项目示例：',
+                ...plan.protectedNodes.slice(0, 4).map(item => `· ${item.id}：${item.reason}`),
+                '跳过项目示例：',
+                ...plan.skippedIncoming.slice(0, 4).map(item => `· ${item.id}：${item.reason}`),
+            ];
+            const confirmedPreview = await requestConfirm({
+                title: '覆盖导入差异预览',
+                message: <span className="whitespace-pre-line">{previewLines.join('\n')}</span>,
+                confirmText: '下载完整备份',
                 variant: 'warning',
             });
-            if (!confirmed) return;
+            if (!confirmedPreview) return;
 
-            const result = await importMemoryPalace(data, char.id);
-            trackEvent('导入记忆宫殿备份');
-            const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
-            const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+            // Always download a full-character snapshot, even when only one generation is being replaced.
+            const backup = await exportMemoryPalace([{ id: char.id, name: char.name }], { includeVectors: true });
+            if (!isMemoryPalaceExportFile(backup) || backup.characters[0]?.charId !== char.id) {
+                throw new Error('覆盖前完整备份校验失败；已停止覆盖');
+            }
+            const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            const backupUrl = URL.createObjectURL(backupBlob);
+            const anchor = document.createElement('a');
+            anchor.href = backupUrl;
+            anchor.download = `SullyOS-MemoryPalace-Backup-before-overwrite-${char.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(backupUrl), 60_000);
+
+            const backupConfirmed = await requestConfirm({
+                title: '完整备份已生成',
+                message: (
+                    <span className="whitespace-pre-line">
+                        {'浏览器已发起完整目标角色备份下载（含向量）。请确认文件已保存到本机。\n\n只有保存好这份备份后，才继续执行刚才预览的覆盖。执行前系统还会再次核对目标数据指纹；若预览后记忆发生变化，会自动取消。'}
+                    </span>
+                ),
+                confirmText: '我已保存备份，继续覆盖',
+                variant: 'danger',
+            });
+            if (!backupConfirmed) return;
+
+            const result = await executeMemoryPalaceOverwrite({
+                targetCharId: char.id,
+                file: data,
+                scope,
+                expectedSnapshotFingerprint: plan.snapshotFingerprint,
+                expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+            });
+            trackEvent('覆盖导入记忆宫殿备份');
             setImportResult(
-                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
-                + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
+                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedVectors} 条向量。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
             );
             await loadStats();
         } catch (err: any) {
