@@ -26,6 +26,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import { canRecallMemoryStoryScope } from './storyScope';
+import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -421,6 +422,8 @@ export interface RecallRetrievalOptions {
     omitDates?: boolean;
     /** Hard filter for a user-confirmed story/generation/branch; absent preserves legacy global recall. */
     storyScope?: MemoryStoryRecallScope;
+    /** Optional per-holder gate; missing epistemic metadata fails closed when enabled. */
+    epistemicAccess?: StoryEpistemicRecallContext;
 }
 
 export async function retrieveMemories(
@@ -688,7 +691,7 @@ export async function retrieveMemories(
             // before returning. It cannot enforce Story / Generation / Branch scope.
             // Use one local role-wide vector snapshot for scoped recall so the whitelist
             // is applied before cosine ranking and Top-K.
-            const useRemoteVector = recallOptions?.storyScope
+            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
             const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
@@ -697,18 +700,30 @@ export async function retrieveMemories(
                 useRemoteVector
                     ? Promise.resolve(undefined)
                     : tRetrieve('MemoryVectorDB.getAllByCharId', 'IDB', MemoryVectorDB.getAllByCharId(charId)),
-                recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0
+                !recallOptions?.epistemicAccess && (recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0)
                     ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
                     : Promise.resolve(undefined),
             ]);
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
-            const scopedNodes = recallOptions?.storyScope
+            const storyScopedNodes = recallOptions?.storyScope
                 ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope))
                 : allNodes;
-            const scopedEventBoxes = recallOptions?.storyScope
-                ? (allEventBoxes || []).filter(box => canRecallMemoryStoryScope(recallOptions.storyScope, box.storyScope))
-                : allEventBoxes;
+            const scopedNodes = recallOptions?.epistemicAccess
+                ? storyScopedNodes.filter(node => node.epistemic
+                    && evaluateStoryEpistemicAccess(
+                        node.epistemic,
+                        recallOptions.epistemicAccess!.requester,
+                        recallOptions.epistemicAccess!.identityLinks || [],
+                    ).allowed)
+                : storyScopedNodes;
+            // EventBox summaries do not yet carry holder-level epistemic provenance.
+            // They are intentionally omitted whenever a holder gate is active.
+            const scopedEventBoxes = recallOptions?.epistemicAccess
+                ? []
+                : recallOptions?.storyScope
+                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryScope(recallOptions.storyScope, box.storyScope))
+                    : allEventBoxes;
             explicitNodesSnapshot = scopedNodes;
             explicitEventBoxesSnapshot = scopedEventBoxes;
 
@@ -718,6 +733,7 @@ export async function retrieveMemories(
                     allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 }).then(pathResults => path.scope === 'event_box'
                     ? pathResults.filter(result => Boolean(result.node.eventBoxId || result.node.isBoxSummary))
                     : pathResults)
@@ -728,6 +744,7 @@ export async function retrieveMemories(
                     allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 })
                 : Promise.resolve([] as ScoredMemory[]);
 
@@ -748,6 +765,7 @@ export async function retrieveMemories(
                     allNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 }).catch(e => {
                     console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
                     return [] as ScoredMemory[];
@@ -876,6 +894,7 @@ export async function retrieveMemories(
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
             const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
                 storyScope: recallOptions?.storyScope,
+                epistemicAccess: recallOptions?.epistemicAccess,
             });
             if (doRerank) {
                 rerankApiPromise = (async (): Promise<RerankApiResult | null> => {
@@ -883,6 +902,7 @@ export async function retrieveMemories(
                     try {
                         const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                             storyScope: recallOptions?.storyScope,
+                            epistemicAccess: recallOptions?.epistemicAccess,
                         });
                         if (pool.length === 0) {
                             console.log(`🎯 [Rerank] 独立检索候选池为空，跳过 rerank`);
@@ -1246,6 +1266,7 @@ export async function injectMemoryPalace(
         /** 决策模型共享输入里每条消息的说话人标注；不传时标「用户 / 角色」。 */
         speakerLabel?: (message: Message) => string;
         storyScope?: MemoryStoryRecallScope;
+        epistemicAccess?: StoryEpistemicRecallContext;
     },
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
@@ -1539,7 +1560,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope, epistemicAccess: traceContext?.epistemicAccess },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
