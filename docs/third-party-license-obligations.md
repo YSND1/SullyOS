@@ -29,6 +29,7 @@
 | [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 按场景选择 Lore 条目并限制注入 token 预算；只借鉴交互 / 检索思路，不引入 Qdrant 或复制源码 | 
 | [Nexus](https://github.com/Bermieee/Nexus) | 许可证资料存在冲突：GitHub 元数据与 LICENSE 文件为 AGPL-3.0，但当前 README 同时声称尚未授予开源许可 | Story Scope、读写权限、设定审核队列与 write valve；许可冲突解决前不复制、不打包、不分发源码 |
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景；只作设计参考，不复制源码 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 | AGPL-3.0 | Data Bank / Vector Storage 的切块、Embedding 和检索流程；只看产品架构，不复制核心代码 |
 | [Serene Pub](https://github.com/doolijb/serene-pub) | AGPL-3.0 | World Lore / Character Lore 分离、角色知情范围 RAG、秘密/公开关系可见性；只作设计参考，不复制源码 |
 
 ## 2026-12-26 长剧情与知识召回项目复核
@@ -67,6 +68,22 @@
 - 语义结果只是候选。当前 UI 显示候选相似度并要求用户打开完整设定核实；没有“相似度高 = 事实正确”的规则。
 - 角色 Prompt 自动注入必须先有金标准检索测试：包含同义改写、隐喻、近似但不相关、兄弟分支、不同世代、过期规则、被否定规则和角色不知情等负例；报告 Precision / Recall、误注入率、漏召回率和 token 成本。
 - 在基准证明有净收益前，不启用自动全量注入，也不把固定余弦阈值写成适用于所有 Embedding 模型的通用真值。
+
+## 2026-12-26 角色扮演 Lore 检索基准复核
+
+| 项目 / 文档 | 实际研究结果 | SullyOS 的决策 |
+|---|---|---|
+| [rp-engine](https://github.com/PabloDonkey/rp-engine) — [小规模 pgvector 研究](https://github.com/PabloDonkey/rp-engine/blob/main/docs/research/2026-09-04-pgvector-at-small-scale.md) 与 [ADR-027](https://github.com/PabloDonkey/rp-engine/blob/main/docs/adr/0027-lorebook-paraphrase-gap-trigger-phrases-not-embeddings.md) | 对方报告用 4 条手写 Lore、60 条合成消息和三种本地 Embedding 模型做小规模测试；关键词未命中 14/40 条改写消息，向量只找回部分，正确命中与泛化误命中分数重叠，三种模型都没有稳定的单一阈值。该结果是对方自己的合成场景基准，不是 SullyOS 实测，也不能直接外推到中文长篇剧情。GitHub 元数据没有声明许可证，仓库未发现 LICENSE 文件。 | 不复制代码；借鉴“用真实负例测误召回”的方法。当前 Canon 向量化逐条手动触发，语义搜索只显示候选和分数；不把分数当作正确率，也不自动注入角色回复。 |
+| [SillyTavern Character Memory](https://github.com/bal-spec/sillytavern-character-memory) — [Retrieval & Prompts](https://github.com/bal-spec/sillytavern-character-memory/blob/master/docs/retrieval-and-prompts.md) | 文档强调每个记忆块的主题标签、人物名称、单场景聚合和短而聚焦的文本，有助于形成可区分的 Embedding；同时指出向量存储按块召回，相关内容也可能漏检。该独立扩展仓库 GitHub 元数据未声明许可证，未找到 LICENSE 文件。 | 借鉴“每块都有明确标题 / 类别 / 标签，避免长文本被稀释”的格式；不复制代码。Canon 分块在正文前加入标题、类别和标签，并限制块大小。 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 Data Bank / Vector Storage | GitHub 仓库元数据标示 AGPL-3.0。Data Bank / Vector Storage 可用于理解完整的分块、Embedding 和生成期检索链路。 | 只研究产品行为和架构，不复制 AGPL 实现；SullyOS 继续复用自身 Embedding API、IndexedDB 和 Story Theater。 |
+
+### 对 Story Canon 语义索引的约束
+
+- 向量化是**显式选择的辅助索引**，不是每条设定必须生成向量的要求。短小、精确、适合结构化字段 / 关键词查询的设定可以只保留结构化记录。
+- 当前分块保留段落边界，并在每块正文前加入设定标题、类别和标签；后续需用真实中文剧情样本验证分块大小、段落重叠和模型差异。
+- 语义结果只是候选。当前 UI 显示相似度分数（不是准确率），需要用户打开完整设定核实；不会自动注入角色回复。
+- 角色 Prompt 自动注入前必须建立金标准检索测试集：包含同义改写、隐喻、近似但不相关、兄弟分支、不同世代、过期规则、被否定规则和角色不知情等负例；报告 Precision / Recall、误注入率、漏召回率和 token 成本。
+- 在基准证明有净收益前，不启用自动注入，也不把固定余弦阈值写成适用于所有 Embedding 模型的通用真值。
 
 ## 你需要处理的事情
 
