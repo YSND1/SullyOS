@@ -120,6 +120,40 @@ describe('Story Theater 人物知情镜像边界', () => {
         });
     });
 
+    it('把经过明确范围判定的知情元数据写入各自角色的镜像，而不自行扩大受众', () => {
+        const mirror = createStoryTheaterMirrorMessage(
+            {
+                id: 'theater-1',
+                title: '雨夜',
+                createdAt: 1,
+                characterMemoryDates: {},
+                memoryIdentity: { storyId: 'story-1', generationId: 'life-1', storyLabel: '雨夜', generationLabel: '第一世' },
+            } as any,
+            'actor-b',
+            {
+                id: 10,
+                role: 'assistant',
+                type: 'text',
+                content: '谢寻告诉苏予一件事。',
+                timestamp: 100,
+                metadata: {
+                    theaterKnowledgeAudience: 'recipients',
+                    theaterKnowledgeAcquisition: 'reported',
+                    theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+                    theaterKnowledgeTellerCharacterId: 'actor-a',
+                },
+            },
+        );
+        expect(mirror.metadata).toMatchObject({
+            source: 'story_theater_memory',
+            theaterKnowledgeHolderCharacterId: 'actor-b',
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+            theaterKnowledgeTellerCharacterId: 'actor-a',
+        });
+    });
+
     it('报告型知识必须指定告知者；未知受众和名单外角色全部拒绝', () => {
         expect(resolveStoryTheaterKnowledgeStamp(entry, {
             theaterKnowledgeAudience: 'recipients',
