@@ -2753,6 +2753,12 @@ export interface StoryPersonRecord {
     firstSeenRefs: StoryPersonEvidenceRef[];
     sourceRefs: StoryPersonEvidenceRef[];
     reviewStatus: StoryPersonReviewStatus;
+    /**
+     * Explicit link to a SullyOS CharacterProfile. It is never inferred from name or aliases.
+     * Only user_confirmed links may resolve a character's epistemic holder ID.
+     */
+    characterProfileId?: string;
+    characterProfileLinkStatus?: 'user_confirmed' | 'pending_review' | 'rejected';
     createdAt: number;
     updatedAt: number;
 }
