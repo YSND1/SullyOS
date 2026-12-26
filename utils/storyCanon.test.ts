@@ -142,4 +142,19 @@ describe('Story Canon archive', () => {
         expect(edited.revisions[0].content).toBe(original.content);
         expect(edited.revisions[0].version).toBe(1);
     });
+
+    it('preserves lifecycle fields in revision snapshots and allows story-time bounds to be cleared', () => {
+        const original = {
+            ...canon('dated-rule', secondLife),
+            validFrom: '兰历 32 年',
+            validTo: '兰历 35 年',
+        };
+        const retired = reviseStoryCanonRecord(original, { active: false }, 40);
+        expect(retired.active).toBe(false);
+        expect(retired.revisions[0].active).toBe(true);
+        const cleared = reviseStoryCanonRecord(retired, { validTo: undefined }, 50);
+        expect(cleared.validTo).toBeUndefined();
+        expect(cleared.revisions[1].active).toBe(false);
+        expect(cleared.revisions[1].validTo).toBe('兰历 35 年');
+    });
 });
