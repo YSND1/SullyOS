@@ -4,14 +4,16 @@
  * 85% 向量 + 15% BM25 融合，然后按房间特性调整评分。
  */
 
-import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
+import type { EmbeddingConfig, MemoryNode, MemoryRoom, MemoryStoryRecallScope, MemoryVector, ScoredMemory, RemoteVectorConfig } from './types';
 import { resolveMemoryScoringRoom } from './types';
-import { MemoryNodeDB } from './db';
+import { canRecallMemoryStoryScope, filterMemoryVectorsForStoryRecallScope } from './storyScope';
+import { MemoryNodeDB, MemoryVectorDB } from './db';
 import { getEmbedding } from './embedding';
 import { vectorSearch } from './vectorSearch';
 import { bm25Search, bm25SearchIndexed, bm25SearchDualRun } from './bm25';
 import { bm25Index } from './bm25Index';
 import { calculateEffectiveImportance } from './consolidation';
+import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 
 // ─── BM25 灰度开关 ────────────────────────────────────
 //
@@ -89,6 +91,10 @@ export interface HybridSearchPrefetch {
     allNodes?: MemoryNode[];
     /** 角色全量 MemoryVector；仅用于本地向量路径，远程路径不消费 */
     allVectors?: MemoryVector[];
+    /** Optional hard boundary applied before BM25/vector score fusion. */
+    storyScope?: MemoryStoryRecallScope;
+    /** Holder / audience / evidence gate; when present, legacy nodes without an explicit record are excluded. */
+    epistemicAccess?: StoryEpistemicRecallContext;
 }
 
 /**
@@ -110,21 +116,43 @@ export async function hybridSearch(
     // 1. 向量化查询（优先用 pipeline 预取好的，省掉 K 次 API 调用）
     const queryVector = prefetch?.queryVector ?? await getEmbedding(query, embeddingConfig);
 
-    // 2. 向量搜索（远程优先，本地兜底）
-    //
-    // 历史教训：曾经把这个候选池从 30 扩到 60 试图放大同主题召回广度，
-    // 结果反而变差——sim 0.35-0.45 的"泛情感高 imp"记忆被放进来，
-    // 在房间评分（sim 权重 55%、imp/recency 合计 45%）里凭借 imp 和
-    // recency 反超了 sim 更精准但 imp_eff 偏低的话题目标记忆（如"外公"
-    // 落在 study 房间，imp 衰减过）。
-    // 结论：候选池不应作为召回广度的旋钮。精准度靠 per-message 多路搜
-    // + imp floor 在 pipeline 层解决，候选池 30 已足够。
-    const vectorResults = await vectorSearch(queryVector, charId, 0.3, 30, remoteVectorConfig, prefetch?.allVectors);
+    // 2. 先取权威节点并硬过滤故事范围，再进入向量 Top-K。
+    //    不能先从角色全量向量里取 Top-K 再过滤：兄弟分支 / 其他世代的高相似向量
+    //    会先占满候选名额，把当前世界线真正相关的记忆挤掉。
+    const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
+    const storyScopedNodes = prefetch?.storyScope
+        ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope))
+        : allNodes;
+    const scopedNodes = prefetch?.epistemicAccess
+        ? storyScopedNodes.filter(node => node.epistemic
+            && evaluateStoryEpistemicAccess(
+                node.epistemic,
+                prefetch.epistemicAccess!.requester,
+                prefetch.epistemicAccess!.identityLinks || [],
+            ).allowed)
+        : storyScopedNodes;
+    const searchableNodes = scopedNodes.filter(n => n.embedded && !n.archived);
+
+    // 角色向量索引只保存向量，不包含足以在服务器端可靠执行 Story / Generation /
+    // Branch 白名单的过滤条件。故事范围检索必须走本地过滤后的向量池；不使用
+    // 目前只按 charId 做 match_count 的远程 RPC，以免它在过滤前截断候选。
+    let vectorCandidates = prefetch?.allVectors;
+    let vectorBackend = remoteVectorConfig;
+    if (prefetch?.storyScope || prefetch?.epistemicAccess) {
+        const allVectors = prefetch.allVectors ?? await MemoryVectorDB.getAllByCharId(charId);
+        if (prefetch?.storyScope) {
+            vectorCandidates = filterMemoryVectorsForStoryRecallScope(allVectors, searchableNodes, prefetch.storyScope);
+        } else {
+            const allowedMemoryIds = new Set(searchableNodes.map(node => node.id));
+            vectorCandidates = allVectors.filter(vector => allowedMemoryIds.has(vector.memoryId));
+        }
+        vectorBackend = undefined;
+    }
+
+    // 历史调优结论：候选池保持 30；召回广度由多路 query 提供，不随意扩大单路候选池。
+    const vectorResults = await vectorSearch(queryVector, charId, 0.3, 30, vectorBackend, vectorCandidates);
 
     // 3. BM25 搜索（排除 archived 节点 —— 它们已被压入 EventBox summary）
-    const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
-    const searchableNodes = allNodes.filter(n => n.embedded && !n.archived);
-
     // 倒排索引按"全量节点"构建（含 archived / 未 embedded），unarchive 后立即可搜，
     // 实际过滤交给 bm25SearchIndexed 用 searchableNodes 的 id 集做白名单。
     // ensureBuilt 已存在则秒返。
@@ -139,7 +167,7 @@ export async function hybridSearch(
 
     // 3b. 本地节点索引：用于将云端返回的轻量 node 补全为完整 node
     //     （allNodes 已在内存中，零额外开销）
-    const localNodeMap = new Map(allNodes.map(n => [n.id, n]));
+    const localNodeMap = new Map(scopedNodes.map(n => [n.id, n]));
 
     // 4. 融合：构建 nodeId → scores 映射
     const scoreMap = new Map<string, {
@@ -154,6 +182,15 @@ export async function hybridSearch(
     for (const vr of vectorResults) {
         // 优先使用本地完整 node（含 eventBoxId / archived 等最新状态）
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
+        // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
+        // nodes are intentionally excluded when a user has selected a specific generation.
+        if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope)) continue;
+        if (prefetch?.epistemicAccess && (!fullNode.epistemic
+            || !evaluateStoryEpistemicAccess(
+                fullNode.epistemic,
+                prefetch.epistemicAccess.requester,
+                prefetch.epistemicAccess.identityLinks || [],
+            ).allowed)) continue;
         // 二次保险：本地态显示 archived → 跳过（远程刚被 archive 但 RPC 未及时反映的情况）
         if (fullNode.archived) continue;
         scoreMap.set(vr.node.id, {

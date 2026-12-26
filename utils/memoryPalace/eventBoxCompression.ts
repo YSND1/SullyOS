@@ -31,6 +31,7 @@ import { safeFetchJson, extractContent, extractJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import {
     computeBoxArchivedDateRange,
@@ -186,7 +187,8 @@ async function callCompressionLLM(
         : `\n## 关于这件事的零散记忆碎片：\n`;
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(`${oldSummaryContent || ''}\n${livesText}`);
 
-    const systemPrompt = `你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
 请把它们整合成一段连贯的、第一人称（「我」）的回忆。
 
 **要求（严格遵守）**：
@@ -408,6 +410,7 @@ async function compressEventBox(
         const combinedRange = mergeDateRanges(oldRange, liveRange);
         summaryNode = {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -493,6 +496,7 @@ function createSummaryNode(box: EventBox, result: CompressionLLMResult, now: num
         lastAccessedAt: now,
         accessCount: 0,
         eventBoxId: box.id,
+        ...(box.storyScope ? { storyScope: { ...box.storyScope } } : {}),
         isBoxSummary: true,
         archived: false,
         origin: 'system',
@@ -594,6 +598,7 @@ async function regenerateEventBoxSummaryUnlocked(
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
             content: result.content,
             room: result.room,
             importance: result.importance,

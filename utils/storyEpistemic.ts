@@ -1,0 +1,272 @@
+/**
+ * Holder-scoped narrative knowledge access.
+ *
+ * This module is deliberately pure: callers must run it before retrieval ranking
+ * and before prompt assembly. Missing provenance or audience metadata fails closed.
+ * Storage / UI adapters must not infer a holder from a cast roster or display name.
+ */
+
+export type StoryEpistemicKind =
+    | 'fact'
+    | 'observation'
+    | 'awareness'
+    | 'knowledge'
+    | 'belief'
+    | 'narrative_memory';
+
+export type StoryEpistemicAcquisition =
+    | 'participant'
+    | 'seen'
+    | 'heard'
+    | 'overheard'
+    | 'reported'
+    | 'inferred';
+
+export type StoryEpistemicAudience =
+    | 'public_story'
+    | 'holder_only'
+    | 'recipients'
+    | 'narrator_only'
+    | 'unknown';
+
+export type StoryEpistemicReviewStatus =
+    | 'user_confirmed'
+    | 'source_verified'
+    | 'ai_inferred'
+    | 'pending_review'
+    | 'rejected';
+
+export type StoryEpistemicStatus =
+    | 'active'
+    | 'forgotten'
+    | 'revoked'
+    | 'superseded';
+
+export interface StoryEpistemicScope {
+    storyId: string;
+    generationId: string;
+    branchId: string;
+}
+
+export interface StoryEpistemicSource {
+    kind: 'story_message' | 'story_canon' | 'user_assertion' | 'imported_record';
+    sourceId: string;
+    sourceBranchId: string;
+    /** Original message floor in sourceBranchId; required when inherited through an ancestor branch. */
+    sourceFloor?: number;
+    /** AI-derived records must bind to the immutable generation revision that produced them. */
+    generationRevisionId?: string;
+    createdBy: 'user' | 'assistant' | 'import';
+    /** Optional stable fingerprint for evidence text / source content. */
+    evidenceHash?: string;
+}
+
+export interface StoryEpistemicRecord {
+    id: string;
+    kind: StoryEpistemicKind;
+    holderPersonId: string;
+    scope: StoryEpistemicScope;
+    acquisition: StoryEpistemicAcquisition;
+    audience: StoryEpistemicAudience;
+    recipientPersonIds: string[];
+    /** A report must identify who disclosed the information. */
+    tellerPersonId?: string;
+    source: StoryEpistemicSource;
+    reviewStatus: StoryEpistemicReviewStatus;
+    status: StoryEpistemicStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface StoryEpistemicIdentityLink {
+    fromPersonId: string;
+    toPersonId: string;
+    type: 'same_person' | 'reincarnation_of' | 'parallel_version_of' | 'same_name_only';
+    reviewStatus: StoryEpistemicReviewStatus;
+}
+
+export interface StoryEpistemicRequester {
+    perspective: 'character' | 'narrator' | 'shared_scene';
+    /** Stable StoryPersonRecord.id; names and CharacterProfile IDs are not substitutes. */
+    personId?: string;
+    scope: StoryEpistemicScope;
+    /**
+     * Per-ancestor maximum visible source floor, resolved along the branch lineage.
+     * A bare ancestor branch ID is insufficient because it loses the fork cutoff.
+     */
+    ancestorCutoffs?: Record<string, number>;
+}
+
+export interface StoryEpistemicRecallContext {
+    requester: StoryEpistemicRequester;
+    identityLinks?: StoryEpistemicIdentityLink[];
+}
+
+export type StoryEpistemicDenialReason =
+    | 'invalid_record'
+    | 'missing_holder'
+    | 'missing_scope'
+    | 'missing_source'
+    | 'missing_generation_revision'
+    | 'unreviewed'
+    | 'inactive'
+    | 'scope_mismatch'
+    | 'missing_requester'
+    | 'branch_cutoff_missing'
+    | 'branch_cutoff_exceeded'
+    | 'cross_generation_unconfirmed'
+    | 'audience_denied'
+    | 'report_without_teller';
+
+export type StoryEpistemicAccess =
+    | { allowed: true; reason: 'allowed' }
+    | { allowed: false; reason: StoryEpistemicDenialReason };
+
+const nonEmpty = (value: unknown): value is string =>
+    typeof value === 'string' && value.trim().length > 0;
+
+function hasConfirmedIdentityLink(
+    requesterPersonId: string,
+    holderOrRecipientId: string,
+    identityLinks: StoryEpistemicIdentityLink[],
+): boolean {
+    return identityLinks.some(link =>
+        link.reviewStatus === 'user_confirmed'
+        && (link.type === 'same_person' || link.type === 'reincarnation_of')
+        && (
+            (link.fromPersonId === requesterPersonId && link.toPersonId === holderOrRecipientId)
+            || (link.toPersonId === requesterPersonId && link.fromPersonId === holderOrRecipientId)
+        )
+    );
+}
+
+function requesterMatchesPerson(
+    requesterPersonId: string,
+    targetPersonId: string,
+    identityLinks: StoryEpistemicIdentityLink[],
+): boolean {
+    return requesterPersonId === targetPersonId
+        || hasConfirmedIdentityLink(requesterPersonId, targetPersonId, identityLinks);
+}
+
+/** Cross-generation access is never granted by source_verified, a shared Story ID or a matching name. */
+export function canShareStoryEpistemicAcrossGenerations(
+    requesterPersonId: string,
+    holderPersonId: string,
+    identityLinks: StoryEpistemicIdentityLink[],
+): boolean {
+    return hasConfirmedIdentityLink(requesterPersonId, holderPersonId, identityLinks);
+}
+
+export function evaluateStoryEpistemicAccess(
+    record: StoryEpistemicRecord,
+    requester: StoryEpistemicRequester,
+    identityLinks: StoryEpistemicIdentityLink[] = [],
+): StoryEpistemicAccess {
+    if (!record || typeof record !== 'object' || !nonEmpty(record.id)) {
+        return { allowed: false, reason: 'invalid_record' };
+    }
+    if (!nonEmpty(record.holderPersonId)) {
+        return { allowed: false, reason: 'missing_holder' };
+    }
+    if (!record.scope || !nonEmpty(record.scope.storyId)
+        || !nonEmpty(record.scope.generationId) || !nonEmpty(record.scope.branchId)) {
+        return { allowed: false, reason: 'missing_scope' };
+    }
+    if (!record.source || !nonEmpty(record.source.sourceId)
+        || !nonEmpty(record.source.sourceBranchId)
+        || !['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(record.source.kind)
+        || !['user', 'assistant', 'import'].includes(record.source.createdBy)) {
+        return { allowed: false, reason: 'missing_source' };
+    }
+    if (record.source.createdBy === 'assistant' && !nonEmpty(record.source.generationRevisionId)) {
+        return { allowed: false, reason: 'missing_generation_revision' };
+    }
+    if (record.reviewStatus !== 'user_confirmed' && record.reviewStatus !== 'source_verified') {
+        return { allowed: false, reason: 'unreviewed' };
+    }
+    if (record.status !== 'active') {
+        return { allowed: false, reason: 'inactive' };
+    }
+    if (!requester?.scope || requester.scope.storyId !== record.scope.storyId) {
+        return { allowed: false, reason: 'scope_mismatch' };
+    }
+
+    const sameGeneration = requester.scope.generationId === record.scope.generationId;
+    if (!sameGeneration) {
+        if (requester.perspective !== 'character' || !nonEmpty(requester.personId)
+            || !canShareStoryEpistemicAcrossGenerations(requester.personId, record.holderPersonId, identityLinks)) {
+            return { allowed: false, reason: 'cross_generation_unconfirmed' };
+        }
+    }
+    // Generation identity never bypasses branch history. A confirmed reincarnation link
+    // authorizes personal continuity, not facts created after this branch forked.
+    const recordIsInherited = requester.scope.branchId !== record.scope.branchId;
+    const sourceIsInherited = requester.scope.branchId !== record.source.sourceBranchId;
+    if (recordIsInherited || sourceIsInherited) {
+        const recordBranchCutoff = recordIsInherited
+            ? requester.ancestorCutoffs?.[record.scope.branchId]
+            : Number.POSITIVE_INFINITY;
+        const sourceBranchCutoff = sourceIsInherited
+            ? requester.ancestorCutoffs?.[record.source.sourceBranchId]
+            : Number.POSITIVE_INFINITY;
+        if ((recordIsInherited && !Number.isFinite(recordBranchCutoff))
+            || (sourceIsInherited && !Number.isFinite(sourceBranchCutoff))) {
+            return { allowed: false, reason: 'branch_cutoff_missing' };
+        }
+        if (sourceIsInherited && (!Number.isFinite(record.source.sourceFloor)
+            || (record.source.sourceFloor as number) > (sourceBranchCutoff as number))) {
+            return { allowed: false, reason: 'branch_cutoff_exceeded' };
+        }
+    }
+
+    if (record.acquisition === 'reported' && !nonEmpty(record.tellerPersonId)) {
+        return { allowed: false, reason: 'report_without_teller' };
+    }
+
+    if (requester.perspective === 'shared_scene') {
+        return record.audience === 'public_story'
+            ? { allowed: true, reason: 'allowed' }
+            : { allowed: false, reason: 'audience_denied' };
+    }
+    if (requester.perspective === 'narrator') {
+        return record.audience === 'public_story' || record.audience === 'narrator_only'
+            ? { allowed: true, reason: 'allowed' }
+            : { allowed: false, reason: 'audience_denied' };
+    }
+    if (!nonEmpty(requester.personId)) {
+        return { allowed: false, reason: 'missing_requester' };
+    }
+
+    const isHolder = requesterMatchesPerson(requester.personId, record.holderPersonId, identityLinks);
+    const isRecipient = Array.isArray(record.recipientPersonIds) && record.recipientPersonIds.some(id =>
+        nonEmpty(id) && requesterMatchesPerson(requester.personId as string, id, identityLinks)
+    );
+
+    switch (record.audience) {
+        case 'public_story':
+            return { allowed: true, reason: 'allowed' };
+        case 'holder_only':
+            return isHolder ? { allowed: true, reason: 'allowed' } : { allowed: false, reason: 'audience_denied' };
+        case 'recipients':
+            return isHolder || isRecipient
+                ? { allowed: true, reason: 'allowed' }
+                : { allowed: false, reason: 'audience_denied' };
+        case 'narrator_only':
+        case 'unknown':
+        default:
+            return { allowed: false, reason: 'audience_denied' };
+    }
+}
+
+/**
+ * Apply this to the complete candidate set before BM25 / vector Top-K and reranking.
+ * Never merge the result for several characters into one shared actor prompt.
+ */
+export function filterStoryEpistemicRecordsForRequester(
+    records: StoryEpistemicRecord[],
+    requester: StoryEpistemicRequester,
+    identityLinks: StoryEpistemicIdentityLink[] = [],
+): StoryEpistemicRecord[] {
+    return records.filter(record => evaluateStoryEpistemicAccess(record, requester, identityLinks).allowed);
+}

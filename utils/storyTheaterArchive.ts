@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -12,6 +12,7 @@ import { storyTheaterThreadId, makeStoryTheaterId, selectStoryArchiveBatch } fro
 import { hasSummaryReasoningLeak } from './summaryReasoning';
 import { storyArchiveRecipientIds, storySummaryBoxes } from './storySummaryBoxes';
 import { storyArchiveTimeContext } from './storyChronology';
+import { normalizeStoryCanonArchive } from './storyCanon';
 
 /** Summaries must come from the final channel, never a reasoning-only fallback. */
 export function parseStoryArchiveSummary(data: any): string {
@@ -58,7 +59,12 @@ export async function generateStoryArchiveSummary(
     if (!api.baseUrl || !api.model) throw new Error('请先配置主 API');
     const firstLocalFloor = branchStartDate?.trim() ? messages.findIndex(row => !row.metadata?.theaterInheritedFloor) : -1;
     const transcript = messages.map((message, index) => {
-        const content = extractContent({ choices: [{ message: { content: message.content } }] });
+        // A local BlobRef is a storage pointer, not readable story text. Preserve
+        // the image's position in the transcript without leaking the token or
+        // pretending the text-only archive summarizer has inspected the pixels.
+        const content = message.type === 'image'
+            ? '[用户在此处发送了一张图片；原图保留在剧情楼层中，本次文字归档未解析图像内容]'
+            : extractContent({ choices: [{ message: { content: message.content } }] });
         if (!content) throw new Error('事件盒原文缺少正文，未生成总结');
         const storyDate = message.metadata?.theaterStoryDate;
         const time = typeof storyDate === 'string' && storyDate.trim() ? `【剧情时间：${storyDate.trim()}】` : '';
@@ -371,6 +377,62 @@ export function describeStoryMessageFloorActions(
  * Saves non-archive fields of a StoryTheaterEntry while preserving the persisted `archives` list
  * if the entry already exists, so form/preset saves never clobber boxes committed in the background.
  */
+/**
+ * Save a Story Canon archive atomically against the latest Story Theater root.
+ * Only the Canon field and root updatedAt are replaced; every other field is
+ * retained from the same IndexedDB transaction snapshot. A version mismatch
+ * aborts rather than overwriting another tab's edits.
+ */
+export async function saveStoryCanonArchiveAtomic(
+    rootId: string,
+    archive: StoryCanonArchive,
+    expectedUpdatedAt: number,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => {
+            if (saved) resolve(saved);
+            else reject(new Error('正式设定库没有保存结果'));
+        };
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('正式设定库保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到正式设定库所属的故事主线。');
+                }
+                const currentVersion = existing.storyCanon?.updatedAt ?? existing.createdAt ?? 0;
+                if (currentVersion !== expectedUpdatedAt) {
+                    throw new Error('这份设定档案已在其他页面更新。请返回剧情列表后重新打开设定库，避免覆盖新内容。');
+                }
+                if (archive.schema !== 'sullyos.story-canon' || archive.storyId !== rootId) {
+                    throw new Error('设定档案与当前故事主线不匹配，已拒绝保存。');
+                }
+                const nextArchive = normalizeStoryCanonArchive(archive, rootId, Date.now());
+                saved = {
+                    ...existing,
+                    storyCanon: nextArchive,
+                    updatedAt: Date.now(),
+                };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
 export async function saveStoryTheaterPreservingArchives(next: StoryTheaterEntry): Promise<StoryTheaterEntry> {
     const db = await openDB();
     return new Promise<StoryTheaterEntry>((resolve, reject) => {

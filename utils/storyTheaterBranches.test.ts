@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
-import type { StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { DB, openDB } from './db';
 import { encodeVectorsForBackup, EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
@@ -60,6 +60,11 @@ describe('fictional story branches', () => {
         expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节' });
         expect(rows.map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(rows.every(row => row.metadata.theaterId === fork.id && row.metadata.theaterInheritedFloor)).toBe(true);
+        expect(rows[2].metadata).toMatchObject({
+            theaterOriginMessageId: ids[2],
+            theaterOriginBranchId: entry.id,
+            theaterOriginConfidence: 'stable',
+        });
         expect(rows.at(-1)?.metadata.theaterArchived).toBeUndefined();
         expect(fork.archives.map(item => [item.fromMessageId, item.toMessageId])).toEqual([[rows[0].id, rows[1].id], [rows[2].id, rows[3].id]]);
         const nodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(fork.id));
@@ -70,6 +75,41 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
         expect((await floors(fork)).length).toBe(5);
         expect((await MemoryNodeDB.getById(nodes[0].id))?.content).toBe('shared');
+    });
+
+    it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
+        const { entry, ids } = await seed();
+        const removed = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '待删除分支' });
+        const sibling = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '保留分支' });
+        const removedRows = await floors(removed);
+        const descendant = await forkStoryBranch({
+            entryId: removed.id,
+            afterMessageId: removedRows.at(-1)?.id ?? null,
+            name: '保留的后续支线',
+        });
+        const removedNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id));
+        const siblingNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id));
+        expect(removedNodes.length).toBeGreaterThan(0);
+        expect(siblingNodes.length).toBeGreaterThan(0);
+
+        await deleteStoryTheaterData(removed);
+
+        const remaining = await DB.getStoryTheaters();
+        expect(remaining.map(item => item.id)).toContain(entry.id);
+        expect(remaining.map(item => item.id)).toContain(sibling.id);
+        expect(remaining.map(item => item.id)).toContain(descendant.id);
+        expect(remaining.map(item => item.id)).not.toContain(removed.id);
+        expect(descendant.branch?.parentId).toBe(removed.id);
+        expect((await floors(entry)).map(row => row.content)).toHaveLength(7);
+        expect(await floors(removed)).toEqual([]);
+        expect((await floors(sibling)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
+        expect((await floors(descendant)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
+        expect(await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id))).toEqual([]);
+        expect((await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id))).length).toBe(siblingNodes.length);
+
+        await deleteStoryTheaterData(descendant);
+        await deleteStoryTheaterData(sibling);
+        await deleteStoryTheaterData(entry);
     });
 
     it('keeps legacy vector boxes at the tip; restores original floors at an earlier fork with uncertain provenance', async () => {
@@ -191,4 +231,102 @@ describe('fictional story branches', () => {
         expect((await MemoryNodeDB.getById(restoredId))?.charId).toBe(storyTheaterThreadId(fork.id));
         expect(Array.from((await MemoryVectorDB.getByMemoryId(restoredId))!.vector)).toEqual([1, 2]);
     });
+    it('remaps source references to the copied child floor while preserving the original floor identity', async () => {
+        const { entry, ids, memories } = await seed();
+        const parentRows = await floors(entry);
+        const sourceRow = parentRows.find(row => row.id === ids[2])!;
+        await MemoryNodeDB.save({
+            ...memories[0],
+            storyScope: {
+                storyId: entry.id,
+                generationId: 'second-life',
+                branchId: entry.id,
+                generationLabel: '第二世',
+                confidence: 'user_confirmed',
+            },
+            sourceRefs: [{
+                kind: 'story_theater',
+                storyId: entry.id,
+                generationId: 'second-life',
+                branchId: entry.id,
+                messageId: ids[2],
+                originMessageId: ids[2],
+                originConfidence: 'stable',
+                recordedAt: sourceRow.timestamp,
+                storyTime: { label: '上元节', confidence: 'inherited' },
+            }],
+        });
+
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '溯源分支' });
+        const childRows = await floors(fork);
+        const childNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(fork.id));
+        const copied = childNodes.find(node => node.content === 'shared')!;
+        const [source] = copied.sourceRefs!;
+
+        expect(copied.storyScope).toEqual({
+            storyId: entry.id,
+            generationId: 'second-life',
+            branchId: fork.id,
+            generationLabel: '第二世',
+            confidence: 'user_confirmed',
+        });
+        expect(source).toMatchObject({
+            storyId: entry.id,
+            branchId: fork.id,
+            messageId: childRows[2].id,
+            originMessageId: ids[2],
+            originConfidence: 'stable',
+            recordedAt: sourceRow.timestamp,
+            storyTime: { label: '上元节', confidence: 'inherited' },
+        });
+        expect((await MemoryNodeDB.getById(memories[0].id))?.sourceRefs?.[0].messageId).toBe(ids[2]);
+    });
+
+    it('keeps a confirmed compass world config on its own child branch without changing the parent', async () => {
+        const { entry, ids } = await seed();
+        const world: StoryBranchWorldConfig = {
+            version: 1,
+            kind: 'compass',
+            worldName: '白塔与恶魔',
+            worldNameAuthor: 'user',
+            creator: 'character',
+            characterAuthorId: 'actor-su',
+            settingAuthor: 'user',
+            setting: '白塔由圣子守护，恶魔试图进入。',
+            eraAuthor: 'character',
+            era: '',
+            sceneAuthor: 'user',
+            scene: '白塔的藏书室。',
+            rulesAuthor: 'character',
+            rules: '',
+            participants: [
+                { participantId: 'actor-su', participantName: '苏予', identityAuthor: 'character', memoryMode: 'sealed', appearanceAuthor: 'preserve', personalityAuthor: 'preserve', genderAuthor: 'preserve' },
+                { participantId: 'user', participantName: '谢寻', identityAuthor: 'user', identityText: '白塔守夜骑士', memoryMode: 'retain', appearanceAuthor: 'preserve', personalityAuthor: 'preserve', genderAuthor: 'preserve' },
+            ],
+            allowMidCourseChanges: true,
+            allowedChanges: {
+                cognition: true, hypnosis: true, appearance: true, personality: true,
+                gender: true, compulsions: true, worldRules: true,
+            },
+            worldEditor: 'character',
+            endControl: 'either',
+            exitCarryover: 'review',
+            entryRequest: '打开造梦罗盘，进入白塔与恶魔的世界。',
+            status: 'active',
+            createdAt: 99,
+        };
+        const branch = await forkStoryBranch({
+            entryId: entry.id,
+            afterMessageId: ids[3],
+            name: '白塔与恶魔',
+            world,
+        });
+
+        expect(branch.branch?.world).toEqual(world);
+        expect(branch.branchWorldStatusTags).toEqual([]);
+        expect(branch.openingMode).toBe('assistant');
+        expect((await DB.getStoryTheaters()).find(item => item.id === entry.id)?.branch).toBeUndefined();
+        expect(branch.id).not.toBe(entry.id);
+    });
+
 });

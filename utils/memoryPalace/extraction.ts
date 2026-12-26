@@ -20,6 +20,9 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
+import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -495,6 +498,23 @@ export async function extractMemoriesFromBuffer(
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
 
+    // Do not let a high-water-mark buffer that spans two Story Theater generations
+    // become one LLM extraction batch. Split in message order first; legacy/ordinary
+    // chat messages remain unclassified and are extracted separately.
+    const scopeGroups = groupMessagesByMemoryStoryScope(messages);
+    if (scopeGroups.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const group of scopeGroups) {
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, storyTimes);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
+
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
@@ -545,7 +565,10 @@ export async function extractMemoriesFromBuffer(
     const role = fictionalDates
         ? `你在为虚构剧场《${charName}》整理剧情档案，档案只根据本分支提供的剧情正文生成。`
         : `你是 ${charName}。根据给定的对话内容，以你的第一人称视角（"我"）提取值得记住的记忆。${contextBlock}`;
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
     const systemPrompt = `${role}${relatedBlock}${pinnedBlock}
+
+${organizerRulesBlock}
 
 ${buildRulesBlock(charName, userLabel, includeEntities, !!fictionalDates)}${relatedToRule}${unpinRule}${sarMemoryBoundary ? `\n\n${sarMemoryBoundary}` : ''}${linkDates ? `
 
@@ -630,6 +653,18 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
 
         const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates);
+
+        // 真实时间陪伴会把 Story Theater 楼层镜像到角色消息流。
+        // 仅当这一批消息全部来自同一个用户确认的故事/世代/分支时，才继承 scope；
+        // 如果批次混入普通聊天、旧记录或另一条世界线，整批保持未分类以避免误标。
+        const mirrorStoryScope = resolveMemoryStoryScopeFromMessages(messages);
+        if (mirrorStoryScope) {
+            const sourceRefs = buildStoryMirrorMemorySourceRefs(messages, mirrorStoryScope);
+            for (const memory of memories) {
+                memory.storyScope = { ...mirrorStoryScope };
+                if (sourceRefs.length > 0) memory.sourceRefs = sourceRefs;
+            }
+        }
 
         // 解析跨时间关联（→ EventBox 绑定信号）+ eventName/eventTags 提示
         const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(

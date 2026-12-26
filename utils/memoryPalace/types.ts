@@ -1,3 +1,5 @@
+import type { StoryEpistemicRecord } from '../storyEpistemic';
+
 /**
  * Memory Palace (记忆宫殿) — 类型定义
  *
@@ -74,6 +76,52 @@ export interface MemoryDateRange {
     end: number;
 }
 
+/** 原始剧情楼层溯源。recordedAt 永远是现实中的消息记录时间，不随剧情时间编辑改变。 */
+export interface MemoryStoryTime {
+    label: string;
+    confidence: 'explicit' | 'inherited';
+}
+
+/**
+ * 一条记忆可以对应多个原始楼层；分支复制时更新 messageId/branchId，
+ * 保留 originMessageId 与 recordedAt，以便识别共享前史且不混淆两条时间线。
+ */
+export interface MemorySourceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    originConfidence: 'stable' | 'legacy_fallback';
+    /** Stable fingerprint of the complete archived source window; identical inherited windows dedupe across branches. */
+    sourceBatchId?: string;
+    recordedAt: number;
+    storyTime?: MemoryStoryTime;
+}
+
+/** Hard isolation key for narrative memories. Unclassified legacy nodes intentionally omit this field. */
+export interface MemoryStoryScope {
+    storyId: string;
+    storyLabel?: string;
+    generationId: string;
+    branchId: string;
+    generationLabel?: string;
+    confidence: 'user_confirmed' | 'source_verified';
+}
+
+/** A retrieval scope may explicitly allow ancestor branches or all branches/generations of one story continuity. */
+export interface MemoryStoryRecallScope extends MemoryStoryScope {
+    allowedBranchIds?: string[];
+    /**
+     * When true, recall all confirmed memories from this story continuity,
+     * regardless of generation or branch. Event-box membership remains
+     * branch-local; this only broadens recall, never merges source facts.
+     */
+    sharedWorldlines?: boolean;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -96,6 +144,12 @@ export interface MemoryNode {
     accessCount: number;
     pinnedUntil?: number | null; // 便利贴置顶截止时间（timestamp ms），null/undefined = 不置顶
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
+    /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
+    sourceRefs?: MemorySourceRef[];
+    /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
+    storyScope?: MemoryStoryScope;
+    /** Explicit holder-scoped knowledge evidence; absent legacy nodes fail closed when Epistemic recall is enabled. */
+    epistemic?: StoryEpistemicRecord;
     origin?: 'extraction' | 'digestion' | 'system'; // 记忆来源：extraction=聊天提取, digestion=认知消化衍生, system=系统生成
     /**
      * 消化已消费标记：synthesize_user / internalize / self_insight / self_confuse
@@ -182,6 +236,39 @@ export interface MemoryLink {
     strength: number;           // 0–1，共同激活时 +0.05
 }
 
+/** User-editable relationship change recorded on the source EventBox for undo. */
+export interface MemoryRelationAudit {
+    id: string;
+    at: number;
+    action: 'add' | 'remove';
+    sourceBoxId: string;
+    targetBoxId: string;
+    relationType: LinkType;
+    addedLink?: MemoryLink;
+    removedLinks?: MemoryLink[];
+    undoneAt?: number;
+}
+
+export interface MemoryMembershipAudit {
+    id: string;
+    at: number;
+    action: 'move' | 'detach';
+    sourceBoxId: string;
+    targetBoxId: string | null;
+    memoryNodeId: string;
+    sourceCollection: 'live' | 'archived';
+    sourceIndex: number;
+    previousArchived?: boolean;
+    sourceWasSealed: boolean;
+    sourceLiveMemoryIdsAfterMove: string[];
+    sourceArchivedMemoryIdsAfterMove: string[];
+    targetWasSealed?: boolean;
+    targetSealedAfterMove?: boolean;
+    targetLiveMemoryIdsAfterMove?: string[];
+    targetArchivedMemoryIdsAfterMove?: string[];
+    undoneAt?: number;
+}
+
 // ─── 事件盒 (EventBox) ─────────────────────────────────
 
 /**
@@ -198,6 +285,8 @@ export interface MemoryLink {
  * 原活节点全部 archived=true 不再参与召回，box.compressionCount++
  */
 export interface EventBox {
+    /** All members of a scoped box must share the same narrative isolation key. */
+    storyScope?: MemoryStoryScope;
     id: string;                     // eb_xxx
     charId: string;
     name: string;                   // 盒名（LLM 生成，首次创建时给）
@@ -209,10 +298,20 @@ export interface EventBox {
     createdAt: number;
     updatedAt: number;
     lastCompressedAt: number | null;
+    /**
+     * Member IDs whose facts are already represented in a current or inherited summary.
+     * Kept separate from archivedMemoryIds because revived nodes may remain in a summary.
+     * Missing on legacy summarized boxes means coverage is unknown until re-summarized.
+     */
+    summaryCoveredMemoryIds?: string[];
     /** 是否已封盒。封盒后不再接收新成员，新相关记忆会另建一个盒。召回仍正常。 */
     sealed?: boolean;
     /** 封盒后若有新相关记忆，新建盒会把旧盒 id 记在这里供追溯（非召回路径使用）。 */
     predecessorBoxId?: string | null;
+    /** Last 100 user edits to directed relationships originating at this event box. */
+    relationHistory?: MemoryRelationAudit[];
+    /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
+    membershipHistory?: MemoryMembershipAudit[];
 }
 
 /** 活节点达到此条数时触发压缩 */

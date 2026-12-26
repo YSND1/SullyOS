@@ -12,12 +12,13 @@
  * 压缩逻辑独立在 ./eventBoxCompression.ts。
  */
 
-import type { EventBox, MemoryDateRange, MemoryNode } from './types';
+import type { EventBox, MemoryDateRange, MemoryMembershipAudit, MemoryNode } from './types';
 import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
 import { notifyMemoryNodesChanged } from './nodeChanges';
-import { computeBoxArchivedDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
+import { computeNodesDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
+import { canShareMemoryStoryScope } from './storyScope';
 
 // ─── ID 生成 ───────────────────────────────────────────
 
@@ -27,11 +28,12 @@ function generateBoxId(): string {
 
 // ─── 内部 helpers ──────────────────────────────────────
 
-function newEventBox(charId: string, name: string, tags: string[]): EventBox {
+function newEventBox(charId: string, name: string, tags: string[], storyScope?: MemoryNode['storyScope']): EventBox {
     const now = Date.now();
     return {
         id: generateBoxId(),
         charId,
+        ...(storyScope ? { storyScope: { ...storyScope } } : {}),
         name: name || '未命名事件',
         tags: tags.slice(0, 20),
         summaryNodeId: null,
@@ -59,6 +61,10 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
     for (const id of newIds) {
         const node = await MemoryNodeDB.getById(id);
         if (!node) continue;
+        if (!canShareMemoryStoryScope(box.storyScope, node.storyScope)) {
+            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支绑定：${node.id} → ${box.id}`);
+            continue;
+        }
         // 跳过已被其他 box 占用的（理论上调用方应已处理跨 box）
         if (node.eventBoxId && node.eventBoxId !== box.id) continue;
         node.eventBoxId = box.id;
@@ -87,13 +93,13 @@ async function resolveBoxSummaryRangeFromDB(
     if (isValidMemoryDateRange(summaryNode.summaryDateRange)) {
         return normalizeMemoryDateRange(summaryNode.summaryDateRange);
     }
-    if (!box.archivedMemoryIds?.length) return null;
-    const loaded = await Promise.all(box.archivedMemoryIds.map(id => loadNode(id)));
-    const map = new Map<string, MemoryNode>();
-    for (const node of loaded) {
-        if (node) map.set(node.id, node);
-    }
-    return computeBoxArchivedDateRange(box, id => map.get(id));
+    // Newer EventBoxes carry the exact member IDs represented by the summary.
+    // Legacy boxes have no coverage index, so preserve the historical archive-list fallback.
+    const coveredIds = box.summaryCoveredMemoryIds ?? box.archivedMemoryIds ?? [];
+    if (coveredIds.length === 0) return null;
+    const loaded = await Promise.all(coveredIds.map(id => loadNode(id)));
+    if (loaded.some((node): node is undefined => !node)) return null;
+    return computeNodesDateRange(loaded as MemoryNode[]);
 }
 
 /**
@@ -106,6 +112,10 @@ async function resolveBoxSummaryRangeFromDB(
 async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     if (boxes.length === 0) throw new Error('mergeBoxes: empty input');
     if (boxes.length === 1) return boxes[0];
+    const scope = boxes[0].storyScope;
+    if (boxes.some(box => !canShareMemoryStoryScope(scope, box.storyScope))) {
+        throw new Error('不能合并属于不同故事、世代或分支的事件盒');
+    }
 
     const sorted = [...boxes].sort((a, b) => {
         if (b.compressionCount !== a.compressionCount) return b.compressionCount - a.compressionCount;
@@ -113,6 +123,19 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     });
     const primary = sorted[0];
     const others = sorted.slice(1);
+    // A secondary summary is demoted to a live member, not discarded. Keep the
+    // IDs it covered in the merged primary box so those facts cannot be moved
+    // out while the demoted summary still carries them.
+    const primaryCovered = new Set(primary.summaryCoveredMemoryIds
+        ?? (primary.summaryNodeId ? primary.archivedMemoryIds : []));
+    for (const other of others) {
+        // The secondary summary covers its archived members. Live members were
+        // added after its last compression and must remain individually editable.
+        const inheritedCoverage = other.summaryCoveredMemoryIds
+            ?? (other.summaryNodeId ? other.archivedMemoryIds : []);
+        for (const id of inheritedCoverage) primaryCovered.add(id);
+    }
+    if (primaryCovered.size) primary.summaryCoveredMemoryIds = [...primaryCovered];
 
     // 合并副盒的 archivedMemoryIds 之前，先固化主盒旧摘要原本覆盖的事件日期区间，
     // 避免主摘要在尚未重新整合前被副盒的归档日期拉宽。
@@ -222,6 +245,12 @@ export async function bindMemoriesIntoEventBox(
             }
         }
 
+        // 故事世代是硬边界：缺少 scope 的旧节点不能自动混入已分类的剧情记忆。
+        if (existingNodes.some(node => !canShareMemoryStoryScope(newNode.storyScope, node.storyScope))) {
+            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支关联：${newId}`);
+            continue;
+        }
+
         // 加载候选 box，区分"可写（未封盒且未满活节点硬上限）"和"已封盒/满员"
         // 活节点硬上限：LLM 压缩连续失败会让盒子无限膨胀到 40+ 条，后果是再也压不动
         //（token 爆、LLM 卡、UI 冻）。到硬上限就当成封盒处理，后续记忆开新盒。
@@ -234,6 +263,12 @@ export async function bindMemoriesIntoEventBox(
             if (b.sealed) sealedBoxes.push(b);
             else if (b.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP) overflowBoxes.push(b);
             else openBoxes.push(b);
+        }
+
+        const candidateBoxes = [...openBoxes, ...sealedBoxes, ...overflowBoxes];
+        if (candidateBoxes.some(box => !canShareMemoryStoryScope(newNode.storyScope, box.storyScope))) {
+            console.warn(`📦 [EventBox] 拒绝并入 scope 不一致的已有事件盒：${newId}`);
+            continue;
         }
 
         let target: EventBox;
@@ -249,6 +284,7 @@ export async function bindMemoriesIntoEventBox(
                 charId,
                 hint?.eventName || (predecessor?.name || ''),
                 hint?.eventTags || (predecessor?.tags || []),
+                newNode.storyScope,
             );
             if (predecessor) {
                 target.predecessorBoxId = predecessor.id;
@@ -304,7 +340,9 @@ export async function removeMemoryFromBox(memoryId: string): Promise<void> {
     await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
         const node = await txRequest<MemoryNode | undefined>(tx.objectStore('memory_nodes').get(memoryId));
         if (!node) return;
-        detached = await detachFromEventBoxInTx(tx, node);
+        // This user-facing unlink is reversible. Permanent deletion continues to use
+        // detachFromEventBoxInTx(..., false) so it cannot leave an undo record for a dead node.
+        detached = await detachFromEventBoxInTx(tx, node, true);
         if (detached) tx.objectStore('memory_nodes').put(detached.node);
     });
     if (!detached) return;
@@ -325,16 +363,53 @@ export interface DetachedFromBox {
  * 会改写盒子（空了就删盒）和必要时的盒摘要节点；节点本身只返回摘出后的副本、不写回，
  * 这样「解除关联」和「删除记忆」共用同一套摘出规则。节点不在任何盒里时返回 null。
  */
-export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNode): Promise<DetachedFromBox | null> {
+export async function detachFromEventBoxInTx(
+    tx: IDBTransaction, node: MemoryNode, auditMove = false,
+): Promise<DetachedFromBox | null> {
     if (!node.eventBoxId) return null;
     const nodes = tx.objectStore('memory_nodes');
     const boxes = tx.objectStore('event_boxes');
     const loadNode = (id: string) => txRequest<MemoryNode | undefined>(nodes.get(id));
     const box = await txRequest<EventBox | undefined>(boxes.get(node.eventBoxId));
-    if (!box) return { node: { ...node, eventBoxId: null }, summary: null };
+    if (!box) {
+        if (auditMove) throw new Error('来源事件盒已不存在，无法创建可撤销的移出记录');
+        return { node: { ...node, eventBoxId: null }, summary: null };
+    }
 
     const memoryId = node.id;
     const next: MemoryNode = { ...node };
+    let sourceCollection: 'live' | 'archived' | null = null;
+    let sourceIndex = -1;
+    if (auditMove) {
+        if (node.charId !== box.charId) {
+            throw new Error('记忆与来源事件盒不属于同一角色，已停止移出');
+        }
+        if (box.summaryNodeId === memoryId || node.isBoxSummary) {
+            throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
+        }
+        if (box.summaryNodeId && box.summaryCoveredMemoryIds === undefined) {
+            throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再移出');
+        }
+        if (box.summaryCoveredMemoryIds?.includes(memoryId)) {
+            throw new Error('这条记忆已纳入事件盒摘要；请先重新整合摘要，再移出');
+        }
+        if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
+            throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
+        }
+        const liveIndex = box.liveMemoryIds.indexOf(memoryId);
+        const archivedIndex = box.archivedMemoryIds.indexOf(memoryId);
+        if ((liveIndex >= 0) === (archivedIndex >= 0)) {
+            throw new Error('事件盒成员列表状态不唯一或已变化，请刷新后重试');
+        }
+        sourceCollection = liveIndex >= 0 ? 'live' : 'archived';
+        sourceIndex = liveIndex >= 0 ? liveIndex : archivedIndex;
+        if (sourceCollection === 'live' && node.archived === true) {
+            throw new Error('这条记忆已归档，但仍在近期列表中；已停止移出');
+        }
+        if (sourceCollection === 'archived' && node.archived === false) {
+            throw new Error('这条记忆已恢复生效，但仍在归档列表中；已停止移出');
+        }
+    }
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId === memoryId || node.isBoxSummary) {
         next.summaryDateRange = await resolveBoxSummaryRangeFromDB(box, node, loadNode);
@@ -348,17 +423,36 @@ export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNod
     }
     box.liveMemoryIds = box.liveMemoryIds.filter(id => id !== memoryId);
     box.archivedMemoryIds = box.archivedMemoryIds.filter(id => id !== memoryId);
-    box.updatedAt = Date.now();
+    const updatedAt = Math.max(Date.now(), box.updatedAt + 1);
+    box.updatedAt = updatedAt;
     if (box.summaryNodeId === memoryId) box.summaryNodeId = null;
     next.eventBoxId = null;
     next.archived = false;
     next.isBoxSummary = false;
 
-    // 空盒清理
+    if (auditMove && sourceCollection) {
+        const audit: MemoryMembershipAudit = {
+            id: `mma_${updatedAt}_${Math.random().toString(36).slice(2, 9)}`,
+            at: updatedAt,
+            action: 'detach',
+            sourceBoxId: box.id,
+            targetBoxId: null,
+            memoryNodeId: memoryId,
+            sourceCollection,
+            sourceIndex,
+            ...(node.archived !== undefined ? { previousArchived: node.archived } : {}),
+            sourceWasSealed: Boolean(box.sealed),
+            sourceLiveMemoryIdsAfterMove: [...box.liveMemoryIds],
+            sourceArchivedMemoryIdsAfterMove: [...box.archivedMemoryIds],
+        };
+        box.membershipHistory = [...(box.membershipHistory || []), audit].slice(-100);
+    }
+
+    // Keep an otherwise-empty box when a user unlink has a reversible audit trail.
     const empty = box.liveMemoryIds.length === 0
         && box.archivedMemoryIds.length === 0
         && !box.summaryNodeId;
-    if (empty) boxes.delete(box.id);
+    if (empty && !auditMove) boxes.delete(box.id);
     else boxes.put(box);
     return { node: next, summary };
 }
@@ -373,35 +467,15 @@ export async function detachFromEventBoxInTx(tx: IDBTransaction, node: MemoryNod
  *
  * @returns 被移出的 memoryId 列表
  */
-export async function unbindAllLiveMemories(boxId: string): Promise<string[]> {
+export async function unbindAllLiveMemories(boxId: string, expectedLiveMemoryIds: string[]): Promise<string[]> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) return [];
-    const liveIds = box.liveMemoryIds.slice();
-    if (liveIds.length === 0) return [];
-
-    for (const id of liveIds) {
-        const node = await MemoryNodeDB.getById(id);
-        if (node) {
-            node.eventBoxId = null;
-            // archived 标记保持不动——活节点理应未归档，但保守处理
-            await MemoryNodeDB.save(node);
-        }
+    const result = await EventBoxDB.detachAllLiveMemories(box.charId, boxId, expectedLiveMemoryIds);
+    if (result.changed) {
+        console.log(`🧹 [EventBox] ${boxId} 清空活池：移出 ${result.memoryIds.length} 条活节点；已保留逐条撤销历史`);
     }
-
-    box.liveMemoryIds = [];
-    box.updatedAt = Date.now();
-
-    // 空盒清理：summary 也没有 && archived 为空 → 删除
-    const empty = !box.summaryNodeId && box.archivedMemoryIds.length === 0;
-    if (empty) {
-        await EventBoxDB.delete(box.id);
-        console.log(`🧹 [EventBox] ${box.id} 活池清空后整盒为空，已删除`);
-    } else {
-        await EventBoxDB.save(box);
-        console.log(`🧹 [EventBox] ${box.id} 清空活池：移出 ${liveIds.length} 条活节点`);
-    }
-
-    return liveIds;
+    // Keep even an otherwise empty source box while its membership audit is available.
+    return result.memoryIds;
 }
 
 /**

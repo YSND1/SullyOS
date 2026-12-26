@@ -12,6 +12,9 @@ on:
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/typecheck.yml'
+      - '.github/workflows/upstream-sync.yml'
+      - '.github/upstream-base.json'
+      - 'scripts/**/*.mjs'
 
 permissions:
   contents: read
@@ -20,7 +23,7 @@ jobs:
   typecheck:
     name: 产品代码类型检查
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: 检出代码
         uses: actions/checkout@v7
@@ -43,3 +46,35 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
+
+      - name: 检查上游同步脚本语法
+        run: node --check scripts/upstream-sync.mjs
+
+      - name: 剧情分支与记忆来源回归测试
+        run: >-
+          pnpm test:run
+          utils/storyBranchWorld.test.ts
+          utils/storyTheaterBranches.test.ts
+          utils/storyTheater.test.ts
+          utils/memoryPalace/storyProvenance.test.ts
+          utils/memoryPalace/storyScope.test.ts
+          utils/memoryPalace/eventGraph.test.ts
+          utils/memoryPalace/deleteMemoryNode.test.ts
+          utils/memoryPalace/eventBoxRegeneration.test.ts
+          utils/memoryPalace/export.test.ts
+          utils/memoryPalace/overwrite.test.ts
+          utils/memoryPalace/organizerRules.test.ts
+          utils/memoryPalace/generationRecognition.test.ts
+          utils/backupFormat.test.ts
+          utils/storyTheaterMemoryConversion.test.ts
+          utils/storyCanon.test.ts
+          utils/storyTextSearch.test.ts
+          utils/storyCanonStore.test.ts
+          utils/storyCanonVectorStore.test.ts
+          utils/storyCanonEmbedding.test.ts
+          utils/db.storyTheater.test.ts
+
+      - name: 生产构建验证
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm run build

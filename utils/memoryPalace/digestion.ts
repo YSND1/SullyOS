@@ -34,6 +34,7 @@ import { vectorizeAndStore } from './vectorStore';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
 import { safeParseJsonArray } from './jsonUtils';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 /** 从 localStorage 读取远程向量配置（与 pipeline.ts 同一份来源） */
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
@@ -281,7 +282,8 @@ async function callDigestLLM(
         return `${d.getMonth() + 1}/${d.getDate()}`;
     };
 
-    const systemPrompt = `你是 ${charName}。以下是你的核心人设：
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。以下是你的核心人设：
 ${charPersona.slice(0, 800)}
 
 你现在正在独处，安静地回想最近的事情。你需要对内心里那些"还没消化完"的东西做一次整理，同时梳理你对${userLabel}的了解，以及审视你自己。

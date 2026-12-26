@@ -1,0 +1,110 @@
+import type { Message, StoryTheaterEntry } from '../../types';
+import type { MemorySourceRef, MemoryStoryScope } from './types';
+import { buildStorySourceBatchId, getStoryFloorOrigin } from './storyLineage';
+
+/**
+ * Build stable source references for one archived story range.
+ *
+ * This deliberately records both message time and story time. The former comes
+ * from Message.timestamp and is immutable; the latter is a narrative label and
+ * may be user-corrected without changing the recorded timestamp.
+ */
+export function buildStoryMemorySourceRefs(
+    entry: StoryTheaterEntry,
+    messages: Message[],
+    resolvedStoryTimes: Map<number, string> = new Map(),
+): MemorySourceRef[] {
+    const storyId = entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id;
+    const sourceBatchId = buildStorySourceBatchId(entry, messages);
+    const byMessage = new Map<string, MemorySourceRef>();
+
+    for (const message of [...messages].sort((a, b) => a.id - b.id)) {
+        if (message.groupId || message.metadata?.source !== 'story_theater') continue;
+        if (message.metadata?.theaterId && message.metadata.theaterId !== entry.id) continue;
+        if (!Number.isFinite(message.timestamp)) continue;
+
+        // Shared-prefix identity follows Storyhold's lineage-proof approach:
+        // only explicit inherited origin IDs or an original root floor are stable.
+        // A legacy child floor without proof remains a local fallback.
+        const origin = getStoryFloorOrigin(message, entry);
+        const hasStableOrigin = origin.confidence === 'stable';
+        const originBranchId = origin.originBranchId;
+        const explicitStoryTime = typeof message.metadata?.theaterStoryDate === 'string'
+            ? message.metadata.theaterStoryDate.trim() : '';
+        const inheritedStoryTime = resolvedStoryTimes.get(message.id)?.trim() || '';
+        const storyTime = explicitStoryTime || inheritedStoryTime;
+        const branchId = entry.id;
+        const ref: MemorySourceRef = {
+            kind: 'story_theater',
+            storyId,
+            ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
+            branchId,
+            messageId: message.id,
+            originMessageId: origin.originMessageId,
+            ...(originBranchId ? { originBranchId } : {}),
+            originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
+            ...(sourceBatchId ? { sourceBatchId } : {}),
+            recordedAt: message.timestamp,
+            ...(storyTime ? {
+                storyTime: {
+                    label: storyTime,
+                    confidence: explicitStoryTime ? 'explicit' : 'inherited',
+                },
+            } : {}),
+        };
+        byMessage.set(`${branchId}:${message.id}`, ref);
+    }
+    return [...byMessage.values()];
+}
+
+
+/**
+ * Source references for real-time companion messages mirrored into a character's
+ * chat thread. The original floor remains in Story Theater; the mirror only
+ * supplies a pointer, dual-time metadata and the confirmed story scope.
+ */
+export function buildStoryMirrorMemorySourceRefs(
+    messages: Message[],
+    scope: MemoryStoryScope,
+): MemorySourceRef[] {
+    const refs = new Map<string, MemorySourceRef>();
+    for (const message of messages) {
+        const metadata = message.metadata;
+        if (metadata?.source !== 'story_theater_memory') continue;
+        if (metadata?.memoryStoryScope?.storyId !== scope.storyId
+            || metadata?.memoryStoryScope?.generationId !== scope.generationId
+            || metadata?.memoryStoryScope?.branchId !== scope.branchId) continue;
+        const centralId = metadata?.theaterCentralId;
+        if (!Number.isSafeInteger(centralId) || centralId <= 0 || !Number.isFinite(message.timestamp)) continue;
+
+        const markedOriginId = metadata?.theaterOriginMessageId;
+        const hasOriginMarker = Number.isSafeInteger(markedOriginId) && markedOriginId > 0;
+        const originMessageId = hasOriginMarker ? markedOriginId : centralId;
+        const originBranchId = typeof metadata?.theaterOriginBranchId === 'string' && metadata.theaterOriginBranchId
+            ? metadata.theaterOriginBranchId : scope.branchId;
+        // theaterTimelineTimestamp is a per-character companion clock derived from
+        // a local anchor; it is not an explicit narrative date and must not be used
+        // to invent story-time labels. Without a story marker, leave storyTime blank.
+        const explicitStoryTime = typeof metadata?.theaterStoryDate === 'string' ? metadata.theaterStoryDate.trim() : '';
+        const storyTime = explicitStoryTime;
+        const ref: MemorySourceRef = {
+            kind: 'story_theater',
+            storyId: scope.storyId,
+            generationId: scope.generationId,
+            branchId: scope.branchId,
+            messageId: centralId,
+            originMessageId,
+            originBranchId,
+            originConfidence: metadata?.theaterOriginConfidence === 'legacy_fallback' ? 'legacy_fallback' : 'stable',
+            recordedAt: message.timestamp,
+            ...(storyTime ? {
+                storyTime: {
+                    label: storyTime,
+                    confidence: explicitStoryTime ? 'explicit' : 'inherited',
+                },
+            } : {}),
+        };
+        refs.set(`${scope.branchId}:${centralId}`, ref);
+    }
+    return [...refs.values()].sort((a, b) => a.messageId - b.messageId);
+}

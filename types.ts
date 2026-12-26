@@ -853,6 +853,8 @@ export interface HotNewsSnapshot {
 
 export interface MemoryPalaceBackupConfig {
   relativeTimeAnnotations?: boolean;
+  /** User-editable instructions used only by Memory Palace organization tasks. */
+  organizerPrompt?: string;
   embedding: {
     baseUrl: string;
     apiKey: string;
@@ -2581,10 +2583,363 @@ export interface StoryTheaterMask {
     updatedAt: number;
 }
 
+export type StoryBranchWorldKind = 'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other';
+export type StoryBranchAuthor = 'user' | 'character' | 'shared';
+export type StoryBranchIdentityAuthor = StoryBranchAuthor | 'preserve';
+export type StoryBranchMemoryMode = 'retain' | 'sealed' | 'custom';
+
+export interface StoryBranchParticipantSetup {
+    participantId: string;
+    participantName: string;
+    identityAuthor: StoryBranchIdentityAuthor;
+    identityText?: string;
+    memoryMode: StoryBranchMemoryMode;
+    memoryText?: string;
+    appearanceAuthor: StoryBranchIdentityAuthor;
+    appearanceText?: string;
+    personalityAuthor: StoryBranchIdentityAuthor;
+    personalityText?: string;
+    genderAuthor: StoryBranchIdentityAuthor;
+    genderText?: string;
+}
+
+export interface StoryBranchWorldCategory {
+    /** Stable ID; category labels may be renamed without changing world identity. */
+    id: string;
+    /** User-managed display name. It never controls world-generation behavior. */
+    label: string;
+}
+
+export interface StoryBranchWorldTag {
+    /** Stable ID; tag labels may be renamed without rewriting every world. */
+    id: string;
+    /** User-managed feature label. */
+    label: string;
+}
+
+export interface StoryBranchWorldConfig {
+    version: 1;
+    kind: StoryBranchWorldKind;
+    /** User-managed category ID. `unclassified` is an explicit uncategorized state; missing means legacy kind-based fallback. */
+    categoryId?: string;
+    /** IDs from the story family's user-managed world-tag catalogue. */
+    tagIds?: string[];
+    worldName: string;
+    worldNameAuthor: 'user' | 'character';
+    creator: StoryBranchAuthor;
+    characterAuthorId?: string;
+    settingAuthor: StoryBranchAuthor;
+    setting: string;
+    eraAuthor: StoryBranchAuthor;
+    era: string;
+    sceneAuthor: StoryBranchAuthor;
+    scene: string;
+    rulesAuthor: StoryBranchAuthor;
+    rules: string;
+    participants: StoryBranchParticipantSetup[];
+    allowMidCourseChanges: boolean;
+    allowedChanges: {
+        cognition: boolean;
+        hypnosis: boolean;
+        appearance: boolean;
+        personality: boolean;
+        gender: boolean;
+        compulsions: boolean;
+        worldRules: boolean;
+    };
+    worldEditor: 'user' | 'character' | 'shared';
+    endControl: 'user' | 'character' | 'either';
+    exitCarryover: 'none' | 'review';
+    entryRequest: string;
+    entryRequestSent?: boolean;
+    status?: 'active' | 'paused' | 'returned';
+    returnedAt?: number;
+    returnSummary?: string;
+    createdAt: number;
+}
+
+export interface StoryBranchTriggerKeyword {
+    id: string;
+    phrase: string;
+    kind: StoryBranchWorldKind;
+}
+
+export interface StoryBranchTriggerConfig {
+    enabled: boolean;
+    keywords: StoryBranchTriggerKeyword[];
+    allowNestedWorlds: boolean;
+    /** Categories belong to the story family root and are user-editable. */
+    categories?: StoryBranchWorldCategory[];
+    /** Feature tags belong to the story family root and may be attached to multiple worlds. */
+    tags?: StoryBranchWorldTag[];
+}
+
+export interface StoryBranchReturnNote {
+    id: string;
+    sourceBranchId: string;
+    worldName: string;
+    summary: string;
+    createdAt: number;
+}
+
+export interface StoryBranchStatusTag {
+    id: string;
+    participantId: string;
+    participantName: string;
+    label: string;
+    detail?: string;
+    source: 'user' | 'ai';
+    active: boolean;
+    createdAt: number;
+    updatedAt: number;
+}
+
 /**
  * 一条可反复进入的剧情。演员与世界书只保存 id/沙盒选择，不反写外部挂载配置。
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
  */
+/** User-confirmed identity for narrative memories; absent on old entries until classified. */
+export interface StoryTheaterMemoryIdentity {
+    storyId: string;
+    storyLabel?: string;
+    generationId: string;
+    generationLabel: string;
+    confirmedBy: 'user';
+    updatedAt: number;
+}
+
+/**
+ * Story-person graph records are stored on the story-family root entry.
+ * Every person and relationship still carries an explicit narrative scope.
+ */
+export type StoryPersonReviewStatus =
+    | 'user_confirmed'
+    | 'source_verified'
+    | 'ai_inferred'
+    | 'pending_review'
+    | 'rejected';
+
+export interface StoryPersonScope {
+    storyId: string;
+    /** Missing means the generation has not been explicitly classified; it is not a wildcard. */
+    generationId?: string;
+    /** The branch where this person/relationship fact was established. */
+    branchId: string;
+}
+
+export interface StoryPersonEvidenceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    recordedAt: number;
+    storyTime?: {
+        label: string;
+        confidence: 'explicit' | 'inherited';
+    };
+}
+
+export type StoryPersonState = 'active' | 'deceased' | 'missing' | 'unknown';
+
+export interface StoryPersonRecord {
+    id: string;
+    scope: StoryPersonScope;
+    name: string;
+    aliases: string[];
+    role?: string;
+    identitySummary?: string;
+    state: StoryPersonState;
+    firstSeenRefs: StoryPersonEvidenceRef[];
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    /**
+     * Explicit link to a SullyOS CharacterProfile. It is never inferred from name or aliases.
+     * Only user_confirmed links may resolve a character's epistemic holder ID.
+     */
+    characterProfileId?: string;
+    characterProfileLinkStatus?: 'user_confirmed' | 'pending_review' | 'rejected';
+    createdAt: number;
+    updatedAt: number;
+}
+
+export type StoryPersonRelationshipType =
+    | 'parent'
+    | 'child'
+    | 'sibling'
+    | 'relative'
+    | 'friend'
+    | 'lover'
+    | 'spouse'
+    | 'mentor'
+    | 'student'
+    | 'superior'
+    | 'subordinate'
+    | 'master'
+    | 'servant'
+    | 'colleague'
+    | 'ally'
+    | 'enemy'
+    | 'rival'
+    | 'other';
+
+export interface StoryPersonStoryTime {
+    label: string;
+    confidence: 'explicit' | 'inherited' | 'unknown';
+}
+
+export interface StoryPersonRelationship {
+    id: string;
+    scope: StoryPersonScope;
+    fromPersonId: string;
+    toPersonId: string;
+    type: StoryPersonRelationshipType;
+    customLabel?: string;
+    direction: 'directed' | 'mutual';
+    state: 'active' | 'ended' | 'uncertain';
+    validFrom?: StoryPersonStoryTime;
+    validTo?: StoryPersonStoryTime;
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    /** A new relationship episode can supersede an older one without deleting its history. */
+    supersedesRelationshipId?: string;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export type StoryPersonIdentityLinkType =
+    | 'same_person'
+    | 'reincarnation_of'
+    | 'parallel_version_of'
+    | 'same_name_only';
+
+export interface StoryPersonIdentityLink {
+    id: string;
+    fromPersonId: string;
+    toPersonId: string;
+    type: StoryPersonIdentityLinkType;
+    sourceRefs: StoryPersonEvidenceRef[];
+    reviewStatus: StoryPersonReviewStatus;
+    createdAt: number;
+    updatedAt: number;
+}
+
+export interface StoryPersonGraph {
+    schema: 'sullyos.story-person-graph';
+    version: 1;
+    storyId: string;
+    people: StoryPersonRecord[];
+    relationships: StoryPersonRelationship[];
+    identityLinks: StoryPersonIdentityLink[];
+    updatedAt: number;
+}
+
+export type StoryCanonCategory =
+    | 'worldview'
+    | 'world_rule'
+    | 'character'
+    | 'relationship'
+    | 'location'
+    | 'organization'
+    | 'item'
+    | 'ability'
+    | 'timeline'
+    | 'agreement'
+    | 'other';
+
+export type StoryCanonReviewStatus =
+    | 'user_confirmed'
+    | 'source_verified'
+    | 'ai_inferred'
+    | 'pending_review'
+    | 'rejected';
+
+export type StoryCanonScopeLevel = 'story' | 'generation' | 'branch';
+
+/**
+ * Canon is owned by the Story Theater family root. A story-wide scope is an
+ * explicit cross-generation choice; generation and branch scopes are strict.
+ */
+export interface StoryCanonScope {
+    storyId: string;
+    level: StoryCanonScopeLevel;
+    /** Required for generation scope; optional for branch scope only when that branch is unclassified. */
+    generationId?: string;
+    /** Required for branch scope. */
+    branchId?: string;
+    /** Branch-scoped entries are inherited only by descendants when explicitly enabled. */
+    inheritToDescendants?: boolean;
+}
+
+export interface StoryCanonEvidenceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    recordedAt: number;
+    storyTime?: {
+        label: string;
+        confidence: 'explicit' | 'inherited';
+    };
+}
+
+export interface StoryCanonRevision {
+    version: number;
+    title: string;
+    category: StoryCanonCategory;
+    content: string;
+    tags: string[];
+    scope: StoryCanonScope;
+    reviewStatus: StoryCanonReviewStatus;
+    /** Stable StoryPersonRecord IDs; never derived from display names. */
+    personIds?: string[];
+    /** Stable IDs for non-person entities managed by future Story Theater entity tools. */
+    entityIds?: string[];
+    sourceRefs: StoryCanonEvidenceRef[];
+    validFrom?: string;
+    validTo?: string;
+    active: boolean;
+    supersedesId?: string;
+    updatedAt: number;
+}
+
+export interface StoryCanonRecord extends StoryCanonRevision {
+    id: string;
+    createdAt: number;
+    /** Full previous snapshots are retained; a revision never overwrites history. */
+    revisions: StoryCanonRevision[];
+}
+
+/** Derived semantic index for one approved Story Canon paragraph/chunk. */
+export interface StoryCanonVector {
+    id: string;
+    storyId: string;
+    recordId: string;
+    recordVersion: number;
+    chunkIndex: number;
+    chunkCount: number;
+    /** Fingerprint of the normalized record text and retrieval metadata. */
+    contentHash: string;
+    model: string;
+    dimensions: number;
+    /** Float values are stored as number[] so FullBackupData JSON round-trips exactly. */
+    vector: number[];
+    createdAt: number;
+}
+
+export interface StoryCanonArchive {
+    schema: 'sullyos.story-canon';
+    version: 1;
+    storyId: string;
+    records: StoryCanonRecord[];
+    updatedAt: number;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
@@ -2595,7 +2950,21 @@ export interface StoryTheaterEntry {
         storyDate?: string;
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
+        /** 明确分类的分支世界；旧分支缺省时归入“未分类”，不擅自判定为罗盘世界。 */
+        world?: StoryBranchWorldConfig;
     };
+    /** 用户确认的故事连续性与世代；旧剧情未设置时保持未分类，不自动猜测。 */
+    memoryIdentity?: StoryTheaterMemoryIdentity;
+    /** 默认只召回当前分支与明确祖先；只有用户主动选择时才跨兄弟分支/世代共享。 */
+    memoryRecallMode?: 'branch' | 'shared_story';
+    /** 独立人物关系网仅保存在故事家族根剧情；每条人物/关系自身仍携带 Story/Generation/Branch 范围。 */
+    personGraph?: StoryPersonGraph;
+    /** Formal world/story facts are managed only inside Story Theater, never in ordinary chat memory UI. */
+    storyCanon?: StoryCanonArchive;
+    /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
+    branchWorldTriggerConfig?: StoryBranchTriggerConfig;
+    /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
+    branchWorldStatusTags?: StoryBranchStatusTag[];
     id: string;
     title: string;
     premise: string;
@@ -2626,6 +2995,8 @@ export interface StoryTheaterEntry {
     presetId?: string;
     /** 会话内快速预设只覆盖本剧场，不修改预设库。 */
     presetOverride?: StoryTheaterPresetDocument;
+    /** 从分支世界返回主线、且经用户确认带回的摘要；只注入本主线。 */
+    branchWorldReturnNotes?: StoryBranchReturnNote[];
     /** 仅供拒绝 assistant prefill、要求最后一条消息必须为 user 的接口使用；默认关闭以保留原生预设效果。 */
     forceUserLastMessage?: boolean;
     /** 兼容不接受酒馆高级采样参数的接口；默认关闭，完整发送预设中的 top_p 与两项 penalty。 */
@@ -3439,6 +3810,8 @@ export interface CharacterProfile {
   videoCallPerformancePersona?: string;
   videoCallPerformancePersonaGeneratedAt?: number;
   description: string;
+  /** 角色卡标签（如职业、人物定位、性格关键词）；Story Theater 会按角色分别注入，不作为已发生的剧情事实。 */
+  tags?: string[];
   /** Only the chat title uses the remark; the canonical name stays unchanged. */
   chatShowRemark?: boolean;
   systemPrompt: string;
@@ -3661,6 +4034,8 @@ export interface CharacterProfile {
 
   // 记忆宫殿 (Memory Palace)
   memoryPalaceEnabled?: boolean;
+  /** 当前角色主动选择的故事记忆召回范围；未设置时沿用旧版全局召回。 */
+  memoryPalaceRecallScope?: import('./utils/memoryPalace/types').MemoryStoryRecallScope;
   /**
    * 是否启用"palace 提取后自动同步归档"：开启后每次 buffer 处理成功都会把新记忆按日期
    * 合成 YAML MemoryFragment 追加到 char.memories，并推 hideBeforeMessageId 自动隐藏
@@ -4714,6 +5089,8 @@ export interface FullBackupData {
     groups?: GroupProfile[];
     messages?: Message[];
     storyTheaters?: StoryTheaterEntry[];
+    /** Story Canon's derived vectors are backed up separately from ordinary MemoryVectors. */
+    storyCanonVectors?: StoryCanonVector[];
     storyTheaterPresets?: StoryTheaterPreset[];
     storyTheaterMasks?: StoryTheaterMask[];
     customThemes?: ChatTheme[];

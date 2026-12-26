@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import type { Message, StoryTheaterEntry } from '../../types';
+import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
+import { buildStorySourceBatchId, findVerifiedStoryCommonPrefix, getStoryFloorOrigin, sourceRefBelongsToVerifiedPrefix } from './storyLineage';
+
+const root = (): StoryTheaterEntry => ({ ...createStoryTheaterDraft(1), id: 'root', title: '长篇主线' });
+const child = (parentId = 'root'): StoryTheaterEntry => ({
+    ...root(),
+    id: 'child',
+    branch: { rootId: 'root', parentId, name: 'IF', forkFloor: 3 },
+});
+const floor = (entry: StoryTheaterEntry, id: number, metadata: Record<string, unknown> = {}): Message => ({
+    id,
+    charId: storyTheaterThreadId(entry.id),
+    role: 'assistant',
+    type: 'text',
+    timestamp: 1000 + id,
+    content: `楼层 ${id}`,
+    metadata: { source: 'story_theater', theaterId: entry.id, ...metadata },
+});
+
+describe('verified Story Theater lineage', () => {
+    it('recognizes only copied floors with the same stable original identity', () => {
+        const parent = root();
+        const fork = child();
+        const parentRows = [floor(parent, 1), floor(parent, 2), floor(parent, 3)];
+        const childRows = [
+            floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(fork, 103),
+        ];
+        const prefix = findVerifiedStoryCommonPrefix(parent, fork, parentRows, childRows);
+        expect(prefix).toMatchObject({ verified: true, commonPrefixLength: 2, parentPrefixEndId: 2, childPrefixEndId: 102 });
+        expect(sourceRefBelongsToVerifiedPrefix({
+            storyId: 'root', originBranchId: 'root', originMessageId: 2, originConfidence: 'stable',
+        }, prefix)).toBe(true);
+        expect(sourceRefBelongsToVerifiedPrefix({
+            storyId: 'root', originBranchId: 'root', originMessageId: 3, originConfidence: 'stable',
+        }, prefix)).toBe(false);
+    });
+
+    it('recognizes newly created floors in a branch as stable origins for a later fork', () => {
+        const parent = child();
+        const grandchild: StoryTheaterEntry = {
+            ...parent,
+            id: 'grandchild',
+            branch: { rootId: 'root', parentId: 'child', name: '二次分支', forkFloor: 4 },
+        };
+        const parentRows = [
+            floor(parent, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(parent, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(parent, 103),
+        ];
+        const grandchildRows = [
+            floor(grandchild, 201, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(grandchild, 202, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(grandchild, 203, { theaterOriginMessageId: 103, theaterOriginBranchId: 'child', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+        ];
+        const prefix = findVerifiedStoryCommonPrefix(parent, grandchild, parentRows, grandchildRows);
+        expect(prefix).toMatchObject({ verified: true, commonPrefixLength: 3 });
+        expect(prefix.originKeys[2]).toBe(JSON.stringify(['root', 'child', 103]));
+    });
+
+    it('assigns the same source-window key to an unchanged copied prefix', () => {
+        const parent = root();
+        const fork = child();
+        const parentRows = [floor(parent, 1), floor(parent, 2)];
+        const childRows = [
+            { ...floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }), content: parentRows[0].content },
+            { ...floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }), content: parentRows[1].content },
+        ];
+        expect(buildStorySourceBatchId(parent, parentRows)).toBe(buildStorySourceBatchId(fork, childRows));
+        expect(buildStorySourceBatchId(fork, childRows.map((row, index) => index === 1 ? { ...row, content: '编辑过的楼层' } : row)))
+            .not.toBe(buildStorySourceBatchId(parent, parentRows));
+    });
+
+    it('quarantines an old branch prefix without origin markers rather than guessing', () => {
+        const parent = root();
+        const fork = child();
+        const prefix = findVerifiedStoryCommonPrefix(
+            parent,
+            fork,
+            [floor(parent, 1), floor(parent, 2)],
+            [floor(fork, 201), floor(fork, 202)],
+        );
+        expect(prefix.verified).toBe(false);
+        expect(prefix.commonPrefixLength).toBe(0);
+        expect(getStoryFloorOrigin(floor(fork, 201), fork).confidence).toBe('legacy_fallback');
+    });
+
+    it('rejects a child whose declared parent or story family does not match', () => {
+        const parent = root();
+        const fork = child('not-root');
+        const prefix = findVerifiedStoryCommonPrefix(parent, fork, [floor(parent, 1)], [floor(fork, 101)]);
+        expect(prefix.verified).toBe(false);
+    });
+});

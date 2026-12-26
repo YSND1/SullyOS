@@ -1,11 +1,14 @@
 import type {CharacterProfile,Message,StoryTheaterArchive,StoryTheaterEntry} from '../types';
 import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
+import {storyTheaterThreadId} from './storyTheater';
+import {storyArchiveFloorTimes} from './storyChronology';
+import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {storySummaryBoxes} from './storySummaryBoxes';
 import {extractMemoriesFromBuffer} from './memoryPalace/extraction';
 import {buildAutoArchiveFragments,mergePalaceFragmentsIntoMemories,type LightLLMConfig} from './memoryPalace/pipeline';
 import {vectorizeAndStore} from './memoryPalace/vectorStore';
-import {ensureFloat32} from './memoryPalace/db';
+import {ensureFloat32, MemoryNodeDB} from './memoryPalace/db';
 import {bm25Index} from './memoryPalace/bm25Index';
 import {notifyMemoryNodesChanged} from './memoryPalace/nodeChanges';
 import {MEMORY_AUTO_ARCHIVE_SYNC_EVENT} from './memoryPalace/autoArchive';
@@ -38,12 +41,15 @@ const sourceKey=(entry:StoryTheaterEntry,archive:StoryTheaterArchive)=>JSON.stri
 ]);
 
 /** Nodes, neural links and the per-box receipt either all commit or all roll back. */
-export async function commitStoryMemoryConversion(snapshot:StoryTheaterEntry,archive:StoryTheaterArchive,char:CharacterProfile,date:string,nodes:MemoryNode[],entries:Entry[],skipped:number){
+export async function commitStoryMemoryConversion(
+ snapshot:StoryTheaterEntry,archive:StoryTheaterArchive,char:CharacterProfile,date:string,
+ nodes:MemoryNode[],entries:Entry[],skipped:number,reusedMemoryIds:string[]=[],
+){
  const palace=!!char.memoryPalaceEnabled;
- const saved=palace?entries.map(e=>e.node):nodes;
+ const saved=reusedMemoryIds.length?[]:(palace?entries.map(e=>e.node):nodes);
  const linked=buildAutoArchiveFragments(saved,0,true)?.fragments??[];
  const fragments=palace?linked:linked.map(({palaceMemoryId,...fragment})=>({...fragment,mood:'story'}));
- const receipt:Receipt={date,convertedAt:Date.now(),destination:palace?'palace':'neural',memoryIds:saved.map(n=>n.id),skipped};
+ const receipt:Receipt={date,convertedAt:Date.now(),destination:palace?'palace':'neural',memoryIds:reusedMemoryIds.length?[...new Set(reusedMemoryIds)]:saved.map(n=>n.id),skipped};
  const db=await openDB();
  const updated=await new Promise<StoryTheaterEntry>((resolve,reject)=>{
   const tx=db.transaction(['story_theaters','characters','memory_nodes','memory_vectors'],'readwrite');
@@ -107,7 +113,41 @@ export async function convertStoryArchiveToMemory(options:{
   const extracted=await extractMemoriesFromBuffer(messages,char.id,char.name,{...llm,deferPlateMaintenance:true},context,options.userName,[],[]);
   if(!extracted.memories.length||extracted.memories.some(node=>typeof node.content!=='string'||!node.content.trim()))throw new Error('没有提取出可用记忆，本事件盒未标记为已转化，可稍后重试');
   const timestamp=storyMemoryDate(date);
-  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
+  // Keep a verifiable pointer to every source floor covered by this archive.
+  // A legacy archive may no longer have its original floors; in that case the
+  // empty list is intentional and the UI must show that provenance is unavailable.
+  const history=await DB.getMessagesByCharId(storyTheaterThreadId(entry.id),true);
+  const sourceMessages=history.filter(message =>
+   message.id>=archive.fromMessageId && message.id<=archive.toMessageId &&
+   !message.groupId && message.metadata?.source==='story_theater' &&
+   (!message.metadata?.theaterId || message.metadata.theaterId===entry.id)
+  ).sort((a,b)=>a.id-b.id);
+  const resolvedStoryTimes=sourceMessages.length
+   ?storyArchiveFloorTimes(entry,history,sourceMessages):new Map<number,string>();
+  const sourceRefs=buildStoryMemorySourceRefs(entry,sourceMessages,resolvedStoryTimes);
+  // Storyhold-style idempotency: if the exact verified source window was already
+  // converted from an ancestor branch, reuse those same role-memory nodes and
+  // only write a receipt on this branch's copied event box.
+  const sourceBatchId=sourceRefs.find(source=>source.sourceBatchId)?.sourceBatchId;
+  if(char.memoryPalaceEnabled&&sourceBatchId){
+   const existing=await MemoryNodeDB.getByCharId(char.id);
+   const reusedIds: string[] = Array.from(new Set<string>(existing
+    .filter((node: MemoryNode)=>node.sourceRefs?.some((source)=>source.sourceBatchId===sourceBatchId))
+    .map((node: MemoryNode)=>node.id)));
+   if(reusedIds.length){
+    const reused=await commitStoryMemoryConversion(entry,archive,char,date,[],[],0,reusedIds);
+    return {...reused,alreadyConverted:true,sharedSourceReused:true};
+   }
+  }
+  const storyScope=entry.memoryIdentity?{
+   storyId:entry.memoryIdentity.storyId,
+   storyLabel:entry.memoryIdentity.storyLabel,
+   generationId:entry.memoryIdentity.generationId,
+   branchId:entry.id,
+   generationLabel:entry.memoryIdentity.generationLabel,
+   confidence:'user_confirmed' as const,
+  }:undefined;
+  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs,...(storyScope?{storyScope}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){
    options.onProgress?.('正在写入记忆宫殿并关联神经链接…');

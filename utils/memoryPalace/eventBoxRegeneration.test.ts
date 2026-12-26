@@ -11,6 +11,7 @@ vi.mock('./embedding', () => ({ getEmbeddings: mocks.getEmbeddings, cosineSimila
 
 vi.mock('./supabaseVector', () => ({
     bulkSetArchived: vi.fn(async () => true),
+    syncLatestLocalVectors: vi.fn(async () => true),
     upsertVector: vi.fn(async () => true),
 }));
 
@@ -95,6 +96,11 @@ function completion(content: string) {
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(async () => {
+    await EventBoxDB.delete('box-1');
+    for (const id of ['summary-1', 'archived-1', 'live-1']) {
+        await MemoryNodeDB.delete(id);
+        await MemoryVectorDB.delete(id);
+    }
     mocks.responses.length = 0;
     mocks.safeFetchJson.mockReset();
     mocks.safeFetchJson.mockImplementation(async () => mocks.responses.shift());
@@ -187,6 +193,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(savedBox.compressionCount).toBe(4);
         expect(savedBox.liveMemoryIds).toEqual([]);
         expect(savedBox.archivedMemoryIds).toEqual(['archived-1', 'live-1']);
+        expect(savedBox.summaryCoveredMemoryIds).toEqual(['archived-1', 'live-1']);
         expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(true);
         expect(savedBox.name).toBe('干净盒名');
         expect(savedBox.tags).toEqual(['人物甲', '地点乙']);
@@ -232,6 +239,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(first.sourceCount).toBe(12);
         expect(first.box).toMatchObject({ liveMemoryIds: [], sealed: true, compressionCount: 2 });
         expect(first.box.archivedMemoryIds).toHaveLength(12);
+        expect(first.box.summaryCoveredMemoryIds).toHaveLength(12);
         expect((await Promise.all(sources.map(n => MemoryNodeDB.getById(n.id)))).every(n => n?.archived)).toBe(true);
         expect(bulkSetArchived).toHaveBeenCalledWith(remote, expect.arrayContaining(sources.map(n => n.id)), true);
         const second = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色');
@@ -401,6 +409,7 @@ describe('automatic compression vs. edits made while the LLM was running', () =>
         expect(saved.liveMemoryIds).toEqual([]);
         expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'archived-stale']));
         expect(saved.archivedMemoryIds).not.toContain('gone-1');
+        expect(saved.summaryCoveredMemoryIds).toContain('archived-stale');
         expect(await MemoryNodeDB.getById('gone-1')).toBeUndefined();
     });
 

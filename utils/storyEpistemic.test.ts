@@ -1,0 +1,260 @@
+import { describe, expect, it } from 'vitest';
+import {
+    canShareStoryEpistemicAcrossGenerations,
+    evaluateStoryEpistemicAccess,
+    filterStoryEpistemicRecordsForRequester,
+    type StoryEpistemicIdentityLink,
+    type StoryEpistemicRecord,
+    type StoryEpistemicRequester,
+} from './storyEpistemic';
+
+const record = (overrides: Partial<StoryEpistemicRecord> = {}): StoryEpistemicRecord => ({
+    id: 'knowledge-1',
+    kind: 'knowledge',
+    holderPersonId: 'person-a',
+    scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+    acquisition: 'seen',
+    audience: 'holder_only',
+    recipientPersonIds: [],
+    source: {
+        kind: 'story_message',
+        sourceId: 'message-10',
+        sourceBranchId: 'main',
+        sourceFloor: 10,
+        generationRevisionId: 'revision-1',
+        createdBy: 'assistant',
+        evidenceHash: 'sha256:source-window',
+    },
+    reviewStatus: 'source_verified',
+    status: 'active',
+    createdAt: 10,
+    updatedAt: 10,
+    ...overrides,
+});
+
+const requester = (overrides: Partial<StoryEpistemicRequester> = {}): StoryEpistemicRequester => ({
+    perspective: 'character',
+    personId: 'person-a',
+    scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+    ...overrides,
+});
+
+const confirmedLink: StoryEpistemicIdentityLink = {
+    fromPersonId: 'person-a',
+    toPersonId: 'person-a-life-2',
+    type: 'reincarnation_of',
+    reviewStatus: 'user_confirmed',
+};
+
+describe('Story Epistemic access gate', () => {
+    it('allows the record holder in the same Story / Generation / Branch', () => {
+        expect(evaluateStoryEpistemicAccess(record(), requester()).allowed).toBe(true);
+    });
+
+    it('does not treat a cast member or another person as the holder', () => {
+        const result = evaluateStoryEpistemicAccess(record(), requester({ personId: 'person-b' }));
+        expect(result).toEqual({ allowed: false, reason: 'audience_denied' });
+    });
+
+    it('fails closed when holder identity is missing', () => {
+        const result = evaluateStoryEpistemicAccess(record({ holderPersonId: '' }), requester());
+        expect(result).toEqual({ allowed: false, reason: 'missing_holder' });
+    });
+
+    it('fails closed when source evidence or branch provenance is missing', () => {
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { kind: 'story_message', sourceId: '', sourceBranchId: 'main', createdBy: 'user' },
+        }), requester())).toEqual({ allowed: false, reason: 'missing_source' });
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { kind: 'story_message', sourceId: 'm1', sourceBranchId: '', createdBy: 'user' },
+        }), requester())).toEqual({ allowed: false, reason: 'missing_source' });
+    });
+
+    it('requires immutable generation revision provenance for assistant-derived records', () => {
+        const value = record({ source: {
+            kind: 'story_message',
+            sourceId: 'message-10',
+            sourceBranchId: 'main',
+            createdBy: 'assistant',
+        } });
+        expect(evaluateStoryEpistemicAccess(value, requester())).toEqual({
+            allowed: false,
+            reason: 'missing_generation_revision',
+        });
+    });
+
+    it('allows user-authored source records without an AI generation revision', () => {
+        const value = record({ source: {
+            kind: 'user_assertion',
+            sourceId: 'user-confirmed-fact-1',
+            sourceBranchId: 'main',
+            createdBy: 'user',
+        }, reviewStatus: 'user_confirmed' });
+        expect(evaluateStoryEpistemicAccess(value, requester()).allowed).toBe(true);
+    });
+
+    it('does not make pending or inferred records prompt-eligible', () => {
+        for (const reviewStatus of ['ai_inferred', 'pending_review', 'rejected'] as const) {
+            expect(evaluateStoryEpistemicAccess(record({ reviewStatus }), requester())).toEqual({
+                allowed: false,
+                reason: 'unreviewed',
+            });
+        }
+    });
+
+    it('does not expose forgotten, revoked or superseded records', () => {
+        for (const status of ['forgotten', 'revoked', 'superseded'] as const) {
+            expect(evaluateStoryEpistemicAccess(record({ status }), requester())).toEqual({
+                allowed: false,
+                reason: 'inactive',
+            });
+        }
+    });
+
+    it('requires an explicit teller for reported knowledge', () => {
+        expect(evaluateStoryEpistemicAccess(record({ acquisition: 'reported' }), requester())).toEqual({
+            allowed: false,
+            reason: 'report_without_teller',
+        });
+        expect(evaluateStoryEpistemicAccess(record({
+            acquisition: 'reported',
+            tellerPersonId: 'person-c',
+        }), requester()).allowed).toBe(true);
+    });
+
+    it('requires a per-ancestor fork cutoff and rejects future parent facts', () => {
+        const parentFact = record();
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess(parentFact, child).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { ...parentFact.source, sourceFloor: 11 },
+        }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
+        expect(evaluateStoryEpistemicAccess(parentFact, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
+    it('applies each nested ancestor edge cutoff to the original source branch', () => {
+        const inheritedThroughParent = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a' },
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 5 },
+        });
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100, main: 20 },
+        });
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, child).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100, main: 4 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
+    it('checks original parent source floor when an inherited memory has been copied into the child scope', () => {
+        const copiedToChild = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
+        });
+        const childRequester = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess({
+            ...copiedToChild,
+            source: { ...copiedToChild.source, sourceFloor: 9 },
+        }, childRequester).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(copiedToChild, childRequester)).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_exceeded',
+        });
+    });
+
+    it('does not infer branch ancestry from Story membership alone', () => {
+        const result = evaluateStoryEpistemicAccess(record(), requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            ancestorCutoffs: {},
+        }));
+        expect(result).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
+    it('allows cross-generation personal recall only through a user-confirmed identity link', () => {
+        const secondLifeRequester = requester({
+            personId: 'person-a-life-2',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+        });
+        expect(evaluateStoryEpistemicAccess(record(), secondLifeRequester, [confirmedLink]).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record(), secondLifeRequester, [{
+            ...confirmedLink,
+            reviewStatus: 'source_verified',
+        }])).toEqual({ allowed: false, reason: 'cross_generation_unconfirmed' });
+    });
+
+    it('does not let a confirmed reincarnation link bypass the active branch fork floor', () => {
+        const secondLifeChild = requester({
+            personId: 'person-a-life-2',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess(record(), secondLifeChild, [confirmedLink]).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { ...record().source, sourceFloor: 11 },
+        }), secondLifeChild, [confirmedLink])).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_exceeded',
+        });
+    });
+
+    it('does not authorize cross-generation recall for parallel versions or same-name links', () => {
+        const secondLifePerson = 'person-a-life-2';
+        for (const type of ['parallel_version_of', 'same_name_only'] as const) {
+            const link = { ...confirmedLink, type };
+            expect(canShareStoryEpistemicAcrossGenerations(secondLifePerson, 'person-a', [link])).toBe(false);
+            expect(evaluateStoryEpistemicAccess(record(), requester({
+                personId: secondLifePerson,
+                scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            }), [link]).allowed).toBe(false);
+        }
+    });
+
+    it('keeps narrator-only and character-only audiences separate', () => {
+        const narrator = requester({ perspective: 'narrator', personId: undefined });
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'public_story' }), narrator).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'narrator_only' }), narrator).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'holder_only' }), narrator).allowed).toBe(false);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'narrator_only' }), requester()).allowed).toBe(false);
+    });
+
+    it('keeps shared-scene context public-only and separate from narrator-only knowledge', () => {
+        const shared = requester({ perspective: 'shared_scene', personId: undefined });
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'public_story' }), shared).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'narrator_only' }), shared).allowed).toBe(false);
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'holder_only' }), shared).allowed).toBe(false);
+    });
+
+    it('grants recipient-only records to explicit recipients, not the whole cast', () => {
+        const value = record({ audience: 'recipients', recipientPersonIds: ['person-b'] });
+        expect(evaluateStoryEpistemicAccess(value, requester({ personId: 'person-b' })).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(value, requester({ personId: 'person-c' })).allowed).toBe(false);
+    });
+
+    it('does not allow unknown audience metadata', () => {
+        expect(evaluateStoryEpistemicAccess(record({ audience: 'unknown' }), requester()).allowed).toBe(false);
+    });
+
+    it('filters unauthorized records before callers perform Top-K ranking', () => {
+        const candidates = Array.from({ length: 20 }, (_, index) => record({
+            id: 'private-' + index,
+            holderPersonId: 'other-' + index,
+        }));
+        candidates.push(record({ id: 'visible', holderPersonId: 'person-a' }));
+        const allowed = filterStoryEpistemicRecordsForRequester(candidates, requester());
+        expect(allowed.map(item => item.id)).toEqual(['visible']);
+    });
+});

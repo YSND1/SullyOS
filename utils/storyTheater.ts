@@ -16,16 +16,18 @@ import {
 } from './worldbook';
 import { shareOrDownloadFile } from './shareExport';
 import { isOutputLimitReason } from './outputLimit';
+import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from './storyBranchWorld';
 import { IS_IOS_PACKAGE } from './iosPackage';
 import { hasReliableMessageTimestamp } from './storyTheaterTimeline';
 import { storyFloorDate } from './storyChronology';
+import { isImageValue } from './blobRef';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
     return characters.some(char => entry.characterIds.includes(char.id)
         || (!entry.writesToCharacterMemory && entry.mask?.type === 'character' && entry.mask.id === char.id));
 }
-export interface StoryApiMessage { role: StoryApiRole; content: string; }
+export interface StoryApiMessage { role: StoryApiRole; content: any; }
 
 export interface StoryPromptSlots {
     actors: string;
@@ -175,7 +177,7 @@ export const formatStoryTheaterExport = (
         const speaker = message.role === 'user' ? userLabel : message.role === 'assistant' ? '剧场正文' : '系统';
         lines.push('', `[${formatStoryExportTime(message.timestamp)}] ${speaker}`);
         if (!entry.writesToCharacterMemory && storyFloorDate(message)) lines.push(`剧情时间：${storyFloorDate(message)}`);
-        lines.push(message.content?.trim() || '（无内容）');
+        lines.push(message.type === 'image' ? '[图片附件]' : String(message.content || '').trim() || '（无内容）');
     }
     return `\uFEFF${lines.join('\n')}`;
 };
@@ -217,6 +219,7 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         title: String(entry.title || '未命名剧情'),
         premise: String(entry.premise || ''),
         openingMode: entry.openingMode === 'assistant' ? 'assistant' : 'user',
+        memoryRecallMode: entry.memoryRecallMode === 'shared_story' ? 'shared_story' : 'branch',
         mask: writesToCharacterMemory ? { type: 'user' } : entry.mask?.type === 'character' && entry.mask.id
             ? { type: 'character', id: entry.mask.id }
             : entry.mask?.type === 'custom' && entry.mask.id
@@ -233,6 +236,8 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         archiveStrategy: entry.archiveStrategy === 'vector' ? 'vector' : 'summary',
         archives: Array.isArray(entry.archives) ? entry.archives : [],
         selectedWorldbookIds: Array.isArray(entry.selectedWorldbookIds) ? entry.selectedWorldbookIds.filter(Boolean) : [],
+        branchWorldTriggerConfig: normalizeBranchWorldTriggerConfig(entry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()),
+        branchWorldStatusTags: Array.isArray(entry.branchWorldStatusTags) ? entry.branchWorldStatusTags.filter(tag => tag && typeof tag.id === 'string' && typeof tag.label === 'string') : [],
         presetId: /^builtin-night-screening-v\d/i.test(String(entry.presetId || '')) ? 'builtin-night-screening' : entry.presetId,
         presetOverride: entry.presetOverride?.schema === 'sullyos.story-preset' && Array.isArray(entry.presetOverride.prompts) ? entry.presetOverride : undefined,
         forceUserLastMessage: entry.forceUserLastMessage === true,
@@ -1178,11 +1183,25 @@ export const buildStoryWorldbookScanMessages = (
     ];
 };
 
+export const buildStoryCharacterTagsContext = (char: CharacterProfile): string => {
+    const tags = [...new Set((Array.isArray(char.tags) ? char.tags : [])
+        .filter((tag): tag is string => typeof tag === 'string')
+        .map(tag => tag.trim())
+        .filter(Boolean))].slice(0, 60);
+    if (tags.length === 0) return '';
+    return [
+        `### ${char.name} 的角色卡标签`,
+        tags.map(tag => `- ${tag}`).join('\n'),
+        '以上是这位角色的资料标签，用于理解人物定位、身份或创作关键词；请自然融入表演，不必逐字复述。标签不是本轮剧情事实，不代表某件事已经发生，也不自动表示该角色知道某个秘密。',
+    ].join('\n');
+};
+
 export const buildBareTheaterActorContext = (char: CharacterProfile): string => [
     `### 剧情角色：${char.name}`,
     `- 名字：${char.name}`,
     `- 核心指令：\n${char.systemPrompt || '无额外核心指令'}`,
     char.worldview?.trim() ? `- 世界观：\n${char.worldview.trim()}` : '',
+    buildStoryCharacterTagsContext(char),
 ].filter(Boolean).join('\n');
 
 export const buildStoryActorMemoryEnvelope = (
@@ -1234,6 +1253,57 @@ export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => [
     mask.worldview?.trim() ? `- 所属世界观：\n${mask.worldview.trim()}` : '',
     '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
 ].join('\n');
+
+export type StoryTheaterKnowledgeAcquisition = 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred';
+export type StoryTheaterKnowledgeAudience = 'public_story' | 'recipients' | 'narrator_only' | 'unknown';
+
+export interface StoryTheaterKnowledgeStamp {
+    audience: 'public_story' | 'recipients';
+    acquisition: StoryTheaterKnowledgeAcquisition;
+    recipientCharacterIds: string[];
+    tellerCharacterId?: string;
+}
+
+/**
+ * Resolve explicit message-level knowledge scope for character-memory mirroring.
+ * The cast roster is an allow-list, never evidence that its members witnessed an event.
+ * Missing audience, acquisition or reported-by evidence returns no recipients.
+ */
+export const resolveStoryTheaterKnowledgeStamp = (
+    entry: StoryTheaterEntry,
+    metadata: Record<string, unknown> | undefined,
+): StoryTheaterKnowledgeStamp | undefined => {
+    if (!metadata) return undefined;
+    const audience = metadata.theaterKnowledgeAudience;
+    const acquisition = metadata.theaterKnowledgeAcquisition;
+    const validAcquisitions: StoryTheaterKnowledgeAcquisition[] = [
+        'participant', 'seen', 'heard', 'overheard', 'reported', 'inferred',
+    ];
+    if (!validAcquisitions.includes(acquisition as StoryTheaterKnowledgeAcquisition)) return undefined;
+    const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+        ? metadata.theaterKnowledgeTellerCharacterId.trim() : '';
+    if (acquisition === 'reported' && !tellerCharacterId) return undefined;
+
+    const allowed = new Set(storyTheaterMemoryRecipientIds(entry));
+    let recipientCharacterIds: string[] = [];
+    if (audience === 'public_story') {
+        recipientCharacterIds = [...allowed];
+    } else if (audience === 'recipients' && Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)) {
+        recipientCharacterIds = [...new Set(metadata.theaterKnowledgeRecipientCharacterIds
+            .filter((id): id is string => typeof id === 'string')
+            .map(id => id.trim())
+            .filter(id => id && allowed.has(id)))];
+    } else {
+        return undefined;
+    }
+    if (recipientCharacterIds.length === 0) return undefined;
+    return {
+        audience,
+        acquisition: acquisition as StoryTheaterKnowledgeAcquisition,
+        recipientCharacterIds,
+        ...(tellerCharacterId ? { tellerCharacterId } : {}),
+    };
+};
 
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
@@ -1425,7 +1495,7 @@ export const formatActorRecentMessages = (
     const withTimestamps = options?.includeTimestamps === true && char.timeAwarenessEnabled !== false;
     const rows = messages.map(message => {
         const speaker = message.role === 'user' ? `记忆中的你（${originalUser}）` : message.role === 'assistant' ? char.name : '系统';
-        const clean = String(message.content || '')
+        const clean = message.type === 'image' ? '[发送了一张图片]' : String(message.content || '')
             .replace(/<scene_header\b[^>]*>[\s\S]*?<\/scene_header\s*>/gi, '')
             .replace(/data:[^\s]+/gi, '[媒体]')
             .trim()
@@ -1441,20 +1511,45 @@ export const formatActorRecentMessages = (
     return `### ${char.name} 最近携带的专属原文上下文（${messages.length} 条）\n以下记录只属于「${char.name}」与原互动对象「${originalUser}」，不得并入其他角色的经历。${identityReminder}\n${rows.join('\n')}`;
 };
 
+export const buildStoryUserTurnContent = (text: string, imageRefs: string[] = []): any => {
+    const images = imageRefs.filter(isImageValue);
+    if (images.length === 0) return text;
+    return [
+        ...(text ? [{ type: 'text', text }] : []),
+        ...images.map(url => ({ type: 'image_url', image_url: { url } })),
+    ];
+};
+
+export const storyApiContentText = (content: any): string => Array.isArray(content)
+    ? content.filter(part => part?.type === 'text').map(part => String(part.text || '')).join('\n')
+    : String(content ?? '');
+
 export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && message.role !== 'system')
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(message => {
         const date = includeStoryDates && storyFloorDate(message);
-        const text = String(message.content || '');
-        return { role: message.role as StoryApiRole, content: date ? `【剧情时间：${date}】\n${text}` : text };
+        const prefix = date ? '【剧情时间：' + date + '】\n' : '';
+        if (message.type === 'image') {
+            const image = String(message.content || '');
+            const label = prefix + (isImageValue(image) ? '[用户在剧情中发送了一张图片]' : '[图片数据已不可用]');
+            return { role: message.role as StoryApiRole, content: isImageValue(image)
+                ? [{ type: 'text', text: label }, { type: 'image_url', image_url: { url: image } }]
+                : label };
+        }
+        return { role: message.role as StoryApiRole, content: prefix + String(message.content || '') };
     });
 
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
     const latest = messages[messages.length - 1];
     if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived) return '';
-    return String(latest.content || '').trim();
+    let start = messages.length - 1;
+    while (start > 0 && messages[start - 1].role === 'user') start -= 1;
+    const userTurn = messages.slice(start).filter(message => !message.metadata?.theaterArchived);
+    const text = [...userTurn].reverse().find(message => message.type !== 'image');
+    return text ? String(text.content || '').trim()
+        : userTurn.some(message => message.type === 'image') ? '请结合上次发送的图片继续剧情。' : '';
 };
 
 export const estimateStoryTokens = (text: string): number => {
@@ -1512,15 +1607,45 @@ export const storyTimelineTimestampForCharacter = (entry: StoryTheaterEntry, cha
 export const createStoryTheaterMirrorMessage = (
     entry: StoryTheaterEntry,
     charId: string,
-    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'>,
-): Omit<Message, 'id'> => ({
-    charId, role: central.role, type: 'text', content: central.content, timestamp: central.timestamp,
-    metadata: {
-        source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
-        theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
-        theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
-    },
-});
+    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'> & { type?: Message['type']; metadata?: Record<string, unknown> },
+): Omit<Message, 'id'> => {
+    const memoryStoryScope = entry.memoryIdentity ? {
+        storyId: entry.memoryIdentity.storyId,
+        storyLabel: entry.memoryIdentity.storyLabel,
+        generationId: entry.memoryIdentity.generationId,
+        generationLabel: entry.memoryIdentity.generationLabel,
+        branchId: entry.id,
+        confidence: 'user_confirmed' as const,
+    } : undefined;
+    return {
+        charId, role: central.role, type: central.type || 'text', content: central.content, timestamp: central.timestamp,
+        metadata: {
+            source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
+            theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
+            theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
+            ...(memoryStoryScope ? { memoryStoryScope } : {}),
+            ...(typeof central.metadata?.theaterStoryDate === 'string'
+                ? { theaterStoryDate: central.metadata.theaterStoryDate } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginMessageId)
+                ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
+            ...(typeof central.metadata?.theaterOriginBranchId === 'string'
+                ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { theaterOriginConfidence: 'legacy_fallback' } : {}),
+            // Copy only explicit message-level knowledge metadata; the mirror recipient
+            // itself is not evidence unless resolveStoryTheaterKnowledgeStamp approved it.
+            theaterKnowledgeHolderCharacterId: charId,
+            ...(central.metadata?.theaterKnowledgeAudience === 'public_story' || central.metadata?.theaterKnowledgeAudience === 'recipients'
+                ? { theaterKnowledgeAudience: central.metadata.theaterKnowledgeAudience } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeAcquisition === 'string'
+                ? { theaterKnowledgeAcquisition: central.metadata.theaterKnowledgeAcquisition } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientCharacterIds)
+                ? { theaterKnowledgeRecipientCharacterIds: central.metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerCharacterId === 'string'
+                ? { theaterKnowledgeTellerCharacterId: central.metadata.theaterKnowledgeTellerCharacterId } : {}),
+        },
+    };
+};
 
 export const makeStoryPresetFileName = (name: string): string => {
     const safeName = name.replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 80) || '剧情预设';

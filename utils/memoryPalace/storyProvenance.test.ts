@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import type { Message, StoryTheaterEntry } from '../../types';
+import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
+import { buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs } from './storyProvenance';
+
+const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
+    ...createStoryTheaterDraft(100),
+    id,
+    title: '冬夜',
+});
+
+const makeMessage = (entry: StoryTheaterEntry, id: number, metadata: Record<string, unknown> = {}): Message => ({
+    id,
+    charId: storyTheaterThreadId(entry.id),
+    role: 'assistant',
+    type: 'text',
+    timestamp: 1_700_000_000_000 + id,
+    content: '原始剧情楼层',
+    metadata: { source: 'story_theater', theaterId: entry.id, ...metadata },
+});
+
+describe('story memory provenance', () => {
+    it('keeps recorded time and original floor identity separate from the branch story clock', () => {
+        const entry = {
+            ...makeEntry('branch-child'),
+            branch: {
+                rootId: 'source-root',
+                parentId: 'source-parent',
+                name: '梦境线',
+                forkFloor: 3,
+                storyDate: '梦境第二天',
+            },
+        };
+        const message = makeMessage(entry, 900, {
+            theaterOriginMessageId: 42,
+            theaterOriginBranchId: 'source-root',
+            theaterStoryDate: '登基前夜',
+        });
+
+        const [ref] = buildStoryMemorySourceRefs(entry, [message]);
+
+        expect(ref).toMatchObject({
+            kind: 'story_theater',
+            storyId: 'source-root',
+            branchId: 'branch-child',
+            messageId: 900,
+            originMessageId: 42,
+            originBranchId: 'source-root',
+            originConfidence: 'stable',
+            recordedAt: message.timestamp,
+            storyTime: { label: '登基前夜', confidence: 'explicit' },
+        });
+        expect(ref.sourceBatchId).toMatch(/^story-window-v1-/);
+    });
+
+    it('marks propagated story dates as inherited without changing the real record time', () => {
+        const entry = makeEntry();
+        const message = makeMessage(entry, 7);
+        const refs = buildStoryMemorySourceRefs(entry, [message], new Map([[7, '上元节']]));
+
+        expect(refs[0].recordedAt).toBe(message.timestamp);
+        expect(refs[0].storyTime).toEqual({ label: '上元节', confidence: 'inherited' });
+        expect(refs[0].originMessageId).toBe(7);
+        expect(refs[0].originConfidence).toBe('stable');
+    });
+
+    it('does not claim an original floor id for a legacy branch without provenance markers', () => {
+        const entry = {
+            ...makeEntry('legacy-child'),
+            branch: { rootId: 'source-root', parentId: 'source-root', name: '旧分支', forkFloor: 4 },
+        };
+        const message = makeMessage(entry, 77);
+
+        const [ref] = buildStoryMemorySourceRefs(entry, [message]);
+
+        expect(ref.originMessageId).toBe(77);
+        expect(ref.originConfidence).toBe('legacy_fallback');
+        expect(ref.originBranchId).toBeUndefined();
+    });
+
+    it('builds source-floor references for real-time companion mirrors with both clocks', () => {
+        const scope = {
+            storyId: 'suyu-mainline',
+            storyLabel: '苏予主线',
+            generationId: 'second-life',
+            generationLabel: '第二世',
+            branchId: 'branch-modern',
+            confidence: 'user_confirmed' as const,
+        };
+        const mirror: Message = {
+            id: 501,
+            charId: 'chat-suyu',
+            role: 'assistant',
+            type: 'text',
+            content: '镜像后的剧情正文',
+            timestamp: 1_710_000_000_000,
+            metadata: {
+                source: 'story_theater_memory',
+                theaterId: 'branch-modern',
+                theaterCentralId: 42,
+                memoryStoryScope: scope,
+                theaterStoryDate: '兰历三十二年六月',
+            },
+        };
+        const refs = buildStoryMirrorMemorySourceRefs([mirror], scope);
+        expect(refs).toHaveLength(1);
+        expect(refs[0]).toMatchObject({
+            kind: 'story_theater',
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            messageId: 42,
+            originMessageId: 42,
+            originBranchId: 'branch-modern',
+            originConfidence: 'stable',
+            recordedAt: 1_710_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
+        });
+    });
+
+    it('excludes unrelated threads and returns source floors in narrative message order', () => {
+        const entry = makeEntry();
+        const first = makeMessage(entry, 8);
+        const second = makeMessage(entry, 3);
+        const other = { ...makeMessage(entry, 9), metadata: { source: 'story_theater', theaterId: 'another-story' } };
+        const group = { ...makeMessage(entry, 10), groupId: 'group-1' };
+
+        const refs = buildStoryMemorySourceRefs(entry, [first, other, group, second]);
+        expect(refs.map(ref => ref.messageId)).toEqual([3, 8]);
+    });
+});

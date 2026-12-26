@@ -28,11 +28,13 @@ import { getChatSendProgress, subscribeChatSendProgress, cancelChatSendProgress 
 import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
+import { storyTheaterThreadId } from '../utils/storyTheater';
+import { buildStoryChatSyncMetadata, emitStoryChatSyncEvent, isStoryChatSyncSupported, STORY_THEATER_SYNC_EVENT, type StoryChatSyncEventDetail } from '../utils/storyTheaterSync';
 import { isVisibleChatMessage } from '../utils/chatMessageVisibility';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { hasDecorationMotion } from '../utils/chatDecorationViewport';
-import { AppID, CharacterProfile, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
+import { AppID, CharacterProfile, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot, StoryTheaterEntry } from '../types';
 import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { isOutputLimitReason, outputLimitShortMessage, readFinishReason } from '../utils/outputLimit';
@@ -284,7 +286,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // Reply Logic
     const [replyTarget, setReplyTarget] = useState<Message | null>(null);
 
-    const [modalType, setModalType] = useState<'none' | 'transfer' | 'chat-settings' | 'message-options' | 'edit-message' | 'delete-emoji' | 'delete-category' | 'add-category' | 'history-manager' | 'memory-line-calibration' | 'archive-settings' | 'archive-legacy-warning' | 'prompt-editor' | 'category-options' | 'category-visibility' | 'emoji-options' | 'rename-emoji' | 'rename-category' | 'schedule' | 'chrome-css' | 'chrome-sound' | 'memory-vectorize-confirm' | 'memory-vectorize-result'>('none');
+    const [modalType, setModalType] = useState<'none' | 'transfer' | 'chat-settings' | 'message-options' | 'edit-message' | 'delete-emoji' | 'delete-category' | 'add-category' | 'history-manager' | 'memory-line-calibration' | 'archive-settings' | 'archive-legacy-warning' | 'prompt-editor' | 'category-options' | 'category-visibility' | 'emoji-options' | 'rename-emoji' | 'rename-category' | 'schedule' | 'chrome-css' | 'chrome-sound' | 'memory-vectorize-confirm' | 'memory-vectorize-result' | 'story-sync'>('none');
     // 「聊天装扮」悬浮态：不走全屏 modal——圆气泡挂在聊天上，点开小面板边看真聊天边调。
     const [decorationTab, setDecorationTab] = useState<DecorationTab>('layout');
     // 切换角色时收掉装扮气泡：定制是 per-character 的，避免误改到下一个角色
@@ -350,6 +352,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         waterlineAlreadyAhead: boolean;
     } | null>(null);
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+    const [storySyncTargets, setStorySyncTargets] = useState<StoryTheaterEntry[]>([]);
+    const [storySyncBusy, setStorySyncBusy] = useState(false);
     const [selectedEmoji, setSelectedEmoji] = useState<Emoji | null>(null);
     const [selectedCategory, setSelectedCategory] = useState<EmojiCategory | null>(null); // For deletion modal
     const [editContent, setEditContent] = useState('');
@@ -3395,6 +3399,104 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setModalType('message-options');
     }, []);
 
+    const openStorySyncPicker = useCallback(async () => {
+        if (!selectedMessage || !isStoryChatSyncSupported(selectedMessage)) {
+            addToast('这类消息暂不支持同步；目前支持文字和用户发送的图片。', 'info');
+            return;
+        }
+        try {
+            const entries = await DB.getStoryTheaters();
+            setStorySyncTargets(entries);
+            if (entries.length === 0) {
+                addToast('还没有可选的剧情模式，请先在“见面 → 剧情”中创建一条。', 'info');
+                return;
+            }
+            setModalType('story-sync');
+        } catch (error: any) {
+            addToast(`读取剧情列表失败：${error?.message || error}`, 'error');
+        }
+    }, [addToast, selectedMessage]);
+
+    const syncMessageToStory = useCallback(async (storyId: string) => {
+        const source = selectedMessage;
+        if (!source || storySyncBusy) return;
+        if (!isStoryChatSyncSupported(source) || (source.role !== 'user' && source.role !== 'assistant')
+            || (source.type !== 'text' && !(source.role === 'user' && source.type === 'image'))) {
+            addToast('这类消息暂不支持同步。', 'info');
+            return;
+        }
+        let currentEntries: StoryTheaterEntry[];
+        try {
+            currentEntries = await DB.getStoryTheaters();
+        } catch (error: any) {
+            addToast(`重新读取剧情列表失败：${error?.message || error}`, 'error');
+            return;
+        }
+        setStorySyncTargets(currentEntries);
+        const target = currentEntries.find(item => item.id === storyId);
+        if (!target) {
+            addToast('这条剧情已被删除或移出列表，请重新选择。', 'info');
+            setModalType('none');
+            return;
+        }
+        const targetThreadId = storyTheaterThreadId(target.id);
+        const syncMetadata = buildStoryChatSyncMetadata({
+            direction: 'chat_to_story',
+            sourceThreadId: source.charId,
+            sourceMessageId: source.id,
+            targetThreadId,
+            theaterId: target.id,
+            sourceTimestamp: source.timestamp,
+        });
+        setStorySyncBusy(true);
+        try {
+            const insertedId = await DB.saveMessageOnce(syncMetadata.deliveryId, {
+                charId: targetThreadId,
+                role: source.role,
+                type: source.type,
+                content: source.content,
+                timestamp: source.timestamp,
+                metadata: {
+                    source: 'story_theater',
+                    theaterId: target.id,
+                    ...syncMetadata,
+                },
+            });
+            await DB.updateMessageMetadata(insertedId, previous => ({
+                ...previous,
+                theaterOriginMessageId: insertedId,
+                theaterOriginBranchId: target.id,
+                theaterOriginConfidence: 'stable',
+                theaterInheritedFloor: false,
+            }));
+            emitStoryChatSyncEvent({
+                direction: 'chat_to_story',
+                sourceThreadId: source.charId,
+                sourceMessageId: source.id,
+                targetThreadId,
+                theaterId: target.id,
+            });
+            setModalType('none');
+            setSelectedMessage(null);
+            setStorySyncTargets([]);
+            addToast(`已将消息同步到「${target.title}」；不会自动触发剧情续写。`, 'success');
+        } catch (error: any) {
+            addToast(`同步到剧情失败：${error?.message || error}`, 'error');
+        } finally {
+            setStorySyncBusy(false);
+        }
+    }, [addToast, selectedMessage, storySyncBusy, storySyncTargets]);
+
+    useEffect(() => {
+        const handleStoryChatSync = (event: Event) => {
+            const detail = (event as CustomEvent<StoryChatSyncEventDetail>).detail;
+            if (detail?.direction !== 'story_to_chat' || detail.targetCharId !== activeCharIdRef.current) return;
+            void reloadMessages(visibleCountRef.current);
+        };
+        window.addEventListener(STORY_THEATER_SYNC_EVENT, handleStoryChatSync);
+        return () => window.removeEventListener(STORY_THEATER_SYNC_EVENT, handleStoryChatSync);
+    }, [reloadMessages]);
+
     const handleBatchDelete = async () => {
         const msgIdsToDelete = new Set<number>(selectedMsgIds);
         // 思维链单独勾选、但宿主消息没选 -> 只清 metadata.thinkingChain，保留消息
@@ -4675,7 +4777,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     try { localStorage.setItem('chat_active_archive_prompt_id', id); } catch {}
                 }}
                 editingPrompt={editingPrompt} setEditingPrompt={setEditingPrompt} isSummarizing={isSummarizing} archiveProgress={archiveProgress}
-                selectedMessage={selectedMessage} selectedEmoji={selectedEmoji} activeCharacter={char} messages={messages}
+                selectedMessage={selectedMessage} storySyncTargets={storySyncTargets} storySyncBusy={storySyncBusy}
+                onOpenStorySync={openStorySyncPicker} onSyncMessageToStory={syncMessageToStory}
+                selectedEmoji={selectedEmoji} activeCharacter={char} messages={messages}
                 allHistoryMessages={allHistoryMessages}
                 historyLoaded={historyLoadedFor === char.id}
                 onWaterlineSaved={() => {

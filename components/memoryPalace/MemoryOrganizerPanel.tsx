@@ -1,0 +1,511 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
+import type { StoryTheaterEntry } from '../../types';
+import { DB } from '../../utils/db';
+import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
+import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
+import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
+import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
+import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
+import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
+
+interface Props {
+    charId: string;
+    charName: string;
+    onBack: () => void;
+    onOpenRules: () => void;
+    onOpenSource: (source: MemorySourceRef) => void;
+    onEdit: (node: MemoryNode) => void;
+    activeRecallScope?: MemoryStoryRecallScope;
+    onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
+}
+
+type TimelineMode = 'list' | 'recorded' | 'story' | 'graph';
+type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
+type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
+
+const panelStyle: React.CSSProperties = {
+    height: '100%', minHeight: 0, overflowY: 'auto',
+    padding: 'max(16px, env(safe-area-inset-top)) 16px 24px',
+    background: '#f8fafc', color: '#1f2937',
+};
+const formatDateTime = (value: number) => Number.isFinite(value)
+    ? new Date(value).toLocaleString('zh-CN', { hour12: false })
+    : '时间未知';
+const localDateKey = (value: number) => {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return '记录时间未知';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
+export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenRules, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
+    const [nodes, setNodes] = useState<MemoryNode[]>([]);
+    const [eventBoxes, setEventBoxes] = useState<EventBox[]>([]);
+    const [eventLinks, setEventLinks] = useState<MemoryLink[]>([]);
+    const [graphLoading, setGraphLoading] = useState(false);
+    const [storyEntries, setStoryEntries] = useState<StoryTheaterEntry[]>([]);
+    const [query, setQuery] = useState('');
+    const [branchFilter, setBranchFilter] = useState('all');
+    const [generationFilter, setGenerationFilter] = useState('all');
+    const [recallScopeKey, setRecallScopeKey] = useState(activeRecallScope ? JSON.stringify([activeRecallScope.storyId, activeRecallScope.generationId, activeRecallScope.branchId]) : 'all');
+    const [timelineMode, setTimelineMode] = useState<TimelineMode>('list');
+    const [selectedTimelineGroup, setSelectedTimelineGroup] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [showUnlinkedMemories, setShowUnlinkedMemories] = useState(true);
+
+    useEffect(() => {
+        let active = true;
+        setLoading(true);
+        setError('');
+        const reload = async () => {
+            // Source-backed generation repair only fills empty scopes. It never infers from
+            // timestamps, names, or unverified legacy floors, and preserves any existing scope.
+            try {
+                await autoResolveStoredMemoryGenerations(charId);
+            } catch (reason) {
+                console.warn('[Memory Organizer] source-backed generation resolution skipped', reason);
+            }
+            const [memoryRows, boxes] = await Promise.all([
+                MemoryNodeDB.getByCharId(charId),
+                EventBoxDB.getByCharId(charId),
+            ]);
+            if (!active) return;
+            setNodes(memoryRows);
+            setEventBoxes(boxes);
+        };
+        const handleChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ charId?: string }>).detail;
+            if (!detail?.charId || detail.charId === charId) {
+                void reload().catch(reason => {
+                    if (active) setError(reason instanceof Error ? reason.message : '刷新导入记忆失败');
+                });
+            }
+        };
+        void reload().catch(reason => {
+            if (active) setError(reason instanceof Error ? reason.message : '读取记忆失败');
+        }).finally(() => {
+            if (active) setLoading(false);
+        });
+        window.addEventListener(MEMORY_NODES_CHANGED, handleChanged);
+        return () => {
+            active = false;
+            window.removeEventListener(MEMORY_NODES_CHANGED, handleChanged);
+        };
+    }, [charId]);
+
+    useEffect(() => {
+        let active = true;
+        void DB.getStoryTheaters().then(entries => {
+            if (active) setStoryEntries(entries);
+        }).catch(reason => {
+            if (active) setError(reason instanceof Error ? reason.message : '读取剧情分支失败');
+        });
+        return () => { active = false; };
+    }, []);
+
+    const availableBranches = useMemo(() => {
+        const ids = new Set<string>();
+        for (const node of nodes) {
+            if (node.storyScope?.branchId) ids.add(node.storyScope.branchId);
+            for (const source of node.sourceRefs || []) ids.add(source.branchId);
+        }
+        return [...ids].sort((a, b) => a.localeCompare(b));
+    }, [nodes]);
+
+    const availableGenerations = useMemo(() => {
+        const values = new Map<string, string>();
+        for (const node of nodes) {
+            if (node.storyScope?.generationId) values.set(node.storyScope.generationId, node.storyScope.generationLabel || node.storyScope.generationId);
+            for (const source of node.sourceRefs || []) {
+                if (source.generationId) values.set(source.generationId, node.storyScope?.generationLabel || source.generationId);
+            }
+        }
+        return [...values.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    }, [nodes]);
+
+    const { sourced: nodesWithSource, unlinked: nodesWithoutSource } = useMemo(
+        () => splitMemoryOrganizerNodes(nodes),
+        [nodes],
+    );
+    const storyNodes = useMemo(() => nodesWithSource
+        .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => Math.max(...(b.sourceRefs || []).map(source => source.recordedAt))
+            - Math.max(...(a.sourceRefs || []).map(source => source.recordedAt))),
+    [nodesWithSource, query, branchFilter, generationFilter]);
+    const unlinkedNodes = useMemo(() => nodesWithoutSource
+        .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [nodesWithoutSource, query, branchFilter, generationFilter]);
+
+    const availableRecallScopes = useMemo(() => {
+        const byId = new Map(storyEntries.map(entry => [entry.id, entry]));
+        const byKey = new Map<string, MemoryStoryRecallScope>();
+        for (const node of nodes) {
+            const scope = node.storyScope;
+            if (!scope || !scope.storyId || !scope.generationId || !scope.branchId) continue;
+            const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
+            if (byKey.has(key)) continue;
+            const allowedBranchIds = [scope.branchId];
+            const seen = new Set(allowedBranchIds);
+            let current = byId.get(scope.branchId);
+            while (current?.branch?.parentId) {
+                const parentId = current.branch.parentId;
+                if (seen.has(parentId)) break;
+                allowedBranchIds.push(parentId);
+                seen.add(parentId);
+                current = byId.get(parentId);
+            }
+            const rootId = current?.branch?.rootId || byId.get(scope.branchId)?.branch?.rootId;
+            if (rootId && !seen.has(rootId)) allowedBranchIds.push(rootId);
+            byKey.set(key, { ...scope, allowedBranchIds, sharedWorldlines: true });
+        }
+        return [...byKey.entries()].sort((a, b) =>
+            (a[1].storyLabel || a[1].storyId).localeCompare(b[1].storyLabel || b[1].storyId)
+            || (a[1].generationLabel || a[1].generationId).localeCompare(b[1].generationLabel || b[1].generationId)
+        );
+    }, [nodes, storyEntries]);
+
+    useEffect(() => {
+        const key = activeRecallScope
+            ? JSON.stringify([activeRecallScope.storyId, activeRecallScope.generationId, activeRecallScope.branchId])
+            : 'all';
+        setRecallScopeKey(key);
+    }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
+
+    const visibleEventBoxes = useMemo(() => (
+        selectVisibleMemoryEventBoxes(eventBoxes, nodes.map(node => node.id))
+    ), [eventBoxes, nodes]);
+
+    const refreshGraphData = async () => {
+        const [freshNodes, freshBoxes] = await Promise.all([
+            MemoryNodeDB.getByCharId(charId), EventBoxDB.getByCharId(charId),
+        ]);
+        setNodes(freshNodes);
+        setEventBoxes(freshBoxes);
+        const freshVisibleBoxes = selectVisibleMemoryEventBoxes(freshBoxes, freshNodes.map(node => node.id));
+        const memberIds = [...new Set(freshVisibleBoxes.flatMap(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ]))];
+        setEventLinks(await MemoryLinkDB.getByNodeIds(memberIds));
+    };
+
+    useEffect(() => {
+        if (timelineMode !== 'graph') return;
+        let active = true;
+        const memberIds = [...new Set(visibleEventBoxes.flatMap(box => [
+            ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ]))];
+        setGraphLoading(true);
+        void MemoryLinkDB.getByNodeIds(memberIds).then(rows => {
+            if (!active) return;
+            setEventLinks(rows);
+        }).catch(reason => {
+            if (active) setError(reason instanceof Error ? reason.message : '读取事件关联失败');
+        }).finally(() => { if (active) setGraphLoading(false); });
+        return () => { active = false; };
+    }, [timelineMode, visibleEventBoxes]);
+
+    const addEventRelation = async (sourceBoxId: string, targetBoxId: string, type: LinkType) => {
+        const result = await MemoryLinkDB.changeEventBoxRelation(charId, sourceBoxId, targetBoxId, type, 'add');
+        if (!result.changed) throw new Error('这两个事件之间已经存在相同方向的关系');
+        await refreshGraphData();
+    };
+
+    const removeEventRelation = async (sourceBoxId: string, targetBoxId: string, type: LinkType) => {
+        const result = await MemoryLinkDB.changeEventBoxRelation(charId, sourceBoxId, targetBoxId, type, 'remove');
+        if (!result.changed) throw new Error('没有找到这条关系，可能已经被删除');
+        await refreshGraphData();
+    };
+
+    const undoEventRelation = async (sourceBoxId: string, auditId: string) => {
+        const result = await MemoryLinkDB.undoEventBoxRelation(charId, sourceBoxId, auditId);
+        if (!result.undone) throw new Error('这条历史记录不存在或已经撤销');
+        await refreshGraphData();
+    };
+
+    const moveEventMemory = async (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => {
+        const result = await EventBoxDB.moveMemory(charId, sourceBoxId, memoryNodeId, targetBoxId);
+        if (!result.changed) throw new Error('记忆成员没有发生变化，请刷新后重试');
+        await refreshGraphData();
+    };
+
+    const undoEventMemoryMove = async (sourceBoxId: string, auditId: string) => {
+        const result = await EventBoxDB.undoMemoryMove(charId, sourceBoxId, auditId);
+        if (!result.undone) throw new Error('这条成员修改记录不存在或已经撤销');
+        await refreshGraphData();
+    };
+
+    const timelineRows = useMemo<TimelineRow[]>(() => storyNodes.flatMap(node =>
+        (node.sourceRefs || []).map(source => ({ node, source }))
+    ), [storyNodes]);
+
+    const timelineGroups = useMemo<TimelineGroup[]>(() => {
+        const groups = new Map<string, TimelineGroup>();
+        for (const row of timelineRows) {
+            const { node, source } = row;
+            const realDate = localDateKey(source.recordedAt);
+            const storyDate = source.storyTime?.label?.trim() || '剧情时间未注明';
+            const key = timelineMode === 'recorded'
+                ? `recorded:${realDate}`
+                : `story:${source.storyId}:${source.generationId || 'unclassified'}:${source.branchId}:${storyDate}`;
+            const label = timelineMode === 'recorded' ? realDate : storyDate;
+            const subLabel = timelineMode === 'recorded'
+                ? '现实记录日期'
+                : `${node.storyScope?.generationLabel || source.generationId || '世代未分类'} · 分支 ${source.branchId}`;
+            const group = groups.get(key) || { key, label, subLabel, rows: [] };
+            group.rows.push(row);
+            groups.set(key, group);
+        }
+        const result = [...groups.values()];
+        for (const group of result) group.rows.sort((a, b) => a.source.messageId - b.source.messageId);
+        return result.sort((a, b) => timelineMode === 'recorded'
+            ? b.label.localeCompare(a.label)
+            : (a.rows[0]?.source.messageId || 0) - (b.rows[0]?.source.messageId || 0));
+    }, [timelineRows, timelineMode]);
+
+    const selectedGroup = timelineGroups.find(group => group.key === selectedTimelineGroup) || null;
+
+    const renderSourceRow = (node: MemoryNode, source: MemorySourceRef, index: number) => (
+        <article key={source.branchId + ':' + source.messageId + ':' + index}
+            style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 13, padding: 11, marginBottom: 8 }}>
+            <div style={{ fontSize: 12, lineHeight: 1.65, color: '#1e293b', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 8, fontSize: 10, color: '#64748b' }}>
+                <span><Clock size={11} style={{ display: 'inline', verticalAlign: '-2px' }} />现实记录：{formatDateTime(source.recordedAt)}</span>
+                <span>剧情时间：{source.storyTime?.label || '未注明'}{source.storyTime?.confidence === 'inherited' ? '（沿用锚点）' : ''}</span>
+                <span>楼层 #{source.messageId}</span>
+            </div>
+            <button type="button" onClick={() => onOpenSource(source)}
+                style={{ marginTop: 9, border: '1px solid #e0e7ff', borderRadius: 9, background: '#f8faff', color: '#4338ca', padding: '7px 10px', fontSize: 10, fontWeight: 700 }}>
+                <LinkSimple size={12} style={{ display: 'inline', verticalAlign: '-2px' }} />打开原始剧情楼层
+            </button>
+        </article>
+    );
+
+    return (
+        <div style={panelStyle}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+                <button type="button" onClick={onBack} aria-label="返回记忆宫殿"
+                    style={{ width: 38, height: 38, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'grid', placeItems: 'center' }}>
+                    <ArrowLeft size={19} />
+                </button>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 17, fontWeight: 750 }}>剧情记忆整理器</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>{charName} · 记忆宫殿同步与来源溯源工作台</div>
+                </div>
+                <button type="button" onClick={onOpenRules}
+                    style={{ flexShrink: 0, border: '1px solid #c7d2fe', borderRadius: 10, background: '#eef2ff', color: '#4338ca', padding: '8px 10px', fontSize: 10, fontWeight: 750 }}>
+                    记忆整理规范
+                </button>
+            </div>
+
+            <div style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 12, marginBottom: 14 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#3730a3', marginBottom: 5 }}>现实时间与剧情时间分开记录</div>
+                <div style={{ fontSize: 11, lineHeight: 1.65, color: '#475569' }}>
+                    记忆宫殿中的记忆会同步显示在这里。带原文引用的记录可查看剧情楼层；导入的旧记忆或缺少楼层引用的记录会保留在“待关联来源”中，不会被系统猜测剧情日期或原文位置。
+                </div>
+            </div>
+
+            <section style={{ border: '1px solid #ddd6fe', borderRadius: 13, background: '#faf5ff', padding: 12, marginBottom: 13 }}>
+                <div style={{ fontSize: 12, fontWeight: 750, color: '#5b21b6' }}>当前记忆召回范围</div>
+                <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
+                    选择后，聊天记忆检索会先按故事、世代和分支过滤，再进行向量与关键词排序。未选择时保留原来的全局召回方式。
+                </div>
+                <select value={recallScopeKey} onChange={event => {
+                    const key = event.target.value;
+                    setRecallScopeKey(key);
+                    const scope = availableRecallScopes.find(([candidate]) => candidate === key)?.[1];
+                    void onSaveRecallScope(scope);
+                }} aria-label="设置当前记忆召回范围"
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '10px 11px', borderRadius: 10, border: '1px solid #ddd6fe', background: '#fff', fontSize: 11, marginTop: 9 }}>
+                    <option value="all">全局记忆（不限制世代）</option>
+                    {availableRecallScopes.map(([key, scope]) => (
+                        <option key={key} value={key}>
+                            {(scope.storyLabel || scope.storyId)} · {(scope.generationLabel || scope.generationId)} · {scope.branchId}
+                        </option>
+                    ))}
+                </select>
+                {activeRecallScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>
+                    当前锁定：{activeRecallScope.generationLabel || activeRecallScope.generationId} · {activeRecallScope.storyLabel || activeRecallScope.storyId}
+                </div>}
+            </section>
+
+            <input value={query} onChange={event => setQuery(event.target.value)}
+                placeholder="搜索记忆内容、剧情日期或分支 ID" aria-label="搜索剧情记忆"
+                style={{ width: '100%', boxSizing: 'border-box', padding: '11px 12px', borderRadius: 11, border: '1px solid #cbd5e1', background: '#fff', fontSize: 13, marginBottom: 8 }} />
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+                <select value={branchFilter} onChange={event => setBranchFilter(event.target.value)} aria-label="按剧情分支筛选"
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12 }}>
+                    <option value="all">全部剧情分支</option>
+                    {availableBranches.map(id => <option key={id} value={id}>分支 {id}</option>)}
+                </select>
+                <select value={generationFilter} onChange={event => setGenerationFilter(event.target.value)} aria-label="按故事世代筛选"
+                    style={{ width: '100%', boxSizing: 'border-box', padding: '9px 10px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: 12 }}>
+                    <option value="all">全部世代</option>
+                    <option value="unclassified">待确认世代</option>
+                    {availableGenerations.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+            </div>
+
+            <div style={{ display: 'flex', gap: 6, marginBottom: 12, padding: 4, borderRadius: 12, background: '#e2e8f0' }}>
+                {([
+                    ['list', '记忆列表'],
+                    ['recorded', '现实时间轴'],
+                    ['story', '剧情时间轴'],
+                    ['graph', '事件关系图'],
+                ] as const).map(([mode, label]) => (
+                    <button key={mode} type="button" onClick={() => { setTimelineMode(mode); setSelectedTimelineGroup(null); }}
+                        style={{ flex: 1, border: 0, borderRadius: 9, padding: '9px 6px', background: timelineMode === mode ? '#fff' : 'transparent', color: timelineMode === mode ? '#4338ca' : '#64748b', fontSize: 11, fontWeight: 700 }}>
+                        {label}
+                    </button>
+                ))}
+            </div>
+
+            {loading ? (
+                <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取记忆宫殿记忆与剧情来源…</div>
+            ) : error ? (
+                <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{error}</div>
+            ) : timelineMode === 'graph' ? (
+                visibleEventBoxes.length === 0 ? (
+                    <div style={{ padding: 28, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 13, background: '#fff', color: '#64748b', fontSize: 12 }}>
+                        当前筛选范围内没有事件盒。导入的事件盒会保留在这里；若其成员缺少剧情来源引用，详情中会标明来源待核对。
+                    </div>
+                ) : (
+                    <>
+                        {graphLoading && <div role="status" style={{ padding: 8, color: '#64748b', fontSize: 10 }}>正在读取事件盒之间的记忆关联…</div>}
+                        <MemoryEventGraphPanel
+                            boxes={visibleEventBoxes}
+                            memories={nodes}
+                            links={eventLinks}
+                            onOpenSource={onOpenSource}
+                            onAddRelation={addEventRelation}
+                            onRemoveRelation={removeEventRelation}
+                            onUndoRelation={undoEventRelation}
+                            onMoveMemory={moveEventMemory}
+                            onUndoMemoryMove={undoEventMemoryMove}
+                        />
+                    </>
+                )
+            ) : timelineMode === 'list' ? (
+                storyNodes.length === 0 && unlinkedNodes.length === 0 ? (
+                    <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                        <div style={{ fontSize: 13, fontWeight: 650, color: '#334155' }}>{query ? '没有匹配的剧情记忆' : '还没有带来源引用的剧情记忆'}</div>
+                        <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.6, color: '#94a3b8' }}>
+                            新版从剧情事件盒转入记忆宫殿的内容会记录原始楼层。旧版记录只有在能够确认来源时才会补充，不会猜测。
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        {storyNodes.length > 0 && <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>找到 {storyNodes.length} 条有来源的剧情记忆</div>}
+                        {storyNodes.map(node => (
+                            <article key={node.id} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 14, padding: 12, marginBottom: 10 }}>
+                                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                    <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.65, color: '#1e293b', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+                                    <button type="button" onClick={() => onEdit(node)} aria-label="编辑这条记忆"
+                                        style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 8px', border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', color: '#475569', fontSize: 10, cursor: 'pointer' }}>
+                                        <PencilSimple size={12} /> 编辑
+                                    </button>
+                                </div>
+                                {node.storyScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>
+                                            {node.storyScope.generationLabel || node.storyScope.generationId} · {node.storyScope.storyLabel || node.storyScope.storyId}
+                                            {node.storyScope.confidence === 'source_verified' && <span style={{ color: '#15803d', marginLeft: 5 }}>已按原文来源自动关联世代</span>}
+                                        </div>}
+                                <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}</div>
+                                <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 10, paddingTop: 9 }}>
+                                    {(node.sourceRefs || []).map((source, index) => (
+                                        <button key={source.branchId + ':' + source.messageId + ':' + index} type="button" onClick={() => onOpenSource(source)}
+                                            style={{ display: 'block', width: '100%', textAlign: 'left', border: '1px solid #e0e7ff', background: '#f8faff', borderRadius: 10, padding: 10, marginTop: index ? 7 : 0, cursor: 'pointer' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#4338ca', fontSize: 11, fontWeight: 700 }}>
+                                                <LinkSimple size={13} /> 查看原始剧情楼层
+                                            </div>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 6, color: '#475569', fontSize: 10 }}>
+                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><GitBranch size={12} />分支 {source.branchId}</span>
+                                                <span>当前楼层 #{source.messageId}</span>
+                                                {source.originConfidence === 'stable'
+                                                    ? <span>原始楼层 #{source.originMessageId}</span>
+                                                    : <span style={{ color: '#b45309' }}>原始楼层未验证（旧数据仅能定位当前分支）</span>}
+                                                {source.originBranchId && source.originBranchId !== source.branchId && <span>源分支 {source.originBranchId}</span>}
+                                            </div>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px 12px', marginTop: 5, fontSize: 10, color: '#64748b' }}>
+                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock size={12} />记录时间：{formatDateTime(source.recordedAt)}</span>
+                                                {source.storyTime && <span>故事时间：{source.storyTime.label}{source.storyTime.confidence === 'inherited' ? '（沿用锚点）' : ''}</span>}
+                                            </div>
+                                        </button>
+                                    ))}
+                                </div>
+                            </article>
+                        ))}
+                        {unlinkedNodes.length > 0 && <section style={{ marginTop: 16, border: '1px solid #fde68a', background: '#fffbeb', borderRadius: 14, padding: 12 }}>
+                            <button type="button" onClick={() => setShowUnlinkedMemories(value => !value)}
+                                aria-expanded={showUnlinkedMemories}
+                                style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, background: 'transparent', border: 0, padding: 0, textAlign: 'left' }}>
+                                <span style={{ flex: 1, minWidth: 0 }}>
+                                    <strong style={{ display: 'block', fontSize: 12, color: '#92400e' }}>记忆宫殿中待关联剧情来源的记忆</strong>
+                                    <span style={{ display: 'block', marginTop: 3, fontSize: 10, color: '#a16207' }}>{unlinkedNodes.length} 条 · 包含导入记忆和旧版记忆；正文已同步，原文楼层尚未建立</span>
+                                </span>
+                                <span style={{ fontSize: 10, fontWeight: 700, color: '#92400e' }}>{showUnlinkedMemories ? '收起' : '展开'}</span>
+                            </button>
+                            {showUnlinkedMemories && <div style={{ marginTop: 10 }}>
+                                {unlinkedNodes.map(node => (
+                                    <article key={node.id} style={{ marginTop: 8, border: '1px solid #fde68a', background: '#fff', borderRadius: 11, padding: 10 }}>
+                                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                            <div style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+                                            <button type="button" onClick={() => onEdit(node)} aria-label="编辑未关联来源的记忆"
+                                                style={{ flexShrink: 0, border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', padding: '6px 8px', color: '#475569', fontSize: 10 }}>
+                                                <PencilSimple size={12} /> 编辑
+                                            </button>
+                                        </div>
+                                        {node.storyScope ? (
+                                            <div style={{ marginTop: 6, fontSize: 10, color: '#6d28d9' }}>
+                                                已导入的故事范围：{node.storyScope.storyLabel || node.storyScope.storyId} · {node.storyScope.generationLabel || node.storyScope.generationId} · 分支 {node.storyScope.branchId}
+                                            </div>
+                                        ) : <div style={{ marginTop: 6, fontSize: 10, color: '#a16207' }}>没有已保存的故事 / 世代 / 分支标记；系统不会猜测它属于哪一世或哪条分支。</div>}
+                                        <div style={{ marginTop: 5, fontSize: 10, color: '#64748b' }}>记忆日期：{formatDateTime(node.createdAt)} · 标签：{node.tags?.join('、') || '无'}</div>
+                                        <div style={{ marginTop: 3, fontSize: 9, color: '#a16207' }}>原始剧情楼层未建立；核对来源后才能补录，不会自动生成虚构楼层引用。</div>
+                                    </article>
+                                ))}
+                            </div>}
+                        </section>}
+                    </>
+                )
+            ) : selectedGroup ? (
+                <section>
+                    <button type="button" onClick={() => setSelectedTimelineGroup(null)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 0, background: 'transparent', padding: '4px 0 12px', color: '#4f46e5', fontSize: 11, fontWeight: 700 }}>
+                        <ArrowLeft size={13} />返回全部日期
+                    </button>
+                    <div style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 12, marginBottom: 10 }}>
+                        <div style={{ fontSize: 14, fontWeight: 750, color: '#312e81' }}>{selectedGroup.label}</div>
+                        <div style={{ marginTop: 4, fontSize: 10, color: '#64748b' }}>{selectedGroup.subLabel} · {selectedGroup.rows.length} 条来源楼层</div>
+                    </div>
+                    {selectedGroup.rows.map(({ node, source }, index) => renderSourceRow(node, source, index))}
+                </section>
+            ) : timelineGroups.length === 0 ? (
+                <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center', fontSize: 12, color: '#64748b' }}>
+                    目前没有可用的来源时间记录。
+                </div>
+            ) : (
+                <section>
+                    {timelineMode === 'story' && <div style={{ fontSize: 10, lineHeight: 1.6, color: '#64748b', marginBottom: 9 }}>
+                        相同剧情日期只在同一故事、世代和分支内合并显示。日期先按该分支原文楼层顺序排列，不根据现实时间推算剧情流速。
+                    </div>}
+                    {timelineGroups.map(group => (
+                        <button key={group.key} type="button" onClick={() => setSelectedTimelineGroup(group.key)}
+                            style={{ display: 'block', width: '100%', textAlign: 'left', border: '1px solid #e2e8f0', borderRadius: 13, padding: 12, marginBottom: 8, background: '#fff' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <strong style={{ fontSize: 12, color: '#1e293b' }}>{group.label}</strong>
+                                <span style={{ fontSize: 10, color: '#6366f1' }}>{group.rows.length} 条</span>
+                            </div>
+                            <div style={{ marginTop: 5, fontSize: 10, color: '#64748b' }}>{group.subLabel}</div>
+                            <div style={{ marginTop: 5, fontSize: 10, color: '#94a3b8' }}>
+                                {timelineMode === 'story' ? '点击打开该剧情日期的小时间轴' : '点击查看这一天记录的全部剧情片段'}
+                            </div>
+                        </button>
+                    ))}
+                </section>
+            )}
+        </div>
+    );
+}

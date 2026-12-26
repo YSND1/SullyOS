@@ -24,7 +24,9 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  */
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
-import type { EmbeddingConfig, EventBox, MemoryNode, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import { canRecallMemoryStoryScope } from './storyScope';
+import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -418,6 +420,10 @@ export interface RecallRetrievalOptions {
     formatterMaxOutputItems?: number;
     /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
     omitDates?: boolean;
+    /** Hard filter for a user-confirmed story/generation/branch; absent preserves legacy global recall. */
+    storyScope?: MemoryStoryRecallScope;
+    /** Optional per-holder gate; missing epistemic metadata fails closed when enabled. */
+    epistemicAccess?: StoryEpistemicRecallContext;
 }
 
 export async function retrieveMemories(
@@ -445,6 +451,12 @@ export async function retrieveMemories(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !recallOptions?.epistemicAccess
+        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
+            node.epistemic,
+            recallOptions.epistemicAccess.requester,
+            recallOptions.epistemicAccess.identityLinks || [],
+        ).allowed);
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -681,25 +693,46 @@ export async function retrieveMemories(
                 ...(contextQueryTrimmed ? [contextQuery] : []),
                 ...(doRerank ? [joinedUserQuery] : []),
             ];
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+            // Remote match_vectors currently filters by charId and applies match_count
+            // before returning. It cannot enforce Story / Generation / Branch scope.
+            // Use one local role-wide vector snapshot for scoped recall so the whitelist
+            // is applied before cosine ranking and Top-K.
+            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+                ? false
+                : await canSearchRemote(remoteVectorConfig, charId);
             const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
                 tRetrieve(`getEmbeddings(${queriesToEmbed.length})`, 'NET', getEmbeddings(queriesToEmbed, embeddingConfig)),
                 tRetrieve('MemoryNodeDB.getByCharId', 'IDB', MemoryNodeDB.getByCharId(charId)),
                 useRemoteVector
                     ? Promise.resolve(undefined)
                     : tRetrieve('MemoryVectorDB.getAllByCharId', 'IDB', MemoryVectorDB.getAllByCharId(charId)),
-                recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0
+                !recallOptions?.epistemicAccess && (recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0)
                     ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
                     : Promise.resolve(undefined),
             ]);
-            explicitNodesSnapshot = allNodes;
-            explicitEventBoxesSnapshot = allEventBoxes;
+            // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
+            // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
+            const storyScopedNodes = recallOptions?.storyScope
+                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope))
+                : allNodes;
+            const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
+            // EventBox summaries do not yet carry holder-level epistemic provenance.
+            // They are intentionally omitted whenever a holder gate is active.
+            const scopedEventBoxes = recallOptions?.epistemicAccess
+                ? []
+                : recallOptions?.storyScope
+                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryScope(recallOptions.storyScope, box.storyScope))
+                    : allEventBoxes;
+            explicitNodesSnapshot = scopedNodes;
+            explicitEventBoxesSnapshot = scopedEventBoxes;
 
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 }).then(pathResults => path.scope === 'event_box'
                     ? pathResults.filter(result => Boolean(result.node.eventBoxId || result.node.isBoxSummary))
                     : pathResults)
@@ -709,6 +742,8 @@ export async function retrieveMemories(
                     queryVector: queryVectors[searchPaths.length],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 })
                 : Promise.resolve([] as ScoredMemory[]);
 
@@ -728,6 +763,8 @@ export async function retrieveMemories(
                     queryVector: queryVectors[queriesToEmbed.length - 1],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
                 }).catch(e => {
                     console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
                     return [] as ScoredMemory[];
@@ -849,14 +886,23 @@ export async function retrieveMemories(
             console.log(`🏰 [Retrieve] 多路检索汇总：${effectiveSpikes.length} 个原始 spike + ${routerSpikes.length} 个 Resolver 补救 query + ${contextResults.length > 0 ? 'context' : '无 context'} → 合并 top ${results.length}`);
         } else {
             // 冷启动兜底：仅用 fallback 单 query
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+            // 用来记录本路使用的后端；hybridSearch 内部同样会在有 storyScope 时强制走本地预过滤。
+            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+                ? false
+                : await canSearchRemote(remoteVectorConfig, charId);
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
-            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig);
+            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
+                storyScope: recallOptions?.storyScope,
+                epistemicAccess: recallOptions?.epistemicAccess,
+            });
             if (doRerank) {
                 rerankApiPromise = (async (): Promise<RerankApiResult | null> => {
                     const rrT0 = performance.now();
                     try {
-                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, undefined);
+                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
+                            storyScope: recallOptions?.storyScope,
+                            epistemicAccess: recallOptions?.epistemicAccess,
+                        });
                         if (pool.length === 0) {
                             console.log(`🎯 [Rerank] 独立检索候选池为空，跳过 rerank`);
                             retrieveTimings.push({ label: 'rerankDocuments(skip)', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
@@ -891,7 +937,7 @@ export async function retrieveMemories(
 
         // 2.4 EventBox 本地轻索引：Resolver 的 event_box query 已经走完上面的旧 hybrid recall，
         //     这里再补查 box.name/tags/summary/live metadata。两路合流，不替换旧结果、不额外调 API。
-        if (eventBoxRouterSpikes.length > 0) {
+        if (eventBoxRouterSpikes.length > 0 && !recallOptions?.epistemicAccess) {
             const eventBoxT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -938,7 +984,7 @@ export async function retrieveMemories(
         // 2.5 明确实体路径：精确查找独立于 vector/BM25 分数，命中项保底进入 formatter。
         //     旧节点没有 entities 时，lookup 会回退到 tags/content；EventBox 同时查 name/tags。
         const explicitAnalysis = recallOptions?.explicitEntityAnalysis;
-        if (explicitAnalysis?.hasSignals) {
+        if (explicitAnalysis?.hasSignals && !recallOptions?.epistemicAccess) {
             const explicitT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -1020,6 +1066,13 @@ export async function retrieveMemories(
         }
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
+
         if (results.length === 0) {
             console.log(`🏰 [Retrieve] 混合搜索 + 日期路径均无结果，跳过记忆注入`);
             onTelemetry?.({
@@ -1033,7 +1086,13 @@ export async function retrieveMemories(
 
         // 3. 扩散激活
         const beforeActivation = results.length;
-        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle));
+        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
         }
@@ -1063,7 +1122,9 @@ export async function retrieveMemories(
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
-        if (ruminatedNode) {
+        if (ruminatedNode
+            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))
+            && isEpistemicallyEligibleNode(ruminatedNode)) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;
@@ -1134,19 +1195,34 @@ export async function retrieveMemories(
                 // 不改 finalScore：保留 rerank pick 自己 hybridSearch 里的原始分，
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
-                    results = [...results, ...rerankPicks.map(p => p.sm)];
-                    formatterCap = Math.max(formatterCap, 15 + rerankPicks.length);
+                    const safeRerankPicks = rerankPicks.filter(p =>
+                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
+                        && isEpistemicallyEligibleNode(p.sm.node)
+                    );
+                    results = [...results, ...safeRerankPicks.map(p => p.sm)];
+                    formatterCap = Math.max(formatterCap, 15 + safeRerankPicks.length);
                 }
             }
             // rerank_tail = 等 rerankApiPromise 落地 + dedup + touch，理想值接近 0
             retrieveTimings.push({ label: 'rerank_tail', kind: 'NET', ms: Math.round(performance.now() - rerankTailT0) });
         }
 
-        // 9. 获取期盼
-        const anticipations = await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
+        // Final hard boundary: every search path (main, fallback, date, entity and rerank)
+        // must remain within the selected story generation.
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
+
+        // 9. 获取期盼。Anticipation 尚无 holder-level provenance；启用 Epistemic gate 时 fail closed。
+        const anticipations = recallOptions?.epistemicAccess
+            ? []
+            : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
 
         // 10. 格式化
-        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt }));
+        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess }));
 
         // ── 汇总打印 ──
         const perfTotal = Math.round(performance.now() - perfRetrieveT0);
@@ -1189,7 +1265,7 @@ export async function retrieveMemories(
  *                  传了就直接用这个检索，不走 getLastTurnMessages。
  */
 export async function injectMemoryPalace(
-    char: { memoryPalaceEnabled?: boolean; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
+    char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryRecallScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
     recentMessages?: Message[],
     queryHint?: string,
     userName?: string,
@@ -1202,10 +1278,13 @@ export async function injectMemoryPalace(
         analysisMessages?: Message[];
         /** 决策模型共享输入里每条消息的说话人标注；不传时标「用户 / 角色」。 */
         speakerLabel?: (message: Message) => string;
+        storyScope?: MemoryStoryRecallScope;
+        epistemicAccess?: StoryEpistemicRecallContext;
     },
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
     const hadPreviousRoomPlates = Boolean(char.roomPlatesInjection);
+    const activeStoryScope = traceContext?.storyScope || char.memoryPalaceRecallScope;
     const trace = createRecallTrace({
         charId: char.id,
         entryPoint: traceContext?.entryPoint,
@@ -1447,12 +1526,19 @@ export async function injectMemoryPalace(
         // 无条件赋值（包括 ''）—— 门牌被清空/删除后，persist 过的旧注入必须被冲掉。
         const roomPlatesStartedAt = performance.now();
         let roomPlateOutcome: RecallTraceStage['outcome'] = 'ok';
-        try {
-            const { buildRoomPlatesInjection } = await import('./roomPlates');
-            char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
-        } catch {
+        if (activeStoryScope) {
+            // Room plates do not yet carry generation scope. Suppress this global semantic
+            // layer while a life/branch is selected so it cannot reintroduce cross-life facts.
             char.roomPlatesInjection = '';
-            roomPlateOutcome = 'error';
+            roomPlateOutcome = 'skipped';
+        } else {
+            try {
+                const { buildRoomPlatesInjection } = await import('./roomPlates');
+                char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
+            } catch {
+                char.roomPlatesInjection = '';
+                roomPlateOutcome = 'error';
+            }
         }
         trace.injection.roomPlateChars = char.roomPlatesInjection.length;
         trace.stages.push({
@@ -1487,7 +1573,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope, epistemicAccess: traceContext?.epistemicAccess },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
@@ -2139,11 +2225,17 @@ async function applyMemorySideEffects(
                     }
                     const noteText = notes.map(n => n.trim()).filter(Boolean).join('；');
                     if (!noteText) continue;
-                    node.content = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
-                    node.embedded = false; // 触发重新向量化
-                    node.lastAccessedAt = Date.now();
-                    await MemoryNodeDB.save(node);
-                    toRevectorize.push(node);
+                    const nextContent = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
+                    const { written } = await MemoryNodeDB.commitGuarded([{
+                        snapshot: node,
+                        patch: { content: nextContent, embedded: false, lastAccessedAt: Date.now() },
+                    }]);
+                    const corrected = written[0];
+                    if (!corrected) {
+                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 在处理期间已被修改，跳过过期写回`);
+                        continue;
+                    }
+                    toRevectorize.push(corrected);
                     console.log(`✏️ [Pipeline] 纠正应用 ${targetId}: "${noteText.slice(0, 40)}…"`);
                 }
 
