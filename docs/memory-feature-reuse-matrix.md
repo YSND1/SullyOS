@@ -443,7 +443,39 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 |---|---|---|---|
 | [Quillgon](https://github.com/JeremySNR/quillgon) | MIT；小说工作台。已审 `packages/core/src/quality/continuity.ts`，包含 unknown-fact、dead-acts、payoff-before-setup、time-backwards、location-jump 检查 | 可作为故事连续性自动审计测试的候选；不是群像角色扮演运行时。其 memory / knowledge 源文件需进一步复核 | 保留在辅助 continuity-audit 候选，不列为核心引擎 |
 | [Lorekeeper](https://github.com/verdana/lorekeeper) | Source Available Non-Commercial custom license；`storyMemory.ts` 对 AI memory 提案要求 evidence quote 能在原章节文本中定位，记录来源 fingerprint 并标记 stale chapter memory；支持 suggested / confirmed / rejected | 很适合补强“来源证据必须能回到原文”和“原文编辑后旧记忆需要 stale review”的规则；但自定义非商用许可及衍生条款不是 MIT | 参考证据校验与 stale detection 的测试规则；不直接复制代码，除非许可范围另行确认 |
-| [Pyre](https://github.com/devemberteam-ops/Pyre) | AGPL-3.0；README 将 1.2 描述为首个非 beta release；Android / Windows / Linux / Web 的 local-first roleplay client，具有 checkpoints / message variants / Lorebooks / Live Sheet / Script / group Party Mode | 作为完整成品与移动端体验对照有价值，但尚未证明它有稳定 person-level epistemic hard gate、三世身份和事实来源事务；继续审计数据层，避免被功能列表误导 | 不搬 AGPL runtime；保留为以后统一端到端体验的对照组，不扩大当前代码面 |
+| [Pyre](https://github.com/devemberteam-ops/Pyre) | AGPL-3.0；README 将 1.2 描述为首个非 beta release；Android / Windows / Linux / Web 的 local-first roleplay client | `MemoryCheckpoint` 用 `pathHash` 校验消息路径、`contentHash` 校验覆盖文本 / 类型 / selected variant / visibility；reroll/edit 后旧 recap 保留为 orphan，不注入新路径；生成前快照 hash，in-flight change 让新 checkpoint 自动失效。Party Mode 仍在一个 joint prompt 里放入所有角色卡，非逐人物知识隔离 | AGPL，不复制代码。将双指纹、orphan retention / path restore 和 async pre-await snapshot 行为纳入 SullyOS acceptance tests；仅视为 checkpoint/summary 有效性方案，不等同完整 Epistemic / derived-fact rollback |
+
+### 3.12 Pyre — 双指纹 checkpoint 有效性、分支摘要 orphan 与内容新鲜度（行为规格）
+
+仓库：https://github.com/devemberteam-ops/Pyre  
+main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实际为 AGPL-3.0。**不复制或逐行改写 Pyre 源码**，只把其公开行为和测试不变量转为 SullyOS 自己的测试。
+
+本轮实际审计的源码 / 测试：
+- `lib/services/memory.dart` — blob `f4e1e4848dc8841cbec4dfcbfba23257e5622bb0`
+- `lib/services/chat_fingerprint.dart` — blob `4023fa01fb6124d098aa15a966d7b857a45efd9d`
+- `lib/models/models.dart` — blob `ea08db0ee034a7e544636e613e8bb0f473279c50`
+- `test/memory_test.dart` — blob `5f6c1f4df4107cb363876c4b632cc0b28ea2a1cd`
+- `test/checkpoint_rolling_recap_test.dart` — blob `b6d6acc01e51b684ad636adf198e8530b1ec8a01`
+- `test/party_mode_test.dart` — blob `97c206f34522c226c10548e08025f2e5355a0f3b`
+- `test/lorebook_scope_injection_test.dart` — blob `7f1b9079d64ec18953252d84cf209e8c5329a852`
+- `test/group_lorebooks_dedupe_test.dart` — blob `007ebec820563f6e964786da49e445419b2fc1d9`
+
+**确实值得复用为测试基准的设计：**
+- `MemoryCheckpoint` 记录 anchor、`pathHash`、`contentHash`。`pathHash` 是消息 ID + selected variant 的路径指纹，回答“当前是否仍为创建摘要时的分支”；`contentHash` 是覆盖消息的 ID / kind / selected text / variant / greeting visibility 的链式 SHA-256，回答“摘要覆盖的内容是否仍保持不变”。
+- `findValidCheckpoints` 只有在 anchor 仍有效、pathHash 匹配、contentHash 匹配时才将 checkpoint 注入当前上下文。旧版本空 contentHash 被视为迁移兼容 sentinel，不会升级后自动丢弃旧摘要。
+- Reroll / variant 切换使旧 pathHash 不匹配：旧 checkpoint 不再属于新活动路径，但仍保留在存储里。回到原始消息路径时，指纹重新匹配，原 checkpoint 可重新有效。删除覆盖范围内的消息也会令 anchor 越界并 orphan。
+- 对覆盖范围内消息做原位编辑 / Continue，即使消息 ID 和 selected variant 不变，contentHash 仍变化，旧 recap 不再作为当前事实注入。
+- `generateCheckpoint` / `regenerateCheckpoint` 在任何 async LLM await 之前捕获 cutoff、pathHash、contentHash；如果等待期间发生 reroll / edit，生成出来的 checkpoint 与当前路径不匹配，随后的 validity check 会拒绝它。per-chat in-flight lock 避免自动和手动摘要并发创建重复 anchor。
+- Chapter checkpoint 只覆盖上一个 anchor 后的新消息；prompt 只把旧章节作为 context，避免重复叙述。摘要注入有数量 / 字符预算并保留最近章节。
+- Lorebook 的 CHARACTER / PERSONA / CHAT 是绑定范围，不等同角色在剧情中知道某个事实的 Epistemic scope。Party Mode 测试确认一个联合 Prompt 里包含所有角色卡；这本身没有避免角色私有知识互相暴露。
+
+**适配边界：**
+- 这套机制只证明摘要 checkpoint 对消息路径和覆盖文本有有效性校验；它不会自动回滚所有已派生的角色 Knowledge、Belief、关系、EventBox、Canon 或 AI 状态差异。
+- SullyOS 不应把自己的整个 Story / Generation / Branch 历史简单压成 Pyre 的 linear message path。应对每个 turn revision 保存稳定消息来源、父 revision / generation ID 和 scope，并将摘要与个人认知记录作为不同类型的派生物。
+- 不要照搬 Pyre 的旧空 hash 永久有效规则；SullyOS 应给 legacy 数据显式迁移状态 / unknown provenance，不允许无证据的旧摘要覆盖权威来源。
+- Pyre 的 source hashing / branch behavior 可作为行为规格；SullyOS 实现可采用自己的 canonical serialization / Web Crypto / transaction API，并需测试 hash 的稳定性、边界和性能。
+
+**决定：** 把双指纹和 orphan-retention 思路纳入 SullyOS 的消息 revision / 摘要有效性验收；保留原文和旧摘要，不因 reroll 删除历史。对事实 / Knowledge 等派生记录另建 source-linked revision transaction，不把摘要有效性误当作完整的回滚方案。AGPL 源码不复制。
 
 ## 4. 反重复开发清单
 
@@ -498,7 +530,7 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 6. **谣言与推断**：rumor / inferred 不能被提升为 first-hand truth；Belief 必须与 Canon truth 分离。
 7. **不知道与隐藏**：unaware / kept-from / secret visibility 会产生 fail-closed 结果；不允许模型生成的自然语言说明覆盖确定性规则。
 8. **混合 cast 投影**：同一目标对 A 可见、对 B 不可见时，检索聚合结果不得作为公共块注入；A 的私有块可见，B 的上下文必须为空。后续关系 / 角色循环只用自己的 scoped projection。
-8. **关系单向性**：A 的 affection / suspicion 不会自动变成 B 的相互感情或知情事实；secret / acknowledged / public 变更需要证据或用户确认。
+9. **关系单向性**：A 的 affection / suspicion 不会自动变成 B 的相互感情或知情事实；secret / acknowledged / public 变更需要证据或用户确认。
 
 ### B. 多世 / 多世界线 / 记忆时间
 
@@ -519,6 +551,10 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 20. **durable / transient**：短暂动作、寒暄、情绪、常规合作不写入长期事实；拒绝原因应可查看，不能静默丢弃。
 21. **摘要覆盖范围**：只有明确记录 covered source IDs 的摘要才可以作为这些 source 的替代；无覆盖证据的旧摘要不能被假定为包含所有成员。
 22. **用户修订优先**：用户手动确认或改写的内容不会被自动去重、抽取或 reroll 静默覆盖；所有 AI changes 可预览、审核、撤销。
+23. **Reroll 后旧 checkpoint orphan**：切换消息 variant / 活动路径后，旧 path 的摘要不得注入新路径；旧 checkpoint 仍保留为 orphan，返回原路径后可恢复有效，不删除原分支摘要。
+24. **覆盖内容编辑失效**：保持 message ID 和 variant 不变，只编辑已覆盖消息正文，也必须让 content fingerprint 变化并使旧摘要 stale。
+25. **Async generation snapshot**：摘要生成调用前捕获 path/content fingerprints；模型请求期间发生消息编辑 / reroll 时，新摘要不得被错误标成当前路径有效。
+26. **Hash collision / canonicalization**：不同消息内容、kind、selected variant、visibility、ID 的不同组合不得因分隔符拼接而碰撞；多 anchor hash 计算需有线性复杂度 / 性能基准。
 
 ### D. 造梦罗盘与消息树
 
