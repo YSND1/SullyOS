@@ -1,3 +1,5 @@
+import type { StoryEpistemicRecord } from '../storyEpistemic';
+
 /**
  * Memory Palace (记忆宫殿) — 类型定义
  *
@@ -146,6 +148,8 @@ export interface MemoryNode {
     sourceRefs?: MemorySourceRef[];
     /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
     storyScope?: MemoryStoryScope;
+    /** Explicit holder-scoped knowledge evidence; absent legacy nodes fail closed when Epistemic recall is enabled. */
+    epistemic?: StoryEpistemicRecord;
     origin?: 'extraction' | 'digestion' | 'system'; // 记忆来源：extraction=聊天提取, digestion=认知消化衍生, system=系统生成
     /**
      * 消化已消费标记：synthesize_user / internalize / self_insight / self_confuse
