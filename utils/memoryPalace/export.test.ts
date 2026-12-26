@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MemoryNodeDB, MemoryVectorDB, EventBoxDB, AnticipationDB, RoomPlateDB, plateId } from './db';
+import { MemoryNodeDB, MemoryVectorDB, MemoryLinkDB, EventBoxDB, AnticipationDB, RoomPlateDB, plateId } from './db';
 import { exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile } from './export';
 import type { MemoryNode, EventBox, Anticipation, MemoryVector, RoomPlate } from './types';
 import { PLATE_ENTRY_CAPS } from './types';
@@ -45,6 +45,9 @@ async function seedChar(charId: string) {
         compressionCount: 1, createdAt: 1000, updatedAt: 2000, lastCompressedAt: 2000,
     };
     await EventBoxDB.save(box);
+    await MemoryLinkDB.save({
+        id: 'link1', sourceId: 'n1', targetId: 'n2', type: 'temporal', strength: 0.8,
+    });
 
     const ant: Anticipation = {
         id: 'ant1', charId, content: '想再去一次', status: 'active',
@@ -61,7 +64,8 @@ describe('记忆宫殿导出 / 导入', () => {
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: true });
         expect(isMemoryPalaceExportFile(file)).toBe(true);
         expect(file.includeVectors).toBe(true);
-        expect(file.characters[0].counts).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
+        expect(file.characters[0].counts).toMatchObject({ nodes: 2, eventBoxes: 1, links: 1, anticipations: 1, vectors: 1 });
+        expect(file.characters[0].links).toHaveLength(1);
         // 导出节点带人类可读房间名
         expect((file.characters[0].nodes[0] as any).roomLabel).toBeTruthy();
 
@@ -92,7 +96,7 @@ describe('记忆宫殿导出 / 导入', () => {
             }
         }
         expect(refreshEvents.filter(charId => charId === dst).length).toBeGreaterThanOrEqual(2);
-        expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
+        expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, links: 1, skippedLinks: 0, anticipations: 1, vectors: 1 });
 
         const nodes = await MemoryNodeDB.getByCharId(dst);
         expect(nodes).toHaveLength(2);
@@ -126,6 +130,16 @@ describe('记忆宫殿导出 / 导入', () => {
         // 带向量的节点 embedded=true，另一条未带向量的 embedded=false
         expect(summaryNode.embedded).toBe(true);
         expect(liveNode.embedded).toBe(false);
+
+        const importedLinks = await MemoryLinkDB.getByNodeIds(nodes.map(node => node.id));
+        expect(importedLinks).toHaveLength(1);
+        expect(importedLinks[0]).toMatchObject({
+            sourceId: summaryNode.id,
+            targetId: liveNode.id,
+            type: 'temporal',
+            strength: 0.8,
+        });
+        expect(importedLinks[0].id).not.toBe('link1');
     });
 
     it('导出导入会保留世代隔离字段、事件盒范围和原始来源时间', async () => {
@@ -266,9 +280,12 @@ describe('记忆宫殿导出 / 导入', () => {
         const src = 'char_src_legacy';
         await seedChar(src);
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
-        delete (file.characters[0] as any).roomPlates; // 模拟旧文件
+        delete (file.characters[0] as any).roomPlates; // 模拟旧文件没有门牌字段
+        delete (file.characters[0] as any).links; // 更早版本也没有关系边字段
         const result = await importMemoryPalace(file, 'char_dst_legacy');
         expect(result.roomPlateEntries).toBe(0);
+        expect(result.links).toBe(0);
+        expect(result.skippedLinks).toBe(0);
         expect(result.nodes).toBe(2);
     });
 
