@@ -2601,9 +2601,19 @@ export interface StoryBranchParticipantSetup {
     genderText?: string;
 }
 
+export interface StoryBranchWorldCategory {
+    /** Stable ID; category labels may be renamed without changing branch identity. */
+    id: string;
+    label: string;
+    /** Keeps semantic world behavior (for example, compass-specific prompt rules) separate from the user-facing category name. */
+    kind: StoryBranchWorldKind;
+}
+
 export interface StoryBranchWorldConfig {
     version: 1;
     kind: StoryBranchWorldKind;
+    /** User-managed category ID. `unclassified` is an explicit uncategorized state; missing means legacy kind-based fallback. */
+    categoryId?: string;
     worldName: string;
     worldNameAuthor: 'user' | 'character';
     creator: StoryBranchAuthor;
@@ -2648,6 +2658,8 @@ export interface StoryBranchTriggerConfig {
     enabled: boolean;
     keywords: StoryBranchTriggerKeyword[];
     allowNestedWorlds: boolean;
+    /** Categories belong to the story family root and are user-editable. */
+    categories?: StoryBranchWorldCategory[];
 }
 
 export interface StoryBranchReturnNote {

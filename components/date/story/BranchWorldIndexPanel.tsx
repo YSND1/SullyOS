@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
-import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryBranchWorldCategory, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
     onBack: () => void;
     onOpen: (entry: StoryTheaterEntry) => void;
     onSaveRootTriggerConfig: (entry: StoryTheaterEntry, config: StoryBranchTriggerConfig) => Promise<void> | void;
-    onClassifyLegacyBranch: (entry: StoryTheaterEntry, kind: StoryBranchWorldKind) => Promise<void> | void;
+    onClassifyLegacyBranch: (entry: StoryTheaterEntry, category: StoryBranchWorldCategory | null) => Promise<void> | void;
     onDelete: (entry: StoryTheaterEntry) => void;
 }
 
@@ -28,13 +28,15 @@ const statusText = (entry: StoryTheaterEntry) => {
 
 export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig, onClassifyLegacyBranch, onDelete }: Props) {
     const [query, setQuery] = useState('');
-    const [kindFilter, setKindFilter] = useState<'all' | StoryBranchWorldKind | 'unclassified'>('all');
+    const [kindFilter, setKindFilter] = useState('all');
     const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
     const [rootId, setRootId] = useState(activeEntryId && roots.some(entry => entry.id === activeEntryId) ? activeEntryId : roots[0]?.id || '');
     const root = roots.find(entry => entry.id === rootId) || roots[0];
     const [config, setConfig] = useState<StoryBranchTriggerConfig>(() => createDefaultBranchWorldTriggerConfig());
     const [phrase, setPhrase] = useState('');
     const [phraseKind, setPhraseKind] = useState<StoryBranchWorldKind>('compass');
+    const [categoryName, setCategoryName] = useState('');
+    const [categoryKind, setCategoryKind] = useState<StoryBranchWorldKind>('other');
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -46,7 +48,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
         const needle = query.trim().toLocaleLowerCase();
         return entries.filter(entry => !!entry.branch)
             .filter(entry => kindFilter === 'all'
-                || (kindFilter === 'unclassified' ? !entry.branch?.world : entry.branch?.world?.kind === kindFilter))
+                || (kindFilter === 'unclassified' ? !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' : (entry.branch?.world?.categoryId || entry.branch?.world?.kind) === kindFilter))
             .filter(entry => {
                 if (!needle) return true;
                 const world = entry.branch?.world;
@@ -60,15 +62,38 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
             .sort((a, b) => b.updatedAt - a.updatedAt);
     }, [entries, query, kindFilter]);
 
+    const categories = config.categories || [];
     const grouped = useMemo(() => {
-        const ids: Array<'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other' | 'unclassified'> =
-            ['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other', 'unclassified'];
-        return ids.map(id => ({
-            id,
-            label: id === 'unclassified' ? '尚未分类的旧分支' : BRANCH_WORLD_KIND_LABELS[id],
-            items: branches.filter(entry => (entry.branch?.world?.kind || 'unclassified') === id),
-        })).filter(group => group.items.length > 0);
-    }, [branches]);
+        const groups = categories.map(category => ({
+            id: category.id,
+            label: category.label,
+            items: branches.filter(entry => {
+                const world = entry.branch?.world;
+                return world && (world.categoryId || world.kind) === category.id;
+            }),
+        }));
+        groups.push({ id: 'unclassified', label: '未分类', items: branches.filter(entry => !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' || !categories.some(category => category.id === (entry.branch?.world?.categoryId || entry.branch?.world?.kind))) });
+        return groups.filter(group => group.items.length > 0);
+    }, [branches, categories]);
+
+    function addCategory() {
+        const label = categoryName.trim();
+        if (!label || categories.some(item => item.label.toLocaleLowerCase() === label.toLocaleLowerCase()) || categories.length >= 40) return;
+        const id = `world-category-${Date.now()}`;
+        setConfig(current => ({ ...current, categories: [...(current.categories || []), { id, label, kind: categoryKind }] }));
+        setCategoryName('');
+    }
+
+    function renameCategory(id: string, label: string) {
+        const next = label.trim();
+        if (!next || categories.some(item => item.id !== id && item.label.toLocaleLowerCase() === next.toLocaleLowerCase())) return;
+        setConfig(current => ({ ...current, categories: (current.categories || []).map(item => item.id === id ? { ...item, label: next } : item) }));
+    }
+
+    function deleteCategory(id: string) {
+        if (!window.confirm('删除这个分类？使用它的世界会保留原有资料，并转为“未分类”；不会删除世界或记忆。')) return;
+        setConfig(current => ({ ...current, categories: (current.categories || []).filter(item => item.id !== id) }));
+    }
 
     function addTrigger() {
         const text = phrase.trim();
@@ -117,14 +142,32 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                         <input value={phrase} onChange={event => setPhrase(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTrigger(); } }} placeholder='新增触发词或短语' className='min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px]' />
                         <button type='button' onClick={addTrigger} disabled={!phrase.trim()} className='rounded-xl bg-violet-100 px-3 text-[10px] font-bold text-violet-700 disabled:opacity-30'><Plus size={14} /></button>
                     </div>
-                    <button type='button' disabled={!root || saving} onClick={() => void saveTriggers()} className='mt-3 h-10 w-full rounded-xl bg-violet-600 text-[11px] font-bold text-white disabled:opacity-40'>{saving ? '保存中…' : '保存主线触发词设置'}</button>
+                    <div className='mt-4 border-t border-slate-100 pt-3'>
+                        <div className='mb-2 flex items-center justify-between'><h3 className='text-[11px] font-bold'>自定义世界分类</h3><span className='text-[9px] text-slate-400'>最多 40 个</span></div>
+                        <p className='mb-2 text-[10px] leading-5 text-slate-500'>分类名称和分类数量由你决定。分类的“类型规则”只用于保留罗盘、梦境等既有剧情行为，不会限制你怎么命名。</p>
+                        <div className='space-y-2'>
+                            {categories.map(category => <div key={category.id} className='flex items-center gap-2 rounded-xl bg-stone-50 p-2'>
+                                <input aria-label='分类名称' defaultValue={category.label} onBlur={event => renameCategory(category.id, event.target.value)} className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px]' />
+                                <select aria-label='分类行为类型' value={category.kind} onChange={event => setConfig(current => ({ ...current, categories: (current.categories || []).map(item => item.id === category.id ? { ...item, kind: event.target.value as StoryBranchWorldKind } : item) }))} className='max-w-[42%] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[9px]'>
+                                    {triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+                                </select>
+                                <button type='button' onClick={() => deleteCategory(category.id)} className='px-1 text-[10px] text-rose-500'>删除</button>
+                            </div>)}
+                        </div>
+                        <div className='mt-2 grid grid-cols-[1fr_1fr_auto] gap-2'>
+                            <input value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder='新分类名称' className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]' />
+                            <select value={categoryKind} onChange={event => setCategoryKind(event.target.value as StoryBranchWorldKind)} className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[9px]'>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+                            <button type='button' onClick={addCategory} disabled={!categoryName.trim() || categories.length >= 40} className='rounded-xl bg-violet-100 px-3 text-[10px] font-bold text-violet-700 disabled:opacity-30'><Plus size={14} /></button>
+                        </div>
+                    </div>
+                    <button type='button' disabled={!root || saving} onClick={() => void saveTriggers()} className='mt-3 h-10 w-full rounded-xl bg-violet-600 text-[11px] font-bold text-white disabled:opacity-40'>{saving ? '保存中…' : '保存主线设置'}</button>
                 </section>
 
                 <section className='mb-4'>
                     <div className='mb-2 flex items-center justify-between'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div>
                     <div className='flex gap-2'>
                         <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><MagnifyingGlass size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
-                        <select value={kindFilter} onChange={event => setKindFilter(event.target.value as typeof kindFilter)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部类型</option><option value='unclassified'>未分类</option>{triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
+                        <select value={kindFilter} onChange={event => setKindFilter(event.target.value)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部分类</option><option value='unclassified'>未分类</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
                     </div>
                 </section>
 
@@ -144,17 +187,16 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                                 </button>
                                 <button type='button' onClick={() => onDelete(item)} aria-label={`删除分支 ${world?.worldName || item.branch?.name || item.title}`} title='删除这个分支' className='w-11 shrink-0 self-start rounded-xl border border-rose-100 bg-white text-rose-500 grid place-items-center active:bg-rose-50'><Trash size={17} /></button>
                                 </div>
-                                {!world && <div className='-mt-1 flex items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
-                                    <span className='text-[9px] text-slate-500'>手动分类旧分支</span>
-                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} defaultValue='' onChange={event => {
-                                        const value = event.target.value as StoryBranchWorldKind;
-                                        if (value) void onClassifyLegacyBranch(item, value);
-                                        event.currentTarget.value = '';
-                                    }} className='ml-auto rounded-lg border border-slate-200 bg-stone-50 px-2 py-1.5 text-[9px]'>
-                                        <option value='' disabled>选择类型…</option>
-                                        {triggerKinds.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                <div className='-mt-1 flex items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
+                                    <span className='text-[9px] text-slate-500'>世界分类</span>
+                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={world?.categoryId === 'unclassified' ? 'unclassified' : world?.categoryId || world?.kind || 'unclassified'} onChange={event => {
+                                        const category = categories.find(option => option.id === event.target.value) || null;
+                                        void onClassifyLegacyBranch(item, category);
+                                    }} className='ml-auto max-w-[65%] rounded-lg border border-slate-200 bg-stone-50 px-2 py-1.5 text-[9px]'>
+                                        <option value='unclassified'>未分类</option>
+                                        {categories.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                                     </select>
-                                </div>}
+                                </div>
                             </div>;
                         })}
                     </div>

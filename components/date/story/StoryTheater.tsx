@@ -113,11 +113,19 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     }, []);
 
     const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
-        const saved = await saveStoryTheaterPreservingArchives({ ...root, branchWorldTriggerConfig: config, updatedAt: Date.now() });
-        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
-        setActiveEntry(current => current?.id === saved.id ? saved : current);
-        addToast('分支世界触发词已保存', 'success');
-    }, [addToast]);
+        const normalized = normalizeBranchWorldTriggerConfig(config);
+        const validIds = new Set((normalized.categories || []).map(category => category.id));
+        const affected = entries.filter(item => item.branch?.rootId === root.id && item.branch.world?.categoryId && item.branch.world.categoryId !== 'unclassified' && !validIds.has(item.branch.world.categoryId));
+        const saved = await saveStoryTheaterPreservingArchives({ ...root, branchWorldTriggerConfig: normalized, updatedAt: Date.now() });
+        const reassigned: StoryTheaterEntry[] = [];
+        for (const item of affected) {
+            const next = await saveStoryTheaterPreservingArchives({ ...item, branch: { ...item.branch!, world: { ...item.branch!.world!, categoryId: 'unclassified' } }, updatedAt: Date.now() });
+            reassigned.push(next);
+        }
+        setEntries(current => [saved, ...reassigned, ...current.filter(item => item.id !== saved.id && !reassigned.some(next => next.id === item.id))].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current ? current.id === saved.id ? saved : reassigned.find(item => item.id === current.id) || current : current);
+        addToast('主线分类设置已保存；被删除分类中的世界已保留并转为未分类', 'success');
+    }, [addToast, entries]);
 
     const enterBranchWorld = useCallback(async (next: StoryTheaterEntry) => {
         const saved = normalizeStoryTheater(next);
@@ -126,17 +134,24 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setView('session');
     }, []);
 
-    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, kind: import('../../../types').StoryBranchWorldKind) => {
+    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, category: import('../../../types').StoryBranchWorldCategory | null) => {
         if (!entry.branch) return;
+        const root = entries.find(item => item.id === entry.branch?.rootId);
+        const existing = entry.branch.world;
+        const nextWorld = category
+            ? existing
+                ? { ...existing, kind: category.kind, categoryId: category.id }
+                : { ...createLegacyBranchWorldConfig(entry, category.kind), categoryId: category.id }
+            : existing ? { ...existing, categoryId: 'unclassified' } : undefined;
         const saved = await saveStoryTheaterPreservingArchives({
             ...entry,
-            branch: { ...entry.branch, world: createLegacyBranchWorldConfig(entry, kind) },
+            branch: { ...entry.branch, ...(nextWorld ? { world: nextWorld } : {}) },
             updatedAt: Date.now(),
         });
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
         setActiveEntry(current => current?.id === saved.id ? saved : current);
-        addToast('旧分支已加入世界索引；详细身份和记忆规则可在后续编辑', 'success');
-    }, [addToast]);
+        addToast(category ? `已将世界归入「${category.label}」` : '世界已转为未分类；原始剧情和记忆均保留', 'success');
+    }, [addToast, entries]);
 
     const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
         const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);

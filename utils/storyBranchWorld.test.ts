@@ -6,6 +6,7 @@ import {
     buildBranchWorldReturnContext,
     extractStoryWorldControl,
     createDefaultBranchWorldTriggerConfig,
+    normalizeBranchWorldTriggerConfig,
     extractBranchStateUpdates,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
@@ -63,6 +64,22 @@ describe('branch world creation and status protocol', () => {
         const config = createDefaultBranchWorldTriggerConfig();
         expect(matchBranchWorldTrigger('我们来聊聊造梦罗盘的来历。', config)).toBeUndefined();
         expect(matchBranchWorldTrigger('打开造梦罗盘，进入一个新世界。', config)?.kind).toBe('compass');
+    });
+
+    it('keeps user-managed categories, preserves stable IDs on rename, and safely normalizes malformed categories', () => {
+        const config = createDefaultBranchWorldTriggerConfig();
+        expect(config.categories?.map(item => item.id)).toEqual(['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other']);
+        const custom = normalizeBranchWorldTriggerConfig({ categories: [
+            { id: 'my-worlds', label: '我的架空世界', kind: 'compass' },
+            { id: 'my-worlds', label: '重复 ID', kind: 'other' },
+            { id: 'unclassified', label: '保留字', kind: 'other' },
+            { id: 'dreams', label: '梦境合集', kind: 'natural_dream' },
+        ] });
+        expect(custom.categories).toEqual([
+            { id: 'my-worlds', label: '我的架空世界', kind: 'compass' },
+            { id: 'dreams', label: '梦境合集', kind: 'natural_dream' },
+        ]);
+        expect(normalizeBranchWorldTriggerConfig({ categories: [] }).categories).toEqual([]);
     });
 
     it('respects negation and nested-world settings', () => {
