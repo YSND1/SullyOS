@@ -55,6 +55,7 @@ import MemoryOrganizerPanel from '../components/memoryPalace/MemoryOrganizerPane
 import StoryTimelinePanel from '../components/date/story/StoryTimelinePanel';
 import { getStoryBranchFamily } from '../utils/storyTheaterBranches';
 import { normalizeStoryTheater } from '../utils/storyTheater';
+import { deleteStoryTheaterData } from '../utils/storyTheaterDeletion';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {
     CONTEXT_RANGE_POLICY_VERSION,
@@ -3429,6 +3430,37 @@ export default function MemoryPalaceApp() {
                 const all = await DB.getStoryTheaters();
                 const fresh = all.find(item => item.id === next.id) || next;
                 setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
+            }}
+            onDelete={async target => {
+                if (!target.branch) return;
+                const confirmed = await requestConfirm({
+                    title: '删除这个分支？',
+                    message: `将删除分支「${target.branch.name}」的楼层、事件盒与本分支专属记忆。已经从它继续分出的其他支线会保留为独立记录。`,
+                    confirmText: '删除分支',
+                    variant: 'danger',
+                });
+                if (!confirmed) return;
+                try {
+                    const result = await deleteStoryTheaterData(target, remoteVectorConfig);
+                    const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+                    const parentId = target.branch.parentId || target.branch.rootId;
+                    const parent = all.find(item => item.id === parentId)
+                        || all.find(item => item.id === target.branch?.rootId);
+                    if (parent) {
+                        setOrganizerTimelineState({ entry: parent, entries: getStoryBranchFamily(parent, all) });
+                    } else {
+                        setOrganizerTimelineState(null);
+                        setView('organizer');
+                    }
+                    addToast(
+                        result.remoteVectorDeleteFailures > 0
+                            ? `分支已删除；${result.remoteVectorDeleteFailures} 条远端向量暂未同步，请检查网络`
+                            : '分支已删除',
+                        result.remoteVectorDeleteFailures > 0 ? 'info' : 'success',
+                    );
+                } catch (error) {
+                    addToast('删除分支失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+                }
             }}
         />;
     }
