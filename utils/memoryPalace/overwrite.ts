@@ -375,6 +375,10 @@ export function planMemoryPalaceOverwrite(
         .map(link => link.id);
 
     const prepared = prepareIncoming(file, targetCharId, scope, options.expectedEmbeddingModel);
+    const replaceAnticipations = scope.mode === 'character'
+        && file.characters.every(item => Array.isArray(item.anticipations));
+    const replaceRoomPlates = scope.mode === 'character'
+        && file.characters.every(item => Array.isArray(item.roomPlates));
     const notes = [
         '覆盖仅作用于记忆宫殿导入数据；角色档案 memories、DigestReport、MemoryBatch、旧 TopicBox 和聊天水位线不会被清空。',
         scope.mode === 'story_generation_branch'
@@ -390,8 +394,8 @@ export function planMemoryPalaceOverwrite(
         deleteNodeIds,
         deleteEventBoxIds,
         deleteLinkIds,
-        replaceAnticipations: scope.mode === 'character',
-        replaceRoomPlates: scope.mode === 'character',
+        replaceAnticipations,
+        replaceRoomPlates,
         importNodes: prepared.nodes,
         importVectors: prepared.vectors,
         importEventBoxes: prepared.boxes,
@@ -405,8 +409,8 @@ export function planMemoryPalaceOverwrite(
             deleteVectors: deleteNodeIds.filter(id => snapshot.vectors.some(vector => vector.memoryId === id)).length,
             deleteEventBoxes: deleteEventBoxIds.length,
             deleteLinks: deleteLinkIds.length,
-            replaceAnticipations: scope.mode === 'character' ? snapshot.anticipations.filter(item => item.charId === targetCharId).length : 0,
-            replaceRoomPlates: scope.mode === 'character' ? snapshot.roomPlates.filter(item => item.charId === targetCharId).length : 0,
+            replaceAnticipations: replaceAnticipations ? snapshot.anticipations.filter(item => item.charId === targetCharId).length : 0,
+            replaceRoomPlates: replaceRoomPlates ? snapshot.roomPlates.filter(item => item.charId === targetCharId).length : 0,
             importNodes: prepared.nodes.length,
             importVectors: prepared.vectors.length,
             importEventBoxes: prepared.boxes.length,
