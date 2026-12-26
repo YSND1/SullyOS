@@ -80,7 +80,7 @@ export function chunkStoryCanonRecord(
         `设定类型：${record.category}`,
         record.tags.length ? `标签：${record.tags.join('、').slice(0, 180)}` : '',
     ].filter(Boolean).join('\n');
-    const bodyBudget = Math.max(300, maxChars - metadata.length - 2);
+    const bodyBudget = Math.max(1, maxChars - metadata.length - 2);
     const paragraphs = record.content
         .replace(/\r\n/g, '\n')
         .split(/\n\s*\n/)
@@ -90,7 +90,7 @@ export function chunkStoryCanonRecord(
     const grouped: string[] = [];
     let current = '';
     for (const part of parts) {
-        if (current && current.length + part.length + 2 > maxChars) {
+        if (current && current.length + part.length + 2 > bodyBudget) {
             grouped.push(current);
             current = '';
         }
@@ -122,10 +122,27 @@ async function readLatestStoryCanonRecord(record: StoryCanonRecord): Promise<Sto
         || latest.active !== record.active
         || latest.reviewStatus !== record.reviewStatus
         || storyCanonContentHash(latest) !== storyCanonContentHash(record)
-        || JSON.stringify(latest.scope) !== JSON.stringify(record.scope)) {
+        || !sameCanonScope(latest.scope, record.scope)) {
         throw new Error('设定在向量化期间已被修改。为避免旧向量覆盖新版本，请重新打开设定后再建立索引。');
     }
     return latest;
+}
+
+function sameCanonScope(
+    a: StoryCanonRecord['scope'],
+    b: StoryCanonRecord['scope'],
+): boolean {
+    if (a.storyId !== b.storyId || a.level !== b.level) return false;
+    if (a.level === 'story' && b.level === 'story') return true;
+    if (a.level === 'generation' && b.level === 'generation') {
+        return a.generationId === b.generationId;
+    }
+    if (a.level === 'branch' && b.level === 'branch') {
+        return a.generationId === b.generationId
+            && a.branchId === b.branchId
+            && (a.inheritToDescendants === true) === (b.inheritToDescendants === true);
+    }
+    return false;
 }
 
 function vectorRowId(storyId: string, recordId: string, version: number, chunkIndex: number): string {
