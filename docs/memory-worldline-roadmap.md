@@ -231,7 +231,7 @@
 
 **新增 shared-story 跨世范围审计（2026-12-26）：** StoryTheaterEditor 的“共享整个故事”是用户明确开启的宽范围选项，界面文字说明允许同一故事连续性下其他分支和世代参与召回；但 `canRecallMemoryStoryScope` 当前只验证同一 storyId，便放行其他 Generation / Branch。此选项可表达公共故事资料的主动共享意愿，但不能自动授权跨世私人亲历、秘密或个人 Knowledge / Memory。私有记录仍必须要求用户确认的 `same_person` / `reincarnation_of` identity link 与每条记录的 audience 权限。详见矩阵验收 57。
 
-**新增 ancestor source cutoff 审计（2026-12-26）：** `StoryTheaterSession.storyRecallScope` 把当前 branch、全部 parentId 和 rootId 作为 `allowedBranchIds`，没有为每个祖先附 forkFloor。`canRecallMemoryStoryScope` 仅看 branchId 是否在集合中，故父分支在 child fork 之后新增的记录可能被旧 child 召回。需新增有序 lineage cutoffs，基于 source origin branch / message floor 截断；无 source 的手工设定在 fork 时保存 child-specific base snapshot / hash。详见矩阵验收 58。
+**新增 ancestor source cutoff 审计（2026-12-26）：** `StoryTheaterSession.storyRecallScope` 把当前 branch、全部 parentId 和 rootId 作为 `allowedBranchIds`，没有把父分支的 fork boundary 应用到每条来源；`canRecallMemoryStoryScope` 只看 branchId 是否在集合中，故父分支 fork 后新写入的记录可能被旧 child 召回。进一步审计发现 SullyOS 已有 `utils/memoryPalace/storyLineage.ts`：`findVerifiedStoryCommonPrefix` / `VerifiedStoryPrefix.originKeys` 可通过真实 parent-child 消息序列验证继承前缀，`sourceRefBelongsToVerifiedPrefix` 可验证稳定 origin source；grandchild tests 已证明 root / parent origin key 的传播。**不要另造 numeric origin-floor 比较器**；应把现有 verified prefix keys 接入 `canRecallMemoryStoryScope`、BM25/vector candidate selector、PersonGraph/Canon 读取。只允许 active branch own stable keys + verified ancestor prefix keys；sourceRef 缺失、legacy_fallback 或摘要混合 fork 后来源时 fail closed / stale-review。无 source 的手工设定在 fork 时保存 child-specific base snapshot / hash。详见矩阵验收 58–60。
 
 
 
@@ -366,7 +366,7 @@
 
 1. 先写一份 SullyOS Epistemic / Observation / Disclosure 数据契约，确认 stable person ID、source refs、acquisition、audience、状态与 Story / Generation / Branch。
 2. 先做 Gamentic witness-stamp 的 TypeScript 最小实现与测试映射；不复制 Python / SQLite runtime。补充同地但未听见不算 witness、晚到不继承、私聊 audience、混合 public/private echo、ID remap 和 legacy unknown 测试。
-3. 再适配 Bragi 确定性检索前 gate；接入当前 BM25 / vector candidate filter，并按当前 speaker 分别投影；缺失 ACL 默认 fail closed。 对跨 Generation 私人记忆，另须验证用户确认的 `same_person` / `reincarnation_of` identity link 和每条记录的 audience；`shared_story` 不得绕过身份 gate。对于祖先 Branch 来源，先应用每一级 forkFloor / source-origin cutoff，再执行 speaker Knowledge / Disclosure gate。
+3. 再适配 Bragi 确定性检索前 gate；接入当前 BM25 / vector candidate filter，并按当前 speaker 分别投影；缺失 ACL 默认 fail closed。对跨 Generation 私人记忆，另须验证用户确认的 `same_person` / `reincarnation_of` identity link 和每条记录的 audience；`shared_story` 不得绕过身份 gate。对于祖先 Branch 来源，先用现有 `findVerifiedStoryCommonPrefix` 计算稳定 `originKeys`，将其接入 source-aware selector，再执行 speaker Knowledge / Disclosure gate；禁止只按 ancestor branchId 做全量放行。
 4. 在 Story Theater 区分全知旁白和角色 POV；补 per-character Knowledge / Belief / Witness gating，不把 actors roster 或共享世界书视为 knowledge proof。
 5. 将 central message / mirror / EventBox / PersonGraph / Canon 等派生记录与不可变 generation revision 关联；沿用现有 IDB transaction 做 promote / supersede / rollback，保护用户编辑与后续生成。
 6. 将 Pyre / Lettuce 的双指纹、orphan summary、依赖检查、operation idempotency 转为测试规格，映射到 SullyOS 原生 revision / source graph。
