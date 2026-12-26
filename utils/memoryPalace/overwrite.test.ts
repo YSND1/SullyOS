@@ -69,7 +69,7 @@ describe('Memory Palace overwrite dry-run planner', () => {
             eventBoxes: [box('box-a', scopeA, ['old-a1', 'old-a2'])],
         });
         const incoming = sourceFile([
-            node('new-a', scopeA),
+            node('new-a', scopeA, { eventBoxId: 'new-box-a' }),
             node('new-b', scopeB),
             node('new-legacy'),
         ], [box('new-box-a', scopeA, ['new-a'])]);
@@ -98,7 +98,7 @@ describe('Memory Palace overwrite dry-run planner', () => {
             ],
             links: [{
                 id: 'edge-cross', sourceId: 'cross-edge', targetId: 'sibling',
-                type: 'related', strength: 0.5,
+                type: 'temporal', strength: 0.5,
             } as MemoryLink],
             eventBoxes: [
                 box('box-protected', scopeA, ['linked', 'ordinary']),
