@@ -272,7 +272,7 @@ function prepareIncoming(
                 && exportedVector.model === expectedEmbeddingModel
                 && exportedVector.dimensions > 0
                 && exportedVector.vector.length === exportedVector.dimensions
-                && exportedVector.vector.every(Number.isFinite);
+                && exportedVector.vector.every(value => Number.isFinite(value) && Number.isFinite(Math.fround(value)));
             const { roomLabel: _roomLabel, relativeTimeExport: _relativeTimeExport, ...rest } =
                 node as MemoryNode & { roomLabel?: string; relativeTimeExport?: unknown };
             nodes.push({
