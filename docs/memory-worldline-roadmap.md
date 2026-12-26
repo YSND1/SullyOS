@@ -165,16 +165,17 @@
 | 统一故事工作区多视图 | Serene Pub、Luker、Janus | 当前多个独立 panels | 统一 Lens / 工作台，但维持底层 schema 和生命周期 |
 | 世界线导航器（造梦罗盘） | 当前产品都未确认覆盖完整需求 | BranchWorldIndexPanel / CompassWizard | 导航与世界创建配置拆分，罗盘只负责浏览、定位、进入、返回 |
 
-### 7. 关键产品决策：造梦罗盘是导航器，不是世界生成器
+### 7. 关键产品决策：造梦罗盘兼具世界线导航与世界创建配置两项核心功能
 
-用户在本轮明确纠正了产品概念，此定义优先于旧方案中的任何混用：
+用户明确说明：造梦罗盘的导航和新建 / 配置世界都是核心功能，二者同等重要。此前将创建配置降为辅助或次级的表述是错误的，以下定义取代旧方案：
 
-- **造梦罗盘的本质是世界线导航器。** 核心任务是浏览和导航现有世界线，查看世界信息，选择目标世界，进入目标剧情，返回原世界 / 主线。
-- **世界创建与配置只是辅助能力。** 只有用户需要新增世界时才调用独立的创建 / 配置流程；它不是罗盘默认流程，也不能占据罗盘主界面。
-- 罗盘 UI 应以世界索引 / 世界树 / 搜索 / 标签 / 当前定位 / 进入 / 返回为主。创建新世界是一个次级动作。
+- **世界线导航是造梦罗盘的核心功能之一。** 用户可以浏览现有世界线 / 世界树、查看身份与世界信息、搜索筛选、定位、选择并进入目标剧情，也能从当前世界返回原世界 / 主线。
+- **世界创建与配置同样是造梦罗盘的核心功能之一。** 用户可以在罗盘中创建新世界，填写或共同生成世界观、初始场景、参与者身份和记忆规则，并配置世界可修改范围、结束权和返回主线时的状态回带规则。
+- 罗盘主界面应清晰提供两个同等重要的主任务入口：**浏览 / 进入已有世界** 与 **创建 / 配置新世界**。创建配置可以使用独立向导或分步页面，但不能被降为隐藏的次级辅助功能；导航也不能替代创建配置。
+- 创建完成后仍需进入一个独立的 Story / Generation / Branch 范围；创建和导航都应保留取消、返回、身份确认、来源记录及主线回带审核。
 - 进入世界前显示明确的身份、世代、分支和来源信息；进入 / 返回不能自动把 branch facts 写回主线。
 - 导航状态、当前世界和进入 / 返回的记录应可追溯；用户取消导航不应创建任何世界或分支。
-- 现有 `BranchWorldIndexPanel` 与 `CompassWizard` 必须重新做职责审计：索引 / 导航功能应作为罗盘的中心；Wizard 是独立的“创建 / 配置世界”辅助流程，不应等同罗盘。
+- 现有 `BranchWorldIndexPanel` 与 `CompassWizard` 必须重新做职责审计：前者承担浏览 / 搜索 / 进入 / 返回；后者承担创建 / 配置。两者都属于罗盘的主要功能，不得把 Wizard 描述为边缘辅助流程。
 
 ### 8. 本轮策略调整与后续工作顺序
 
@@ -190,6 +191,38 @@
 本轮完成仓库 README 与部分设计文档源码读取；未实际启动 Kallamo、Serene Pub、ChungusHub、Janus 或 Evermind；未移植这些项目的代码；不宣称其所有功能均已实测。
 
 ---
+
+## 2026-12-26 第三轮源码对照：Aventuras / Bragi / ChungusHub 与已有模块总审计
+
+本轮将新候选源码与 SullyOS 已有实现并排审查。完整逐项状态见 [SullyOS 已有实现与开源复用总矩阵](./memory-feature-reuse-matrix.md)。
+
+### 新增高价值来源
+
+- **Aventuras（AGPL-3.0，v0.7.14）**：`src/lib/services/storyTime/reconcile.ts` 提供纯 `reconcileRange`，对 entry durations / inter-entry gaps 按锚点和用户输入进行稳定的区间时间协调，测试覆盖幂等、比例、未知时长、逆向时间、用户行动瞬时点和空档。它的 `RetryService` 在任何 mutation 前核对 storyId + branchId，防止跨分支回滚；分支实体快照和 COW migration 值得参考。优先审计 / 适配纯时间区间算法和回滚 guard，不搬桌面壳或整套数据层。
+- **Bragi（MIT）**：`knowledge_boundary.py`、`npc_knowledge_audit_service.py` 与测试明确实现按人物过滤知识来源、消息 visibility 和目标；区分 knows / may_know / does_not_know，超大 cast 场景 fail closed；另有结构化 NPC 知识泄漏审核。优先适配确定性知识过滤规则与测试，LLM audit 只能作为第二道保险。
+- **ChungusHub（AGPL-3.0，v1.1.1）**：纯 `message-tree.ts`、`story-map-layout.ts` 与 tests 覆盖 active path、兄弟回复、子树 BFS、删除影响范围、tidy-tree 布局、多根 forest、Canon path 标记和长树非递归遍历。优先审查纯 TypeScript 树算法，和 SullyOS 世界线 Branch 模型分层映射。
+- **Serene Pub develop**：比 main README 更完整的活动开发分支，含 `entryKnowledge.ts`、characterLoreVisibility、relationshipVisibility、RAG context scope 和大量 NarrativeGraph 集成测试。知识 tie / Lore visibility / 时间线归属与 branch fork date 都值得继续审计。
+
+### 已有 / 缺失的重新判断
+
+- 世界索引、罗盘创建向导、身份作者、参与者记忆策略、世界规则修改权、结束权、返回主线回带策略：**已有真实代码**；现在要做的是保持导航与创建 / 配置为同等重要的两项核心体验，而不是再写一套世界创建器。
+- Story / Generation / Branch 硬隔离、明确祖先过滤、来源追溯和双时间：**已有真实代码**；保持，不重复造。
+- EventBox 事件图、StoryPersonGraph 人物图、StoryCanon 正式设定库、StoryTimeline：**已有第一版和测试**；底层 schema 不合并，工作台视图可以统一。
+- 人物的逐条 Knowledge / Belief / Observation / Awareness、source-aware 关系可见性和 prompt-safe epistemic gate：**仍是主要缺口**。PersonGraph 的 reviewStatus 不是完整人物知情模型；MemoryNode 的 charId 也不等于故事中任意 NPC 的知识持有者。
+- durable / transient extraction taxonomy、入库前质量 gate、可解释拒绝原因：**尚未确认 SullyOS 有等价闭环**，优先吸收 Kallamo 方案。
+- message-level DAG / Story Map：**尚未发现与 ChungusHub 等价的完整消息树 + 可视化 Canon 路径**。现有 Story Branch 是世界线 / 剧情分支，不能替代消息级 edit / retry tree。
+- 时间锚点的异常检查、区间 reconciliation、局部修复预览：**仍有缺口**；优先适配 Aventuras 的纯算法，并保留 SullyOS 任意故事历法。
+- 统一 Lens / 工作台：**部分缺失**；复用现有图引擎与 Panels，借鉴 Luker / Serene 的多视图，而不是新建第二图库。
+
+### 暂定实施选择
+
+1. 知识层：Kallamo 契约和质量门 + Bragi 确定性边界 / 泄漏测试 + Serene 的 knowledge ties / relationship visibility；整合成 SullyOS 的单一模型。
+2. 时间层：Aventuras `reconcileRange` 作为纯算法起点；先完成 StoryTime adapter / branch-boundary tests。
+3. 分支层：ChungusHub message DAG 作为消息级树算法起点；现有 Story Branch 保留为世界线层。
+4. 工作台：先复用 SullyOS React / Cytoscape / Dagre，之后再适配 Luker / Serene 多视图交互。
+5. 设置继承：Grimoire 的三方 hash 仍为设计参考；因缺许可证不移植。先设计 SullyOS 自己的显式来源 / conflict / accept-reject 机制。
+
+本轮还没有直接移植上述任何第三方代码。先完成依赖与类型映射、补齐回归夹具和许可记录，再决定最小移植单元。
 
 ## 交接必读：成熟项目生态优先搜索，禁止过早自研
 
@@ -292,16 +325,16 @@
 - 现实消息序号只作为来源锚点，不可替代 Story Time。
 - 不要自动开启全量记忆注入；先检索基准、角色知情过滤与 token 预算。
 
-#### Grimoire — 世界 / Campaign / Scene 设定同步机制
+#### Grimoire — World / Campaign / Scene 与 Chronicle（产品能力已实现；三方设定同步仍是设计）
 
 - 仓库：[maoweiming/grimoire](https://github.com/maoweiming/grimoire)
-- 上游 main 审计 SHA：`251b5a14de88ac1a12360d4ad4bdb3b69ef64757`
-- GitHub 元数据没有 SPDX 许可证，仓库根目录没有确认到 LICENSE 文件；用户授权不能被臆造扩大到未知版权覆盖，具体纯模块仍需按已确认适用范围记录。
-- 可用设计：[Worlds & Campaigns spec](https://github.com/maoweiming/grimoire/blob/main/docs/superpowers/specs/2026-06-20-worlds-campaigns-design.md)
-- 核心价值：World 是可复用设定模板；Campaign 是 copy-on-create 后自由分化的独立副本；使用 `world/base/mine` 三方内容 hash 计算新增 / 更新 / 冲突；每个对象单独接受或保留本地版本。
-- 这对 SullyOS 的主线 / 分支、世代间设定继承有直接启发：分支继承应该是明确来源 + 独立副本 + 用户审核，而不只是扩大召回范围。
-- 不可直接搬整套应用：Grimoire 是 Python 后端 / Markdown 文件存储 / 独立 UI，不匹配浏览器端 SullyOS IndexedDB。优先抽取三方 hash / conflict resolution / accept-reject 纯算法，并按 Story / Generation / Branch 适配。
-- 注意：Grimoire 的 worlds/campaigns 主 spec 原文标注 Status: Design — not yet implemented；不能把它宣传成已成熟实装功能。其 per-character playstate 中 current_state / knows / suspects 是值得参考的数据分层，但仍需验证实际知识更新路径。
+- 上游 main SHA：`251b5a14de88ac1a12360d4ad4bdb3b69ef64757`。
+- **本次纠正旧审计：** README 中 World、Campaign、Scene、Campaign Chronicle、角色档案 / 状态 / 关系与场景吸收已有实际实现，不能再把 Grimoire 整体说成“只是一份尚未实现的 spec”。
+- 实审文件：`backend/src/grimoire/store/chronicle.py` blob `c2acb4d25e24fbd680fec65b32e81c0d164fb1d5`；`relationships.py` blob `d0b943bf9068b54eae98bc4fb4b70cb41d2334e3`；`scenes.py` blob `47e639a62df2f8a9e0a5e48c5596cf0a51e88360`；`scene_refs.py` blob `621c0db50ff7eaac1dc4be3a53ec250e923b0910`；并有 `test_chronicle_store.py`、`test_ingest_scene.py`、`test_relationships_store.py`、`test_scene_store.py` 等对应测试。
+- `chronicle.py` 按 Campaign 保存 append-only fact record 和 dated timeline；`scenes.py` 管理独立 Scene transcript、location/time history、吸收摘要；`relationships.py` 将 directed feelings 与 symmetric bonds 分开存储。
+- 但此前查到的 World → Campaign copy-on-create + `world/base/mine` 三方 hash / accept-reject 机制所在 spec 仍标注 Design — not yet implemented。不能把这部分设计稿说成已经实装。
+- 根目录未发现 LICENSE 文件。当前只作数据组织 / 领域模型参考，不复制代码，直到具体授权覆盖得到确认。
+- 对 SullyOS 的价值：Campaign 级 Chronicle、Scene 摘要吸收、定向感情与对称关系模型；但其 Python / Markdown 文件存储与 SullyOS IndexedDB / Story-Generation-Branch 生命周期不同。
 
 #### MemForks — 版本化记忆分支模型
 
