@@ -209,7 +209,7 @@ export function canSeeStoryCanonRecord(
     }
 
     const sameBranch = scope.branchId === requested.branchId;
-    const inheritedBranch = scope.inheritToDescendants === true && ancestorBranchIds.includes(scope.branchId);
+    const inheritedBranch = scope.inheritToDescendants === true && Boolean(scope.branchId) && ancestorBranchIds.includes(scope.branchId!);
     if (!sameBranch && !inheritedBranch) return false;
 
     // An unclassified branch canon is not a wildcard and cannot leak into a
