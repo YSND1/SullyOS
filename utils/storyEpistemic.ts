@@ -192,11 +192,13 @@ export function evaluateStoryEpistemicAccess(
             return { allowed: false, reason: 'cross_generation_unconfirmed' };
         }
     } else if (requester.scope.branchId !== record.scope.branchId) {
-        const cutoff = requester.ancestorCutoffs?.[record.scope.branchId];
-        if (!Number.isFinite(cutoff)) {
+        const recordBranchCutoff = requester.ancestorCutoffs?.[record.scope.branchId];
+        const sourceBranchCutoff = requester.ancestorCutoffs?.[record.source.sourceBranchId];
+        if (!Number.isFinite(recordBranchCutoff) || !Number.isFinite(sourceBranchCutoff)) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
-        if (!Number.isFinite(record.source.sourceFloor) || (record.source.sourceFloor as number) > cutoff) {
+        if (!Number.isFinite(record.source.sourceFloor)
+            || (record.source.sourceFloor as number) > (sourceBranchCutoff as number)) {
             return { allowed: false, reason: 'branch_cutoff_exceeded' };
         }
     }
