@@ -106,6 +106,10 @@ describe('fictional story branches', () => {
         expect((await floors(descendant)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id))).toEqual([]);
         expect((await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id))).length).toBe(siblingNodes.length);
+
+        await deleteStoryTheaterData(descendant);
+        await deleteStoryTheaterData(sibling);
+        await deleteStoryTheaterData(entry);
     });
 
     it('keeps legacy vector boxes at the tip; restores original floors at an earlier fork with uncertain provenance', async () => {
