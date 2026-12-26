@@ -357,7 +357,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
             ) : timelineMode === 'graph' ? (
                 visibleEventBoxes.length === 0 ? (
                     <div style={{ padding: 28, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 13, background: '#fff', color: '#64748b', fontSize: 12 }}>
-                        当前筛选范围内没有与剧情来源关联的事件盒。
+                        当前筛选范围内没有事件盒。导入的事件盒会保留在这里；若其成员缺少剧情来源引用，详情中会标明来源待核对。
                     </div>
                 ) : (
                     <>
@@ -376,7 +376,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     </>
                 )
             ) : timelineMode === 'list' ? (
-                storyNodes.length === 0 ? (
+                storyNodes.length === 0 && unlinkedNodes.length === 0 ? (
                     <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
                         <div style={{ fontSize: 13, fontWeight: 650, color: '#334155' }}>{query ? '没有匹配的剧情记忆' : '还没有带来源引用的剧情记忆'}</div>
                         <div style={{ marginTop: 6, fontSize: 11, lineHeight: 1.6, color: '#94a3b8' }}>
@@ -421,6 +421,37 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                                 </div>
                             </article>
                         ))}
+                        {unlinkedNodes.length > 0 && <section style={{ marginTop: 16, border: '1px solid #fde68a', background: '#fffbeb', borderRadius: 14, padding: 12 }}>
+                            <button type="button" onClick={() => setShowUnlinkedMemories(value => !value)}
+                                aria-expanded={showUnlinkedMemories}
+                                style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 8, background: 'transparent', border: 0, padding: 0, textAlign: 'left' }}>
+                                <span style={{ flex: 1, minWidth: 0 }}>
+                                    <strong style={{ display: 'block', fontSize: 12, color: '#92400e' }}>记忆宫殿中待关联剧情来源的记忆</strong>
+                                    <span style={{ display: 'block', marginTop: 3, fontSize: 10, color: '#a16207' }}>{unlinkedNodes.length} 条 · 包含导入记忆和旧版记忆；正文已同步，原文楼层尚未建立</span>
+                                </span>
+                                <span style={{ fontSize: 10, fontWeight: 700, color: '#92400e' }}>{showUnlinkedMemories ? '收起' : '展开'}</span>
+                            </button>
+                            {showUnlinkedMemories && <div style={{ marginTop: 10 }}>
+                                {unlinkedNodes.map(node => (
+                                    <article key={node.id} style={{ marginTop: 8, border: '1px solid #fde68a', background: '#fff', borderRadius: 11, padding: 10 }}>
+                                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                            <div style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{node.content}</div>
+                                            <button type="button" onClick={() => onEdit(node)} aria-label="编辑未关联来源的记忆"
+                                                style={{ flexShrink: 0, border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', padding: '6px 8px', color: '#475569', fontSize: 10 }}>
+                                                <PencilSimple size={12} /> 编辑
+                                            </button>
+                                        </div>
+                                        {node.storyScope ? (
+                                            <div style={{ marginTop: 6, fontSize: 10, color: '#6d28d9' }}>
+                                                已导入的故事范围：{node.storyScope.storyLabel || node.storyScope.storyId} · {node.storyScope.generationLabel || node.storyScope.generationId} · 分支 {node.storyScope.branchId}
+                                            </div>
+                                        ) : <div style={{ marginTop: 6, fontSize: 10, color: '#a16207' }}>没有已保存的故事 / 世代 / 分支标记；系统不会猜测它属于哪一世或哪条分支。</div>}
+                                        <div style={{ marginTop: 5, fontSize: 10, color: '#64748b' }}>记忆日期：{formatDateTime(node.createdAt)} · 标签：{node.tags?.join('、') || '无'}</div>
+                                        <div style={{ marginTop: 3, fontSize: 9, color: '#a16207' }}>原始剧情楼层未建立；核对来源后才能补录，不会自动生成虚构楼层引用。</div>
+                                    </article>
+                                ))}
+                            </div>}
+                        </section>}
                     </>
                 )
             ) : selectedGroup ? (
