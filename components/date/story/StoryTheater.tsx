@@ -137,7 +137,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         const latestRoot = latestEntries.find(item => item.id === rootId && !item.branch);
         if (!latestRoot) throw new Error('找不到正式设定库所属的故事主线。');
         const currentArchive = normalizeStoryCanonArchive(
-            latestRoot.storyCanon || createEmptyStoryCanonArchive(rootId, latestRoot.updatedAt || latestRoot.createdAt),
+            latestRoot.storyCanon || createEmptyStoryCanonArchive(rootId, latestRoot.createdAt || latestRoot.updatedAt),
             rootId,
         );
         if (currentArchive.updatedAt !== expectedUpdatedAt) {
