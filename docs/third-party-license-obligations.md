@@ -1,6 +1,6 @@
 # 第三方项目移植与社区义务清单
 
-> **当前有效规则（2026-12-26）：用户明确确认本次 SullyOS Fork 二改工作具备所需授权，允许在授权范围内直接复用、复制、修改所选第三方项目代码。** 因此，开发时不得仅因仓库标注 GPL / AGPL / Copyleft，或初次检索未发现 LICENSE，就自动把“不能复制”作为结论；必须继续检查具体源码、实现价值、运行时依赖、与 SullyOS 的重合度，并按用户确认的授权进行直接移植或部分适配。许可证仍是必须记录和履行的来源义务，不是本项目一刀切的技术禁令。不得臆造未被用户确认的授权范围，也不得丢弃原项目的版权声明、NOTICE、许可证文本或明确附加条件。
+> **当前有效规则（2026-12-26）：用户已确认 SullyOS 本体的 Fork 二改权限，但该权限不替代第三方作者对其代码的授权，也不改变第三方依赖各自的许可证。** 不得仅因 GPL / AGPL 标签停止研究或放弃候选；必须继续检查源码、依赖、适配价值和许可兼容性。但在 SullyOS 当前 Source-Available License 与 AGPL / GPL 组合兼容性未解决之前，不直接将 Copyleft 源码复制进公开分支。MIT 等兼容模块可按原许可保留版权与通知后评估移植；AGPL 项目先把公开行为与测试转成规格，由 SullyOS 独立实现，不复制代码表达。无 LICENSE 项目也不能被视为自动可复制。
 
 ## 强制开发流程：先复用，再补缺
 
@@ -16,11 +16,11 @@
 
 ### 授权与许可证处理方式
 
-- 用户已明确表示本次 Fork 二改具备直接复用相关项目代码的授权。开发执行时应将其作为本项目的授权前提，不得反复以 AGPL/GPL 标签劝退或擅自把可复用方案改成从零重写。
+- 用户已确认本次 SullyOS 本体 Fork 二改的项目内授权；不应把它解释为第三方作者对其 GPL / AGPL 源码的额外许可。对 Copyleft 项目仍必须完成许可证兼容性判断；若不能直接移植，按行为规格独立实现。
 - 每个移植项目仍需保留其实际许可证、作者版权、NOTICE、文件头及明确额外条件；授权与许可证义务分别记录，不互相抹除。
 - 若具体文件或作者不在用户确认的授权范围内，或仓库条款存在冲突，先标记该**具体来源 / 文件**的范围待核实，再找同仓库可授权部分、已确认授权的 Fork、可移植纯模块或其他替代方案；不得把整个功能方向一并放弃。
-- 无 LICENSE 的仓库不是“自动可复制”，也不是“自动不可复制”：应明确登记用户确认授权的适用范围；仍无法确定具体文件是否覆盖时，缩小复用范围并标注待核实。
-- Copyleft、定制许可证、无许可证、双重许可证等都要记原始事实及附加义务；不能因拥有授权就删除原始许可信息，也不能反过来因为许可证类别就否定已获授权的复用。
+- 无 LICENSE 的仓库不是“自动可复制”，也不是“自动可移植”：应标记授权不明，只做审计与行为参考，直到权利人授权或许可证明确。
+- Copyleft、定制许可证、无许可证、双重许可证等都要记原始事实及附加义务；许可证类别不妨碍研究，但未经兼容性确认不得直接复制到 SullyOS 公开分支。
 - 项目自身的 LICENSE、素材、商标、服务端接口和第三方依赖需要分别记录；一个仓库的复用授权不自动延伸到它依赖的其他项目。
 
 ### 本轮已核实的复用决定（2026-12-26）
@@ -59,11 +59,11 @@
 |---|---|---|
 | [SillyTavern CharacterStats](https://github.com/khangdh0202/SillyTavern-CharacterStats) | GPL-3.0 | 已确认授权范围内可直接 / 部分移植；保留 GPL-3.0 来源及对应源码 / 分发条件记录，并优先适配纯状态模型，不引入不必要的运行时。 |
 | [NPC State Delta](https://github.com/kohz87/npc_state_delta) | AGPL-3.0 | 已确认授权范围内可评估直接 / 部分移植；若涉及网络服务或向外分发，另记录 AGPL 对应源码提供等具体义务，不能因此默认放弃有用模块。 |
-| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 纯 TOC / Pick / splitter / search-piece 模块已审查；可以将候选表、Top-K 解析、token 预算及分块工具直接或部分适配移植。Qdrant、SillyTavern WorldInfo 和模型调用链不整套搬入；先完成真实中文检索基准并确认目标模块收益后再移植。 | 
+| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | AGPL-3.0 | 纯 TOC / Pick / splitter / search-piece 模块已审查；可以研究候选表、Top-K 解析、token 预算及分块工具；AGPL 代码当前不直接复制，先评估是否由 SullyOS 独立实现。Qdrant、SillyTavern WorldInfo 和模型调用链不整套搬入；先完成真实中文检索基准并确认目标模块收益后再移植。 | 
 | [Nexus](https://github.com/Bermieee/Nexus) | 许可证资料存在冲突：GitHub 元数据与 LICENSE 文件为 AGPL-3.0，但当前 README 同时声称尚未授予开源许可 | Story Scope、读写权限、设定审核队列与 write valve 值得移植；该仓库 README 与 LICENSE 元数据冲突，保留冲突记录并按用户确认授权评估具体文件，优先移植可隔离模块，不将不明依赖一并打包。 |
 | [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | AGPL-3.0 | 分支 Lorebook 管理、数据校验和回滚场景；当前 Story Theater 已有世代 / 分支隔离，避免复制整套平行系统。后续如需分支快照复制，直接适配其纯计划 / 校验函数，并保留 AGPL-3.0 来源义务。 |
 | [SillyTavern](https://github.com/SillyTavern/SillyTavern) 核心 | AGPL-3.0 | Data Bank / Vector Storage 的切块、Embedding 和检索流程可直接研究、选择性移植；优先复用 SullyOS 原生 Embedding / IndexedDB，只有上游纯算法优于现有实现时才部分移植，并记录 AGPL-3.0 来源义务。 |
-| [Serene Pub](https://github.com/doolijb/serene-pub) | AGPL-3.0 | 已审阅纯可见性规则与测试：unbound / orphaned fail-closed、Character-only、Persona-only、Narrator-only。后续把这组纯判定直接适配为 StoryPerson knowledge visibility；保留 AGPL-3.0 来源、授权和通知义务。 |
+| [Serene Pub](https://github.com/doolijb/serene-pub) | AGPL-3.0 | 已审阅纯可见性规则与测试：unbound / orphaned fail-closed、Character-only、Persona-only、Narrator-only。后续按这组行为规格独立实现 StoryPerson knowledge visibility；由于该项目是 AGPL-3.0，当前不复制源代码。 |
 
 ## 2026-12-26 长剧情与知识召回项目复核
 
@@ -132,7 +132,7 @@
 - 若只是自己独立实现相同通用功能，而没有复制对方代码或表达，不要把它误登记为代码依赖。
 
 ### 3. GPL / AGPL 组件
-- 用户已确认本次开发有权在授权范围内直接 / 部分移植 GPL / AGPL 代码，不得仅因许可证标签禁止复用。
+- SullyOS 本体二改授权不等于 GPL / AGPL 上游代码授权。只有在组合分发满足相应 Copyleft 条款、或取得上游权利人明确兼容许可后，才可直接移植；否则用公开行为规格独立实现。
 - 对外分发或部署网络服务时，仍须保留原许可证、版权、对应源码及明确的附加条件；这些来源义务不等同于禁止当前开发。
 
 ### 4. Another Universe 定制许可
@@ -144,7 +144,7 @@
 
 | 项目 | 上游 / 版本 | 许可证 / 状态 | 已审查内容 | 决策 |
 |---|---|---|---|---|
-| [Luker](https://github.com/funnycups/Luker) | `release` @ `cae26917d04c0ed053c02046579af0683fd68cb5` | AGPL-3.0；持续更新 | Memory Graph、Workbench、Graph Ops、FloorState persistence、Retriever、Lens graph/table/timeline/model/schema editor、import/export、migrations | 第一优先级纯模块移植审计。可拆 graph-ops / Lens / schema / editor；不整套搬客户端和 SillyTavern FloorState。 |
+| [Luker](https://github.com/funnycups/Luker) | `release` @ `cae26917d04c0ed053c02046579af0683fd68cb5` | AGPL-3.0；持续更新 | Memory Graph、Workbench、Graph Ops、FloorState persistence、Retriever、Lens graph/table/timeline/model/schema editor、import/export、migrations | 第一优先级纯模块移植审计。可拆 graph-ops / Lens / schema / editor 做行为规格和依赖评估；AGPL-3.0 代码在本项目许可兼容性未解决前不直接复制。 |
 | [Grimoire](https://github.com/maoweiming/grimoire) | `main` @ `251b5a14de88ac1a12360d4ad4bdb3b69ef64757` | GitHub 元数据未标明 SPDX，未确认根 LICENSE | Worlds/Campaigns 设计、hash manifest、逐对象 accept/reject、playstate current_state/knows/suspects | 高价值设计 / 算法参考。主 spec 明确标注尚未实现；不把它当成熟代码直接引入。 |
 | [MemForks](https://github.com/Ghost-xDD/memforks) | `main` @ `314b207b05e52e7a299393be70991da73b690739` | README badge 显示 Apache-2.0，GitHub 元数据 Other / NOASSERTION；需核对根 LICENSE | Immutable commit DAG、branch refs、fork / merge resolver / diff | 借鉴轻量记忆 commit graph；不引入链上、加密、Move 或 SDK 全套；许可证需进一步确认。 |
 | [Saga](https://github.com/MentallyQuill/Saga) | `main` @ `d6ae15b8958ac0c256cf5c2200058fed846617cf`，0.5.0-beta.2 | MIT；Beta | Loredecks/Lorecards、timeline、knowledge gates、review-first edits、context retrieval | 知识门控 / 时态设定数据模型参考；SillyTavern 注入与存储 runtime 不整套搬。 |
@@ -163,7 +163,7 @@
 
 ## 当前移植选择（本节已按 2026-12-26 用户授权确认更新）
 - 优先复用 SullyOS 本体已有功能；随后检查上游 Branch 与外部项目的实际源码和测试。
-- 用户明确授权范围内，GPL / AGPL / 定制许可证代码也可以直接或部分移植；不能仅按许可证类别自动拒绝。
+- GPL / AGPL / 定制许可证项目继续做源码审计和功能比较；直接复制前必须解决与 SullyOS Source-Available License 的兼容性。未解决时仅按行为规格独立实现，不复制其代码。
 - 完整移植、部分移植与不采用必须逐个模块做出决定；运行时、数据模型或依赖不适配时，优先移植纯模块并接入 SullyOS 原生接口。
 - 保留每个来源的许可证、版权声明、NOTICE 和额外条件；记录上游 commit、具体文件、改动范围和授权依据。
 - 最终检查是否重复实现已有功能、是否引入重复依赖、数据迁移是否安全，并运行针对性回归测试和 CI。
