@@ -13,7 +13,7 @@ import type {
 import { makeStoryTheaterId } from '../../../utils/storyTheater';
 import { DB } from '../../../utils/db';
 import { getEmbeddingConfig } from '../../../utils/memoryPalace/embedding';
-import { indexStoryCanonRecord, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
+import { indexStoryCanonRecord, removeStoryCanonVectorIndex, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
 import {
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
@@ -330,6 +330,14 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
             }
             const nextArchive = { ...archive, records, updatedAt: now };
             await onSaveArchive(nextArchive, archive.updatedAt);
+            const savedRecord = index >= 0 ? records[index] : records[records.length - 1];
+            if (!savedRecord.active || !(
+                savedRecord.reviewStatus === 'user_confirmed'
+                || (savedRecord.reviewStatus === 'source_verified' && savedRecord.sourceRefs.length > 0)
+            )) {
+                await removeStoryCanonVectorIndex(rootEntry.id, savedRecord.id);
+                setVectorRows(await DB.getStoryCanonVectors(rootEntry.id));
+            }
             setArchive(nextArchive);
             setSelectedId(index >= 0 ? selectedId : records.at(-1)?.id || '');
             setEditing(false);
@@ -351,6 +359,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         setFeedback('');
         try {
             await onSaveArchive(nextArchive, archive.updatedAt);
+            if (reviewStatus !== 'user_confirmed' && reviewStatus !== 'source_verified') {
+                await removeStoryCanonVectorIndex(rootEntry.id, record.id);
+                setVectorRows(await DB.getStoryCanonVectors(rootEntry.id));
+            }
             setArchive(nextArchive);
             setFeedback(`设定状态已更新为“${REVIEW_LABELS[reviewStatus]}”。`);
         } catch (error) {
@@ -370,8 +382,12 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         setFeedback('');
         try {
             await onSaveArchive(nextArchive, archive.updatedAt);
+            if (!active) {
+                await removeStoryCanonVectorIndex(rootEntry.id, record.id);
+                setVectorRows(await DB.getStoryCanonVectors(rootEntry.id));
+            }
             setArchive(nextArchive);
-            setFeedback(active ? '已恢复此设定。' : '此设定已废止并保留历史版本。');
+            setFeedback(active ? '已恢复此设定。' : '此设定已废止并清理派生向量，历史版本仍保留。');
         } catch (error) {
             setFeedback(error instanceof Error ? error.message : '状态更新失败，原档未覆盖。');
         } finally {
