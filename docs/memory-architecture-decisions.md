@@ -162,6 +162,19 @@ Do not mark this as solved by filtering siblings alone. Parent future state is a
 
 ## 2026-12-26: Expanded fit matrix for per-character knowledge and story branches
 
+### Native type boundaries and storage decision
+
+The current SullyOS types were re-audited directly:
+- `MemoryNode.charId` identifies the storage / chat thread and is not a stable epistemic holder ID. `MemoryStoryScope` identifies Story / Generation / Branch; `MemorySourceRef` proves source message and dual-time location. None alone proves participant / witness / heard / told / believed.
+- `StoryPersonGraph` already owns stable person IDs, aliases, identity links and relationship history. Do not create a second character or relationship store.
+- `StoryCanon` already owns formal world truth, review status, source refs and revision snapshots. Do not turn Canon into character memory; Knowledge / Belief should reference Canon/source IDs.
+- Required additions are limited to holder-scoped Observation / Witness, Knowledge / Disclosure, Belief and generation-revision provenance / audience. Do not overload tags, MemoryRoom, charId or EventBox membership as knowledge proof.
+- Existing `MemoryStoryRecallScope.sharedWorldlines` can widen recall across generations and branches inside one story continuity. It cannot be used as a substitute for a user-confirmed `same_person` / `reincarnation_of` identity link; cross-generation personal recall needs link + audience + record-type policy.
+- Existing StoryPersonGraph / StoryCanon visible selectors accept ancestor branch IDs but do not apply a per-ancestor fork-floor cutoff. Add an explicit lineage cutoff map before enabling inherited facts / relationships / personal memories.
+- IndexedDB is already version 82 with `story_theaters`, `story_canon_vectors`, `memory_nodes`, `memory_vectors`, and `event_boxes`. Consider a dedicated object store in the same DB for high-volume epistemic records only after schema / index / migration / backup review; do not add a second DB or embedding engine. IndexedDB transactions must stay short; no LLM/network await inside readwrite transactions.
+
+
+
 The current source comparison in `docs/memory-feature-reuse-matrix.md` now includes Kallamo, Bragi, Serene Pub, Kataki, Smart Memory, Noveler, ChungusHub, Aventuras, Luker, Quillgon, Lorekeeper and Pyre.
 
 Adopt one coherent architecture, not one database per product:
