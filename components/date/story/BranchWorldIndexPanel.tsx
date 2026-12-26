@@ -148,9 +148,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                         <div className='space-y-2'>
                             {categories.map(category => <div key={category.id} className='flex items-center gap-2 rounded-xl bg-stone-50 p-2'>
                                 <input aria-label='分类名称' defaultValue={category.label} onBlur={event => renameCategory(category.id, event.target.value)} className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px]' />
-                                <select aria-label='分类行为类型' value={category.kind} onChange={event => setConfig(current => ({ ...current, categories: (current.categories || []).map(item => item.id === category.id ? { ...item, kind: event.target.value as StoryBranchWorldKind } : item) }))} className='max-w-[42%] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[9px]'>
-                                    {triggerKinds.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-                                </select>
+                                <span className='max-w-[42%] truncate text-[9px] text-slate-400'>{BRANCH_WORLD_KIND_LABELS[category.kind]}</span>
                                 <button type='button' onClick={() => deleteCategory(category.id)} className='px-1 text-[10px] text-rose-500'>删除</button>
                             </div>)}
                         </div>
