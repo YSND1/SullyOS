@@ -888,7 +888,7 @@ export async function retrieveMemories(
         } else {
             // 冷启动兜底：仅用 fallback 单 query
             // 用来记录本路使用的后端；hybridSearch 内部同样会在有 storyScope 时强制走本地预过滤。
-            const useRemoteVector = recallOptions?.storyScope
+            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
