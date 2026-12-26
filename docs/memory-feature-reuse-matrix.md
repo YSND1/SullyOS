@@ -139,6 +139,47 @@
 
 **测试层级判断：** 候选项目有很多测试不等于其整套模块可独立移植。必须确认测试是否只跑纯函数，还是启动 DB / Provider / desktop runtime；不能将服务集成测试误写为算法单测。
 
+## 2.10 SullyOS 原生 GroupChat Round-Robin 已有可复用的多角色独立上下文管线
+
+**这是本轮最重要的“先用本体，不移植外部调度器”发现。** SullyOS 已有群聊轮询模式，已实现大部分“各角色只使用自己的私有视角生成，再由公共编排步骤整合”的技术形态。
+
+源码 / 测试：
+- docs/group-chat.md blob 7f7215a320f73b1a9157d35cb292380a6e2e5706
+- apps/GroupChat.tsx blob c2b9266519cadccc898d3e1cd53e8ab8fba3d268
+- utils/groupChat/requestPipeline.ts blob 770baf9da63e5eb93dde51ea3ad6aa6c38950318
+- utils/groupChat/requestPipeline.test.ts blob 56dad0775a371478d72ac1ba804f89621a89d6d9
+- utils/groupChat/orchestrate.ts blob b5485058087542eeddc05bf18712b076a95b05fd
+- utils/groupChat/orchestrate.test.ts blob f43ac93ce9566716bc3a430a7c5ff16547afb319
+- utils/groupChat/dispatch.ts blob 5f128e3cb73f91bbedb6b5f2ecb22e458fa34702
+
+**已验证的隔离链路：**
+1. triggerRoundRobin 为每个成员分别运行 prepareMember(member)。
+2. 每个成员的 prompt 独立构建：buildGroupSystemHeader(..., [member], ...)、buildMemberBlock(member,...)、buildGroupMemberStableBlock、buildGroupMemberVolatileSection。私聊消息与向量记忆由 recallForGroupMember 按当前成员单独召回。
+3. 共享舞台只去重真正共享的内容：ContextBuilder.buildGroupSharedScene 只把至少两个成员共同挂载的 Worldbook 视为 shared；仅一个角色挂载的 Worldbook 留在该角色自己的 block；worldview 只有在全部成员完全相同时才共享。
+4. 草稿阶段并行，但每个模型请求的 members: [ctx.member] 只包含当前角色，不会把其他角色的个人私聊或私有档案一起发给该模型。
+5. parseMemberDraft 把公开 lines 和 privateLines 分开；编排器的 buildOrchestratorTail 只拼公开 lines 和 wait state，privateLines 不进入编排输入。
+6. 被点名角色收到 buildCallbackView 的过滤时间线：能看到自己的私密行和公共台词，看不到其他角色的 PRIVATE 行；私密块不占可见序号。
+7. 编排器只负责按公开草稿整理时间线并写 NPC；最终 timelineToActions 再按顺序派发。编排失败时可以直接发出各成员自己的草稿，不会把其他成员私人上下文发给它。
+8. 现有测试明确覆盖 per-member context、共享与独有 worldbook 归属、privateLine 对编排隐藏、其他角色回调视图剥除秘密、无私聊回执写入。
+
+**与 Kallamo / Serene / Bragi 的关系：**
+- Kallamo 提供“每位 holder 一套 knowledge/belief/memory”的数据契约和质量门；Bragi 提供 fail-closed 的确定性消息可见性规则；Serene 提供 lore / relationship visibility 的领域语义。
+- GroupChat Round-Robin 已经给出 SullyOS 原生的**生成调度和隔离上下文模式**，不需要引入第二个 role scheduler，也不需要重建一套 ContextBuilder。
+- 最适合的组合：保留 GroupChat 的 per-speaker generation / shared-scene dedupe / public-only orchestration；在它与 Story Theater 之间增加共享 Epistemic eligibility / evidence gate；让 Story Theater 使用类似的 per-actor context slice，而不是把 actorContext 拼成一个共享 prompt。
+
+**边界 / 尚缺的保护：**
+- 轮询草稿是各角色自己输出的公开候选发言；在进入公共时间线之前，尚没有证据表明存在结构化 knownBy 检验。角色仍可能在自己的 prompt 有误召回、模型幻觉或含混来源时说出其无权知道的事实。
+- 共享编排器能看到所有**公开草稿台词**，因此它可排列和编写 NPC；它看不到 privateLines。如果未来增加角色的隐藏思考、私密知识摘要或非公开推理，必须继续保持不进入 orchestrator。
+- 这套管线适合多角色对话 / 群聊型剧情，但 Story Theater 还支持第三人称长篇叙事和 narrator 预设；需先决定 narrator 的全知范围及角色发言是否走独立 speaker context。不能机械地把每种 Story Theater preset 都强制变成群聊。
+- 角色档案 characterId 与 StoryPersonRecord.id 目前没有显式绑定。任何 per-actor knowledge 查询必须通过用户确认的稳定 ID 绑定，不可按角色姓名 / 别名猜测。
+- Story Theater 现在会按参与者配置把回复镜像到多个角色记忆流；需与实际 presence / witness / reported acquisition 联动。镜像写入不能自动等于每个人亲历了全部正文。
+
+**决定：** 将 GroupChat Round-Robin 定为 Story Theater 多角色生成的首选本体复用方案。先抽象共享的 per-actor context builder / public orchestration contract，或在 Story Theater 中复用现有 helper；禁止另写第二套 round-robin scheduler。下一步需要做一个架构 spike，比较：
+- A. 每个 actor 独立草稿 + 公开台词编排（复用 Round-Robin）；
+- B. narrator 单次生成，但严格以公共 facts + narrator 权限上下文为基础，角色说话由独立 POV 校验；
+- C. 两者混合：Narrator 可知 Canon，所有角色对白必须有 holder-specific knowledge gate。
+选择前要用同一组“角色缺席 / 秘密 / 听闻 / 误解 / 单向关系”测试夹具验证。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
