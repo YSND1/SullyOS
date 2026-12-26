@@ -865,7 +865,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, theaterMirrorIds }))
             .catch(error => console.warn('[StoryTheater] 镜像对照表写入失败', { messageId: centralId, error }));
         return centralId;
-    }, [entry, memoryActors, threadId]);
+    }, [entry, memoryActors, threadId, addToast]);
 
     const buildActorContexts = useCallback(async (query: string): Promise<string> => {
         const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
