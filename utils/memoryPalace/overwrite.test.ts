@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryPalaceExportFile } from './export';
 import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryStoryScope, RoomPlate } from './types';
-import { planMemoryPalaceOverwrite, type MemoryPalaceOverwriteSnapshot } from './overwrite';
+import { fingerprintMemoryPalaceOverwriteSnapshot, planMemoryPalaceOverwrite, type MemoryPalaceOverwriteSnapshot } from './overwrite';
 
 const scopeA: MemoryStoryScope = {
     storyId: 'story-a', storyLabel: '故事 A',
@@ -56,6 +56,28 @@ function snapshot(overrides: Partial<MemoryPalaceOverwriteSnapshot> = {}): Memor
         ...overrides,
     };
 }
+
+describe('Memory Palace overwrite preview fingerprint', () => {
+    it('changes when any persisted memory field, vector value, relationship, or RoomPlate changes', () => {
+        const initial = snapshot({
+            nodes: [node('a', scopeA)],
+            vectors: [{ memoryId: 'a', charId: 'target', vector: new Float32Array([0.1, 0.2]), dimensions: 2, model: 'embed-v1' }],
+        });
+        const base = fingerprintMemoryPalaceOverwriteSnapshot(initial);
+        expect(fingerprintMemoryPalaceOverwriteSnapshot({
+            ...initial,
+            nodes: [{ ...initial.nodes[0], importance: 9 }],
+        })).not.toBe(base);
+        expect(fingerprintMemoryPalaceOverwriteSnapshot({
+            ...initial,
+            vectors: [{ ...initial.vectors[0], vector: new Float32Array([0.1, 0.3]) }],
+        })).not.toBe(base);
+        expect(fingerprintMemoryPalaceOverwriteSnapshot({
+            ...initial,
+            links: [{ id: 'l1', sourceId: 'a', targetId: 'b', type: 'temporal', strength: 0.3 }],
+        })).not.toBe(base);
+    });
+});
 
 describe('Memory Palace overwrite dry-run planner', () => {
     it('replaces only the exact Story / Generation / Branch and preserves unclassified / sibling rows', () => {
