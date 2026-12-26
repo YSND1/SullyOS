@@ -935,3 +935,45 @@ F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compas
 3. 将事件抽取写入 `MemoryNode.epistemic`，使用稳定 StoryPersonRecord holder，而不是只停留在可选类型字段。
 4. 接入 GroupChat Round-Robin per-speaker generation。Story Theater 仍把完整 visibleHistory 合并到一次请求；当前防护不是完整知情隔离。
 5. 继续做 generationRevision CAS / rollback、真实 ancestorCutoffs selector 集成、backup / restore / delete cascade / UserSpace migration。
+
+
+## 2026-12-26 用户实测问题修复记录：记忆同步、角色标签、图谱连线与罗盘文案
+
+> 本节记录用户本轮实际测试提出的四个问题及对应实现。只修改 SullyOS 软件源码、测试和文档；未读取、覆盖或改写用户导入的苏予个人剧情 JSON。
+
+### 1. Memory Palace 导入后显示到 Memory Organizer
+
+- `utils/memoryPalace/export.ts#importMemoryPalace` 仍按原生 IndexedDB 将节点、向量、EventBox、Anticipation 和 RoomPlate 写入目标角色；本轮在整个导入流程完成后追加一次 `notifyMemoryNodesChanged(targetCharId)`，避免 Organizer 在 EventBox / 门牌写完前只收到半成品刷新。
+- `components/memoryPalace/MemoryOrganizerPanel.tsx` 监听 `MEMORY_NODES_CHANGED`，只刷新当前角色或无角色过滤的事件；初次进入仍从 IndexedDB 读取全量 MemoryNode / EventBox。
+- Organizer 不再把没有 `sourceRefs` 的记忆完全隐藏：列表增加“记忆宫殿中待关联剧情来源的记忆”，显示正文、现存 Story / Generation / Branch 范围、记忆日期和现存标签；可继续编辑。没有来源楼层的内容不进入原文时间轴，也不凭空生成 `MemorySourceRef`。
+- EventGraph 的 EventBox 可见成员过滤改为使用全部本地 MemoryNode IDs，而非仅有来源引用的剧情节点；导入 EventBox 与其成员因此可以被检查。没有来源的成员在详情中仍应标为来源待核对。
+- 新增 `utils/memoryPalace/organizer.ts` / `.test.ts`，覆盖导入 / 旧版节点的 sourced / unlinked 分类以及只使用现存元数据的过滤；`utils/memoryPalace/export.test.ts` 验证同一目标角色会收到导入过程和完整导入结束后的刷新通知。
+
+### 2. 角色卡 tags 进入 Story Theater
+
+- `CharacterProfile.tags?: string[]` 成为明确类型字段；`utils/characterCard.ts#stripSensitiveCardFields` 原本就不会剥离 `tags`，新测试锁定该属性在角色卡清洗后的保留行为。
+- `utils/storyTheater.ts#buildStoryCharacterTagsContext` 对角色标签去空、去重、限制数量，并带角色姓名标题。提示明确说明标签是人物资料关键词，不是本轮剧情事实，也不自动赋予任何角色知情权。
+- `buildBareTheaterActorContext`、Story Theater 每位启用角色的上下文、用户面具角色的个人上下文都注入各自的标签块；多人剧情中标签不会合并或错配给其他演员。
+- `utils/storyTheater.test.ts` 覆盖不同角色标签互相隔离、重复和空标签清理、无标签不注入，以及不启用角色记忆时标签仍进入 bare actor context。
+
+### 3. 可编辑关系图的拖拽连线
+
+- 新增 `utils/graphConnection.ts`：只接受两个非空且不同的节点 ID；无效输入和自连线 fail closed。`utils/graphConnection.test.ts` 覆盖方向与无效端点。
+- `MemoryEventGraphPanel` 增加显式“连线模式”：开启后暂时禁用节点自由拖动；从事件 A 拖到事件 B 会按当前选定的 `LinkType` 直接写入原生 `MemoryLink`，仍走既有 `MemoryLinkDB.changeEventBoxRelation` 审计 / 撤销路径。退出后恢复节点拖动。
+- `StoryPersonGraphPanel` 同样增加显式“连线模式”：拖动人物 A 到人物 B 后填入两端并打开现有关系表单；用户确认关系类型、方向和可选故事时间后保存，继续由原有 StoryPersonGraph 保存与审核流程负责。
+- `StoryBranchGraph` 明确不提供自由连线：图中边代表 `parentId` / `forkFloor` 的真实世界线继承。新建分支必须通过指定剧情楼层的 fork 工作流，以免用户拖线后破坏共享前史、来源映射或记忆复制。该图仍支持平移、缩放、选择和沿正式流程分叉。
+- 浏览器 / Android 实机交互验收仍未执行；该项已有代码接线与纯函数回归，但不能在 CI 类型检查之外声称已完成真实鼠标 / 触屏拖拽验证。
+
+### 4. 删除“天道赠予苏予的礼物”罗盘设定
+
+- `CompassWizard.tsx` 标题副标改为中性的“Dream Compass · 分支世界设置”；创建 / 编辑说明不再称罗盘为天道赠礼。
+- `storyBranchWorld.ts#buildBranchWorldPrompt` 去掉同一设定注入，替换为中性规则：罗盘用于浏览、创建、进入和管理独立分支世界，进出不得自动改写主线。
+- `utils/storyBranchWorld.test.ts` 改为要求出现中性功能描述，并断言不包含“天道赠予苏予的礼物”。
+
+### 当前验收边界
+
+- 本轮四项均已修改源码并补充对应自动化覆盖；完整最新 HEAD 的 GitHub Actions 类型检查 / PR 自动打标签状态以 PR #1 最新 commit 对应的运行记录为准。
+- 未进行浏览器或 Android 实机测试；图谱连线模式需要在可交互浏览器中实际拖动验证。
+- 未改动 Su Yu 个人 JSON、故事记忆内容、世界观事实或 StoryPerson 个人档案数据。
+- PR #1 继续保持 Open / Draft / Unmerged，未合并、未改为 Ready。
+
