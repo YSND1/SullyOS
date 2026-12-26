@@ -8,6 +8,7 @@ import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
+import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 
 interface Props {
     charId: string;
@@ -59,6 +60,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         setLoading(true);
         setError('');
         const reload = async () => {
+            // Source-backed generation repair only fills empty scopes. It never infers from
+            // timestamps, names, or unverified legacy floors, and preserves any existing scope.
+            try {
+                await autoResolveStoredMemoryGenerations(charId);
+            } catch (reason) {
+                console.warn('[Memory Organizer] source-backed generation resolution skipped', reason);
+            }
             const [memoryRows, boxes] = await Promise.all([
                 MemoryNodeDB.getByCharId(charId),
                 EventBoxDB.getByCharId(charId),
@@ -400,7 +408,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         <PencilSimple size={12} /> 编辑
                                     </button>
                                 </div>
-                                {node.storyScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>{node.storyScope.generationLabel} · {node.storyScope.storyLabel || node.storyScope.storyId}</div>}
+                                {node.storyScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>
+                                            {node.storyScope.generationLabel || node.storyScope.generationId} · {node.storyScope.storyLabel || node.storyScope.storyId}
+                                            {node.storyScope.confidence === 'source_verified' && <span style={{ color: '#15803d', marginLeft: 5 }}>已按原文来源自动关联世代</span>}
+                                        </div>}
                                 <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}</div>
                                 <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 10, paddingTop: 9 }}>
                                     {(node.sourceRefs || []).map((source, index) => (
