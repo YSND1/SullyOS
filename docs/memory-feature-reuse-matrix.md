@@ -197,6 +197,26 @@
 - C. 两者混合：Narrator 可知 Canon，所有角色对白必须有 holder-specific knowledge gate。
 选择前要用同一组“角色缺席 / 秘密 / 听闻 / 误解 / 单向关系”测试夹具验证。
 
+## 2.11 分支祖先可见性仍缺 fork-floor 截断 / fork-time snapshot 证据
+
+本轮发现现有 PersonGraph / Canon 的 ancestor selectors 只检查 branch identity，不足以描述“在 fork 发生时，父分支哪些事实已经存在”。
+
+已审代码：
+- utils/storyPersonGraph.ts: selectVisibleStoryPeople / selectVisibleStoryRelationships 仅接收 visibleAncestorBranchIds；过滤条件是 Story / Generation + current / ancestor branch；没有 ancestorBranchId -> forkFloor 上限。
+- utils/storyCanon.ts: canSeeStoryCanonRecord 对 branch scope 检查 current branch 或 inheritToDescendants + ancestorBranchIds；同样不接收子分支 forkFloor，也没有 child-specific inherited base version / content hash。
+- types.ts: StoryPersonEvidenceRef / StoryCanonEvidenceRef 保存 branchId、originBranchId、messageId、originMessageId，但可见性 selector 没用这些字段去截断父分支 fork 之后的记录。
+- StoryTheaterEntry.branch.forkFloor 存储子分支创建时的父分支楼层位置；forkStoryBranch 复制子分支的历史前缀并保留来源身份，但 PersonGraph / Canon 家族数据仍在 root archive 中共享。
+
+**潜在风险（必须用回归测试验证）：**
+如果子分支 A 在父分支 P 的第 5 层分叉，P 后续推进到第 10 层才新增人物 / 关系 / Canon；当前只按 ancestor branch ID 的选择器可能让 A 看到 P 的第 8 层事实。即使 record 标记 inheritToDescendants，也不代表这条事实在 A 的 fork 时间点已经存在。兄弟分支仍可保持隔离，但“父分支 fork 之后的未来内容泄漏给已有子分支”仍然可能发生。
+
+**决定：**
+- 不能把 ancestor branch ID 列表本身当作完整继承规则。
+- 为每个分支保存或可计算 ancestor cutoff map：ancestorBranchId -> forkFloor / originFloor；只允许读取来源楼层位于该 fork point 之前的祖先事实。
+- 对无来源的手工设置、没有创建时点 / revision 的 Canon，需要在 fork 时保存 child-specific base snapshot / hash，之后父分支更新不能静默进入子分支。
+- 对三方继承采取 base / parent-current / child-current 差异预览和逐条 accept / keep child；用户明确确认后才改变 child base。Grimoire 只提供设计规格，根目录无 LICENSE，不复制代码。
+- 加测试：parent forkFloor 之前记录可见；parent forkFloor 之后新增 / 更改记录在 child 隐藏；grandchild 逐级截断；同一 parent branch 不同 forkFloor 的两个子分支可见集合不同；兄弟分支始终不可见；手工无来源事实必须有 fork snapshot 或默认不继承。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
