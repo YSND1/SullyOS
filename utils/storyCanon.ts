@@ -264,6 +264,10 @@ export function reviseStoryCanonRecord(
         'title' | 'category' | 'content' | 'tags' | 'scope' | 'reviewStatus' | 'sourceRefs' | 'validFrom' | 'validTo' | 'active' | 'supersedesId'>>,
     now: number = Date.now(),
 ): StoryCanonRecord {
+    // Optional fields such as validFrom / validTo can be explicitly cleared.
+    const nextValidFrom = Object.prototype.hasOwnProperty.call(updates, 'validFrom') ? updates.validFrom : record.validFrom;
+    const nextValidTo = Object.prototype.hasOwnProperty.call(updates, 'validTo') ? updates.validTo : record.validTo;
+    const nextSupersedesId = Object.prototype.hasOwnProperty.call(updates, 'supersedesId') ? updates.supersedesId : record.supersedesId;
     const changed = JSON.stringify({
         title: record.title, category: record.category, content: record.content, tags: record.tags,
         scope: record.scope, reviewStatus: record.reviewStatus, sourceRefs: record.sourceRefs,
@@ -276,10 +280,10 @@ export function reviseStoryCanonRecord(
         scope: updates.scope ?? record.scope,
         reviewStatus: updates.reviewStatus ?? record.reviewStatus,
         sourceRefs: updates.sourceRefs ?? record.sourceRefs,
-        validFrom: updates.validFrom ?? record.validFrom,
-        validTo: updates.validTo ?? record.validTo,
+        validFrom: nextValidFrom,
+        validTo: nextValidTo,
         active: updates.active ?? record.active,
-        supersedesId: updates.supersedesId ?? record.supersedesId,
+        supersedesId: nextSupersedesId,
     });
     if (!changed) return record;
     return {
