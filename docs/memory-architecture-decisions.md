@@ -223,3 +223,34 @@ Implementation order:
 
 All Copyleft / unlicensed candidates remain behavior-spec references unless compatibility or explicit authorization is separately resolved. Bragi and Noveler are MIT-compatible source candidates, but only a small pure module should be considered after overlap, dependency, license and test review. Desktop and Android manual acceptance remains paused; automated tests and CI continue.
 
+
+
+## 2026-12-26: Memory Organizer rules, generation resolution, and overwrite import are separate controls
+
+The user's new requirements add three distinct capabilities to the existing Memory Organizer. They must reuse the current Story / Generation / Branch and Memory Palace stores; they are not permission to introduce a parallel memory engine.
+
+### Organizer rules are a dedicated prompt surface
+
+- Add a dedicated Memory Organizer settings area for the memory-organization prompt. Seed it with the reusable rules confirmed during the Su Yu memory cleanup (source fidelity, story chronology, generation / branch separation, user corrections, no fabricated events, and pending review when uncertain).
+- Keep generic workflow rules separate from story-specific facts. The Su Yu-specific facts and exceptions belong to that Story's own configuration, not a global template for every character.
+- Allow editing, custom additions, persistence, reset-to-default and preview of the effective prompt. Feed it into extraction, consolidation, EventBox split / merge review and memory correction paths only.
+- Separate user-editable prompt text from code-enforced invariants. No prompt edit may bypass source provenance, Recorded Time vs Story Time, Generation / Branch scope, user-confirmed facts or explicit destructive-operation confirmation.
+- Do not inject organizer rules into normal role chat or Story Theater requests.
+
+### Generation assignment is canonical-ID resolution, not free-text tagging
+
+- Resolve AI candidates against the existing Generation registry and persist the canonical Generation ID. Display the canonical ordinal / name; aliases are matching hints, never new generation identities.
+- Candidate generation must expose confidence and source evidence. Sufficient explicit story evidence may be auto-filled according to the chosen threshold; ambiguity, missing evidence or conflicting chronology remains pending / unassigned for review.
+- Recorded Time, export time and message timestamp are not evidence of story generation. Use only explicit story content, user-confirmed generation records and verified story-order / source relationships.
+- User-confirmed generation assignments are locked against silent AI overwrite and retain before / after audit. Same-name people in different generations remain separate unless the existing explicit identity-link workflow confirms otherwise.
+
+### Overwrite import is explicit, scoped, previewed and reversible
+
+- Keep the current append / merge import as the default and preserve its semantics. Add overwrite as a distinct opt-in operation.
+- A full-character overwrite may replace the entire selected character's importable Memory Palace data only after explicit confirmation. A Story / Generation / Branch overwrite replaces only records with an exact, verified matching scope; out-of-scope and scope-unknown legacy records remain untouched.
+- Dry-run and diff must enumerate additions, replacements, deletions, preserved and unresolved items across MemoryNode, EventBox, Anticipation, MemoryVector and RoomPlate.
+- Create and verify a pre-import snapshot before destructive writes. Stage the replacement, maintain stable ID remapping and all internal references, and restore the snapshot on failure.
+- Remove stale vectors when replaced content has no compatible embedding; never let vectors from old text retrieve new text. Keep EventBox membership, summary links, source references and anticipation references consistent.
+- RoomPlate currently has character / room scope rather than Story / Generation / Branch scope. Scoped overwrite must preserve RoomPlate; only full-character overwrite may replace it, with the effect shown in the diff.
+- Test on a disposable copy before using any unique user memory archive.
+
