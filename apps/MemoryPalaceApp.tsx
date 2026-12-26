@@ -2746,8 +2746,12 @@ export default function MemoryPalaceApp() {
                 const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
                 const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
                 const linkPart = result.links > 0 ? `、${result.links} 条关系边` : '';
+                const skippedLinkPart = result.skippedLinks > 0
+                    ? `；另有 ${result.skippedLinks} 条关系边因端点缺失、跨剧情范围或数据无效而跳过`
+                    : '';
                 setImportResult(
                     `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}`
+                    + skippedLinkPart
                     + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
                 );
                 await loadStats();
