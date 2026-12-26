@@ -665,6 +665,13 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 44. **per-person prompt scope**：群聊轮询中每个 speaker 只拿自己的 Knowledge / Belief / witness projection；共享场景块不得含某一成员的私密 recap。
 45. **per-turn source and branch guard**：同一 beat / memory 必须保留生成 revision、Story / Generation / Branch 与来源消息引用；父分支未来事件不可因祖先 ID 共享而进入 child。
 
+46. **Story Theater roster is not witness**：角色只在 `entry.characterIds` 中、但未参与 / 目击 / 听到对应楼层时，不得因 `storyTheaterMemoryRecipientIds` 自动获得该楼层个人记忆。
+47. **Story Theater no blanket mirror**：`writesToCharacterMemory` 的兼容同步路径不能把整段中央 assistant 正文无条件镜像给所有 actors；需根据每个角色的事件级 audience / evidence 决定写入内容，未知受众时保留中央原文但不扩大个人记忆。
+48. **Actor-private Worldbook isolation**：角色 A 的私人 Worldbook / Lore 不能因为 `dedupeTheaterWorldbooks(memoryActors)` 汇总后进入所有演员共用的 Story Theater narrator prompt；必须区分 narrator-authorized public lore 与 actor-private lore。
+49. **Sealed means no private carryover**：某分支参与者 memoryMode = sealed 时，不得从其 character memory、private worldbook 或跨世个人记忆携带秘密；公开场景设定仍按明确权限独立处理。
+50. **Round-Robin per-speaker regression**：每个 GroupChat Round-Robin speaker 的 request 只能使用该成员自己的 `buildMemberBlock`、记忆召回、Worldbook 和 volatile tail；其他成员的私有 Knowledge / Belief 不得进入其请求，public orchestrator 只看到公开草稿。
+51. **Narrator vs character POV**：Story Theater 可保留用户预设允许的 narrator-level omniscience，但任何以具体角色身份发出的对白、行动、关系变化或知识声明，必须能通过该角色自己的 Knowledge / Witness projection；不能用旁白知道的信息替代角色知情证据。
+
 这些测试先进入自动化层；只有覆盖并通过后，才安排一次集中式浏览器 / Android 实机验收，而不是让用户反复安装候选产品。
 
 ## 6. 审计边界与诚信声明
