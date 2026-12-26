@@ -5220,6 +5220,8 @@ export const DB = {
       } = {}
   ): Promise<void> => {
       const db = await openDB();
+      // Capture before the Story Theater restore section consumes data.storyTheaters.
+      const restoreStoryCanonVectors = data.storyCanonVectors !== undefined || data.storyTheaters !== undefined;
       invalidateStoryTimelineRepair(db);
       
       const availableStores = [
@@ -5786,8 +5788,7 @@ export const DB = {
       // A legacy full backup may contain Story Theater entries but no Canon vector
       // field. Replacing the story family must clear derived vectors as well, or
       // orphaned vectors from a newer local backup could linger indefinitely.
-      const restoreCanonVectors = data.storyCanonVectors !== undefined || data.storyTheaters !== undefined;
-      await runSection('剧情正式设定向量', restoreCanonVectors, async () => {
+      await runSection('剧情正式设定向量', restoreStoryCanonVectors, async () => {
           await clearAndAdd(STORE_STORY_CANON_VECTORS, data.storyCanonVectors || [], '剧情正式设定向量', false);
           data.storyCanonVectors = undefined;
       }, data.storyCanonVectors?.length || 0);
