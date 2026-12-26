@@ -79,8 +79,8 @@ describe('Story Canon archive', () => {
         }).map(row => row.id)).toEqual(['story-wide', 'first-life']);
     });
 
-    it('does not let branch canon leak to siblings or unclassified generations', () => {
-        const branch = canon('branch-only', branchScope);
+    it('does not let child-branch canon leak to siblings or unclassified generations', () => {
+        const branch = canon('branch-only', { ...branchScope, branchId: 'white-tower' });
         expect(canSeeStoryCanonRecord(branch, { ...branchRecall, branchId: 'sibling' }, ['mainline'])).toBe(false);
         expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: undefined }, ['mainline'])).toBe(false);
         expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: 'first-life' }, ['mainline'])).toBe(false);
