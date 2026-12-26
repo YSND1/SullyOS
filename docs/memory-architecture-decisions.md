@@ -176,12 +176,12 @@ Adopt one coherent architecture, not one database per product:
 - **ChungusHub** remains the message-DAG / Story Map behavior benchmark; clean-room implement tree invariants, do not copy AGPL source.
 - **Aventuras** remains a story-time reconciliation and restore-scope behavior benchmark. README declares AGPL-3.0, but the audited master tree has no root LICENSE / LICENSE.md / COPYING / NOTICE; actual license text is unresolved. Do not copy its code.
 - **Quillgon** and **Lorekeeper** are optional later checks for continuity auditing and evidence-grounded / stale-memory handling. Lorekeeper uses a custom source-available non-commercial license; do not treat it as MIT.
-- **Pyre** is a later whole-product UX comparator, not a replacement architecture; AGPL-3.0 runtime is not copied.
+- **Pyre** is a later whole-product UX comparator, not a replacement architecture; AGPL-3.0 runtime is not copied. Its two-fingerprint checkpoint design is a useful behavior benchmark: path identity (message IDs + selected variants) and covered-content identity (IDs / kind / selected text / visibility) must both match before a recap is injected. Orphaned summaries stay preserved for the original path; in-place edits invalidate stale content hashes. SullyOS should implement the equivalent on its native revision / source graph, with explicit legacy-provenance state rather than assuming missing hashes are always valid.
 
 Implementation order:
 1. Define one SullyOS Epistemic contract with stable person IDs, explicit Story / Generation / Branch, acquisition and evidence, holder-specific knowledge / belief / awareness, visibility and review states.
 2. Apply deterministic knowledge eligibility before BM25 / vector ranking and before any shared Prompt is assembled. Reuse the native GroupChat per-speaker Round-Robin path for character dialogue; keep narrator prose as a separately defined perspective mode.
-3. Attach AI-derived changes to a logical turn + immutable generation revision. Promote only confirmed revisions; discard or supersede only derived changes from a replaced revision, with Story / Generation / Branch guards.
+3. Attach AI-derived changes to a logical turn + immutable generation revision. Promote only confirmed revisions; discard or supersede only derived changes from a replaced revision, with Story / Generation / Branch guards. For any summary / checkpoint derived from message ranges, separately validate both the selected message path and the source content fingerprint before prompt injection; a reroll or in-place edit must stale only the summaries that cover that revision, while preserving them for the original path.
 4. Add source-backed cross-story identity links only after explicit user confirmation; a same name is never enough. Cross-life recall is a perspective permission, not Canon inheritance.
 5. Extend fork visibility to include per-ancestor fork-floor cutoffs and fork-time snapshots for records without source messages.
 
