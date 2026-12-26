@@ -18,6 +18,7 @@ import {
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
     normalizeStoryCanonArchive,
+    matchesStoryCanonRecordQuery,
     reviseStoryCanonRecord,
     selectPromptEligibleStoryCanonRecords,
     selectVisibleStoryCanonRecords,
@@ -162,16 +163,13 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
     }, ancestorIds).map(record => record.id)), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds]);
-    const needle = query.trim().toLocaleLowerCase();
     const filteredRecords = useMemo(() => visibleRecords.filter(record => {
-        const textMatch = !needle || [record.title, record.content, ...record.tags]
-            .some(value => String(value || '').toLocaleLowerCase().includes(needle));
-        if (!textMatch) return false;
+        if (!matchesStoryCanonRecordQuery(record, query)) return false;
         if (filter === 'prompt') return promptEligibleIds.has(record.id);
         if (filter === 'review') return record.reviewStatus === 'pending_review' || record.reviewStatus === 'ai_inferred';
         return true;
     }).sort((a, b) => Number(b.active) - Number(a.active) || b.updatedAt - a.updatedAt),
-    [visibleRecords, needle, filter, promptEligibleIds]);
+    [visibleRecords, query, filter, promptEligibleIds]);
     const selected = visibleRecords.find(record => record.id === selectedId);
 
     const selectedVectorRows = selected
