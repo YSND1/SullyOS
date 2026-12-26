@@ -225,6 +225,25 @@
 
 
 
+## 2026-12-26 第五轮候选：事件知情、私密记忆与事务安全
+
+| 项目 | 实际许可证据 | 已审计源文件 / 测试 | 当前采用决定 |
+|---|---|---|---|
+| [Gamentic](https://github.com/hec-ovi/gamentic) | main tree `c0f2ca20c73b714036364ea2a1abf32e621888ab`；根 LICENSE 为 MIT，blob `307ae2005042948c32528cc818837549559b9c61`，Copyright Hector Oviedo | `beats.py` `7243c93db4f63d8331b2aecce955aba7ff9ebdd6`；`turn.py` `ed47b7bf7b0cb1e032af2ec3c0dfb8732926cd95`；`prompts.py` `4fd94008c8b71319a099ce6ed605cfe910f6bf0a`；`test_character_memory.py` `5149236d01923b1b8e9473e67190defa51e575ee`；`test_private.py` `43f3bd2c610dfacf6fca20ed7b3fc78dbd90b926` | 新增首要 MIT 窄适配候选：事件级 witness stamp、私人 beat audience 和逐角色 recap。仅审纯规则 / 类型映射与测试，不搬 Python / SQLite 引擎；必须扩展感知证据，不照搬“同地皆 witness”。保留 MIT LICENSE / copyright。 |
+| [Chronicler](https://github.com/yantrikos/chronicler) | main tree `10228065714cd2513328c438c92cacf0bde717b5`；根 LICENSE 为 MIT，blob `09fc21fdb48b1860dc3c5ebaedf0b22de93167f5` | `client.ts` `6fef6bf23f13a13067244762cc8a91fb824697c0`；`lifecycle.ts` `33353d794189bfd6786c588ce58f4d8b15abb519`；`secret-stays-private.test.ts` `01af7e083e43aead790b481c0436b44c9c8710bb` | 不直接复用 recall ACL 实现：top-k 后才过滤、缺失 visible_to fail-open、session recap 无条件 global audience。将 source / audience 变化需要新记录的行为作为测试规格；不引入 YantrikDB 向量引擎。 |
+| [YantrikDB](https://github.com/yantrikos/yantrikdb) | main tree `1138027af0637d431d904a0873db466c1ef683b9`；Apache-2.0 LICENSE blob `d645695673349e3947e8e5ae42332d0ac3164cd7`；NOTICE blob `5f1056e061f218fcb151dd0799074961373dc1c4` | Chronicler 的 MCP client 依赖它进行 graph/vector recall；其存储、搜索、embedding 与 SullyOS 原生重复 | 不引入 YantrikDB；Apache NOTICE / 依赖链说明也必须随任何未来采用检查，当前仅记录架构依赖。 |
+| [Dunoon Daemon](https://github.com/Sorvan76/DunoonDaemonApp) | main tree `c276ae2efb85e63243325438faa02f90d509a82d`；根 LICENSE 为 MIT，blob `2fc6c89d1ea93ce8e75f3ed85397bf3b74cdddb7` | `memory_transactions.py` `f45ba0906d080a4e8b3cfa272ac9bcbca4011d55`；`memory_context.py` `a637164...`；`memory_integrity.py` `954a340...` | 仅作 per-persona lock、generation token、stale background task 与原子保存行为参考；SullyOS 现有 IDB transaction 不需要第二套文件存储 / lock framework。 |
+| [LettuceAI](https://github.com/LettuceAI/app) | main tree `8766648c45e8ee4740c022b9a1f33850f0a4c4f8`；根 LICENSE 为 AGPL-3.0，blob `0ad25db4bd1d86c452db3f9602ccdbe172438f52` | `cycle-restore.ts` `3441e3ae9370f2330d17638d913c346e6c38c668`；branch tree / branch API；memory control 与 cycle tests | 行为规格：撤销先检查后续依赖、用户编辑、运行中状态；分支采用 revision + operation ID + transaction。AGPL 源码不复制。 |
+| [Vibe Tavern](https://github.com/Noineri/vibe_tavern) | dev tree `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3.0；NOTICE blob `735e6162d7c417d94551a2cd51fb8145825fcfc8` 明确包含 SillyTavern 改编代码 | README / 树中有 persona、chat branch、experience、lorebook scripts、message rollback 测试；本轮未逐个审记忆实现 | 只保留完整产品 UX / test discovery 候选，不复制 runtime；后续如深入须先查 NOTICE 标记和改编来源。 |
+
+### Gamentic 的使用边界
+
+Gamentic 的 beat witness 设计有真实单测，但它默认“同地点存活角色”是公共 beat 的 witness；SullyOS 必须升级为 participant / seen / heard / overheard / reported 等明确 acquisition evidence。它对旧 `witnesses IS NULL` 记录回退到 current-location rule，这只为旧存档兼容；SullyOS 迁移不能把无证据的历史自动标记为 source_verified。Gamentic 的混合 public/private 输入存在防护代码，但本轮未找到覆盖该具体组合的专门回归测试，因此我们应自己增加测试。
+
+Chronicler 的 `visible_to` ACL 应作为一条反例：权限过滤必须发生在检索排名之前；否则虽能阻断未授权结果输出，却可能由未授权 top-k 占位造成 authorized recall starvation。缺失 ACL 不得默认公开；混合 session recap 不得直接 globalize private records。
+
+**本轮没有复制、改编或提交任何上述项目的源码。** 后续如采用 Gamentic MIT 纯模块，须保留 MIT LICENSE / copyright，并单独记录上游 SHA、复制路径、适配 diff 和依赖；不得把用户授权解释为免除第三方许可证义务。
+
 ### Pyre checkpoint implementation audit (AGPL behavior reference only)
 
 实际读取源码 / 测试：
