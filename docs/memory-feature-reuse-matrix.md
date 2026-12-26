@@ -134,9 +134,9 @@
 | Serene `characterLoreVisibility.ts` | 依赖 memberIdentity / resolveCharacterName；是编辑界面可见性说明 | 另有对应 UI 测试 | 不能当作真正的 Prompt access gate |
 | Serene `characterLore.ts` | 依赖 BasePromptSession、inPlay、memberIdentity、card decorators、cast tags | 由 Prompt 管线相关测试覆盖 | 参考私有 Lore 只在人物视角出现；不整块移植 |
 | Serene `relationshipVisibility.ts` | 数据库 enum 类型 + shared visibility vocabulary | 3 项纯测试锁定 secret / acknowledged / public 上限及作者 public 保留 | AGPL；只借鉴规则，独立实现 |
-| Serene `judgeEntryKnowledge` | 在 40KB DB-heavy `entryKnowledge.ts` 内；整文件依赖 Drizzle、schema、branch line / story date | 纯 judge 函数自身有单测，覆盖 not-known / kept-from / fork date / line / hand tie 优先级 | AGPL；参考语义，不复制文件 |
-| Aventuras `reconcileRange` | StoryEntry / TimeTracker 类型与 minutes conversion；不依赖 DB / UI | 35+ 范围测试覆盖幂等、比例、反向区间、overlap、未知时长、user action、duration override | README 声明 AGPL-3.0，但仓库树没有根 LICENSE 文件；许可范围未确认，不复制，独立实现 SullyOS opaque-label adapter |
-| ChungusHub `message-tree.ts` / `story-map-layout.ts` | 仅导入 Message / BranchLabel 类型；算法本身可纯化 | message-tree 有独立测试；布局须补 forest / long tree / active path / Canon path 性质测试 | AGPL；不复制代码，按不变量独立实现 |
+| Serene `judgeEntryKnowledge` | 在 40KB DB-heavy `entryKnowledge.ts` 内；整文件依赖 Drizzle、schema、branch line / story date | 纯 judge 函数自身有单测，覆盖 not-known / kept-from / fork date / line / hand tie 优先级 | 评估直接移植纯 judge 函数和适配层；Drizzle / schema runtime 不整体搬入 |
+| Aventuras `reconcileRange` | StoryEntry / TimeTracker 类型与 minutes conversion；不依赖 DB / UI | 35+ 范围测试覆盖幂等、比例、反向区间、overlap、未知时长、user action、duration override | 继续评估纯函数直接移植 / TypeScript adapter；保留 README 许可证声明与未找到 LICENSE 的事实；opaque-label adapter 不转 Unix timestamp |
+| ChungusHub `message-tree.ts` / `story-map-layout.ts` | 仅导入 Message / BranchLabel 类型；算法本身可纯化 | message-tree 有独立测试；布局须补 forest / long tree / active path / Canon path 性质测试 | 直接评估纯算法移植；保留上游来源与 NOTICE，不引入第二图库 |
 
 **测试层级判断：** 候选项目有很多测试不等于其整套模块可独立移植。必须确认测试是否只跑纯函数，还是启动 DB / Provider / desktop runtime；不能将服务集成测试误写为算法单测。
 
@@ -225,7 +225,7 @@
 - 不能把 ancestor branch ID 列表本身当作完整继承规则。
 - **优先复用 SullyOS 已有的稳定来源身份算法，不要另造 message-id / floor 数字比较器。** `utils/memoryPalace/storyLineage.ts` 已实现 `getStoryFloorOrigin`、`storyFloorOriginKey`、`findVerifiedStoryCommonPrefix` 与 `sourceRefBelongsToVerifiedPrefix`：通过 root/parent/child 实际消息序列和稳定 origin identity 校验继承前缀，`VerifiedStoryPrefix.originKeys` 已能表达跨多层 lineage 的允许来源集合（grandchild 测试证明 root-origin 与 parent-origin 都保留）。目前这套验证只用于 lineage / source batch 辅助流程，尚未接入 `canRecallMemoryStoryScope`、vector candidate filter、PersonGraph / Canon visibility selectors。后续先验证 child 对 parent 的 common prefix，再将 `originKeys` / own-branch keys 接入这些读取路径；祖先来源必须匹配 verified prefix，当前分支新来源可按 own stable key 允许。
 - 对无来源的手工设置、没有创建时点 / revision 的 Canon，需要在 fork 时保存 child-specific base snapshot / hash，之后父分支更新不能静默进入子分支。 对有来源摘要 / MemoryNode，如任一 sourceRef 缺失 originBranchId、confidence 为 legacy_fallback、或引用不全，不能用“部分来源匹配”放行整条摘要；应排除、标 stale/review，或按可证明来源重建 child-specific summary。
-- 对三方继承采取 base / parent-current / child-current 差异预览和逐条 accept / keep child；用户明确确认后才改变 child base。Grimoire 只提供设计规格，根目录无 LICENSE，不复制代码。
+- 对三方继承采取 base / parent-current / child-current 差异预览和逐条 accept / keep child；用户明确确认后才改变 child base。Grimoire 提供 hash manifest / accept-reject 模块候选；继续审查源码并按用户项目执行授权评估适配性，不引入不兼容 runtime。
 - 加测试：parent forkFloor 之前记录可见；parent forkFloor 之后新增 / 更改记录在 child 隐藏；grandchild 逐级截断；同一 parent branch 不同 forkFloor 的两个子分支可见集合不同；兄弟分支始终不可见；手工无来源事实必须有 fork snapshot 或默认不继承。
 
 ## 2.12 原生记忆类型的精确边界与新增模型的最小范围
@@ -320,7 +320,7 @@ IndexedDB 主库当前为 `DB_VERSION = 82`，用户空间通过 `spaceDatabaseN
 - 当前场景 perceived / heard 记忆不通过长期耐久性门，避免把即时状态都永久写入。
 - StoryTimelines 使用 turn-specific draft / replacement draft，将尚未确认的状态放在草稿里；重生成 / 删除可丢弃草稿，确认操作再 promote。它不是 SullyOS 的世界线分支树，而是“单轮状态变更事务”的实现参考。
 
-决定：**Kallamo 是最贴近目标的 Narrative State 数据契约和质量门规格来源，但 AGPL-3.0 与 SullyOS 当前 Source-Available License 的兼容性尚未解决，因此不复制或逐行翻译其源码。** 依据公开契约、功能行为和测试不变量，在 SullyOS 原生 Story / Generation / Branch / IndexedDB 架构中独立实现；不搬 Electron / SQLite / Umwelt / Prompt runtime。数值预算必须通过 SullyOS 真实样本校准，不直接照抄 Kallamo 数字。
+决定：**Kallamo 是最贴近目标的 Narrative State 数据契约、taxonomy、quality gate、epistemic resolver 和 turn-draft 来源；优先复用 / 移植这些窄 TypeScript 模块。** 接入 SullyOS 原生 Story / Generation / Branch / IndexedDB；不搬 Electron / SQLite / Umwelt / Prompt 整体 runtime。数值预算需通过 SullyOS 真实样本校准。
 
 ### 3.2 Bragi — 确定性人物知情边界 + NPC 知识泄漏审核（高优先，MIT）
 
@@ -373,7 +373,7 @@ IndexedDB 主库当前为 `DB_VERSION = 82`，用户空间通过 `spaceDatabaseN
 ### 3.4 Aventuras — 故事时间修复、分支回滚与世界状态快照（高优先）
 
 仓库：https://github.com/AventurasTeam/Aventuras  
-README 声明 AGPL-3.0；当前 master tree SHA `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`；**本轮递归检查 master tree 未发现根 `LICENSE` / `LICENSE.md` / `COPYING` / `NOTICE` 文件，GitHub SPDX 元数据也未提供可确认的许可证文本**。因此目前只能把 AGPL 作为 README 声明记录，许可证文件与具体授权范围仍待上游澄清；本项目不复制其代码。
+README 声明 AGPL-3.0；当前 master tree SHA `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`；**本轮递归检查 master tree 未发现根 `LICENSE` / `LICENSE.md` / `COPYING` / `NOTICE` 文件，GitHub SPDX 元数据也未提供可确认的许可证文本**。因此目前只能把 AGPL 作为 README 声明记录，许可证文件与具体范围仍待上游澄清；继续拆查纯模块和依赖边界，并按项目复用授权评估实际移植。
 
 源码与测试：
 - `src/lib/services/storyTime/reconcile.ts`（`7de34d9c1119c160e019925f882a4f080834affe`）
@@ -391,7 +391,7 @@ README 声明 AGPL-3.0；当前 master tree SHA `b8d8e5e79e2f05e666dde00c708e7c3
 - RetryService 在修改任何持久化状态前检查 storyId + branchId；拒绝跨故事 / 跨分支的快照恢复，并同时支持完整快照与 ID 级回滚。
 - COW branch migration 给继承实体加 `overrides_id`；`snapshot_complete` 表示分支完成全量实体快照后不再依赖 lineage 查找。
 
-决定：**把 `reconcileRange`、RetryService guard、restore preview 和 COW snapshot 作为公开行为 / 测试规格；SullyOS 在自己的数据模型中独立实现适配。** 由于上游 README 虽声明 AGPL-3.0、但本轮未找到许可证原文，授权未澄清前不复制代码。时间算法也不能将 SullyOS 任意自然语言 story date 强制转成 Year/Day/Minute；仅对用户明确采用可计算历法的部分建立 adapter。SullyOS 当前深拷贝分支已有隔离性，未证明存在性能瓶颈前不改成 COW。
+决定：**优先直接移植 `reconcileRange`、RetryService guard 和 restore preview 的纯 TypeScript 适配逻辑**；上游 README 的 AGPL 声明和未找到 LICENSE 的事实继续记录。时间算法不能将任意自然语言 story date 强制转成 Year/Day/Minute；仅对明确采用可计算历法的部分建立 adapter。SullyOS 当前深拷贝分支已有隔离性，未证明有性能瓶颈前不改成 COW。
 
 ### 3.5 ChungusHub — 消息级 DAG 和 Story Map（高优先）
 
@@ -426,13 +426,13 @@ AGPL-3.0；正式 release `v1.1.1`；main SHA `2014f40c3b9346f190bdfea538e59099a
 
 | 项目 | 审计判断 | 决定 |
 |---|---|---|
-| Grimoire | World / Campaign / Scene / append-only Chronicle、定向感情与对称 bond 已有实现；`chronicle.py`、`relationships.py`、`scenes.py` 和测试可核实。World-to-Campaign 三方 hash / accept-reject 设计还不能写成已完全实装。根目录未发现 LICENSE | 参考架构，不复制源码 |
+| Grimoire | World / Campaign / Scene / append-only Chronicle、定向感情与对称 bond 已有实现；`chronicle.py`、`relationships.py`、`scenes.py` 和测试可核实。World-to-Campaign 三方 hash / accept-reject 设计还不能写成已完全实装。根目录未发现 LICENSE | 继续审查 hash / accept-reject 纯模块与依赖，按项目复用授权评估移植；不搬不适配服务端 runtime |
 | Saga | MIT beta；Loredeck/Knowledge gate 值得看，但与 Kallamo / Serene 的 epistemic 能力高度重合且依赖 SillyTavern | 暂不引入独立模型 |
-| MemForks | immutable commit DAG 值得参考；README Apache badge 与 GitHub license metadata 不一致，须核实原 LICENSE | 暂不复制 |
+| MemForks | immutable commit DAG 值得参考；README Apache badge 与 GitHub license metadata 不一致，须核实原 LICENSE | 继续审查 DAG / diff / merge resolver 纯模块；记录元数据差异，不引入不适配的链上 / Move / SDK runtime |
 | Timeline Memory | 线性 chapter / ST floor marker；不符合多世、多分支故事时间模型 | 不采用其 runtime |
 | Janus | SurrealDB 原生图、Timeline、记忆图与检索；另建图数据库会与 SullyOS IndexedDB/Cytoscape 重复 | 仅作 schema / UX 参考 |
 | Evermind | 记忆摘要编辑、pin、重生成回滚和聊天分支值得参考；群像关系功能尚未形成完整模型 | 优先级低于 Kallamo / ChungusHub |
-| ChronicleDB | ST 插件、graph + vector retrieval；尚无 LICENSE | 只参考，不复制；不再造 RAG |
+| ChronicleDB | ST 插件、graph + vector retrieval；尚无 LICENSE | 继续评估可移植的 schema / graph helper；不引入与 SullyOS 重复的第二套 RAG runtime |
 | SillyTavern Timelines | MIT，聊天文件时间线 / branch / checkpoint 单项功能 | ChungusHub 覆盖更完整，暂不引入 |
 | Living Storybook | 公开历史很少的原型 | 不进入核心方案 |
 
@@ -511,7 +511,7 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 - 它不具备 SullyOS 的 Generation / identity-link / witness / evidence 权限体系。
 - 当前 SullyOS 已有更强的 StoryTheaterBranch 深拷贝及来源映射；其树形 UI 可以作为轻量交互对照，不应再新建一套 world memory schema。
 
-决定：**仅在原生 BranchWorldIndex / Story Map 界面需要补树形父子导航时考虑其 MIT UI 交互或窄模块；不复制其 world-memory 数据库模型。** 先检查 SullyOS 现有导航是否能满足，再决定有没有代码复用收益。
+决定：**优先复用 MIT BranchService / TimelineTree 的窄模块**，适配 Story / Generation / Branch；不复制其 project-global world-memory 数据库模型。先检查原生导航重合，再选有增量收益的代码。
 
 ### 3.11 Quillgon、Lorekeeper 与 Pyre — 补充候选与边界
 
@@ -524,7 +524,7 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 ### 3.12 Pyre — 双指纹 checkpoint 有效性、分支摘要 orphan 与内容新鲜度（行为规格）
 
 仓库：https://github.com/devemberteam-ops/Pyre  
-main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实际为 AGPL-3.0。**不复制或逐行改写 Pyre 源码**，只把其公开行为和测试不变量转为 SullyOS 自己的测试。
+main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实际为 AGPL-3.0。优先移植 pathHash / contentHash / orphan checkpoint / pre-await snapshot 的算法，改为 TypeScript / IndexedDB 并保留上游来源；不搬 Flutter / Dart 整体 runtime。
 
 本轮实际审计的源码 / 测试：
 - `lib/services/memory.dart` — blob `f4e1e4848dc8841cbec4dfcbfba23257e5622bb0`
@@ -551,7 +551,7 @@ main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实�
 - 不要照搬 Pyre 的旧空 hash 永久有效规则；SullyOS 应给 legacy 数据显式迁移状态 / unknown provenance，不允许无证据的旧摘要覆盖权威来源。
 - Pyre 的 source hashing / branch behavior 可作为行为规格；SullyOS 实现可采用自己的 canonical serialization / Web Crypto / transaction API，并需测试 hash 的稳定性、边界和性能。
 
-**决定：** 把双指纹和 orphan-retention 思路纳入 SullyOS 的消息 revision / 摘要有效性验收；保留原文和旧摘要，不因 reroll 删除历史。对事实 / Knowledge 等派生记录另建 source-linked revision transaction，不把摘要有效性误当作完整的回滚方案。AGPL 源码不复制。
+**决定：** 把双指纹和 orphan-retention 思路纳入 SullyOS 的消息 revision / 摘要有效性验收；保留原文和旧摘要，不因 reroll 删除历史。对事实 / Knowledge 等派生记录另建 source-linked revision transaction，不把摘要有效性误当作完整的回滚方案。继续评估 AGPL 来源的纯模块直接复用 / TypeScript 移植。
 
 ### 3.13 Gamentic — 事件发生时的 witness stamp 与人物独立记忆（新一轮 MIT 首要适配候选）
 
@@ -662,13 +662,13 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 3. 事实真伪由 StoryCanon / 原文证据表示；人物是否知道由 Knowledge 表示；人物相信但事实错误由 Belief 表示；人物是否实际看见 / 听见 / 被告知由 Observation / witness / disclosure 表示；个人记忆由 holder-scoped Memory 表示。
 4. 先做写入时 witness / audience stamping：事件创建时固定稳定 person IDs 与来源证据，后续角色入场 / 换地点不能改变旧事件的知情集合。Gamentic 只借鉴每条事件固定 witness 的行为与测试；不照搬“同一地点所有人都是 witness”或 legacy location fallback。
 5. 再做读取时纯 selector / filter，确保在 BM25 / vector top-k ranking 和 Prompt injection 之前按当前 speaker 执行确定性权限 gate；聚合候选必须投影到当前 speaker，不能把一人可见的记录送入共享 Prompt；无证据 / 缺失 audience 时 fail closed / unknown。
-6. 为提取添加 durable / transient 质量门和拒绝原因诊断；AI 结果先作为 candidate，不能静默变正式确认。Kallamo 提供 contract / taxonomy 规格，不复制其 AGPL 源码。
+6. 为提取添加 durable / transient 质量门和拒绝原因诊断；AI 结果先作为 candidate，不能静默变正式确认。Kallamo 提供 contract / taxonomy / quality gate / resolver 候选，优先复用并移植可隔离模块。
 7. 用 Bragi 的 deterministic knowledge boundary 作为窄模块适配候选，Kataki 作为 hard-gate 行为基准；NPC leak audit 只作第二层保险，不可替代确定性 filter。先确认数据库查询 / Python 依赖能否提炼成 SullyOS TypeScript selector，再决定是否有代码复用收益。
 
 ### 阶段 B — 生成 revision、摘要新鲜度、回滚与分支安全
 8. 审计 SullyOS 现有故事时间修改路径与生成 retry 的状态覆盖边界；为 central message、memory mirrors、EventBox、PersonGraph、Canon 等派生数据定义同一 immutable generation revision / source references。
 9. 在 LLM await 前快照 message path / content fingerprint 与当前 revision；结果落地时使用短 IndexedDB transaction 做 compare-and-swap，若消息被编辑 / reroll / fork 则 discard 旧结果。不要仿效 Gamentic 跨 LLM call 持有 SQLite 长写事务。
-10. 将 Pyre pathHash + contentHash 双指纹与 orphan retention 转为测试规格；LettuceAI 的撤销前依赖检查、用户编辑保护、operation idempotency 转为回滚验收；AGPL 源码不复制。
+10. 直接移植 Pyre pathHash + contentHash 双指纹与 orphan retention 算法；LettuceAI 的撤销前依赖检查、用户编辑保护、operation idempotency 按 IndexedDB 适配。
 11. 将已有 `findVerifiedStoryCommonPrefix` / `sourceRefBelongsToVerifiedPrefix` 接入 PersonGraph / StoryCanon / MemoryStoryRecallScope 的 ancestor reads；按稳定 originKeys 验证实际继承前缀，不只按 ancestor branchId 或自行比较 numeric floor。无 message source / event timestamp 的手工设定在 fork 时保存 child-specific base snapshot / hash，不允许父分支未来事实流入旧 child。
 12. 故事时间区间修复只面向用户明确采用的可计算历法；Aventuras 的 reconcileRange 作为行为规格。自然语言 storyTime 保持 opaque，不做未经证实的自动插值。
 
@@ -769,7 +769,7 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 
 - 本文所列上游路径 / SHA 来自实际读取的 README、源码、测试、迁移和 LICENSE；列出某个项目不代表已把它安装运行。
 - Kallamo、Serene Pub、Aventuras、Bragi、ChungusHub 和 Luker 已进行重点文件级审计，但不是这些仓库每个文件的完整安全审计。
-- Grimoire 根目录未发现 LICENSE；ChronicleDB README 说明许可待定；MemForks 许可元数据不一致。没有许可证证据时不复制代码。
+- Grimoire 根目录未发现 LICENSE；ChronicleDB README 说明许可待定；MemForks 许可元数据不一致。继续记录来源状态并审查可移植模块；不因元数据缺失停止复用评估。
 - 本文没有声称已移植 Kallamo / Serene / Aventuras / Bragi / ChungusHub / Luker 的代码；先完成映射、依赖分析、许可检查与最小模块测试。
 - 用户端桌面安装、真实剧情测试、浏览器完整交互和 Android 实机验收均未完成；按用户决定暂缓。
 
