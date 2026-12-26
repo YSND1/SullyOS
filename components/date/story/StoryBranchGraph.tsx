@@ -274,7 +274,7 @@ export default function StoryBranchGraph({ entries, activeEntryId, onSelect }: P
                 )}
             </div>
             <div className="border-t border-slate-100 px-3 py-2 text-[10px] text-slate-500">
-                点击节点切换分支 · 拖动画布平移 · 滚轮缩放 · 当前分支以紫色标记
+                点击节点切换分支 · 拖动画布平移 · 滚轮缩放 · 当前分支以紫色标记。连线代表真实的父子分支与分叉楼层，不支持自由增删；要建立新连线请从指定楼层创建分支，避免破坏继承前史。
             </div>
         </div>
     );
