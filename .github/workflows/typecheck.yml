@@ -62,6 +62,10 @@ jobs:
           utils/memoryPalace/deleteMemoryNode.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/export.test.ts
+          utils/memoryPalace/overwrite.test.ts
+          utils/memoryPalace/organizerRules.test.ts
+          utils/memoryPalace/generationRecognition.test.ts
+          utils/backupFormat.test.ts
           utils/storyTheaterMemoryConversion.test.ts
           utils/storyCanon.test.ts
           utils/storyTextSearch.test.ts
