@@ -211,10 +211,20 @@
 **潜在风险（必须用回归测试验证）：**
 如果子分支 A 在父分支 P 的第 5 层分叉，P 后续推进到第 10 层才新增人物 / 关系 / Canon；当前只按 ancestor branch ID 的选择器可能让 A 看到 P 的第 8 层事实。即使 record 标记 inheritToDescendants，也不代表这条事实在 A 的 fork 时间点已经存在。兄弟分支仍可保持隔离，但“父分支 fork 之后的未来内容泄漏给已有子分支”仍然可能发生。
 
+
+**新增源码审计发现（2026-12-26）：** SullyOS 已有 `utils/memoryPalace/storyLineage.ts`，不需要从零设计 numeric ancestor cutoff：
+- `getStoryFloorOrigin` / `storyFloorOriginKey` 为稳定 origin branch + origin message 建键；旧 branch 缺 markers 会返回 `legacy_fallback`。
+- `findVerifiedStoryCommonPrefix(parent, child, parentRows, childRows)` 用真实 parent/child 消息顺序验证 copied prefix，输出 `VerifiedStoryPrefix.originKeys`。
+- `sourceRefBelongsToVerifiedPrefix` 只接受 verified prefix 内稳定 origin source。
+- `storyLineage.test.ts` 已覆盖 root→child、child→grandchild 稳定 origin 传播、相同 copied prefix 的 source batch id、原位编辑导致 batch id 变化，以及无 origin markers 的 legacy prefix 必须 quarantine。
+- **实际缺口**：这些函数尚未接到 `canRecallMemoryStoryScope` / `filterMemoryVectorsForStoryRecallScope` / StoryPersonGraph selector / StoryCanon selector。当前 `allowedBranchIds` 仍只按分支 ID 匹配，故“父线 fork 后未来信息”风险未解决。
+
+**优先实现方式：** 在 active child scope 构建时，计算它与直接 parent 的 verified common prefix；这个 prefix 的 originKeys 已包含保留原身份的 root / ancestor / parent floor keys（grandchild test 有证据）。再将 child 自己的 stable own-origin keys 组成允许集合。任何 ancestor MemoryNode / EventBox summary 只有在其全部 sourceRefs 均 stable 且属于允许集合时才能进入 child candidate set；sourceRef 缺失、legacy_fallback 或摘要混入 fork 后来源时 fail closed / stale-review。对 PersonGraph / Canon evidence ref 复用同一 origin key 概念，但没有稳定来源身份的历史条目必须标 legacy / review，不能根据名字或 branchId 猜测。
+
 **决定：**
 - 不能把 ancestor branch ID 列表本身当作完整继承规则。
-- 为每个分支保存或可计算 ancestor cutoff map：ancestorBranchId -> forkFloor / originFloor；只允许读取来源楼层位于该 fork point 之前的祖先事实。
-- 对无来源的手工设置、没有创建时点 / revision 的 Canon，需要在 fork 时保存 child-specific base snapshot / hash，之后父分支更新不能静默进入子分支。
+- **优先复用 SullyOS 已有的稳定来源身份算法，不要另造 message-id / floor 数字比较器。** `utils/memoryPalace/storyLineage.ts` 已实现 `getStoryFloorOrigin`、`storyFloorOriginKey`、`findVerifiedStoryCommonPrefix` 与 `sourceRefBelongsToVerifiedPrefix`：通过 root/parent/child 实际消息序列和稳定 origin identity 校验继承前缀，`VerifiedStoryPrefix.originKeys` 已能表达跨多层 lineage 的允许来源集合（grandchild 测试证明 root-origin 与 parent-origin 都保留）。目前这套验证只用于 lineage / source batch 辅助流程，尚未接入 `canRecallMemoryStoryScope`、vector candidate filter、PersonGraph / Canon visibility selectors。后续先验证 child 对 parent 的 common prefix，再将 `originKeys` / own-branch keys 接入这些读取路径；祖先来源必须匹配 verified prefix，当前分支新来源可按 own stable key 允许。
+- 对无来源的手工设置、没有创建时点 / revision 的 Canon，需要在 fork 时保存 child-specific base snapshot / hash，之后父分支更新不能静默进入子分支。 对有来源摘要 / MemoryNode，如任一 sourceRef 缺失 originBranchId、confidence 为 legacy_fallback、或引用不全，不能用“部分来源匹配”放行整条摘要；应排除、标 stale/review，或按可证明来源重建 child-specific summary。
 - 对三方继承采取 base / parent-current / child-current 差异预览和逐条 accept / keep child；用户明确确认后才改变 child base。Grimoire 只提供设计规格，根目录无 LICENSE，不复制代码。
 - 加测试：parent forkFloor 之前记录可见；parent forkFloor 之后新增 / 更改记录在 child 隐藏；grandchild 逐级截断；同一 parent branch 不同 forkFloor 的两个子分支可见集合不同；兄弟分支始终不可见；手工无来源事实必须有 fork snapshot 或默认不继承。
 
@@ -743,6 +753,8 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 56. **parallel-version / same-name isolation**：`parallel_version_of` 和 `same_name_only` 只用于身份 / 关系展示，不共享个人记忆、秘密或 witness；即使姓名、外貌、角色卡相同也不得放行。
 57. **shared-story is not identity proof**：`memoryRecallMode=shared_story` 可让用户明确共享同一 Story 家族的公共故事资料，但不能绕过跨 Generation 私人记忆的 user-confirmed `same_person` / `reincarnation_of` 链接和记录 audience；缺身份链接时公共 Canon 可按自身 scope 共享，私人 Knowledge / Memory 必须拒绝。
 58. **ancestor fork-floor cutoff**：子分支召回祖先来源时，必须按每一级 ancestor 的 forkFloor / source origin cutoff 截断；父分支 fork 后新增的事件、Knowledge、Canon 与 recap 不得进入先前已经分叉的 child，即使其 branchId 属于 ancestor allow-list。
+59. **verified origin-prefix recall integration**：把现有 `findVerifiedStoryCommonPrefix` / `sourceRefBelongsToVerifiedPrefix` 接入 ancestor MemoryNode / EventBox / PersonGraph / Canon 读取；祖先来源必须属于当前 child 的 stable `originKeys`，不得只按 ancestor branch ID 放行。
+60. **unverified ancestor provenance quarantine**：legacy fallback、无 originBranchId、无来源引用或混合来源摘要不得默认继承到 child；必须 fail closed / stale-review，或以已验证的来源重建摘要。
 
 46. **Story Theater roster is not witness**：角色只在 `entry.characterIds` 中、但未参与 / 目击 / 听到对应楼层时，不得因 `storyTheaterMemoryRecipientIds` 自动获得该楼层个人记忆。
 47. **Story Theater no blanket mirror**：`writesToCharacterMemory` 的兼容同步路径不能把整段中央 assistant 正文无条件镜像给所有 actors；需根据每个角色的事件级 audience / evidence 决定写入内容，未知受众时保留中央原文但不扩大个人记忆。
