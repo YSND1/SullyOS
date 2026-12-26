@@ -99,6 +99,21 @@ function nodeIdsInBox(box: EventBox): string[] {
     return uniqueIds(rawNodeIdsInBox(box));
 }
 
+function hasMalformedEventBoxMembership(box: EventBox): boolean {
+    const live = box.liveMemoryIds || [];
+    const archived = box.archivedMemoryIds || [];
+    const covered = box.summaryCoveredMemoryIds || [];
+    const hasDuplicates = (ids: string[]) => new Set(ids).size !== ids.length;
+    const archivedIds = new Set(archived);
+    return live.some(id => !id)
+        || archived.some(id => !id)
+        || covered.some(id => !id)
+        || hasDuplicates(live)
+        || hasDuplicates(archived)
+        || hasDuplicates(covered)
+        || live.some(id => archivedIds.has(id));
+}
+
 function vectorByMemoryId(vectors: ExportedVector[] | undefined): Map<string, ExportedVector> {
     return new Map((vectors || []).map(vector => [vector.memoryId, vector]));
 }
@@ -150,9 +165,10 @@ function prepareIncoming(
         const invalidBoxIds = new Set<string>();
         const invalidMemberIds = new Set<string>();
         for (const box of selectedBoxes) {
-            const rawMemberIds = rawNodeIdsInBox(box).filter((id): id is string => typeof id === 'string' && id.length > 0);
             const members = nodeIdsInBox(box);
-            if (new Set(rawMemberIds).size !== rawMemberIds.length) invalidBoxIds.add(box.id);
+            // summaryCoveredMemoryIds may intentionally overlap live / archived IDs
+            // when a revived node is still represented by the box summary.
+            if (hasMalformedEventBoxMembership(box)) invalidBoxIds.add(box.id);
             for (const id of members) {
                 const node = sourceNodeById.get(id);
                 const previousBoxId = membershipBoxByNodeId.get(id);
@@ -449,8 +465,7 @@ export function planMemoryPalaceOverwrite(
         });
         const malformedMembership = unlistedBackReferences.length > 0
             || conflictingMemberBackReferences
-            || new Set(rawNodeIdsInBox(box).filter((id): id is string => !!id)).size
-                !== rawNodeIdsInBox(box).filter((id): id is string => !!id).length;
+            || hasMalformedEventBoxMembership(box);
 
         if (members.some(id => !targetIds.has(id) || !nodeById.has(id)) || malformedMembership) {
             protectedBoxReasons.set(
