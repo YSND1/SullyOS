@@ -29,7 +29,7 @@ const statusText = (entry: StoryTheaterEntry) => {
 
 export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig, onClassifyLegacyBranch, onUpdateWorldTags, onDelete }: Props) {
     const [query, setQuery] = useState('');
-    const [kindFilter, setKindFilter] = useState('all');
+    const [categoryFilter, setCategoryFilter] = useState('all');
     const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
     const [rootId, setRootId] = useState(activeEntryId && roots.some(entry => entry.id === activeEntryId) ? activeEntryId : roots[0]?.id || '');
     const root = roots.find(entry => entry.id === rootId) || roots[0];
@@ -47,12 +47,12 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
     }, [root?.id, root?.branchWorldTriggerConfig]);
 
     const categories = config.categories || [];
-    const tags = config.tags || [];
+    const worldTags = config.tags || [];
     const branches = useMemo(() => {
         const needle = query.trim().toLocaleLowerCase();
         return entries.filter(entry => !!entry.branch)
-            .filter(entry => kindFilter === 'all'
-                || (kindFilter === 'unclassified' ? !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' : (entry.branch?.world?.categoryId || entry.branch?.world?.kind) === kindFilter))
+            .filter(entry => categoryFilter === 'all'
+                || (categoryFilter === 'unclassified' ? !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' : (entry.branch?.world?.categoryId || entry.branch?.world?.kind) === categoryFilter))
             .filter(entry => tagFilter === 'all' || (entry.branch?.world?.tagIds || []).includes(tagFilter))
             .filter(entry => {
                 if (!needle) return true;
@@ -60,13 +60,13 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 const haystack = [
                     entry.title, entry.branch?.name, world?.worldName, world?.setting, world?.era, world?.scene,
                     ...(world?.participants || []).flatMap(person => [person.participantName, person.identityText, person.memoryText]),
-                    ...(world?.tagIds || []).map(id => tags.find(tag => tag.id === id)?.label || id),
+                    ...(world?.tagIds || []).map(id => worldTags.find(tag => tag.id === id)?.label || id),
                     ...(entry.branchWorldStatusTags || []).flatMap(tag => [tag.label, tag.detail, tag.participantName]),
                 ].join(' ').toLocaleLowerCase();
                 return haystack.includes(needle);
             })
             .sort((a, b) => b.updatedAt - a.updatedAt);
-    }, [entries, query, kindFilter, tagFilter, tags]);
+    }, [entries, query, categoryFilter, tagFilter, worldTags]);
 
     const grouped = useMemo(() => {
         const groups = categories.map(category => ({
@@ -102,7 +102,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
 
     function addTag() {
         const label = tagName.trim();
-        if (!label || tags.some(item => item.label.toLocaleLowerCase() === label.toLocaleLowerCase()) || tags.length >= 100) return;
+        if (!label || worldTags.some(item => item.label.toLocaleLowerCase() === label.toLocaleLowerCase()) || worldTags.length >= 100) return;
         const id = `world-tag-${Date.now()}`;
         setConfig(current => ({ ...current, tags: [...(current.tags || []), { id, label }] }));
         setTagName('');
@@ -110,7 +110,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
 
     function renameTag(id: string, label: string) {
         const next = label.trim();
-        if (!next || tags.some(item => item.id !== id && item.label.toLocaleLowerCase() === next.toLocaleLowerCase())) return;
+        if (!next || worldTags.some(item => item.id !== id && item.label.toLocaleLowerCase() === next.toLocaleLowerCase())) return;
         setConfig(current => ({ ...current, tags: (current.tags || []).map(item => item.id === id ? { ...item, label: next } : item) }));
     }
 
@@ -185,14 +185,14 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                         <div className='mb-2 flex items-center justify-between'><h3 className='text-[11px] font-bold'>世界特征标签</h3><span className='text-[9px] text-slate-400'>最多 100 个</span></div>
                         <p className='mb-2 text-[10px] leading-5 text-slate-500'>标签描述世界的附加特点；一个世界可以拥有多个标签。标签名称可以修改，删除只会解除关联，不会删除世界。</p>
                         <div className='space-y-2'>
-                            {tags.map(tag => <div key={tag.id} className='flex items-center gap-2 rounded-xl bg-stone-50 p-2'>
+                            {worldTags.map(tag => <div key={tag.id} className='flex items-center gap-2 rounded-xl bg-stone-50 p-2'>
                                 <input aria-label='标签名称' defaultValue={tag.label} onBlur={event => renameTag(tag.id, event.target.value)} className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px]' />
                                 <button type='button' onClick={() => deleteTag(tag.id)} className='px-1 text-[10px] text-rose-500'>删除</button>
                             </div>)}
                         </div>
                         <div className='mt-2 grid grid-cols-[1fr_auto] gap-2'>
                             <input value={tagName} onChange={event => setTagName(event.target.value)} placeholder='新标签名称' className='min-w-0 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]' />
-                            <button type='button' onClick={addTag} disabled={!tagName.trim() || tags.length >= 100} className='rounded-xl bg-amber-100 px-3 text-[10px] font-bold text-amber-800 disabled:opacity-30'><Plus size={14} /></button>
+                            <button type='button' onClick={addTag} disabled={!tagName.trim() || worldTags.length >= 100} className='rounded-xl bg-amber-100 px-3 text-[10px] font-bold text-amber-800 disabled:opacity-30'><Plus size={14} /></button>
                         </div>
                     </div>
                     <button type='button' disabled={!root || saving} onClick={() => void saveTriggers()} className='mt-3 h-10 w-full rounded-xl bg-violet-600 text-[11px] font-bold text-white disabled:opacity-40'>{saving ? '保存中…' : '保存主线设置'}</button>
@@ -202,9 +202,9 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                     <div className='mb-2 flex items-center justify-between'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div>
                     <div className='flex gap-2'>
                         <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><MagnifyingGlass size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
-                        <select value={kindFilter} onChange={event => setKindFilter(event.target.value)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部分类</option><option value='unclassified'>未分类</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+                        <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部分类</option><option value='unclassified'>未分类</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
                     </div>
-                    {tags.length > 0 && <div className='mt-2 flex items-center gap-2'><span className='shrink-0 text-[9px] text-slate-500'>标签筛选</span><select value={tagFilter} onChange={event => setTagFilter(event.target.value)} className='min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]'><option value='all'>全部标签</option>{tags.map(tag => <option key={tag.id} value={tag.id}>{tag.label}</option>)}</select></div>}
+                    {worldTags.length > 0 && <div className='mt-2 flex items-center gap-2'><span className='shrink-0 text-[9px] text-slate-500'>标签筛选</span><select value={tagFilter} onChange={event => setTagFilter(event.target.value)} className='min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px]'><option value='all'>全部标签</option>{worldTags.map(tag => <option key={tag.id} value={tag.id}>{tag.label}</option>)}</select></div>}
                 </section>
 
                 {grouped.length === 0 ? <div className='rounded-2xl border border-dashed border-slate-300 p-8 text-center'><Compass size={28} className='mx-auto text-slate-300' /><p className='mt-2 text-xs font-semibold text-slate-600'>{query ? '没有匹配的分支世界' : '还没有分支世界档案'}</p><p className='mt-1 text-[10px] leading-5 text-slate-400'>当主线触发词命中并确认创建后，世界会自动出现在这里。旧分支可以稍后手动分类。</p></div> : grouped.map(group => <section key={group.id} className='mb-5'>
@@ -212,13 +212,13 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                     <div className='space-y-2'>
                         {group.items.map(item => {
                             const world = item.branch?.world;
-                            const tags = (item.branchWorldStatusTags || []).filter(tag => tag.active);
+                            const statusTags = (item.branchWorldStatusTags || []).filter(tag => tag.active);
                             return <div key={item.id}>
                                 <div className='flex items-stretch gap-2'>
                                 <button type='button' onClick={() => onOpen(item)} className='min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm active:scale-[.995]'>
                                     <div className='flex items-start gap-2'><span className='mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600'><Compass size={17} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs text-slate-800'>{world?.worldName || item.branch?.name || item.title}</strong><span className='mt-1 block truncate text-[9px] text-slate-400'>{item.title} · 分支「{item.branch?.name}」· {world ? `创建者：${world.creator === 'user' ? '用户' : world.creator === 'character' ? '角色' : '双方'}` : '旧分支，尚未分类'}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${statusText(item) === '已返回主线' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>{statusText(item)}</span></div>
                                     {world?.setting && <p className='mt-2 line-clamp-2 text-[10px] leading-5 text-slate-500'>{world.setting}</p>}
-                                    {(world?.tagIds || []).length > 0 && <div className='mt-2 flex flex-wrap gap-1.5'>{tags.filter(tag => (world?.tagIds || []).includes(tag.id)).slice(0,8).map(tag => <span key={tag.id} className='rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-800'>{tag.label}</span>)}</div>}
+                                    {(world?.tagIds || []).length > 0 && <div className='mt-2 flex flex-wrap gap-1.5'>{worldTags.filter(tag => (world?.tagIds || []).includes(tag.id)).slice(0,8).map(tag => <span key={tag.id} className='rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-800'>{tag.label}</span>)}</div>}
                                     <div className='mt-2 flex items-center justify-between text-[9px] text-slate-400'><span>{world?.participants.length || 0} 位参与者 · 第 {item.branch?.forkFloor || 0} 层后分出</span><span className='inline-flex items-center gap-1 text-violet-600'><Sparkle size={12} />打开世界</span></div>
                                 </button>
                                 <button type='button' onClick={() => onDelete(item)} aria-label={`删除分支 ${world?.worldName || item.branch?.name || item.title}`} title='删除这个分支' className='w-11 shrink-0 self-start rounded-xl border border-rose-100 bg-white text-rose-500 grid place-items-center active:bg-rose-50'><Trash size={17} /></button>
@@ -235,14 +235,14 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                                 </div>
                                 <details className='-mt-1 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
                                     <summary className='cursor-pointer text-[9px] text-slate-500'>管理这个世界的标签（{(world?.tagIds || []).length}）</summary>
-                                    {tags.length === 0
+                                    {worldTags.length === 0
                                         ? <p className='py-2 text-[9px] text-slate-400'>请先在上方创建标签。</p>
                                         : <div className='mt-2 grid grid-cols-2 gap-2'>
-                                            {tags.map(tag => <label key={tag.id} className='flex min-w-0 items-center gap-1.5 text-[9px] text-slate-600'>
+                                            {worldTags.map(tag => <label key={tag.id} className='flex min-w-0 items-center gap-1.5 text-[9px] text-slate-600'>
                                                 <input type='checkbox' checked={(world?.tagIds || []).includes(tag.id)} onChange={event => {
                                                     const current = world?.tagIds || [];
                                                     const next = event.target.checked ? [...current, tag.id] : current.filter(id => id !== tag.id);
-                                                    void onUpdateWorldTags(item, next, tags);
+                                                    void onUpdateWorldTags(item, next, worldTags);
                                                 }} className='accent-amber-600' />
                                                 <span className='truncate'>{tag.label}</span>
                                             </label>)}
