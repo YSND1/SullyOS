@@ -227,7 +227,7 @@
 
 ## 2026-12-26 第四轮源码审查：角色上下文边界、重生成事务与实际 UI 闭环
 
-**新增分支继承风险审计：** PersonGraph 和 Canon 的 ancestor selectors 目前按 ancestor branch ID 放行，没有 per-ancestor forkFloor 截断；来源记录中已有 originMessageId / forkFloor，但还没有被 selector 组合成子分支 fork-time visibility。需要测试父分支 fork 之后新增的人物 / 关系 / Canon 不会泄漏到旧子分支；无来源手工设定需要 child-specific base snapshot / hash 和逐条合并审核。详见矩阵 2.11 与架构决策。
+**新增分支继承风险审计：** PersonGraph 和 Canon 的 ancestor selectors 目前按 ancestor branch ID 放行，没有验证来源是否属于 child 实际继承的前缀。SullyOS 已有 `findVerifiedStoryCommonPrefix` / `VerifiedStoryPrefix.originKeys` / `sourceRefBelongsToVerifiedPrefix`，但尚未接入这些 selectors；优先把它接入，而不是另造 numeric forkFloor cutoff map。父分支 fork 之后新增的人物 / 关系 / Canon 不得泄漏到旧子分支；来源缺失或 legacy 时 fail closed / review；无来源手工设定需要 child-specific base snapshot / hash。详见矩阵 2.11 与架构决策。
 
 **新增 shared-story 跨世范围审计（2026-12-26）：** StoryTheaterEditor 的“共享整个故事”是用户明确开启的宽范围选项，界面文字说明允许同一故事连续性下其他分支和世代参与召回；但 `canRecallMemoryStoryScope` 当前只验证同一 storyId，便放行其他 Generation / Branch。此选项可表达公共故事资料的主动共享意愿，但不能自动授权跨世私人亲历、秘密或个人 Knowledge / Memory。私有记录仍必须要求用户确认的 `same_person` / `reincarnation_of` identity link 与每条记录的 audience 权限。详见矩阵验收 57。
 
