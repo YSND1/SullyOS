@@ -251,34 +251,6 @@ export function selectPromptEligibleStoryCanonRecords(
         ));
 }
 
-/**
- * Multi-term AND lookup for the Canon list. Each term may match the title,
- * category, body, or a tag; every term must be present somewhere in the record.
- *
- * Adapted from the pure cross-book search predicate in:
- * XaYS-101/Lorebook-Manager-Silly-Tavern, src/search.js,
- * main @ 8c476bc364a8820f156c1bae5baa0639003c51d6 (MIT).
- * Only the search predicate is adapted; SillyTavern book/cache/UI runtime is not used.
- * See docs/THIRD_PARTY_NOTICES.md for the retained MIT notice.
- */
-export function matchesStoryCanonRecordQuery(record: StoryCanonRecord, query: string): boolean {
-    const terms = String(query ?? '')
-        .normalize('NFKC')
-        .toLocaleLowerCase()
-        .split(/\s+/u)
-        .filter(Boolean);
-    if (terms.length === 0) return true;
-
-    const fields = [
-        record.title,
-        record.category,
-        record.content,
-        ...record.tags,
-    ].map(value => String(value ?? '').normalize('NFKC').toLocaleLowerCase());
-
-    return terms.every(term => fields.some(field => field.includes(term)));
-}
-
 export function snapshotStoryCanonRecord(record: StoryCanonRecord): StoryCanonRevision {
     return {
         version: record.version,
