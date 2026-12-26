@@ -7,9 +7,12 @@ import type {
     StoryCanonReviewStatus,
     StoryCanonScope,
     StoryCanonScopeLevel,
+    StoryCanonVector,
     StoryTheaterEntry,
 } from '../../../types';
 import { makeStoryTheaterId } from '../../../utils/storyTheater';
+import { DB } from '../../../utils/db';
+import { indexStoryCanonRecord, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
 import {
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
@@ -110,6 +113,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState('');
+    const [vectorRows, setVectorRows] = useState<StoryCanonVector[]>([]);
+    const [vectorizing, setVectorizing] = useState(false);
+    const [semanticLoading, setSemanticLoading] = useState(false);
+    const [semanticResults, setSemanticResults] = useState<StoryCanonSearchResult[]>([]);
     const [formTitle, setFormTitle] = useState('');
     const [formCategory, setFormCategory] = useState<StoryCanonCategory>('world_rule');
     const [formContent, setFormContent] = useState('');
@@ -128,6 +135,16 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     useEffect(() => {
         if (!family.some(entry => entry.id === branchId)) setBranchId(initialBranchId);
     }, [family, branchId, initialBranchId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        void DB.getStoryCanonVectors(rootEntry.id).then(rows => {
+            if (!cancelled) setVectorRows(rows);
+        }).catch(error => {
+            if (!cancelled) setFeedback(error instanceof Error ? error.message : '读取设定向量索引失败。');
+        });
+        return () => { cancelled = true; };
+    }, [rootEntry.id, archive.updatedAt]);
 
     const activeBranch = family.find(entry => entry.id === branchId)
         || family.find(entry => entry.id === initialBranchId)
@@ -155,6 +172,64 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     }).sort((a, b) => Number(b.active) - Number(a.active) || b.updatedAt - a.updatedAt),
     [visibleRecords, needle, filter, promptEligibleIds]);
     const selected = visibleRecords.find(record => record.id === selectedId);
+
+    const selectedVectorRows = selected
+        ? vectorRows.filter(row => row.recordId === selected.id
+            && row.recordVersion === selected.version
+            && row.contentHash === storyCanonContentHash(selected))
+        : [];
+    const selectedCanIndex = Boolean(selected?.active && (
+        selected.reviewStatus === 'user_confirmed'
+        || (selected.reviewStatus === 'source_verified' && selected.sourceRefs.length > 0)
+    ));
+
+    const buildSemanticResults = async () => {
+        if (!needle) {
+            setFeedback('请先输入一个问题或关键词。');
+            return;
+        }
+        setSemanticLoading(true);
+        setFeedback('');
+        try {
+            const results = await searchStoryCanonRecords(query, archive, {
+                storyId: rootEntry.id,
+                branchId: activeBranch.id,
+                ...(generationId ? { generationId } : {}),
+            }, { ancestorBranchIds: ancestorIds, topK: 8 });
+            setSemanticResults(results);
+            setFeedback(results.length
+                ? `语义检索找到 ${results.length} 条当前剧情范围内的正式设定。结果仅显示在设定库，不会自动注入角色回复。`
+                : '当前范围没有已审核且已建立有效向量的匹配设定。');
+        } catch (error) {
+            setFeedback(error instanceof Error ? error.message : '正式设定语义检索失败。');
+        } finally {
+            setSemanticLoading(false);
+        }
+    };
+
+    const buildSelectedVector = async (record: StoryCanonRecord) => {
+        setVectorizing(true);
+        setFeedback('');
+        try {
+            const result = await indexStoryCanonRecord(record);
+            const rows = await DB.getStoryCanonVectors(rootEntry.id);
+            setVectorRows(rows);
+            if (result.status === 'missing-config') {
+                setFeedback('尚未配置 Embedding API。请在现有记忆宫殿 Embedding API 设置中配置；设定库不会新增重复配置入口。');
+            } else if (result.status === 'skipped-unapproved') {
+                setFeedback('这条设定未通过审核或已废止，不能建立正式召回向量。');
+            } else {
+                setFeedback(result.status === 'unchanged'
+                    ? `设定索引已是最新（${result.chunks} 个语义块）。`
+                    : `设定语义索引已更新（${result.chunks} 个语义块，模型：${result.model}）。`);
+            }
+        } catch (error) {
+            setFeedback(error instanceof Error ? error.message : '设定向量化失败；原索引未被替换。');
+        } finally {
+            setVectorizing(false);
+        }
+    };
+
 
     const resetForm = () => {
         setFormTitle('');
@@ -342,8 +417,9 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                     <div className='mt-3 flex flex-wrap items-center justify-between gap-2'>
                         <label className='flex min-w-[180px] flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2'>
                             <MagnifyingGlass size={14} className='text-slate-400' />
-                            <input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索设定名称、正文或标签' className='min-w-0 flex-1 bg-transparent text-[10px] outline-none' />
+                            <input value={query} onChange={event => { setQuery(event.target.value); setSemanticResults([]); }} placeholder='搜索设定名称、正文或标签' className='min-w-0 flex-1 bg-transparent text-[10px] outline-none' />
                         </label>
+                        <button type='button' disabled={!query.trim() || semanticLoading} onClick={() => void buildSemanticResults()} className={`${buttonClass} border border-violet-200 bg-violet-50 text-violet-700`}>{semanticLoading ? '检索中…' : '语义检索'}</button>
                         <button type='button' onClick={() => { resetForm(); }} className={`${buttonClass} bg-violet-600 text-white`}><Plus size={13} /> 新增设定</button>
                     </div>
                     <div className='mt-3 flex flex-wrap gap-1.5'>
@@ -373,6 +449,18 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
 
                 {feedback && <div className='rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-600'>{feedback}</div>}
 
+                {semanticResults.length > 0 && <section className='rounded-2xl border border-violet-200 bg-violet-50/60 p-3'>
+                    <div className='mb-2 flex items-center justify-between gap-2'><h2 className='text-[10px] font-bold text-violet-900'>语义检索结果</h2><span className='text-[8px] text-violet-700'>当前故事 / 世代 / 分支已先过滤</span></div>
+                    <div className='space-y-1.5'>
+                        {semanticResults.map(result => <button key={result.record.id} type='button' onClick={() => { openRecord(result.record); setFeedback('语义命中已定位到完整设定记录。'); }} className='w-full rounded-xl border border-violet-100 bg-white p-2.5 text-left'>
+                            <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>相似度 {(result.similarity * 100).toFixed(1)}%</span></div>
+                            <p className='mt-1 line-clamp-2 text-[9px] leading-5 text-slate-500'>{result.record.content}</p>
+                            <span className='mt-1 inline-block text-[8px] text-slate-400'>版本 v{result.record.version} · 命中 {result.matchedChunks} 个片段</span>
+                        </button>)}
+                    </div>
+                    <p className='mt-2 text-[8px] leading-4 text-violet-800/80'>这些结果只在设定库中展示；角色 Prompt 自动组装尚未接通。</p>
+                </section>}
+
                 <section className='space-y-2'>
                     <div className='flex items-center justify-between px-1 text-[10px] font-semibold text-slate-600'><span>当前范围的设定（{filteredRecords.length}）</span><span>{promptEligibleIds.size} 条已审核有效</span></div>
                     {filteredRecords.length === 0 ? <div className='rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center'><BookOpen size={25} className='mx-auto text-slate-300' /><p className='mt-2 text-[10px] font-semibold text-slate-600'>当前范围还没有设定</p><p className='mt-1 text-[9px] text-slate-400'>可以先记录世界规则、人物背景和长期约定。</p></div> : filteredRecords.map(record =>
@@ -390,6 +478,13 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 {selected && !editing && <section className='rounded-2xl border border-violet-200 bg-white p-4 shadow-sm'>
                     <div className='flex items-start justify-between gap-3'><div><h2 className='text-sm font-semibold'>{selected.title}</h2><p className='mt-1 text-[9px] text-slate-400'>版本 v{selected.version} · {scopeLabel(selected.scope, family)}</p></div><span className='rounded-full bg-slate-100 px-2.5 py-1 text-[9px] font-semibold text-slate-600'>{REVIEW_LABELS[selected.reviewStatus]}</span></div>
                     <p className='mt-3 whitespace-pre-wrap text-[10px] leading-6 text-slate-700'>{selected.content}</p>
+                    <div className='mt-3 rounded-xl bg-violet-50/70 px-3 py-2'>
+                        <div className='flex flex-wrap items-center justify-between gap-2'>
+                            <div><div className='text-[9px] font-semibold text-violet-900'>独立语义索引</div><p className='mt-0.5 text-[8px] text-violet-800/80'>{selectedVectorRows.length > 0 ? `已建立 ${selectedVectorRows.length} 个向量片段 · ${selectedVectorRows[0].model}` : '尚无当前版本的有效向量索引'}</p></div>
+                            <button type='button' disabled={vectorizing || !selectedCanIndex} onClick={() => void buildSelectedVector(selected)} className={`${buttonClass} bg-violet-600 text-white`}>{vectorizing ? '建立中…' : selectedVectorRows.length ? '更新语义索引' : '建立语义索引'}</button>
+                        </div>
+                        {!selectedCanIndex && <p className='mt-1 text-[8px] text-amber-700'>只有用户确认、或有来源证据的原文核实设定，且设定仍有效时，才能生成正式索引。</p>}
+                    </div>
                     <div className='mt-3 flex flex-wrap gap-2'>
                         <button type='button' disabled={saving} onClick={() => openRecord(selected)} className={`${buttonClass} bg-violet-50 text-violet-700`}>编辑设定</button>
                         {selected.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving} onClick={() => void setReviewStatus(selected, 'user_confirmed')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 用户确认</button>}
