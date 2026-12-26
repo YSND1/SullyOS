@@ -20,7 +20,7 @@
 
 | 需求 | 最适配来源 | 采用方式 | 原因 |
 |---|---|---|---|
-| 人物知情 / 信念 / 事实分离 | Kallamo + Kataki（行为基准）+ Bragi（MIT 实现候选）+ Serene Pub | 以 Kallamo 的契约定义数据维度；Kataki 锁定硬门控验收行为；Bragi 提供可适配的确定性过滤参考；Serene 补关系可见性 | 四者互补但不建四套系统：一套 SullyOS Epistemic contract + 一套检索前权限 gate |
+| 人物知情 / 信念 / 事实分离 | Kallamo + Kataki（行为基准）+ Gamentic（MIT witness ledger）+ Bragi（MIT gate）+ Serene Pub | Kallamo 定义数据契约；Gamentic 记录事件发生时的 witness / private recipient；Bragi 在召回前执行确定性 holder gate；Kataki 锁定无知识来源不得召回；Serene 补关系可见性 | 分成两个必要阶段：写入时确定谁有资格记住，检索时确定当前 speaker 是否有资格看到；共用一个 Epistemic contract，不建多套数据库 |
 | 提取质量门 | Kallamo + Smart Memory（分类/UI 对照） | 按公开 durable/transient taxonomy 和拒绝原因独立实现；不复制 AGPL 代码 | 在写入前拦截场景噪声、低质量和无证据候选 |
 | NPC 知识泄漏审查 | Bragi + Kataki | 优先评估 Bragi MIT 的确定性边界纯模块；用 Kataki 的“缺少 knowledge row 则即使语义命中也不得召回”建立黑盒测试 | 先确定性 fail-closed，再把 LLM audit 作为低频第二道保险 |
 | 故事时间与记忆淡化 | Kataki + Aventuras | Kataki 作为多世记忆衰减 / 跨故事身份链接行为基准；Aventuras 作为可计算区间修复基准；均不直接移植其当前代码 | 自然语言时间保持 opaque；只有明确可计算历法才允许区间协调 |
@@ -477,6 +477,90 @@ main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实�
 
 **决定：** 把双指纹和 orphan-retention 思路纳入 SullyOS 的消息 revision / 摘要有效性验收；保留原文和旧摘要，不因 reroll 删除历史。对事实 / Knowledge 等派生记录另建 source-linked revision transaction，不把摘要有效性误当作完整的回滚方案。AGPL 源码不复制。
 
+### 3.13 Gamentic — 事件发生时的 witness stamp 与人物独立记忆（新一轮 MIT 首要适配候选）
+
+仓库：https://github.com/hec-ovi/gamentic  
+main tree SHA：`c0f2ca20c73b714036364ea2a1abf32e621888ab`。根 `LICENSE` 实际为 MIT（blob `307ae2005042948c32528cc818837549559b9c61`，Copyright Hector Oviedo）。
+
+实际审计源码 / 测试：
+- `orchestrator/app/repo/beats.py` — blob `7243c93db4f63d8331b2aecce955aba7ff9ebdd6`
+- `orchestrator/app/engine/turn.py` — blob `ed47b7bf7b0cb1e032af2ec3c0dfb8732926cd95`
+- `orchestrator/app/prompts.py` — blob `4fd94008c8b71319a099ce6ed605cfe910f6bf0a`
+- `orchestrator/tests/test_character_memory.py` — blob `5149236d01923b1b8e9473e67190defa51e575ee`
+- `orchestrator/tests/test_private.py` — blob `43f3bd2c610dfacf6fca20ed7b3fc78dbd90b926`
+
+**值得借鉴的机制（已从实现和测试核实）：**
+- 每条 Beat 在 insert 时写入 `witnesses`，而不是在后来召回时根据当前地点猜测。私密 beat 用 `private_with` 指定对象；普通 beat 记录写入时处于该地点的活着角色。
+- 每个角色的 verbatim scene memory 通过 `witnessed_beats_for_character` 读取；每个人物长期 recap 只折叠该人物见证过的 beat，独立保存 `memory_summary` / `summarized_through`，并只进入对应人物自己的 prompt。
+- 测试明确验证：晚到角色不能记住到场前的对话；A 的 whisper 和 A 的回复不会进入 B 的上下文；私聊一轮不触发公共 narrator；checkpoint 导入时 witness ID 会随人物 ID 重映射。
+- rolling recap 的 stale-write guard：摘要器读取源窗口后调用 LLM，再用第二个 DB connection 检查 `summarized_through` 是否已被其他任务推进；若 cursor 已变化，拒绝过期摘要覆盖较新的角色记忆。
+- 混合 public + private segments 时，`turn.py` 避免直接把原始 `echo_text` 写成全场可见 echo beat；若存在 private conversations，就只回显公开 `echo_parts`。这是对“私密输入进入公共 witness beat”的显式防护。
+
+**重要限制，不能照抄其默认规则：**
+- Gamentic 对 public beat 的 witness 定义是“beat 写入时同一地点的所有存活角色”。这仍然过于粗糙：在同一房间不等于一定听见、看见或理解；SullyOS 应把 witness stamp 拆为 participant / seen / heard / overheard / reported，并要求来源事件提供对应证据。
+- 对旧 `witnesses IS NULL` 的遗留记录，Gamentic 会 fallback 到角色当前地点的 location-match 规则以兼容旧存档。这可能让晚到角色被动继承旧数据；SullyOS 的迁移规则应 fail closed：legacy 无 witness provenance 的记录不能自动升级为 source_verified / known。
+- Gamentic 的 private whisper 语义较明确，但关系信任、传闻、错误信念、跨世身份、Story / Generation / Branch 范围和任意消息 DAG 不等同 SullyOS 目标。
+- 测试覆盖私聊与 witness，但本轮没有看到专门验证“同一用户提交混合 public + private segments 时公共 echo 不含私密原文”的独立回归测试；虽然实现里有注释和保护分支，SullyOS 应补一条自己的回归测试。
+- 当前项目是 Python / SQLite 整体游戏引擎；不搬整套 engine / schema / DB。MIT 允许在保留 LICENSE / copyright 与依赖义务的前提下评估窄模块。
+
+**采用决定：** 将 Gamentic 列为**写入时事件感知 / witness stamping 的首要 MIT 代码适配候选**。下一步只评估纯 witness resolver / beat provenance 的最小 TypeScript 实现与测试映射；不搬 Python 引擎、不引入另一套 Beat 数据库，也不把 location presence 当成充分知情证据。它与 Bragi 互补：Gamentic 解决“事件发生时谁有资格记住”，Bragi 解决“检索时当前 speaker 是否有资格看到”。
+
+### 3.14 Chronicler + YantrikDB — 可见性 ACL 与事实分层的 MIT 参考，但存在召回排序缺陷
+
+仓库：
+- [Chronicler](https://github.com/yantrikos/chronicler) — main tree SHA `10228065714cd2513328c438c92cacf0bde717b5`，根 LICENSE 实际 MIT（blob `09fc21fdb48b1860dc3c5ebaedf0b22de93167f5`）。
+- [YantrikDB](https://github.com/yantrikos/yantrikdb) — main tree SHA `1138027af0637d431d904a0873db466c1ef683b9`，Apache-2.0 LICENSE（blob `d645695673349e3947e8e5ae42332d0ac3164cd7`）及 NOTICE（blob `5f1056e061f218fcb151dd0799074961373dc1c4`）。
+
+源码证据：
+- Chronicler `src/lib/yantrikdb/client.ts` blob `6fef6bf23f13a13067244762cc8a91fb824697c0`
+- `src/lib/session/lifecycle.ts` blob `33353d794189bfd6786c588ce58f4d8b15abb519`
+- `tests/secret-stays-private.test.ts` blob `01af7e083e43aead790b481c0436b44c9c8710bb`
+
+优点：
+- 有 `visible_to` ACL、speaker-aware recall、canon / heuristic / reflex tiers 和 private-scene audience stamping；测试覆盖 A 私下得知秘密后 B 不能读，直到该事实再次被分享才创建一条具有新 audience 的独立记录；不会修改原记录的可见范围。
+- 测试思想值得加入 SullyOS：分享秘密应创建一条新的来源 / audience 记录，而非扩大原有 secret 的 ACL。
+
+**源码发现的关键缺陷 / 风险：**
+- `YantrikClient.recall()` 调用后端先取得 top-k，再在客户端 `parsed.results.filter(passesChroniclerFilters)` 执行 `visible_to` / tier / canonical_status 过滤。ACL 没有进入后端 candidate generation / ranking；未授权记录可能占满 top-k，让合法记忆漏召回。它在客户端返回前阻止 unauthorized rows，但不是检索前权限 gate。
+- `passesChroniclerFilters` 只有在 metadata 存在 `visible_to` 时才判断 ACL；旧记录缺少 `visible_to` 会默认放行，属于 fail-open。
+- `rememberAsCanon` / `rememberAsHeuristic` / `rememberAsReflex` 的部分默认设置是 `visible_to: ["*"]`。
+- `endSession` 把 session summary 写为 `visible_to: ["*"]`；当前 defaultSummary 会取 session 开头和结尾 turn 作为摘要输入，没有证明对混合公私内容进行 audience segmentation。因此不能把该 recap 直接当公共 Canon 使用。
+- Chronicler 的底层 YantrikDB 是完整 graph/vector recall engine，会与 SullyOS 的 IndexedDB / Embedding / BM25 重复；不引入第二套检索服务。
+
+**采用决定：** 不直接复用其 ACL helper / recall client；把“新分享创建新可见记录”“speaker-aware permission”“ACL 必须进入 top-k 前过滤”“缺失 audience 默认 fail closed”“session recap 按 audience 分片”等转为行为规格与自动化测试。保留为 MIT 反例审计，不作为 SullyOS 默认召回架构。
+
+### 3.15 Dunoon Daemon — persona 级并发写入 / stale job 防护参考
+
+仓库：https://github.com/Sorvan76/DunoonDaemonApp  
+main tree SHA `c276ae2efb85e63243325438faa02f90d509a82d`；v2.1.0；根 LICENSE 实际 MIT（blob `2fc6c89d1ea93ce8e75f3ed85397bf3b74cdddb7`）。
+
+已审查的源文件：
+- `memory_transactions.py` — blob `f45ba0906d080a4e8b3cfa272ac9bcbca4011d55`
+- `memory_context.py` — blob `a637164...`
+- `memory_integrity.py` — blob `954a340...`
+
+可借鉴：persona scoped lock、memory generation counter 使 stale background task 失效、原子 JSON 写入（temp → fsync → replace）、按语义保护长期事实并排除当前输入重复记忆。
+
+适配限制：SullyOS 已用 IndexedDB transaction、session queue 和 operation locks；文件锁 / JSON replace 不能直接搬。除非发现具体 race 未被本体覆盖，否则只作为 concurrency invariant / stale job test 参考，不新增第二套 memory transaction framework。当前只审了主要实现片段，未完成该项目所有 lifecycle / transfer 分支审计。
+
+### 3.16 LettuceAI — 已编辑记忆的撤销依赖检查与分支 revision（AGPL 行为规格）
+
+仓库：https://github.com/LettuceAI/app  
+main tree SHA `8766648c45e8ee4740c022b9a1f33850f0a4c4f8`；根 LICENSE 实际 AGPL-3.0。
+
+源码 / 测试：
+- `apps/ui/src/features/conversations/memory/cycle-restore.ts` — blob `3441e3ae9370f2330d17638d913c346e6c38c668`
+- `apps/ui/src/features/conversations/branches/tree-model.ts`、测试
+- `crates/lettuce-app/src/api/conversations/branches.rs`、`branches_tests.rs`
+- `crates/lettuce-app/src/api/memory/control.rs`、`control_tests.rs`
+
+行为机制：memory cycle restore 会拒绝在后续 cycle 已依赖、用户已手动编辑、cycle 已 revert / running / invalid 的情况下盲目恢复；分支创建有 expected_revision、client_operation_id 去重和事务 fork。适合补强 SullyOS“撤销前检查后续依赖和人工改动”的验收；不复制 AGPL 源码。
+
+### 3.17 Vibe Tavern — 大型 SillyTavern 衍生产品留档
+
+仓库：https://github.com/Noineri/vibe_tavern  
+dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3.0，NOTICE 明确有来自 SillyTavern 的改编代码。已发现 chat branch、experience、message rollback、lorebook script graph、persona、mobile 等测试。当前只完成仓库树 / README / LICENSE / NOTICE 审计，没有逐个打开其记忆实现；列入后续产品 UX 对照，不作为当前代码移植来源。
+
 ## 4. 反重复开发清单
 
 以下工作暂时禁止另起实现：
@@ -563,6 +647,20 @@ main tree SHA：`17148f5b60d13e1f2f7b901c99a57fa99cff866a`；根 `LICENSE` 实�
 30. **创建向导复用**：从索引页开始创建必须复用现有 CompassWizard 和 branch creation service；取消创建不产生 Story / Branch / world record。
 31. **退出回带**：创建配置的 exit carryover = none 时无状态写回；review 时只将用户批准项写回源世界。
 32. **消息 DAG vs 世界线树**：同一个 Story Branch 下可以有多个消息级 edit / retry 分支；消息节点变化不能误改 Story / Generation / Branch 身份。
+
+33. **Gamentic witness stamp**：记录事件时为实际听见 / 看见 / 参与的人物写入稳定 person ID witness stamp；后续角色移动或入场不得改变既有 witness 集合。
+34. **Gamentic private beat**：私聊 beat 只写给明确收件人；发言人之外的同场角色不得通过个人 recap 或向量召回看到原文和回复。
+35. **位置不等于知情**：同地但没有 perception evidence 的沉默观察者不自动获得 seen / heard；只明确目击者 / 听见者才获得对应 acquisition。
+36. **旧 witness 数据迁移**：legacy witness 缺失记录不按当前 location 自动提升为 source_verified；无可靠 provenance 时 fail closed 或单独标 legacy_unknown，用户可审查。
+37. **stale per-person recap**：角色 A 的长期摘要请求期间，如果另一任务推进了 A 的 summarized-through / memory revision，旧任务结果不得覆盖新的摘要；角色 B 的 cursor 不得影响 A。
+38. **混合 public/private 输入**：一个用户 turn 同时含公共动作和私密 whisper 时，公共 echo / narrator witness beat 不得包含私密原文；两种受众分别写入来源记录。
+39. **Chronicler top-k starvation**：创建多条与 query 高相关但对当前 speaker 不可见的候选时，权限过滤必须发生在 BM25 / vector top-k 之前，合法候选不能被未授权候选挤出。
+40. **missing ACL fail closed**：legacy knowledge 没有 audience / holder / evidence 时，不得默认 visible_to=*；迁移必须显式标 unknown / review required。
+41. **share creates new evidence**：用户将秘密明确告诉 B 时，新增一条带新 source / teller / audience 的 disclosure record；原先只对 A 可见的记录不能被扩大可见范围。
+42. **audience-aware recap**：混合公私 session 的 summary 必须按各自 audience 拆分或只留下公共片段，不得无条件写成 global canon。
+43. **撤销依赖保护**：如果后续 memory cycle / event 已依赖待撤销 revision，或者用户已经手动编辑，撤销必须停止并展示冲突，不得覆盖。
+44. **per-person prompt scope**：群聊轮询中每个 speaker 只拿自己的 Knowledge / Belief / witness projection；共享场景块不得含某一成员的私密 recap。
+45. **per-turn source and branch guard**：同一 beat / memory 必须保留生成 revision、Story / Generation / Branch 与来源消息引用；父分支未来事件不可因祖先 ID 共享而进入 child。
 
 这些测试先进入自动化层；只有覆盖并通过后，才安排一次集中式浏览器 / Android 实机验收，而不是让用户反复安装候选产品。
 
