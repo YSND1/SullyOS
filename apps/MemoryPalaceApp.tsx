@@ -2674,7 +2674,7 @@ export default function MemoryPalaceApp() {
     };
 
     /** 导出当前角色的记忆宫殿为 JSON 文件（接入外置记忆库）。
-     *  含记忆节点 / 事件盒 / 期盼，不含向量（向量与 embedding 模型强绑定，外置库无意义）。 */
+     *  含记忆节点 / 事件盒 / 关联边 / 期盼；向量可选（与 embedding 模型强绑定）。 */
     const handleExportMemories = async () => {
         if (!char) return;
         setExporting(true);
@@ -2702,8 +2702,9 @@ export default function MemoryPalaceApp() {
             }
             trackEvent('导出记忆宫殿备份');
             const vecPart = exportWithVectors ? `、${c.vectors} 条向量` : '';
+            const linkPart = `、${c.links || 0} 条关系边`;
             const destination = exportDisposition.kind === 'shared' ? '已交给系统分享，请在所选应用中完成保存：' : '已交给浏览器下载：';
-            setExportResult(`[ok]${destination}${nodeCount} 条记忆、${c.eventBoxes} 个事件盒、${c.anticipations} 个期盼${vecPart}`);
+            setExportResult(`[ok]${destination}${nodeCount} 条记忆、${c.eventBoxes} 个事件盒${linkPart}、${c.anticipations} 个期盼${vecPart}`);
         } catch (e: any) {
             setExportResult(`[err]导出失败：${e?.message || e}`);
         } finally {
@@ -2733,7 +2734,7 @@ export default function MemoryPalaceApp() {
                     title: `导入 ${totalNodes} 条记忆？`,
                     message: (
                         <span className="whitespace-pre-line">
-                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
+                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入时一并恢复。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
                         </span>
                     ),
                     confirmText: '导入合并',
@@ -2744,8 +2745,9 @@ export default function MemoryPalaceApp() {
                 trackEvent('导入记忆宫殿备份');
                 const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
                 const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+                const linkPart = result.links > 0 ? `、${result.links} 条关系边` : '';
                 setImportResult(
-                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
+                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}`
                     + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
                 );
                 await loadStats();
@@ -2774,7 +2776,7 @@ export default function MemoryPalaceApp() {
                 `覆盖范围：${scopeLabel}`,
                 '',
                 `将删除：${plan.counts.deleteNodes} 条旧记忆、${plan.counts.deleteVectors} 条旧向量、${plan.counts.deleteEventBoxes} 个事件盒、${plan.counts.deleteLinks} 条关联边。`,
-                `将导入：${plan.counts.importNodes} 条记忆、${plan.counts.importVectors} 条向量、${plan.counts.importEventBoxes} 个事件盒。`,
+                `将导入：${plan.counts.importNodes} 条记忆、${plan.counts.importVectors} 条向量、${plan.counts.importEventBoxes} 个事件盒、${plan.counts.importLinks} 条关系边。`,
                 scope.mode === 'character'
                     ? `全角色门牌替换 ${plan.counts.replaceRoomPlates} 块、期盼替换 ${plan.counts.replaceAnticipations} 条。`
                     : '局部覆盖会保留所有 RoomPlate 和期盼（它们没有世代 / 分支范围字段）。',
@@ -2832,7 +2834,7 @@ export default function MemoryPalaceApp() {
             });
             trackEvent('覆盖导入记忆宫殿备份');
             setImportResult(
-                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedVectors} 条向量。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
+                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒和 ${result.deletedLinks} 条旧关系边；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedLinks} 条关系边、${result.importedVectors} 条向量。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
             );
             await loadStats();
         } catch (err: any) {
