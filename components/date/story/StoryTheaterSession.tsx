@@ -26,6 +26,7 @@ import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, Care
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import ChatImage from '../../chat/ChatImage';
+import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import { processImageToBlob } from '../../../utils/file';
 import { putImageBlobDeduped } from '../../../utils/blobRef';
@@ -364,7 +365,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [messages, setMessages] = useState<Message[]>([]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState(() => entry.branch?.world && !entry.branch.world.entryRequestSent ? entry.branch.world.entryRequest : '');
-    const [selectedImages, setSelectedImages] = useState<File[]>([]);
+    const [selectedImages, setSelectedImages] = useState<Array<{ file: File; original: boolean }>>([]);
     const storyImageInputRef = useRef<HTMLInputElement>(null);
     const [sending, setSending] = useState(false);
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
@@ -1170,8 +1171,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 // Prepare and persist every image first. A decode/compression failure must not
                 // leave a text-only turn in the story that looks like a successful image send.
                 const selectedImageTokens: string[] = [];
-                for (const file of selectedFiles) {
-                    const blob = await processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
+                for (const selected of selectedFiles) {
+                    const blob = selected.original ? selected.file : await processImageToBlob(selected.file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
                     const { token } = await putImageBlobDeduped(blob);
                     selectedImageTokens.push(token);
                 }
@@ -1538,16 +1539,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
         <footer className='meeting-story-footer story-safe-footer shrink-0 px-4 pt-3 bg-stone-100/95 backdrop-blur border-t border-slate-200'>
             <div className='max-w-2xl mx-auto'>
-                <input ref={storyImageInputRef} type='file' accept='image/*' multiple className='hidden' onChange={event => {
-                    const files = Array.from(event.target.files || []).filter(file => file.type.startsWith('image/'));
-                    event.currentTarget.value = '';
-                    if (!files.length) return;
-                    setSelectedImages(current => {
-                        const combined = [...current, ...files];
-                        if (combined.length > 8) addToast('剧情一次最多发送 8 张图片，超出的图片没有加入。', 'info');
-                        return combined.slice(0, 8);
-                    });
-                }} />
+                <AlbumPhotoPicker inputRef={storyImageInputRef} onImageSelect={(file, original) => setSelectedImages(current => [...current, { file, original }])} />
+                {selectedImages.length > 0 && <div className='mb-2 flex flex-wrap gap-2'>{selectedImages.map((selected, index) => <div key={`${selected.file.name}-${selected.file.lastModified}-${index}`} className='flex max-w-full items-center gap-2 rounded-lg border border-violet-100 bg-white px-2.5 py-1.5 text-[9px] text-slate-600'><ImageIcon size={13} className='shrink-0 text-violet-500' /><span className='max-w-40 truncate'>{selected.file.name}{selected.original ? ' · 原图' : ' · 压缩'}</span><button type='button' disabled={sessionBusy} onClick={() => setSelectedImages(current => current.filter((_, i) => i !== index))} aria-label={`移除图片 ${selected.file.name}`} className='text-slate-400 hover:text-rose-500'>×</button></div>)}</div>}
                 {selectedImages.length > 0 && <div className='mb-2 flex flex-wrap gap-2'>{selectedImages.map((file, index) => <div key={`${file.name}-${file.lastModified}-${index}`} className='flex max-w-full items-center gap-2 rounded-lg border border-violet-100 bg-white px-2.5 py-1.5 text-[9px] text-slate-600'><ImageIcon size={13} className='shrink-0 text-violet-500' /><span className='max-w-40 truncate'>{file.name}</span><button type='button' disabled={sessionBusy} onClick={() => setSelectedImages(current => current.filter((_, i) => i !== index))} aria-label={`移除图片 ${file.name}`} className='text-slate-400 hover:text-rose-500'>×</button></div>)}</div>}
                 {vectorArchiveDue && !memoryStatus && <div className='meeting-story-note mb-2 flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-1.5'>
                     <span className='meeting-story-label max-h-[20vh] min-w-0 flex-1 overflow-y-auto break-words text-xs leading-5' role={archiveError && vectorBatchReady ? 'alert' : 'status'}>
