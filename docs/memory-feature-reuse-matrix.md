@@ -267,7 +267,7 @@
 - 不把新的 holder scope 塞进 `MemoryNode.charId`：它会混淆存储线程与人物身份，也会破坏 legacy memory / group memory / Story Theater mirror 的现有语义。
 - 不把 `StoryCanon` 改为“角色记忆”：Canon 保持世界层事实；Knowledge / Belief 用 evidence ref 关联 Canon。
 - `MemoryStoryRecallScope.sharedWorldlines` 是用户在 Story Theater Editor 明确选择的宽范围 Story continuity recall 开关；UI 文字明确允许同一 story continuity 下的其他分支和世代参与召回。它可以表达用户对故事层公共资料的明确共享意愿，但当前实现只按 `storyId` 放行，**没有检查每条个人记忆的 person identity link / audience**。因此该开关不能单独授权跨世私人亲历、秘密、个人记忆；这些仍必须按 user-confirmed same-person / reincarnation link + record type + audience 逐条放行。公开 Canon / 世界共享档案可由独立 visibility policy 决定，不能将角色个人记忆等同于公共资料。
-- `selectVisibleStoryPeople` / `selectVisibleStoryRelationships` / Story Canon selector 现在接收 ancestorBranchIds，但没有对每个祖先应用 forkFloor 截断。新增 selector 需要接收 `ancestorCutoffs: Record<branchId, floor>` 或等价的有序 lineage entries，并拒绝晚于 child fork point 的来源。 同一缺口也存在于 `StoryTheaterSession` 的 `storyRecallScope.allowedBranchIds`：它把 parent/root branch ID 全量放入集合，没有一并传入各祖先的 fork floor；`canRecallMemoryStoryScope` 对 branch ID 匹配即放行，会让 fork 之后才写入父分支的 source records 对子分支可见。
+- `selectVisibleStoryPeople` / `selectVisibleStoryRelationships` / Story Canon selector 现在接收 ancestorBranchIds，但没有验证来源是否属于 child 的真实继承前缀。`StoryTheaterSession.storyRecallScope.allowedBranchIds` 将 parent/root branch ID 全量放入集合；`canRecallMemoryStoryScope` 对 branch ID 匹配即放行，可能让 child fork 后才写入父分支的来源记录进入召回。**不要新增 `ancestorCutoffs: Record<branchId, floor>` 数字比较器**；SullyOS 已有 `findVerifiedStoryCommonPrefix` + `VerifiedStoryPrefix.originKeys`，应将它接入 source-aware selectors。
 - `selectConfirmedPersonIdentityLinks` 目前返回 `user_confirmed` **或** `source_verified` 的链接；这只适合人物身份资料 / 关系呈现，不能直接作为跨世个人记忆授权。用户对苏予多世剧情要求严格区分身份：任何跨 Generation 的个人记忆 / 知情共享必须额外要求 `reviewStatus === 'user_confirmed'` 且 link type 为 `same_person` 或 `reincarnation_of`。`parallel_version_of` / `same_name_only` 不授权记忆共享；source_verified 不能替代用户确认。
 - IndexedDB `runMemoryTransaction` 要求 body 所有请求在同一笔事务中完成；LLM / 网络调用必须在事务外。推荐调用前取 revision snapshot，模型返回后开启短 readwrite transaction，核对 snapshot 未变化后原子 promote，否则 discard / retry。
 
@@ -669,7 +669,7 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 8. 审计 SullyOS 现有故事时间修改路径与生成 retry 的状态覆盖边界；为 central message、memory mirrors、EventBox、PersonGraph、Canon 等派生数据定义同一 immutable generation revision / source references。
 9. 在 LLM await 前快照 message path / content fingerprint 与当前 revision；结果落地时使用短 IndexedDB transaction 做 compare-and-swap，若消息被编辑 / reroll / fork 则 discard 旧结果。不要仿效 Gamentic 跨 LLM call 持有 SQLite 长写事务。
 10. 将 Pyre pathHash + contentHash 双指纹与 orphan retention 转为测试规格；LettuceAI 的撤销前依赖检查、用户编辑保护、operation idempotency 转为回滚验收；AGPL 源码不复制。
-11. 为 PersonGraph / StoryCanon 的 ancestor reads 增加 per-ancestor forkFloor cutoff；对没有 message source / event timestamp 的手工设定在 fork 时保存 child-specific base snapshot / hash，不允许父分支未来事实流入旧 child。
+11. 将已有 `findVerifiedStoryCommonPrefix` / `sourceRefBelongsToVerifiedPrefix` 接入 PersonGraph / StoryCanon / MemoryStoryRecallScope 的 ancestor reads；按稳定 originKeys 验证实际继承前缀，不只按 ancestor branchId 或自行比较 numeric floor。无 message source / event timestamp 的手工设定在 fork 时保存 child-specific base snapshot / hash，不允许父分支未来事实流入旧 child。
 12. 故事时间区间修复只面向用户明确采用的可计算历法；Aventuras 的 reconcileRange 作为行为规格。自然语言 storyTime 保持 opaque，不做未经证实的自动插值。
 
 ### 阶段 C — Story Theater 双视角、罗盘双入口和统一工作台
