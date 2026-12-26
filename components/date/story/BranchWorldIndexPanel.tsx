@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle } from '@phosphor-icons/react';
+import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
@@ -10,6 +10,7 @@ interface Props {
     onOpen: (entry: StoryTheaterEntry) => void;
     onSaveRootTriggerConfig: (entry: StoryTheaterEntry, config: StoryBranchTriggerConfig) => Promise<void> | void;
     onClassifyLegacyBranch: (entry: StoryTheaterEntry, kind: StoryBranchWorldKind) => Promise<void> | void;
+    onDelete: (entry: StoryTheaterEntry) => void;
 }
 
 const triggerKinds: { value: StoryBranchWorldKind; label: string }[] = [
@@ -25,7 +26,7 @@ const statusText = (entry: StoryTheaterEntry) => {
     return status === 'returned' ? '已返回主线' : status === 'paused' ? '已暂停' : '进行中';
 };
 
-export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig, onClassifyLegacyBranch }: Props) {
+export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig, onClassifyLegacyBranch, onDelete }: Props) {
     const [query, setQuery] = useState('');
     const [kindFilter, setKindFilter] = useState<'all' | StoryBranchWorldKind | 'unclassified'>('all');
     const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
