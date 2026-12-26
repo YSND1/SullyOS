@@ -217,9 +217,11 @@ export async function searchStoryCanonRecords(
     if (archive.storyId !== requestedScope.storyId) return [];
     const latestRoot = (await DB.getStoryTheaters()).find(entry => entry.id === archive.storyId && !entry.branch);
     const latestArchive: StoryCanonArchive | undefined = latestRoot?.storyCanon;
-    const sourceRecords = latestArchive?.records ?? archive.records;
+    // The persisted story root is the authority. Do not fall back to a stale UI
+    // snapshot if the archive was deleted or the root disappeared in another tab.
+    if (!latestRoot || !latestArchive) return [];
     const visible = selectPromptEligibleStoryCanonRecords(
-        { schema: 'sullyos.story-canon', version: 1, storyId: archive.storyId, records: sourceRecords, updatedAt: latestArchive?.updatedAt ?? Date.now() },
+        latestArchive,
         requestedScope,
         options.ancestorBranchIds || [],
     );
