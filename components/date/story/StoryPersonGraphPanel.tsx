@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ClockCounterClockwise, LinkSimple, MagnifyingGlass, Plus, UsersThree, X } from '@phosphor-icons/react';
 import type {
+    CharacterProfile,
     StoryPersonGraph,
     StoryPersonRecord,
     StoryPersonRelationship,
@@ -19,6 +20,7 @@ import {
     selectVisibleStoryRelationships,
 } from '../../../utils/storyPersonGraph';
 import { loadCytoscape, type CytoscapeInstance } from './MemoryEventGraphPanel';
+import { useOS } from '../../../context/OSContext';
 
 interface Props {
     rootEntry: StoryTheaterEntry;
@@ -81,6 +83,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         entry.id === rootEntry.id || entry.branch?.rootId === rootEntry.id
     ), [entries, rootEntry.id]);
     const [branchId, setBranchId] = useState(initialBranchId);
+    const { characters } = useOS();
     const [graph, setGraph] = useState<StoryPersonGraph>(() =>
         normalizeStoryPersonGraph(rootEntry.personGraph || createEmptyStoryPersonGraph(rootEntry.id), rootEntry.id)
     );
@@ -104,6 +107,8 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     const [saving, setSaving] = useState(false);
     const [feedback, setFeedback] = useState('');
     const [graphError, setGraphError] = useState('');
+    const [profileBindingDraft, setProfileBindingDraft] = useState('');
+    const [profileBindingDraftPersonId, setProfileBindingDraftPersonId] = useState('');
 
     useEffect(() => {
         setGraph(normalizeStoryPersonGraph(
@@ -315,6 +320,37 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         await persist(next, message);
     };
 
+    const saveCharacterProfileBinding = async () => {
+        if (!selectedPerson) return;
+        const profileId = profileBindingDraftPersonId === selectedPerson.id
+            ? profileBindingDraft
+            : selectedPerson.characterProfileId || '';
+        if (profileId) {
+            const duplicate = graph.people.find(person =>
+                person.id !== selectedPerson.id
+                && person.characterProfileId === profileId
+                && person.characterProfileLinkStatus === 'user_confirmed'
+                && person.scope.storyId === selectedPerson.scope.storyId
+                && person.scope.generationId === selectedPerson.scope.generationId
+                && person.scope.branchId === selectedPerson.scope.branchId
+            );
+            if (duplicate) {
+                setFeedback(`该角色卡已明确绑定到人物“${duplicate.name}”。请先检查是否重复建档。`);
+                return;
+            }
+        }
+        await updatePerson(selectedPerson, profileId
+            ? { characterProfileId: profileId, characterProfileLinkStatus: 'user_confirmed' }
+            : { characterProfileId: undefined, characterProfileLinkStatus: undefined },
+        profileId ? '人物与角色卡的绑定已由用户确认。' : '人物与角色卡的绑定已解除。');
+        setProfileBindingDraft(profileId);
+        setProfileBindingDraftPersonId(selectedPerson.id);
+    };
+
+    const selectedProfileBinding = profileBindingDraftPersonId === selectedPerson?.id
+        ? profileBindingDraft
+        : selectedPerson?.characterProfileId || '';
+
     const selectedPersonRelations = selectedPerson
         ? visibleRelationships.filter(relationship => relationship.fromPersonId === selectedPerson.id || relationship.toPersonId === selectedPerson.id)
         : [];
@@ -398,6 +434,34 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                     <div className='flex items-start justify-between gap-3'><div className='min-w-0'><h2 className='text-base font-semibold'>{selectedPerson.name}</h2><p className='mt-1 text-[10px] text-slate-500'>{selectedPerson.role || '身份尚未记录'} · {STATE_LABELS[selectedPerson.state]}</p></div><span className='shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[9px] font-semibold text-violet-700'>{REVIEW_LABELS[selectedPerson.reviewStatus]}</span></div>
                     {selectedPerson.aliases.length > 0 && <p className='mt-2 text-[10px] text-slate-500'>别名：{selectedPerson.aliases.join('、')}</p>}
                     {selectedPerson.identitySummary && <p className='mt-2 whitespace-pre-wrap text-[10px] leading-5 text-slate-600'>{selectedPerson.identitySummary}</p>}
+                    <div className='mt-3 rounded-xl border border-slate-100 bg-stone-50 p-3'>
+                        <label className='block text-[9px] font-semibold text-slate-600'>对应 SullyOS 角色卡（必须人工确认）
+                            <select
+                                value={selectedProfileBinding}
+                                onChange={event => {
+                                    setProfileBindingDraft(event.target.value);
+                                    setProfileBindingDraftPersonId(selectedPerson.id);
+                                }}
+                                className={`${fieldClass} mt-1`}
+                            >
+                                <option value=''>不绑定角色卡</option>
+                                {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
+                            </select>
+                        </label>
+                        <p className='mt-1 text-[9px] leading-5 text-slate-500'>
+                            只有点击确认后，这个人物档案才可作为该角色的稳定知识持有人 ID。系统不会按姓名、别名或角色卡名称自动匹配；不同世代 / 分支请分别核对。
+                        </p>
+                        <div className='mt-2 flex items-center justify-between gap-2'>
+                            <span className='text-[9px] text-slate-400'>
+                                {selectedPerson.characterProfileLinkStatus === 'user_confirmed' && selectedPerson.characterProfileId
+                                    ? `已确认绑定：${characters.find(character => character.id === selectedPerson.characterProfileId)?.name || '角色卡已不存在'}`
+                                    : selectedPerson.characterProfileId ? '绑定待确认' : '尚未绑定'}
+                            </span>
+                            <button type='button' disabled={saving} onClick={() => void saveCharacterProfileBinding()} className={`${buttonClass} bg-violet-600 text-white`}>
+                                {selectedProfileBinding ? '确认角色绑定' : '解除绑定'}
+                            </button>
+                        </div>
+                    </div>
                     <div className='mt-3 flex flex-wrap gap-2'>
                         {selectedPerson.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'user_confirmed' }, '人物已标记为用户确认')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 确认人物</button>}
                         {selectedPerson.reviewStatus !== 'rejected' && <button type='button' disabled={saving} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'rejected' }, '人物已标记为否定，历史记录仍保留')} className={`${buttonClass} bg-rose-50 text-rose-700`}><X size={13} /> 否定记录</button>}
