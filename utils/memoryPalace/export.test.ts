@@ -199,43 +199,30 @@ describe('记忆宫殿导出 / 导入', () => {
         const src = 'char_src_inherited_summary_coverage';
         await seedChar(src);
 
-        const previousNode = makeNode('n3', src, {
+        await MemoryNodeDB.save(makeNode('n3', src, {
             content: '前序事件盒中的原始事实',
             eventBoxId: 'box2',
-        });
-        await MemoryNodeDB.save(previousNode);
-        const [previousBox] = await EventBoxDB.getByCharId(src);
-        const successorBox: EventBox = {
-            ...previousBox,
-            id: 'box3',
-            name: '后续事件盒',
-            summaryNodeId: 'n4',
-            liveMemoryIds: [],
-            archivedMemoryIds: [],
-            summaryCoveredMemoryIds: ['n2', 'n3'],
+            isBoxSummary: true,
+        }));
+        await EventBoxDB.save({
+            id: 'box2', charId: src, name: '前序事件盒', tags: [],
+            summaryNodeId: 'n3', liveMemoryIds: [], archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2'],
             predecessorBoxId: 'box1',
-            createdAt: 3000,
-            updatedAt: 3000,
-            lastCompressedAt: 3000,
-        };
+            compressionCount: 1, createdAt: 2000, updatedAt: 2000, lastCompressedAt: 2000,
+        });
         await MemoryNodeDB.save(makeNode('n4', src, {
             content: '后续摘要节点',
             eventBoxId: 'box3',
             isBoxSummary: true,
         }));
-        await MemoryNodeDB.save({ ...previousNode, eventBoxId: 'box2' });
         await EventBoxDB.save({
-            ...previousBox,
-            id: 'box2',
-            name: '前序事件盒',
-            summaryNodeId: 'n3',
-            liveMemoryIds: [],
-            archivedMemoryIds: [],
-            createdAt: 2000,
-            updatedAt: 2000,
-            lastCompressedAt: 2000,
+            id: 'box3', charId: src, name: '后续事件盒', tags: [],
+            summaryNodeId: 'n4', liveMemoryIds: [], archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2', 'n3'],
+            predecessorBoxId: 'box2',
+            compressionCount: 1, createdAt: 3000, updatedAt: 3000, lastCompressedAt: 3000,
         });
-        await EventBoxDB.save(successorBox);
 
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
         const dst = 'char_dst_inherited_summary_coverage';
@@ -243,18 +230,21 @@ describe('记忆宫殿导出 / 导入', () => {
 
         const importedNodes = await MemoryNodeDB.getByCharId(dst);
         const importedBoxes = await EventBoxDB.getByCharId(dst);
-        const oldBox = importedBoxes.find(box => box.name === '前序事件盒')!;
-        const newBox = importedBoxes.find(box => box.name === '后续事件盒')!;
-        const oldMember = importedNodes.find(node => node.content === '前序事件盒中的原始事实')!;
-        const nextSummary = importedNodes.find(node => node.content === '后续摘要节点')!;
+        const firstBox = importedBoxes.find(box => box.name === '一次出游')!;
+        const previousBox = importedBoxes.find(box => box.name === '前序事件盒')!;
+        const successorBox = importedBoxes.find(box => box.name === '后续事件盒')!;
+        const inheritedNode = importedNodes.find(node => node.content === '前序事件盒中的原始事实')!;
+        const successorSummary = importedNodes.find(node => node.content === '后续摘要节点')!;
+        const originalLiveNode = importedNodes.find(node => node.content === '记忆 n2')!;
 
         expect(importedBoxes).toHaveLength(3);
-        expect(oldMember.eventBoxId).toBe(oldBox.id);
-        expect(nextSummary.eventBoxId).toBe(newBox.id);
-        expect(newBox.predecessorBoxId).toBe(oldBox.id);
-        expect(newBox.summaryCoveredMemoryIds).toContain(oldMember.id);
-        expect(newBox.summaryCoveredMemoryIds).toContain(
-            importedNodes.find(node => node.id === newBox.liveMemoryIds[0])?.id ?? 'n2',
+        expect(originalLiveNode.eventBoxId).toBe(firstBox.id);
+        expect(inheritedNode.eventBoxId).toBe(previousBox.id);
+        expect(successorSummary.eventBoxId).toBe(successorBox.id);
+        expect(previousBox.predecessorBoxId).toBe(firstBox.id);
+        expect(successorBox.predecessorBoxId).toBe(previousBox.id);
+        expect(successorBox.summaryCoveredMemoryIds).toEqual(
+            expect.arrayContaining([originalLiveNode.id, inheritedNode.id]),
         );
     });
 
