@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryTheaterEntry } from '../../types';
-import type { MemorySourceRef } from './types';
+import type { MemoryNode, MemorySourceRef } from './types';
 import {
     buildStoryGenerationOptions,
     normalizeGenerationAlias,
     resolveGenerationAlias,
     resolveGenerationFromVerifiedSourceRefs,
+    resolveEventBoxStoryScope,
 } from './generationRecognition';
 
 function entry(overrides: Partial<StoryTheaterEntry> & Pick<StoryTheaterEntry, 'id' | 'createdAt'>): StoryTheaterEntry {
@@ -41,6 +42,67 @@ function source(overrides: Partial<MemorySourceRef> = {}): MemorySourceRef {
         recordedAt: 99_000,
         ...overrides,
     };
+}
+
+function memoryNode(id: string, storyScope?: MemoryNode['storyScope']): MemoryNode {
+    return {
+        id, charId: 'char-1', content: id, room: 'living_room', tags: [],
+        importance: 5, mood: 'neutral', embedded: false,
+        createdAt: 1, lastAccessedAt: 1, accessCount: 0,
+        ...(storyScope ? { storyScope } : {}),
+    };
+}
+
+describe('EventBox generation scope repair', () => {
+    it('fills a box only when every live / archived / summary member has the same verified scope', () => {
+        const nodes = new Map([
+            ['a', memoryNode('a', { ...scopeForBox('life-2', 'branch-2'), confidence: 'user_confirmed' })],
+            ['b', memoryNode('b', { ...scopeForBox('life-2', 'branch-2'), confidence: 'source_verified' })],
+            ['summary', memoryNode('summary', { ...scopeForBox('life-2', 'branch-2'), confidence: 'source_verified' })],
+        ]);
+        const scope = resolveEventBoxStoryScope({
+            liveMemoryIds: ['a'],
+            archivedMemoryIds: ['b'],
+            summaryNodeId: 'summary',
+            summaryCoveredMemoryIds: ['a', 'b'],
+        }, nodes);
+        expect(scope).toMatchObject({
+            storyId: 'story-root',
+            generationId: 'life-2',
+            branchId: 'branch-2',
+            confidence: 'source_verified',
+        });
+    });
+
+    it('keeps mixed, missing or unclassified event boxes untouched', () => {
+        const nodes = new Map([
+            ['a', memoryNode('a', scopeForBox('life-2', 'branch-2'))],
+            ['b', memoryNode('b', scopeForBox('life-1', 'branch-1'))],
+            ['unclassified', memoryNode('unclassified')],
+        ]);
+        expect(resolveEventBoxStoryScope({
+            liveMemoryIds: ['a', 'b'], archivedMemoryIds: [], summaryNodeId: null,
+        }, nodes)).toBeUndefined();
+        expect(resolveEventBoxStoryScope({
+            liveMemoryIds: ['a', 'missing'], archivedMemoryIds: [], summaryNodeId: null,
+        }, nodes)).toBeUndefined();
+        expect(resolveEventBoxStoryScope({
+            liveMemoryIds: ['unclassified'], archivedMemoryIds: [], summaryNodeId: null,
+        }, nodes)).toBeUndefined();
+        expect(resolveEventBoxStoryScope({
+            liveMemoryIds: [], archivedMemoryIds: [], summaryNodeId: null,
+        }, nodes)).toBeUndefined();
+    });
+});
+
+function scopeForBox(generationId: string, branchId: string) {
+    return {
+        storyId: 'story-root',
+        storyLabel: '故事',
+        generationId,
+        generationLabel: generationId,
+        branchId,
+    } as const;
 }
 
 describe('Story Generation canonicalization', () => {
