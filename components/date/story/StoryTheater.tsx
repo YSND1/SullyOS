@@ -479,6 +479,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             familyEntries={entries}
             worldTriggerConfig={rootEntry?.branchWorldTriggerConfig || activeEntry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()}
             onEnterBranch={enterBranchWorld}
+            openCompassWizardOnMount={openCompassForEntryId === activeEntry.id}
+            onCompassWizardOpened={() => setOpenCompassForEntryId(current => current === activeEntry.id ? null : current)}
             onReturnToMainline={returnWorldToMainline}
             onOpenBranchFloor={(target, floorId) => {
                 setActiveEntry(target);
