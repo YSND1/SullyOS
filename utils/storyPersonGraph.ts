@@ -130,8 +130,8 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         const to = peopleById.get(toPersonId);
         if (!id || seenRelationshipIds.has(id) || !scope || !from || !to || fromPersonId === toPersonId
             || from.scope.generationId !== to.scope.generationId
-            || (from.scope.generationId && scope.generationId !== from.scope.generationId)
-            || (to.scope.generationId && scope.generationId !== to.scope.generationId)) return [];
+            || scope.generationId !== from.scope.generationId
+            || scope.generationId !== to.scope.generationId) return [];
         const types = ['parent','child','sibling','relative','friend','lover','spouse','mentor','student','superior','subordinate','master','servant','colleague','ally','enemy','rival','other'];
         if (!types.includes(item.type)) return [];
         const customLabel = safeText(item.customLabel, 120);

@@ -7,9 +7,10 @@ import {
     selectVisibleStoryRelationships,
 } from './storyPersonGraph';
 
-const source = (branchId: string, messageId = 1) => ({
+const source = (branchId: string, messageId = 1, generationId = 'life-1') => ({
     kind: 'story_theater' as const,
     storyId: 'story-1',
+    generationId,
     branchId,
     messageId,
     originMessageId: messageId,
