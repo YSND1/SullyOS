@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, ClockCounterClockwise, Plus, Search, ShieldCheck, X } from '@phosphor-icons/react';
+import { ArrowLeft, BookOpen, Check, ClockCounterClockwise, Plus, MagnifyingGlass, ShieldCheck, X } from '@phosphor-icons/react';
 import type {
     StoryCanonArchive,
     StoryCanonCategory,
@@ -77,7 +77,7 @@ function scopeLabel(scope: StoryCanonScope, family: StoryTheaterEntry[]): string
         return generation ? `世代：${generation}` : `世代：${scope.generationId}`;
     }
     const branch = family.find(item => item.id === scope.branchId);
-    const branchName = branch ? entryLabel(branch) : scope.branchId;
+    const branchName = branch ? entryLabel(branch) : (scope.branchId || '未知分支');
     return scope.inheritToDescendants ? `${branchName}（允许后代读取）` : branchName;
 }
 
@@ -341,7 +341,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                     {!generationId && <p className='mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[9px] leading-5 text-amber-800'>当前分支尚未明确设置世代。你仍可建立分支设定或明确选择整个故事家族，但不能创建某一世代的设定。</p>}
                     <div className='mt-3 flex flex-wrap items-center justify-between gap-2'>
                         <label className='flex min-w-[180px] flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2'>
-                            <Search size={14} className='text-slate-400' />
+                            <MagnifyingGlass size={14} className='text-slate-400' />
                             <input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索设定名称、正文或标签' className='min-w-0 flex-1 bg-transparent text-[10px] outline-none' />
                         </label>
                         <button type='button' onClick={() => { resetForm(); }} className={`${buttonClass} bg-violet-600 text-white`}><Plus size={13} /> 新增设定</button>
