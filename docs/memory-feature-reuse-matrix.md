@@ -579,29 +579,34 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 
 ## 5. 下一阶段的代码审查与实施顺序
 
-### 阶段 A — 先把数据契约与边界审清楚
-1. 审计当前 StoryTheaterSession / prompt context / memory retrieval 的角色上下文组装，确认每一位出场角色的知识载体和来源。
-2. 设计最小 Epistemic contract：持有者 personId、目标 fact/entity/event、acquisition、evidence/source、confidence、belief polarity/attitude、accessibility、status、Story / Generation / Branch、review state、supersedes。
-3. 事实真伪由 StoryCanon / 原文证据表示；人物是否知道由 Knowledge 表示；人物相信但事实错误由 Belief 表示；目击/听说来源由 Observation / acquisition 表示。
-4. 先做纯 selector/filter 函数，确保在 BM25 / vector ranking 和 Prompt injection 之前过滤；没有证据时 fail closed / unknown，不自动发明知情。
-5. 为提取添加 durable / transient 质量门和拒绝原因诊断；AI 结果先作为 candidate，不能静默变正式确认。
-6. 用 Bragi 的 NPC leak audit 作为可选第二道审核，不可替代确定性 filter。
+### 阶段 A — 先把数据契约、写入证据与读取权限审清楚
+1. 审计当前 StoryTheaterSession / GroupChat Round-Robin / director prompt / memory retrieval，区分 per-speaker request、共享 narrator context 与公共编排层能看到的数据。
+2. 设计最小 Epistemic contract：稳定 holder personId、target fact/entity/event、acquisition、event-time witness、disclosure audience / teller、evidence/source refs、confidence、belief polarity/attitude、accessibility、status、Story / Generation / Branch、generation revision、review state、supersedes。
+3. 事实真伪由 StoryCanon / 原文证据表示；人物是否知道由 Knowledge 表示；人物相信但事实错误由 Belief 表示；人物是否实际看见 / 听见 / 被告知由 Observation / witness / disclosure 表示；个人记忆由 holder-scoped Memory 表示。
+4. 先做写入时 witness / audience stamping：事件创建时固定稳定 person IDs 与来源证据，后续角色入场 / 换地点不能改变旧事件的知情集合。Gamentic 只借鉴每条事件固定 witness 的行为与测试；不照搬“同一地点所有人都是 witness”或 legacy location fallback。
+5. 再做读取时纯 selector / filter，确保在 BM25 / vector top-k ranking 和 Prompt injection 之前按当前 speaker 执行确定性权限 gate；聚合候选必须投影到当前 speaker，不能把一人可见的记录送入共享 Prompt；无证据 / 缺失 audience 时 fail closed / unknown。
+6. 为提取添加 durable / transient 质量门和拒绝原因诊断；AI 结果先作为 candidate，不能静默变正式确认。Kallamo 提供 contract / taxonomy 规格，不复制其 AGPL 源码。
+7. 用 Bragi 的 deterministic knowledge boundary 作为窄模块适配候选，Kataki 作为 hard-gate 行为基准；NPC leak audit 只作第二层保险，不可替代确定性 filter。先确认数据库查询 / Python 依赖能否提炼成 SullyOS TypeScript selector，再决定是否有代码复用收益。
 
-### 阶段 B — 时间、回滚与分支数据安全
-7. 审计 SullyOS 现有故事时间修改路径与生成 retry 的状态覆盖边界。
-8. 将 Aventuras 的纯 `reconcileRange` 算法适配当前 StoryTime / 自定义历法，保留 anchor、间隔、未知时长、幂等、单调性与分支 fork guard 测试。
-9. 检查 Kallamo turn draft / replacement draft 是否能适配 SullyOS 的现有消息 generation IDs；只采用“草稿写入—确认 promote—重试 discard”的事务模式，不照搬其 timeline store。
-10. 为每个 rollback / retry snapshot 加 story / generation / branch 身份校验，任何跨分支快照在执行 mutation 前拒绝。
+### 阶段 B — 生成 revision、摘要新鲜度、回滚与分支安全
+8. 审计 SullyOS 现有故事时间修改路径与生成 retry 的状态覆盖边界；为 central message、memory mirrors、EventBox、PersonGraph、Canon 等派生数据定义同一 immutable generation revision / source references。
+9. 在 LLM await 前快照 message path / content fingerprint 与当前 revision；结果落地时使用短 IndexedDB transaction 做 compare-and-swap，若消息被编辑 / reroll / fork 则 discard 旧结果。不要仿效 Gamentic 跨 LLM call 持有 SQLite 长写事务。
+10. 将 Pyre pathHash + contentHash 双指纹与 orphan retention 转为测试规格；LettuceAI 的撤销前依赖检查、用户编辑保护、operation idempotency 转为回滚验收；AGPL 源码不复制。
+11. 为 PersonGraph / StoryCanon 的 ancestor reads 增加 per-ancestor forkFloor cutoff；对没有 message source / event timestamp 的手工设定在 fork 时保存 child-specific base snapshot / hash，不允许父分支未来事实流入旧 child。
+12. 故事时间区间修复只面向用户明确采用的可计算历法；Aventuras 的 reconcileRange 作为行为规格。自然语言 storyTime 保持 opaque，不做未经证实的自动插值。
 
-### 阶段 C — 消息树和统一工作台
-11. 用 ChungusHub 的纯 tree helpers 与 tidy-tree layout 对照 SullyOS 消息模型；决定消息节点是否需 parentId / siblingIndex / active leaf / canon leaf，先不改 Story Branch 结构。
-12. 以 Luker Lens / Serene 多视图工作区为参考，将现有 panels 组织成共享 Lens 导航；底层依然分别读取 EventBox、StoryPersonGraph、StoryCanon。
-13. 重新审计罗盘双核心任务：导航世界和创建 / 配置世界都是一等功能；检查入口、跳转、取消、返回、回带审核和创建权限的闭环。
+### 阶段 C — Story Theater 双视角、罗盘双入口和统一工作台
+13. Story Theater 明确区分 narrator context 与每个 actor 的 POV context；演员 roster 不能用作 witness。角色独享 Worldbook 不得汇总进其他演员 / narrator request，除非其 scope 明确允许旁白读取。
+14. GroupChat Round-Robin 是现有 per-speaker scheduler，优先复用其 member context / own Worldbook / own recall / public draft orchestration；不引入第二套轮询调度器。导演模式必须单独定义 narrator 可见范围与角色 dialogue gate。
+15. 在 BranchWorldIndexPanel 提供一等“创建新世界”入口，复用 CompassWizard / createCompassBranch；导航现有世界和创建 / 配置新世界同为罗盘的一等任务。取消创建不写入 world / Story / Branch。
+16. 以 Luker Lens / Serene 多视图工作区为参考，将现有 panels 组织成共享 Lens 导航；底层依然分别读取 EventBox、StoryPersonGraph、StoryCanon，不合并数据 schema。
+17. 消息级 Story Map 只在确认现有聊天操作缺 parent/revision/active-path 信息时再实现；ChungusHub 是行为规格，Noveler 提供 MIT 树 UI 参考；不能与 Story Branch 树混为一体。
 
 ### 阶段 D — 测试先行与统一验收
-14. 用用户确认的苏予样本建立脱敏 / 不可变 fixture：第一世 / 第二世 / 第三世，前世与今世同名人物，IF / 梦境，秘密分属不同角色，单向感情，事实与信念冲突，兄弟分支、祖先分支、重生成回滚、故事日期锚点。
-15. 自动化测试、类型检查、完整 CI 继续运行；缺少实机验收的地方明确标“尚未实机验收”。
-16. 暂不要求用户反复安装 Kallamo / Serene / ChungusHub / Aventuras；等源码审计、移植和统一测试集准备好后再集中进行一次浏览器 / Android 验收。
+18. 用用户确认的苏予样本建立脱敏 / 不可变 fixture：第一世 / 第二世 / 第三世，前世与今世同名人物，IF / 梦境，秘密分属不同角色，目击与转述，单向感情，事实与信念冲突，兄弟分支、祖先 fork cutoff、重生成回滚、故事日期锚点。
+19. 先让总矩阵 51 项 acceptance tests 对应实际 Vitest / integration tests；没有对应测试的事项标为“尚未实现 / 未验证”，不把文档中的验收要求描述成已通过。
+20. 自动化测试、类型检查、完整 CI 继续运行；缺少实机验收的地方明确标“尚未实机验收”。
+21. 暂不要求用户反复安装 Kallamo / Serene / ChungusHub / Aventuras 等候选应用；等代码审计、窄模块适配与统一测试集准备好后再集中进行一次浏览器 / Android 验收。
 
 ## 6. 自动化验收基准：让“角色知道什么”可测试
 
