@@ -81,6 +81,12 @@ describe('fictional story branches', () => {
         const { entry, ids } = await seed();
         const removed = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '待删除分支' });
         const sibling = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '保留分支' });
+        const removedRows = await floors(removed);
+        const descendant = await forkStoryBranch({
+            entryId: removed.id,
+            afterMessageId: removedRows.at(-1)?.id ?? null,
+            name: '保留的后续支线',
+        });
         const removedNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id));
         const siblingNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id));
         expect(removedNodes.length).toBeGreaterThan(0);
@@ -91,10 +97,13 @@ describe('fictional story branches', () => {
         const remaining = await DB.getStoryTheaters();
         expect(remaining.map(item => item.id)).toContain(entry.id);
         expect(remaining.map(item => item.id)).toContain(sibling.id);
+        expect(remaining.map(item => item.id)).toContain(descendant.id);
         expect(remaining.map(item => item.id)).not.toContain(removed.id);
+        expect(descendant.branch?.parentId).toBe(removed.id);
         expect((await floors(entry)).map(row => row.content)).toHaveLength(7);
         expect(await floors(removed)).toEqual([]);
         expect((await floors(sibling)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
+        expect((await floors(descendant)).map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(await MemoryNodeDB.getByCharId(storyTheaterThreadId(removed.id))).toEqual([]);
         expect((await MemoryNodeDB.getByCharId(storyTheaterThreadId(sibling.id))).length).toBe(siblingNodes.length);
     });
