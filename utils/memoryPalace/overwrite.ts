@@ -519,8 +519,10 @@ export async function executeMemoryPalaceOverwrite(
             txRequest<RoomPlate[]>(platesStore.index('charId').getAll(targetCharId)),
             txRequest<CharacterProfile | undefined>(charactersStore.get(targetCharId)),
         ]);
+        const nodeIds = new Set(nodes.map(node => node.id));
+        const relevantLinks = links.filter(link => nodeIds.has(link.sourceId) || nodeIds.has(link.targetId));
         const snapshot: MemoryPalaceOverwriteSnapshot = {
-            nodes, eventBoxes: boxes, vectors, links,
+            nodes, eventBoxes: boxes, vectors, links: relevantLinks,
             anticipations, roomPlates: plates, character,
         };
         if (fingerprintMemoryPalaceOverwriteSnapshot(snapshot) !== expectedSnapshotFingerprint) {
