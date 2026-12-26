@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
 import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
+import { resolveGraphNodeConnection } from '../../../utils/graphConnection';
 
 export type CytoscapeInstance = {
     destroy: () => void;
@@ -233,10 +234,13 @@ export default function MemoryEventGraphPanel({
                 dragSourceBoxRef.current = String(event.target.data('boxId') || '');
             });
             cy.on('tapend', 'node', event => {
-                const sourceId = dragSourceBoxRef.current;
-                const targetId = String(event.target.data('boxId') || '');
+                const connection = resolveGraphNodeConnection(
+                    dragSourceBoxRef.current,
+                    event.target.data('boxId'),
+                );
                 dragSourceBoxRef.current = null;
-                if (!sourceId || !targetId || sourceId === targetId || graphRelationBusyRef.current) return;
+                if (!connection || graphRelationBusyRef.current) return;
+                const { sourceId, targetId } = connection;
                 graphRelationBusyRef.current = true;
                 setBusyKey('graph-connect');
                 setFeedback('');
