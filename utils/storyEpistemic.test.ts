@@ -177,6 +177,21 @@ describe('Story Epistemic access gate', () => {
         }])).toEqual({ allowed: false, reason: 'cross_generation_unconfirmed' });
     });
 
+    it('does not let a confirmed reincarnation link bypass the active branch fork floor', () => {
+        const secondLifeChild = requester({
+            personId: 'person-a-life-2',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess(record(), secondLifeChild, [confirmedLink]).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { ...record().source, sourceFloor: 11 },
+        }), secondLifeChild, [confirmedLink])).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_exceeded',
+        });
+    });
+
     it('does not authorize cross-generation recall for parallel versions or same-name links', () => {
         const secondLifePerson = 'person-a-life-2';
         for (const type of ['parallel_version_of', 'same_name_only'] as const) {
