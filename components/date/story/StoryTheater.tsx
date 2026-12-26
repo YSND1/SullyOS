@@ -4,7 +4,7 @@ import { storyArchiveRecipientIds } from '../../../utils/storySummaryBoxes';
 import { Archive, ArrowLeft, Compass, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
-import type { StoryBranchTriggerConfig, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import {
     BUILTIN_NIGHT_SCREENING_PRESET,
@@ -33,6 +33,7 @@ import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
+import StoryPersonGraphPanel from './StoryPersonGraphPanel';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -40,7 +41,7 @@ interface Props {
     onClose: () => void;
 }
 
-type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex';
+type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph';
 
 const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) => {
     const { characters, userProfile, addToast, remoteVectorConfig, apiConfig } = useOS();
@@ -111,6 +112,21 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
     }, []);
+
+    const savePersonGraph = useCallback(async (rootId: string, graph: StoryPersonGraph) => {
+        // Always re-read the root record before saving so concurrent branch/session updates are preserved.
+        const latestEntries = await DB.getStoryTheaters();
+        const latestRoot = latestEntries.find(item => item.id === rootId && !item.branch);
+        if (!latestRoot) throw new Error('找不到人物关系网所属的故事主线。');
+        const saved = await saveStoryTheaterPreservingArchives({
+            ...normalizeStoryTheater(latestRoot),
+            personGraph: graph,
+            updatedAt: Date.now(),
+        });
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        addToast('人物关系网已保存', 'success');
+    }, [addToast]);
 
     const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
         const normalized = normalizeBranchWorldTriggerConfig(config);
@@ -404,6 +420,18 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     if (view === 'vectors' && activeEntry) return <StoryVectorMemoryPanel entry={activeEntry} onBack={() => setView('session')} />;
     if (view === 'archives' && activeEntry) return <StoryArchivePanel entry={activeEntry} masks={masks} onBack={() => setView('session')} onUpdated={next => {setActiveEntry(next);setEntries(current => current.map(item => item.id === next.id ? next : item));}} />;
 
+    if (view === 'personGraph' && activeEntry) {
+        const graphRoot = entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id) && !item.branch);
+        if (graphRoot) return <StoryPersonGraphPanel
+            key={graphRoot.id}
+            rootEntry={graphRoot}
+            entries={entries}
+            initialBranchId={activeEntry.id}
+            onBack={() => setView('list')}
+            onSaveGraph={graph => savePersonGraph(graphRoot.id, graph)}
+        />;
+    }
+
     if (view === 'worldIndex') return <BranchWorldIndexPanel
         entries={entries}
         activeEntryId={activeEntry?.id}
@@ -476,6 +504,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                                 <div className='min-w-0 flex-1'><h3 className='font-serif font-semibold truncate'>{item.title}{item.branch && ' · ' + item.branch.name}</h3><p className='mt-1 text-[10px] text-slate-400 truncate'>{youLabel} · 角色：{cast.map(char => char.name).join('、') || '暂无'} · {item.writesToCharacterMemory ? '进入角色记忆' : vectorEnabled ? '独立向量剧场' : '独立事件盒'}</p></div>
                                 <time className='text-[9px] text-slate-400'>{new Date(item.updatedAt).toLocaleDateString()}</time>
                             </button>
+                            <button onClick={() => { setActiveEntry(item); setView('personGraph'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-emerald-600' title='人物关系网' aria-label={`查看人物关系网：${item.title}`}><UsersThree size={17} /></button>
                             {item.archives.some(archive => archive.strategy === 'summary') && <button onClick={() => { setActiveEntry(item); setView('archives'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情事件盒' aria-label='查看本剧情事件盒'><Archive size={17} /></button>}
                             {hasVectorArchive && <button onClick={() => { setActiveEntry(item); setView('vectors'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情向量记忆' aria-label='查看本剧情向量记忆'><Database size={17} /></button>}
                             <button onClick={() => setDeletingEntry(item)} className='w-10 h-10 shrink-0 rounded-full grid place-items-center text-rose-400 active:bg-rose-50' title={item.branch ? '删除这个分支' : '删除整个剧情'} aria-label={`删除${item.branch ? '分支' : '剧情'} ${item.title}`}><Trash size={17} /></button>
