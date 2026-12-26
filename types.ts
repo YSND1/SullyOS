@@ -5079,8 +5079,6 @@ export interface FullBackupData {
     groups?: GroupProfile[];
     messages?: Message[];
     storyTheaters?: StoryTheaterEntry[];
-    storyCanonVectors?: StoryCanonVector[];
-    storyCanonVectors?: StoryCanonVector[];
     /** Story Canon's derived vectors are backed up separately from ordinary MemoryVectors. */
     storyCanonVectors?: StoryCanonVector[];
     storyTheaterPresets?: StoryTheaterPreset[];
