@@ -34,7 +34,7 @@ function box(id: string, storyScope: MemoryStoryScope | undefined, members: stri
 }
 
 function sourceFile(nodes: MemoryNode[], boxes: EventBox[] = [], extras: {
-    anticipations?: Anticipation[]; roomPlates?: RoomPlate[]; vectors?: ExportedVector[];
+    anticipations?: Anticipation[]; roomPlates?: RoomPlate[]; vectors?: ExportedVector[]; links?: MemoryLink[];
 } = {}): MemoryPalaceExportFile {
     return {
         type: 'sully_memory_palace_export', version: 1, exportedAt: 10,
@@ -42,7 +42,7 @@ function sourceFile(nodes: MemoryNode[], boxes: EventBox[] = [], extras: {
         characters: [{
             charId: 'source', charName: 'source',
             counts: { nodes: nodes.length, eventBoxes: boxes.length, anticipations: 0, vectors: 0 },
-            embeddingModels: [], nodes, eventBoxes: boxes,
+            embeddingModels: [], nodes, eventBoxes: boxes, links: extras.links,
             anticipations: extras.anticipations || [],
             roomPlates: extras.roomPlates || [],
             vectors: extras.vectors,
@@ -199,6 +199,56 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(scoped.replaceRoomPlates).toBe(false);
         expect(scoped.importAnticipations).toHaveLength(0);
         expect(scoped.importRoomPlates).toHaveLength(0);
+    });
+
+    it('remaps only complete same-scope relationship edges to newly imported node IDs', () => {
+        const incoming = sourceFile([
+            node('edge-a', scopeA),
+            node('edge-b', scopeA),
+            node('other-generation', scopeB),
+        ], [], {
+            links: [
+                { id: 'valid-edge', sourceId: 'edge-a', targetId: 'edge-b', type: 'causal', strength: 0.8 },
+                { id: 'cross-generation-edge', sourceId: 'edge-a', targetId: 'other-generation', type: 'person', strength: 0.6 },
+                { id: 'missing-endpoint-edge', sourceId: 'edge-a', targetId: 'not-exported', type: 'temporal', strength: 0.4 },
+            ],
+        });
+        const plan = planMemoryPalaceOverwrite(incoming, 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, snapshot());
+
+        expect(plan.importLinks).toHaveLength(1);
+        expect(plan.importLinks[0].sourceId).toBe(plan.importNodes.find(item => item.content === 'edge-a')?.id);
+        expect(plan.importLinks[0].targetId).toBe(plan.importNodes.find(item => item.content === 'edge-b')?.id);
+        expect(plan.importLinks[0].id).not.toBe('valid-edge');
+        expect(plan.skippedIncoming.map(item => item.id)).toEqual(expect.arrayContaining([
+            'cross-generation-edge', 'missing-endpoint-edge',
+        ]));
+        expect(plan.counts.importLinks).toBe(1);
+    });
+
+    it('repairs an explicitly listed legacy box member back-reference, but skips conflicting membership', () => {
+        const legacyMember = node('legacy-member', scopeA);
+        const repaired = planMemoryPalaceOverwrite(
+            sourceFile([legacyMember], [box('legacy-box', scopeA, ['legacy-member'])]),
+            'target',
+            { mode: 'story_generation_branch', storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a' },
+            snapshot(),
+        );
+        expect(repaired.importEventBoxes).toHaveLength(1);
+        expect(repaired.importNodes[0].eventBoxId).toBe(repaired.importEventBoxes[0].id);
+
+        const conflictingMember = node('conflict-member', scopeA, { eventBoxId: 'different-box' });
+        const invalid = planMemoryPalaceOverwrite(
+            sourceFile([conflictingMember], [box('declared-box', scopeA, ['conflict-member'])]),
+            'target',
+            { mode: 'story_generation_branch', storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a' },
+            snapshot(),
+        );
+        expect(invalid.importNodes).toHaveLength(0);
+        expect(invalid.importEventBoxes).toHaveLength(0);
+        expect(invalid.skippedIncoming.some(item => item.id === 'declared-box')).toBe(true);
     });
 
     it('reuses vectors only when the destination model exactly matches the export', () => {
