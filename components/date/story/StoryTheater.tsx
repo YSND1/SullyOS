@@ -458,6 +458,11 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         activeEntryId={activeEntry?.id}
         onBack={() => setView('list')}
         onOpen={item => { setActiveEntry(item); setView('session'); }}
+        onCreateWorld={root => {
+            setOpenCompassForEntryId(root.id);
+            setActiveEntry(root);
+            setView('session');
+        }}
         onSaveRootTriggerConfig={saveRootWorldTriggers}
         onClassifyLegacyBranch={classifyLegacyBranch}
         onUpdateWorldTags={updateBranchWorldTags}
