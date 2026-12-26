@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
-import type { MemoryStoryScope } from './types';
-import { canGroupStoryScopedMemories, canRecallMemoryStoryScope, canShareMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
+import { canGroupStoryScopedMemories, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -49,6 +49,62 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
+    });
+
+    it('filters vectors by confirmed story scope before topK so sibling hits cannot crowd out the active branch', () => {
+        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['white-tower', 'mainline'] };
+        const siblingNodes = Array.from({ length: 30 }, (_, index) => ({
+            id: `sibling-${index}`,
+            embedded: true,
+            archived: false,
+            storyScope: { ...secondLife, branchId: 'other-branch' },
+        }));
+        const siblingVectors: MemoryVector[] = siblingNodes.map(node => ({
+            memoryId: node.id,
+            charId: 'story-theater:char',
+            vector: new Float32Array([1, 0]),
+            dimensions: 2,
+        }));
+        const ancestorNode = {
+            id: 'allowed-ancestor',
+            embedded: true,
+            archived: false,
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        };
+        const currentNode = {
+            id: 'current-branch-hit',
+            embedded: true,
+            archived: false,
+            storyScope: currentScope,
+        };
+        const vectors: MemoryVector[] = [
+            ...siblingVectors,
+            { memoryId: ancestorNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
+            { memoryId: currentNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
+        ];
+        const nodes = [...siblingNodes, ancestorNode, currentNode] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[];
+
+        const eligible = filterMemoryVectorsForStoryRecallScope(vectors, nodes, currentScope);
+
+        expect(eligible.map(vector => vector.memoryId)).toEqual(['allowed-ancestor', 'current-branch-hit']);
+    });
+
+    it('excludes unclassified, archived, and unembedded vectors from scoped ranking', () => {
+        const requested = { ...secondLife, branchId: 'white-tower' };
+        const nodes = [
+            { id: 'valid', embedded: true, archived: false, storyScope: requested },
+            { id: 'legacy', embedded: true, archived: false, storyScope: undefined },
+            { id: 'archived', embedded: true, archived: true, storyScope: requested },
+            { id: 'not-embedded', embedded: false, archived: false, storyScope: requested },
+        ] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[];
+        const vectors: MemoryVector[] = nodes.map(node => ({
+            memoryId: node.id,
+            charId: 'story-theater:char',
+            vector: new Float32Array([1, 0]),
+            dimensions: 2,
+        }));
+
+        expect(filterMemoryVectorsForStoryRecallScope(vectors, nodes, requested).map(vector => vector.memoryId)).toEqual(['valid']);
     });
 
     it('recalls every confirmed generation and branch when shared-worldline mode is enabled', () => {
