@@ -893,3 +893,45 @@ C. 加 generationRevision snapshot / CAS / orphan rollback，复用 Pyre checkpo
 D. 实现 ancestorCutoffs 的真实分支链解析，接到 StoryPersonGraph / StoryCanon 的 selector，而不是只留在新的 Epistemic gate。
 E. 评估并移植 Kallamo / Serene / Bragi / Gamentic / Luker / Pyre 的确定具体源码模块，记录文件路径与上游 SHA，跑隔离测试。
 F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compass 和 Lens，最后浏览器 / Android UAT。
+
+
+## 本轮（2026-12-26）实际实现、验证与剩余缺口补充
+
+### 代码接入位置
+
+- 新增 `utils/storyEpistemic.ts` 和 `utils/storyEpistemic.test.ts`，统一认知 record 与纯读取 gate。
+- 扩展 `utils/memoryPalace/types.ts`：MemoryNode 可选持有 Epistemic record；旧数据没有标记时在启用 gate 的读取路径下拒绝，而不是放行。
+- 接入 `utils/memoryPalace/hybridSearch.ts` 与 `utils/memoryPalace/pipeline.ts`：预过滤在候选排序前执行；holder gate 模式禁用不能按人物过滤的 remote vector backend；日期召回、spread activation、rumination、rerank、最终 format 都执行二次 / 多次防线。
+- 接入 `utils/memoryPalace/formatter.ts`：pinned node 与 EventBox 展开同样受 holder gate；没有人物级证据的 EventBox / Anticipation 作为整块旁路暂时关闭。
+- 扩展 `types.ts` 的 StoryPersonRecord 映射字段；`utils/storyPersonGraph.ts` 只接受唯一、用户确认、Story / Generation / Branch 精确匹配的 CharacterProfile link；`StoryPersonGraphPanel.tsx` 提供人工绑定 UI。
+- 接入 `components/date/story/StoryTheaterSession.tsx`：单角色用当前活动分支的 PersonGraph 映射；多人共享上下文只取 public_story 记忆，省略私人 recent chat 和 Room Plate，Worldbook 只纳入所有当前 actor 都挂载的交集；多人场景不再拼接私人 actor memories。
+- 接入 `utils/storyTheater.ts` / StoryTheaterSession：中央消息缺少显式 audience + acquisition 时不再镜像到所有角色，只保存中央原文并标注 unknown / skipped；recipient 镜像严格取显式收件人。reported 记录必须给出 teller。
+
+### 新发现并已修复的权限漏洞
+
+- 跨世身份确认不能自动绕过分支 floor：用户确认 reincarnation / same_person 后，仍要检查当前分支祖先截止。
+- 被复制到子分支的 MemoryNode 可能将 record scope 改为 child，但保留 sourceBranchId / sourceFloor 指向 parent；读取 gate 现在会同时识别 record branch 与 source branch，避免“记录已落入 child”掩盖父分支未来消息。
+- 类型检查曾在提交 903210c 上发现 StoryTheaterSession 的 knowledgeStamp 可能为 undefined（TS18048）。已在 b299ae3 加显式 narrowing；该 SHA 的 CI 类型检查、同步脚本语法和剧情分支 / 记忆来源回归测试已成功。该 SHA 的生产构建当时仍在运行。
+
+### 本轮新增验收场景
+
+77. **Remote vector cannot bypass holder filter**：启用 holder gate 时不能委托无人物 ACL 的 remote vector 服务排序；改为本地按允许 MemoryNode ID 过滤向量候选。
+78. **Secondary recall paths stay gated**：EventBox、Anticipation、pinned node、date resolver、spread activation、rumination 和 rerank 不得重新引入未经授权的候选。
+79. **Copied child memory retains source floor**：MemoryNode 已复制到 child scope、但来源仍指向 parent message 时，仍按 parent forkFloor 判断。
+80. **Reincarnation does not bypass fork floor**：跨 Generation 的 user_confirmed reincarnation link 不能放行 child fork 之后才出现的 parent fact。
+81. **Story Theater cast roster is not recipient evidence**：演员名单 / writesToCharacterMemory 开关本身不产生个人镜像；必须有明确消息级 audience + acquisition，reported 还须有 teller。
+82. **CharacterProfile mapping must be exact and unique**：只接受当前 Story / Generation / Branch 下唯一的 user_confirmed profile link；同名、pending、跨 branch / generation、重复映射都不允许产生 requester holder。
+
+### 验证状态快照
+
+- 最新代码验证 SHA：`b299ae387b94a602e3210a700f09b0761e207194`；类型检查 success、上游同步脚本语法检查 success、剧情分支与记忆来源回归测试 success；生产构建当时 in_progress，尚未取得最终结论。
+- 最新文档 HEAD 在其后为 `35207910e9b67af58ddfdd77571fc771b56eba00`，只修改第三方复用矩阵的模块级决策；该 HEAD 的 CI 已重新排队，必须重新检查。
+- PR #1 保持 Open / Draft / 未合并。没有合并 PR，没有修改官方上游。
+
+### 下一步不得跳过的事项
+
+1. 获取当前 HEAD 的最终 CI 结果；如生产构建或类型检查失败，先修复再继续添加大规模改动。
+2. 为消息级 audience / acquisition / recipients 做真正的 Story Theater UI 和可撤销的 mirror / source revision 事务；当前只实现 fail-closed 默认和内部 metadata contract，尚无完整用户标注界面。
+3. 将事件抽取写入 `MemoryNode.epistemic`，使用稳定 StoryPersonRecord holder，而不是只停留在可选类型字段。
+4. 接入 GroupChat Round-Robin per-speaker generation。Story Theater 仍把完整 visibleHistory 合并到一次请求；当前防护不是完整知情隔离。
+5. 继续做 generationRevision CAS / rollback、真实 ancestorCutoffs selector 集成、backup / restore / delete cascade / UserSpace migration。
