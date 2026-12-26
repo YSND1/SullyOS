@@ -74,7 +74,7 @@ import {
     LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
-    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
+    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask, StoryCanonVector
 } from '../types';
 import { exportPostOfficeLocal, importPostOfficeLocal } from './vrWorld/postOffice';
 import { exportSignalLocal, importSignalLocal } from './vrWorld/signal';
@@ -3684,6 +3684,80 @@ export const DB = {
   },
 
   // --- 见面 · 剧情剧场 ---
+  getStoryCanonVectors: async (storyId: string): Promise<StoryCanonVector[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_STORY_CANON_VECTORS)) return [];
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_STORY_CANON_VECTORS, 'readonly')
+              .objectStore(STORE_STORY_CANON_VECTORS).index('storyId').getAll(IDBKeyRange.only(storyId));
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  /** Replace all derived vector chunks for one Canon record in a single transaction. */
+  replaceStoryCanonVectors: async (
+      storyId: string,
+      recordId: string,
+      vectors: StoryCanonVector[],
+  ): Promise<void> => {
+      if (!storyId.trim() || !recordId.trim()) throw new Error('Story Canon 向量缺少故事或设定 ID');
+      for (const item of vectors) {
+          if (item.storyId !== storyId || item.recordId !== recordId
+              || !item.id || !item.model || !Number.isSafeInteger(item.dimensions) || item.dimensions <= 0
+              || item.vector.length !== item.dimensions || item.vector.some(value => !Number.isFinite(value))) {
+              throw new Error('Story Canon 向量数据无效，未写入索引');
+          }
+      }
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction(STORE_STORY_CANON_VECTORS, 'readwrite');
+          const store = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+          let failure: unknown;
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(failure || transaction.error);
+          transaction.onabort = () => reject(failure || transaction.error || new Error('Story Canon 向量写入已回滚'));
+          const request = store.index('recordId').openCursor(IDBKeyRange.only(recordId));
+          request.onerror = () => {
+              failure = request.error || new Error('读取旧 Story Canon 向量失败');
+              try { transaction.abort(); } catch { /* already aborting */ }
+          };
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (cursor) {
+                  if ((cursor.value as StoryCanonVector).storyId === storyId) cursor.delete();
+                  cursor.continue();
+                  return;
+              }
+              try {
+                  for (const item of vectors) store.put(item);
+              } catch (error) {
+                  failure = error;
+                  try { transaction.abort(); } catch { /* already aborting */ }
+              }
+          };
+      });
+  },
+
+  deleteStoryCanonVectorsForStory: async (storyId: string): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction(STORE_STORY_CANON_VECTORS, 'readwrite');
+          const store = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error || new Error('Story Canon 向量删除已回滚'));
+          const request = store.index('storyId').openCursor(IDBKeyRange.only(storyId));
+          request.onerror = () => {
+              try { transaction.abort(); } catch { /* already aborting */ }
+          };
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (cursor) { cursor.delete(); cursor.continue(); }
+          };
+      });
+  },
+
   getStoryTheaters: async (): Promise<StoryTheaterEntry[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_STORY_THEATERS)) return [];
@@ -3707,8 +3781,14 @@ export const DB = {
 
   deleteStoryTheater: async (id: string): Promise<void> => {
       const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATERS, 'readwrite');
+      const transaction = db.transaction([STORE_STORY_THEATERS, STORE_STORY_CANON_VECTORS], 'readwrite');
       transaction.objectStore(STORE_STORY_THEATERS).delete(id);
+      const vectorStore = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+      const request = vectorStore.index('storyId').openCursor(IDBKeyRange.only(id));
+      request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) { cursor.delete(); cursor.continue(); }
+      };
       return new Promise((resolve, reject) => {
           transaction.oncomplete = () => resolve();
           transaction.onerror = () => reject(transaction.error);
