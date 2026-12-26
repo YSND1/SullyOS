@@ -385,7 +385,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     </div>
                 ) : (
                     <>
-                        <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>找到 {storyNodes.length} 条有来源的剧情记忆</div>
+                        {storyNodes.length > 0 && <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>找到 {storyNodes.length} 条有来源的剧情记忆</div>}
                         {storyNodes.map(node => (
                             <article key={node.id} style={{ border: '1px solid #e2e8f0', background: '#fff', borderRadius: 14, padding: 12, marginBottom: 10 }}>
                                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
