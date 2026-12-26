@@ -22,6 +22,7 @@ import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from 
 import { getLocalDateKey } from '../localDate';
 import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -564,7 +565,10 @@ export async function extractMemoriesFromBuffer(
     const role = fictionalDates
         ? `你在为虚构剧场《${charName}》整理剧情档案，档案只根据本分支提供的剧情正文生成。`
         : `你是 ${charName}。根据给定的对话内容，以你的第一人称视角（"我"）提取值得记住的记忆。${contextBlock}`;
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
     const systemPrompt = `${role}${relatedBlock}${pinnedBlock}
+
+${organizerRulesBlock}
 
 ${buildRulesBlock(charName, userLabel, includeEntities, !!fictionalDates)}${relatedToRule}${unpinRule}${sarMemoryBoundary ? `\n\n${sarMemoryBoundary}` : ''}${linkDates ? `
 
