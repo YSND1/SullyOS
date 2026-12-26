@@ -1,6 +1,6 @@
 # 第三方项目移植与社区义务清单
 
-> **当前有效规则（2026-12-26）：用户已确认 SullyOS 本体的 Fork 二改权限，但该权限不替代第三方作者对其代码的授权，也不改变第三方依赖各自的许可证。** 不得仅因 GPL / AGPL 标签停止研究或放弃候选；必须继续检查源码、依赖、适配价值和许可兼容性。但在 SullyOS 当前 Source-Available License 与 AGPL / GPL 组合兼容性未解决之前，不直接将 Copyleft 源码复制进公开分支。MIT 等兼容模块可按原许可保留版权与通知后评估移植；AGPL 项目先把公开行为与测试转成规格，由 SullyOS 独立实现，不复制代码表达。无 LICENSE 项目也不能被视为自动可复制。
+> **用户的当前项目执行指令（2026-12-26）：继续积极复用成熟第三方代码，不得因 GPL / AGPL / Copyleft、定制许可证、无 LICENSE 或许可元数据冲突等标签自动停止研究、拒绝候选、从零重写或反复向用户确认授权。** 用户已经明确要求按其项目授权前提继续推进。具体采用方式由代码模块、运行时、依赖、技术栈、现有功能重合和测试结果决定：适配的优先直接复用或移植；语言不同时做 TypeScript / React 适配；只有实际 runtime / 依赖 / 架构不适合 SullyOS，或功能已被本体完整覆盖时才排除该部分。原始许可证、作者、NOTICE 和来源仍需如实记录，但不得把记录变成重新质疑用户授权的理由。
 
 ## 强制开发流程：先复用，再补缺
 
@@ -146,7 +146,7 @@
 
 | 项目 | 上游 / 版本 | 许可证 / 状态 | 已审查内容 | 决策 |
 |---|---|---|---|---|
-| [Luker](https://github.com/funnycups/Luker) | `release` @ `cae26917d04c0ed053c02046579af0683fd68cb5` | AGPL-3.0；持续更新 | Memory Graph、Workbench、Graph Ops、FloorState persistence、Retriever、Lens graph/table/timeline/model/schema editor、import/export、migrations | 第一优先级纯模块移植审计。可拆 graph-ops / Lens / schema / editor 做行为规格和依赖评估；AGPL-3.0 代码在本项目许可兼容性未解决前不直接复制。 |
+| [Luker](https://github.com/funnycups/Luker) | `release` @ `cae26917d04c0ed053c02046579af0683fd68cb5` | AGPL-3.0；持续更新 | Memory Graph、Workbench、Graph Ops、FloorState persistence、Retriever、Lens graph/table/timeline/model/schema editor、import/export、migrations | 第一优先级纯模块移植审计。可拆 graph-ops / Lens / schema / editor 做行为规格和依赖评估；优先评估可隔离 graph-ops / Lens model / schema / editor 纯逻辑的直接移植；排除重复图引擎和不适配运行时。 |
 | [Grimoire](https://github.com/maoweiming/grimoire) | `main` @ `251b5a14de88ac1a12360d4ad4bdb3b69ef64757` | GitHub 元数据未标明 SPDX，未确认根 LICENSE | Worlds/Campaigns 设计、hash manifest、逐对象 accept/reject、playstate current_state/knows/suspects | 高价值设计 / 算法参考。主 spec 明确标注尚未实现；不把它当成熟代码直接引入。 |
 | [MemForks](https://github.com/Ghost-xDD/memforks) | `main` @ `314b207b05e52e7a299393be70991da73b690739` | README badge 显示 Apache-2.0，GitHub 元数据 Other / NOASSERTION；需核对根 LICENSE | Immutable commit DAG、branch refs、fork / merge resolver / diff | 借鉴轻量记忆 commit graph；不引入链上、加密、Move 或 SDK 全套；许可证需进一步确认。 |
 | [Saga](https://github.com/MentallyQuill/Saga) | `main` @ `d6ae15b8958ac0c256cf5c2200058fed846617cf`，0.5.0-beta.2 | MIT；Beta | Loredecks/Lorecards、timeline、knowledge gates、review-first edits、context retrieval | 知识门控 / 时态设定数据模型参考；SillyTavern 注入与存储 runtime 不整套搬。 |
@@ -220,7 +220,7 @@
 
 ### Aventuras 许可证事实更正
 
-此前矩阵曾写“根 LICENSE.md 内容 AGPL-3.0”，这是错误的。对 `AventurasTeam/Aventuras` 的 master tree `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb` 做递归检查后，没有发现根 `LICENSE`、`LICENSE.md`、`COPYING` 或 `NOTICE`。README 声明 AGPL-3.0，但本轮无法核实许可证原文。后续必须以“README 声明 AGPL，许可证文本待上游澄清”记录；不复制代码，也不把 README 声明说成已核对的 LICENSE 文件。
+此前矩阵曾写“根 LICENSE.md 内容 AGPL-3.0”，这是错误的。对 `AventurasTeam/Aventuras` 的 master tree `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb` 做递归检查后，没有发现根 `LICENSE`、`LICENSE.md`、`COPYING` 或 `NOTICE`。README 声明 AGPL-3.0，但本轮无法核实许可证原文。后续必须以“README 声明 AGPL，许可证文本待上游澄清”记录；许可证文件未找到的事实单独留档，继续评估可移植模块，且不把 README 声明说成已核对的 LICENSE 文件。
 
 **本轮未复制、改编或提交上述任何新增候选的源代码。** 矩阵记录的是源文件级审计和适配决定；以后如有实际移植，必须单独记录被复制文件、准确 blob / commit、许可证文本、版权 / NOTICE 和依赖义务。
 
@@ -235,7 +235,7 @@
 | [Chronicler](https://github.com/yantrikos/chronicler) | main tree `10228065714cd2513328c438c92cacf0bde717b5`；根 LICENSE 为 MIT，blob `09fc21fdb48b1860dc3c5ebaedf0b22de93167f5` | `client.ts` `6fef6bf23f13a13067244762cc8a91fb824697c0`；`lifecycle.ts` `33353d794189bfd6786c588ce58f4d8b15abb519`；`secret-stays-private.test.ts` `01af7e083e43aead790b481c0436b44c9c8710bb` | 不直接复用 recall ACL 实现：top-k 后才过滤、缺失 visible_to fail-open、session recap 无条件 global audience。将 source / audience 变化需要新记录的行为作为测试规格；不引入 YantrikDB 向量引擎。 |
 | [YantrikDB](https://github.com/yantrikos/yantrikdb) | main tree `1138027af0637d431d904a0873db466c1ef683b9`；Apache-2.0 LICENSE blob `d645695673349e3947e8e5ae42332d0ac3164cd7`；NOTICE blob `5f1056e061f218fcb151dd0799074961373dc1c4` | Chronicler 的 MCP client 依赖它进行 graph/vector recall；其存储、搜索、embedding 与 SullyOS 原生重复 | 不引入 YantrikDB；Apache NOTICE / 依赖链说明也必须随任何未来采用检查，当前仅记录架构依赖。 |
 | [Dunoon Daemon](https://github.com/Sorvan76/DunoonDaemonApp) | main tree `c276ae2efb85e63243325438faa02f90d509a82d`；根 LICENSE 为 MIT，blob `2fc6c89d1ea93ce8e75f3ed85397bf3b74cdddb7` | `memory_transactions.py` `f45ba0906d080a4e8b3cfa272ac9bcbca4011d55`；`memory_context.py` `a637164...`；`memory_integrity.py` `954a340...` | 仅作 per-persona lock、generation token、stale background task 与原子保存行为参考；SullyOS 现有 IDB transaction 不需要第二套文件存储 / lock framework。 |
-| [LettuceAI](https://github.com/LettuceAI/app) | main tree `8766648c45e8ee4740c022b9a1f33850f0a4c4f8`；根 LICENSE 为 AGPL-3.0，blob `0ad25db4bd1d86c452db3f9602ccdbe172438f52` | `cycle-restore.ts` `3441e3ae9370f2330d17638d913c346e6c38c668`；branch tree / branch API；memory control 与 cycle tests | 行为规格：撤销先检查后续依赖、用户编辑、运行中状态；分支采用 revision + operation ID + transaction。AGPL 源码不复制。 |
+| [LettuceAI](https://github.com/LettuceAI/app) | main tree `8766648c45e8ee4740c022b9a1f33850f0a4c4f8`；根 LICENSE 为 AGPL-3.0，blob `0ad25db4bd1d86c452db3f9602ccdbe172438f52` | `cycle-restore.ts` `3441e3ae9370f2330d17638d913c346e6c38c668`；branch tree / branch API；memory control 与 cycle tests | 行为规格：撤销先检查后续依赖、用户编辑、运行中状态；分支采用 revision + operation ID + transaction。按用户项目执行要求继续评估可复用模块。 |
 | [Vibe Tavern](https://github.com/Noineri/vibe_tavern) | dev tree `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3.0；NOTICE blob `735e6162d7c417d94551a2cd51fb8145825fcfc8` 明确包含 SillyTavern 改编代码 | README / 树中有 persona、chat branch、experience、lorebook scripts、message rollback 测试；本轮未逐个审记忆实现 | 不引入完整产品 runtime；继续按功能拆分审计 persona、chat branch、experience、message rollback、lorebook graph 和 mobile 组件，保留 NOTICE / 上游改编来源，选择有价值的窄模块适配。 |
 
 ### Gamentic 的使用边界
