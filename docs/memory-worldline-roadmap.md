@@ -163,7 +163,7 @@
 | Chat turn DAG / 编辑重试分支 | ChungusHub、Evermind、Serene Pub | Story Branch / 消息层操作 | 不能把 chat DAG 和 story-world branch 混同 |
 | 回滚重生成副作用 | Kallamo、Evermind、ChungusHub | IndexedDB 操作历史 / 关系撤销 | 生成操作事务、rollback/replay、并发重试 |
 | 统一故事工作区多视图 | Serene Pub、Luker、Janus | 当前多个独立 panels | 统一 Lens / 工作台，但维持底层 schema 和生命周期 |
-| 世界线导航器（造梦罗盘） | 当前产品都未确认覆盖完整需求 | BranchWorldIndexPanel / CompassWizard | 导航与世界创建配置拆分，罗盘只负责浏览、定位、进入、返回 |
+| 造梦罗盘（世界线导航 + 新世界创建配置） | 现有 BranchWorldIndexPanel + CompassWizard + createCompassBranch | 保留现有创建配置逻辑；在世界索引页提供直接创建入口，并让导航、进入 / 返回与创建 / 配置成为同等重要的一等流程 | 不能将罗盘缩减为纯导航或纯创建向导；不另写第二套 Wizard / 分支创建服务 |
 
 ### 7. 关键产品决策：造梦罗盘兼具世界线导航与世界创建配置两项核心功能
 
