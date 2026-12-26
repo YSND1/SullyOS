@@ -8,6 +8,7 @@ interface Props {
     activeEntryId?: string;
     onBack: () => void;
     onOpen: (entry: StoryTheaterEntry) => void;
+    onCreateWorld: (root: StoryTheaterEntry) => void;
     onSaveRootTriggerConfig: (entry: StoryTheaterEntry, config: StoryBranchTriggerConfig) => Promise<void> | void;
     onClassifyLegacyBranch: (entry: StoryTheaterEntry, categoryId: string | null) => Promise<void> | void;
     onUpdateWorldTags: (entry: StoryTheaterEntry, tagIds: string[], tags: StoryBranchWorldTag[]) => Promise<void> | void;
@@ -27,7 +28,7 @@ const statusText = (entry: StoryTheaterEntry) => {
     return status === 'returned' ? '已返回主线' : status === 'paused' ? '已暂停' : '进行中';
 };
 
-export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onSaveRootTriggerConfig, onClassifyLegacyBranch, onUpdateWorldTags, onDelete }: Props) {
+export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, onOpen, onCreateWorld, onSaveRootTriggerConfig, onClassifyLegacyBranch, onUpdateWorldTags, onDelete }: Props) {
     const [query, setQuery] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('all');
     const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
@@ -199,7 +200,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 </section>
 
                 <section className='mb-4'>
-                    <div className='mb-2 flex items-center justify-between'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div>
+                    <div className='mb-2 flex items-center justify-between gap-2'><div className='min-w-0'><h2 className='text-xs font-bold'>世界档案</h2><span className='text-[10px] text-slate-400'>{branches.length} 个分支</span></div><button type='button' disabled={!root} onClick={() => root && onCreateWorld(root)} className='inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3 text-[10px] font-bold text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-40'><Plus size={14} />新建世界</button></div>
                     <div className='flex gap-2'>
                         <div className='flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3'><MagnifyingGlass size={15} className='shrink-0 text-slate-400' /><input value={query} onChange={event => setQuery(event.target.value)} placeholder='搜索世界、身份、状态标签…' className='min-w-0 flex-1 bg-transparent py-2.5 text-xs outline-none' /></div>
                         <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} className='max-w-[42%] rounded-xl border border-slate-200 bg-white px-2 text-[10px]'><option value='all'>全部分类</option><option value='unclassified'>未分类</option>{categories.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
