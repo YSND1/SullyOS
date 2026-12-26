@@ -32,6 +32,7 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
             presetId: 'story-backup-preset',
             createdAt: 10,
             updatedAt: 20,
+            storyCanon: { schema: 'sullyos.story-canon', version: 1, storyId: 'story-backup-entry', records: [], updatedAt: 20 },
         };
         const preset: StoryTheaterPreset = {
             id: 'story-backup-preset',
