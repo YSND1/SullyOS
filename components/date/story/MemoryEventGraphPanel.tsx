@@ -111,6 +111,12 @@ export default function MemoryEventGraphPanel({
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
+    const dragSourceBoxRef = useRef<string | null>(null);
+    const graphRelationBusyRef = useRef(false);
+    const addRelationRef = useRef(onAddRelation);
+    const relationTypeRef = useRef(relationType);
+    addRelationRef.current = onAddRelation;
+    relationTypeRef.current = relationType;
     const [query, setQuery] = useState('');
     const [sourceBoxId, setSourceBoxId] = useState(boxes[0]?.id || '');
     const [targetBoxId, setTargetBoxId] = useState(boxes[1]?.id || '');
@@ -221,6 +227,31 @@ export default function MemoryEventGraphPanel({
                 },
             });
             cyRef.current = cy;
+            // Drag from one event node and release on another to create a directed MemoryLink.
+            // A click (same start/end node) only selects the node and never creates an edge.
+            cy.on('tapstart', 'node', event => {
+                dragSourceBoxRef.current = String(event.target.data('boxId') || '');
+            });
+            cy.on('tapend', 'node', event => {
+                const sourceId = dragSourceBoxRef.current;
+                const targetId = String(event.target.data('boxId') || '');
+                dragSourceBoxRef.current = null;
+                if (!sourceId || !targetId || sourceId === targetId || graphRelationBusyRef.current) return;
+                graphRelationBusyRef.current = true;
+                setBusyKey('graph-connect');
+                setFeedback('');
+                void addRelationRef.current(sourceId, targetId, relationTypeRef.current)
+                    .then(() => {
+                        setSourceBoxId(sourceId);
+                        setTargetBoxId(targetId);
+                        setFeedback(`已从“${boxById.get(sourceId)?.name || sourceId}”连线到“${boxById.get(targetId)?.name || targetId}”。关系类型：${RELATION_LABELS[relationTypeRef.current]}。`);
+                    })
+                    .catch(error => setFeedback(error instanceof Error ? error.message : '拖拽连线失败，请重试'))
+                    .finally(() => {
+                        graphRelationBusyRef.current = false;
+                        setBusyKey('');
+                    });
+            });
             cy.on('tap', 'node', event => {
                 const id = String(event.target.data('boxId'));
                 setPendingMemberChange(null);
@@ -277,7 +308,7 @@ export default function MemoryEventGraphPanel({
         <div ref={containerRef} role="img" aria-label="事件盒关系图" style={{ width: '100%', height: 'min(55vh, 500px)', minHeight: 300, background: '#fafafa' }} />
         {feedback && <div role="status" style={{ padding: '7px 11px', color: '#475569', fontSize: 10 }}>{feedback}</div>}
         <div style={{ padding: 9, borderTop: '1px solid #f1f5f9', fontSize: 10, color: '#64748b' }}>
-            点击节点将它设为关系起点 · 拖动画布平移 · 滚轮缩放 · 箭头表示关系方向
+            把一个事件节点拖到另一个节点，可按当前选中的关系类型直接连线 · 点击节点可选择 · 拖动画布平移 · 滚轮缩放 · 箭头表示方向
         </div>
 
         <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
