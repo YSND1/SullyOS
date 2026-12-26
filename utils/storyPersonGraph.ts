@@ -7,6 +7,7 @@ import type {
     StoryPersonReviewStatus,
     StoryPersonScope,
 } from '../types';
+import type { StoryEpistemicIdentityLink, StoryEpistemicRecallContext } from './storyEpistemic';
 
 const REVIEW_STATUSES: StoryPersonReviewStatus[] = [
     'user_confirmed', 'source_verified', 'ai_inferred', 'pending_review', 'rejected',
@@ -244,6 +245,43 @@ export function selectConfirmedPersonIdentityLinks(
     );
 }
 
+
+/**
+ * Build a fail-closed recall context from an explicitly user-confirmed CharacterProfile link.
+ * The caller receives an empty personId when no exact mapping exists, so omission cannot
+ * accidentally fall back to the legacy unscoped recall path.
+ */
+export function buildStoryEpistemicRecallContextForCharacter(
+    graph: StoryPersonGraph | undefined,
+    characterProfileId: string,
+    target: StoryPersonScope,
+): StoryEpistemicRecallContext {
+    const person = graph
+        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target)
+        : undefined;
+    const identityLinks: StoryEpistemicIdentityLink[] = person && graph
+        ? graph.identityLinks
+            .filter(link => link.fromPersonId === person.id || link.toPersonId === person.id)
+            .map(link => ({
+                fromPersonId: link.fromPersonId,
+                toPersonId: link.toPersonId,
+                type: link.type,
+                reviewStatus: link.reviewStatus,
+            }))
+        : [];
+    return {
+        requester: {
+            perspective: 'character',
+            personId: person?.id || '',
+            scope: {
+                storyId: target.storyId,
+                generationId: target.generationId || '',
+                branchId: target.branchId,
+            },
+        },
+        identityLinks,
+    };
+}
 
 /**
  * Resolve a profile to a StoryPersonRecord only when the user explicitly linked it.
