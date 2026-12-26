@@ -15,6 +15,7 @@
 import type { Anticipation, EventBox, MemoryNode, ScoredMemory } from './types';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
+import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { recordRecallReceipt } from './recallReceipts';
 import {
     effectiveNodeEventTime,
@@ -61,14 +62,25 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void },
+    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
-    // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !options?.epistemicAccess
+        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
+            node.epistemic,
+            options.epistemicAccess.requester,
+            options.epistemicAccess.identityLinks || [],
+        ).allowed);
+    const safeResults = options?.epistemicAccess
+        ? results.filter(result => isEpistemicallyEligibleNode(result.node))
+        : results;
+    // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）。
+    //    Epistemic 模式下只加载有 holder / audience / evidence 记录且当前 speaker 可见的节点。
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
-    const pinnedNodes = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
+    const safeCharNodes = allCharNodes.filter(isEpistemicallyEligibleNode);
+    const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
 
     if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
@@ -78,11 +90,11 @@ export async function expandAndFormat(
     const boxHits = new Map<string, { topScore: number; hitNodeIds: Set<string>; sample: ScoredMemory; guaranteed: boolean }>();
     const standaloneItems: ScoredMemory[] = [];
 
-    for (const r of results) {
+    for (const r of safeResults) {
         if (pinnedIds.has(r.node.id)) continue; // 已置顶不再下沉到列表里
         if (r.node.archived) continue;          // 防御：理论上 archived 不会到这里
 
-        const ebId = r.node.eventBoxId;
+        const ebId = options?.epistemicAccess ? undefined : r.node.eventBoxId;
         if (ebId) {
             const cur = boxHits.get(ebId);
             if (!cur) {
@@ -104,7 +116,7 @@ export async function expandAndFormat(
 
     // 2. 加载所有 box 的完整内容
     const renderItems: RenderItem[] = [];
-    const localNodeMap = new Map(allCharNodes.map(n => [n.id, n]));
+    const localNodeMap = new Map(safeCharNodes.map(n => [n.id, n]));
 
     for (const [boxId, hit] of boxHits) {
         const box = await EventBoxDB.getById(boxId);
@@ -219,7 +231,7 @@ export async function expandAndFormat(
                 output += `- ${node.content}\n`;
             } else {
                 const daysLeft = Math.ceil((node.pinnedUntil! - now) / (24 * 60 * 60 * 1000));
-                const pinnedBox = node.isBoxSummary && node.eventBoxId
+                const pinnedBox = !options?.epistemicAccess && node.isBoxSummary && node.eventBoxId
                     ? await EventBoxDB.getById(node.eventBoxId)
                     : null;
                 const dateLabel = formatMemoryNodeDate(node, now, pinnedBox, id => localNodeMap.get(id));
