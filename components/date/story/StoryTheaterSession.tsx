@@ -22,10 +22,13 @@ import { getLocalDateKey } from '../../../utils/localDate';
 import { convertStoryArchiveToMemory } from '../../../utils/storyTheaterMemoryConversion';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Tag, Trash, X } from '@phosphor-icons/react';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Image as ImageIcon, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Tag, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
+import ChatImage from '../../chat/ChatImage';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
+import { processImageToBlob } from '../../../utils/file';
+import { putImageBlobDeduped } from '../../../utils/blobRef';
 import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { MemoryStoryRecallScope } from '../../../utils/memoryPalace/types';
 import { DB } from '../../../utils/db';
@@ -45,6 +48,8 @@ import {
     buildStoryArchiveMemoryEnvelope,
     buildStoryMultiAffinityGuide,
     buildStoryHistory,
+    buildStoryUserTurnContent,
+    storyApiContentText,
     buildStoryIdentityGuard,
     buildStoryMiniTheaterReminder,
     buildTheaterPersona,
@@ -359,6 +364,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [messages, setMessages] = useState<Message[]>([]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState(() => entry.branch?.world && !entry.branch.world.entryRequestSent ? entry.branch.world.entryRequest : '');
+    const [selectedImages, setSelectedImages] = useState<File[]>([]);
+    const storyImageInputRef = useRef<HTMLInputElement>(null);
     const [sending, setSending] = useState(false);
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
     const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
@@ -720,9 +727,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return content;
     }, [apiConfig, entry.omitSamplingParams, theaterCharMeta]);
 
-    const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}): Promise<number> => {
+    const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}, type: Message['type'] = 'text'): Promise<number> => {
         const now = Date.now();
-        const centralId = await DB.saveMessage({ charId: threadId, role, type: 'text', content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
+        const centralId = await DB.saveMessage({ charId: threadId, role, type, content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
         // Stamp every newly-created floor with its stable first-origin identity.
         // Forked inherited floors already carry their ancestor identity; new
         // branch-local floors use their own branch + id for future nested forks.
@@ -737,7 +744,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of memoryActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
-                entry, actor.id, { id: centralId, role, content, timestamp: now, metadata: centralMetadata },
+                entry, actor.id, { id: centralId, role, type, content, timestamp: now, metadata: centralMetadata },
             ));
         }
         // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
