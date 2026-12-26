@@ -137,6 +137,26 @@ describe('Story Epistemic access gate', () => {
         }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
     });
 
+    it('applies each nested ancestor edge cutoff to the original source branch', () => {
+        const inheritedThroughParent = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a' },
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 5 },
+        });
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100, main: 20 },
+        });
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, child).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100, main: 4 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
+        expect(evaluateStoryEpistemicAccess(inheritedThroughParent, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-b' },
+            ancestorCutoffs: { 'branch-a': 100 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
     it('does not infer branch ancestry from Story membership alone', () => {
         const result = evaluateStoryEpistemicAccess(record(), requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
