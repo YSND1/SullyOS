@@ -22,14 +22,14 @@ const shell: React.CSSProperties = {
 };
 
 export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Props) {
-    const [draft, setDraft] = useState(value || DEFAULT_MEMORY_ORGANIZER_PROMPT);
+    const [draft, setDraft] = useState(value ?? DEFAULT_MEMORY_ORGANIZER_PROMPT);
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const preview = useMemo(() => buildMemoryOrganizerPrompt(draft), [draft]);
 
     useEffect(() => {
-        setDraft(value || DEFAULT_MEMORY_ORGANIZER_PROMPT);
+        setDraft(value ?? DEFAULT_MEMORY_ORGANIZER_PROMPT);
         setSaved(false);
     }, [value]);
 
