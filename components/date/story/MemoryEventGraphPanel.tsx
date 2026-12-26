@@ -113,6 +113,7 @@ export default function MemoryEventGraphPanel({
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
     const dragSourceBoxRef = useRef<string | null>(null);
+    const dragHoverTargetBoxRef = useRef<string | null>(null);
     const graphRelationBusyRef = useRef(false);
     const [query, setQuery] = useState('');
     const [connectMode, setConnectMode] = useState(false);
@@ -240,14 +241,30 @@ export default function MemoryEventGraphPanel({
             cy.on('tapstart', 'node', event => {
                 if (!connectModeRef.current) return;
                 dragSourceBoxRef.current = String(event.target.data('boxId') || '');
+                dragHoverTargetBoxRef.current = null;
             });
-            cy.on('tapend', 'node', event => {
-                if (!connectModeRef.current) return;
+            // Cytoscape's normalized tapdragover/tapdragout fire for mouse and touch.
+            // Track the node actually under the moving pointer rather than assuming
+            // tapend.target is the drop target (it is normally the event originator).
+            cy.on('tapdragover', 'node', event => {
+                if (connectModeRef.current && dragSourceBoxRef.current) {
+                    dragHoverTargetBoxRef.current = String(event.target.data('boxId') || '');
+                }
+            });
+            cy.on('tapdragout', 'node', event => {
+                if (connectModeRef.current
+                    && dragHoverTargetBoxRef.current === String(event.target.data('boxId') || '')) {
+                    dragHoverTargetBoxRef.current = null;
+                }
+            });
+            cy.on('tapend', event => {
+                if (!connectModeRef.current || !dragSourceBoxRef.current) return;
                 const connection = resolveGraphNodeConnection(
                     dragSourceBoxRef.current,
-                    event.target.data('boxId'),
+                    dragHoverTargetBoxRef.current,
                 );
                 dragSourceBoxRef.current = null;
+                dragHoverTargetBoxRef.current = null;
                 if (!connection || graphRelationBusyRef.current) return;
                 const { sourceId, targetId } = connection;
                 graphRelationBusyRef.current = true;
@@ -299,6 +316,7 @@ export default function MemoryEventGraphPanel({
         const next = !connectModeRef.current;
         connectModeRef.current = next;
         dragSourceBoxRef.current = null;
+        dragHoverTargetBoxRef.current = null;
         setConnectMode(next);
         cyRef.current?.nodes().forEach(node => {
             if (next) node.ungrabify();
