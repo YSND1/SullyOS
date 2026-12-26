@@ -97,6 +97,11 @@ export interface StoryEpistemicRequester {
     ancestorCutoffs?: Record<string, number>;
 }
 
+export interface StoryEpistemicRecallContext {
+    requester: StoryEpistemicRequester;
+    identityLinks?: StoryEpistemicIdentityLink[];
+}
+
 export type StoryEpistemicDenialReason =
     | 'invalid_record'
     | 'missing_holder'
