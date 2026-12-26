@@ -119,6 +119,8 @@ interface Props {
     familyEntries?: StoryTheaterEntry[];
     worldTriggerConfig?: StoryBranchTriggerConfig;
     onEnterBranch?: (entry: StoryTheaterEntry) => Promise<void> | void;
+    openCompassWizardOnMount?: boolean;
+    onCompassWizardOpened?: () => void;
     onOpenBranchFloor?: (entry: StoryTheaterEntry, floorId: number) => void;
     onReturnToMainline?: (entry: StoryTheaterEntry, summary: string) => Promise<void> | void;
 }
@@ -312,7 +314,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, familyEntries = [entry], worldTriggerConfig, onEnterBranch, onOpenBranchFloor, onReturnToMainline }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, familyEntries = [entry], worldTriggerConfig, onEnterBranch, openCompassWizardOnMount, onCompassWizardOpened, onOpenBranchFloor, onReturnToMainline }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
@@ -398,6 +400,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const [showCompassEditor, setShowCompassEditor] = useState(false);
+    const [showCompassCreator, setShowCompassCreator] = useState(false);
     const [showPlotSearch, setShowPlotSearch] = useState(false);
     const [editingStatusTag, setEditingStatusTag] = useState<StoryBranchStatusTag | null>(null);
     const [showStatusEditor, setShowStatusEditor] = useState(false);
@@ -410,6 +413,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [canStop, setCanStop] = useState(false);
     const generationRef = useRef<MeetingGeneration | null>(null);
     React.useLayoutEffect(() => () => { generationRef.current?.stop('退出'); }, [entry.id]);
+    useEffect(() => {
+        if (!openCompassWizardOnMount || entry.branch) return;
+        setShowCompassCreator(true);
+        onCompassWizardOpened?.();
+    }, [openCompassWizardOnMount, entry.branch, onCompassWizardOpened]);
     const [memoryStatus, setMemoryStatus] = useState('');
     const [contextTokens, setContextTokens] = useState(0);
     const [contextTokensExact, setContextTokensExact] = useState(false);
@@ -1183,6 +1191,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 world: worldConfig,
             });
             setCompassTrigger(null);
+            setShowCompassCreator(false);
             addToast(`已开启分支世界「${branchName}」，主线保持不变`, 'success');
             await onEnterBranch?.(child);
         } catch (error) {
@@ -1810,6 +1819,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={mutatingMessage} onClick={() => setDeletingMessage(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={mutatingMessage} onClick={() => void deleteStoryMessage()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-30'>{mutatingMessage ? '正在删除…' : '确认删除'}</button></div>
             </div>
         </div>}
+        {showCompassCreator && !entry.branch && <CompassWizard
+            promptText='从分支世界索引主动创建新世界。请设定世界权限、参与者身份与记忆规则。'
+            defaultKind='compass'
+            participants={statusParticipants}
+            busy={creatingBranchWorld}
+            onCancel={() => setShowCompassCreator(false)}
+            onCreate={world => void createCompassBranch(world)}
+        />}
         {compassTrigger && <CompassWizard
             promptText={compassTrigger.text}
             defaultKind={compassTrigger.kind}
