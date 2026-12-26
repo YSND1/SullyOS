@@ -13,8 +13,8 @@
  *     换了模型则向量作废（vector.model / dimensions 已随每条一起导出，便于核对）。
  */
 
-import { MemoryNodeDB, AnticipationDB, EventBoxDB, MemoryVectorDB, RoomPlateDB, plateId } from './db';
-import type { MemoryNode, Anticipation, EventBox, MemoryVector, RoomPlate, PlateRoom } from './types';
+import { MemoryNodeDB, AnticipationDB, EventBoxDB, MemoryVectorDB, MemoryLinkDB, RoomPlateDB, plateId } from './db';
+import type { MemoryNode, Anticipation, EventBox, MemoryVector, MemoryLink, MemoryStoryScope, RoomPlate, PlateRoom } from './types';
 import { getRoomLabel, PLATE_ROOMS, PLATE_ENTRY_CAPS } from './types';
 import { memoryContentWithDates, relativeTimeEnabled } from './relativeTime';
 import { notifyMemoryNodesChanged } from './nodeChanges';
@@ -35,11 +35,13 @@ export interface ExportedVector {
 export interface CharacterMemoryPalaceExport {
     charId: string;
     charName: string;
-    counts: { nodes: number; eventBoxes: number; anticipations: number; vectors: number; roomPlateEntries?: number };
+    counts: { nodes: number; eventBoxes: number; anticipations: number; vectors: number; links?: number; roomPlateEntries?: number };
     /** 该角色向量统一用的 embedding 模型/维度（多数情况下整库一致，便于接入方一眼确认） */
     embeddingModels: string[];
     nodes: MemoryNode[];
     eventBoxes: EventBox[];
+    /** Explicit memory-to-memory relationship edges; optional for older exports. */
+    links?: MemoryLink[];
     anticipations: Anticipation[];
     /** 房间门牌（常驻语义层）。旧导出文件没有此字段，导入端按可选处理 */
     roomPlates?: RoomPlate[];
@@ -59,7 +61,7 @@ export interface MemoryPalaceExportFile {
 }
 
 const NOTE_WITH_VECTORS =
-    'nodes 即每一条记忆，content 为正文，room 为所属房间（含义见 roomLabel）；eventBoxes 为事件盒（summaryNodeId 指向整合回忆节点）。' +
+    'nodes 即每一条记忆，content 为正文，room 为所属房间（含义见 roomLabel）；eventBoxes 为事件盒（summaryNodeId 指向整合回忆节点）；links 为记忆关系图关联边。' +
     'vectors 为 embedding 向量，按 memoryId 与 nodes 对应：只要接入方继续用同一个 embedding 模型 + 维度即可直接复用，无需重新向量化；换模型则向量作废（每条带 model/dimensions 便于核对）。';
 
 const NOTE_NO_VECTORS =
@@ -78,6 +80,10 @@ async function collectCharacter(
         AnticipationDB.getByCharId(charId),
         RoomPlateDB.getByCharId(charId),
     ]);
+    const nodeIds = new Set(nodes.map(node => node.id));
+    // Export only edges whose two endpoints are part of this character's snapshot.
+    const links = (await MemoryLinkDB.getByNodeIds([...nodeIds]))
+        .filter(link => nodeIds.has(link.sourceId) && nodeIds.has(link.targetId));
 
     let vectors: ExportedVector[] | undefined;
     const modelSet = new Set<string>();
@@ -109,6 +115,7 @@ async function collectCharacter(
         counts: {
             nodes: nodes.length,
             eventBoxes: eventBoxes.length,
+            links: links.length,
             anticipations: anticipations.length,
             vectors: vectors?.length ?? 0,
             roomPlateEntries: roomPlates.reduce((s, p) => s + p.entries.length, 0),
@@ -116,6 +123,7 @@ async function collectCharacter(
         embeddingModels: [...modelSet],
         nodes: enrichedNodes as MemoryNode[],
         eventBoxes,
+        links,
         anticipations,
         roomPlates,
         vectors,
@@ -156,6 +164,7 @@ export async function exportMemoryPalace(
 export interface ImportResult {
     nodes: number;
     eventBoxes: number;
+    links: number;
     anticipations: number;
     vectors: number;
     /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
@@ -172,6 +181,16 @@ function genBoxId(): string {
 }
 function genAntId(): string {
     return `ant_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+function genLinkId(): string {
+    return `ml_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sameMemoryStoryScope(a?: MemoryStoryScope, b?: MemoryStoryScope): boolean {
+    if (!a || !b) return !a && !b;
+    return a.storyId === b.storyId
+        && a.generationId === b.generationId
+        && a.branchId === b.branchId;
 }
 
 /** 运行时校验：是不是一份记忆宫殿导出文件 */
@@ -214,6 +233,7 @@ export async function importMemoryPalace(
     const nodesToSave: MemoryNode[] = [];
     const vectorsToSave: MemoryVector[] = [];
     const boxesToSave: EventBox[] = [];
+    const linksToSave: MemoryLink[] = [];
     const antsToSave: Anticipation[] = [];
 
     const remapId = (map: Map<string, string>, old?: string | null): string | undefined =>
@@ -271,7 +291,21 @@ export async function importMemoryPalace(
                 liveMemoryIds: (b.liveMemoryIds || []).map(id => nodeIdMap.get(id)).filter(Boolean) as string[],
                 archivedMemoryIds: (b.archivedMemoryIds || []).map(id => nodeIdMap.get(id)).filter(Boolean) as string[],
                 predecessorBoxId: remapId(boxIdMap, b.predecessorBoxId),
+                // Undo records contain source database IDs and cannot be replayed after identity remapping.
+                relationHistory: undefined,
+                membershipHistory: undefined,
             });
+        }
+
+        const characterNodeById = new Map((c.nodes || []).map(node => [node.id, node]));
+        for (const link of c.links || []) {
+            const sourceId = remapId(nodeIdMap, link.sourceId);
+            const targetId = remapId(nodeIdMap, link.targetId);
+            const sourceNode = characterNodeById.get(link.sourceId);
+            const targetNode = characterNodeById.get(link.targetId);
+            if (!sourceId || !targetId || sourceId === targetId || !sourceNode || !targetNode
+                || !sameMemoryStoryScope(sourceNode.storyScope, targetNode.storyScope)) continue;
+            linksToSave.push({ ...link, id: genLinkId(), sourceId, targetId });
         }
 
         // 期盼
@@ -284,6 +318,7 @@ export async function importMemoryPalace(
     if (nodesToSave.length) await MemoryNodeDB.saveMany(nodesToSave);
     if (vectorsToSave.length) await MemoryVectorDB.saveMany(vectorsToSave);
     if (boxesToSave.length) await EventBoxDB.saveMany(boxesToSave);
+    if (linksToSave.length) await MemoryLinkDB.saveMany(linksToSave);
     for (const a of antsToSave) await AnticipationDB.save(a);
 
     // 房间门牌：并入目标角色对应房间的门牌（合并语义——同文本去重、
@@ -328,13 +363,14 @@ export async function importMemoryPalace(
     // The organizer may be open while an import finishes. Emit one final
     // invalidation only after nodes, vectors, boxes, anticipations and plates
     // have all been persisted, so readers never refresh against a half-import.
-    if (nodesToSave.length || boxesToSave.length || antsToSave.length || plateEntriesImported) {
+    if (nodesToSave.length || boxesToSave.length || linksToSave.length || antsToSave.length || plateEntriesImported) {
         notifyMemoryNodesChanged(targetCharId);
     }
 
     return {
         nodes: nodesToSave.length,
         eventBoxes: boxesToSave.length,
+        links: linksToSave.length,
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
