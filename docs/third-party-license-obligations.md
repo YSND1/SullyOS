@@ -167,3 +167,19 @@
 - 完整移植、部分移植与不采用必须逐个模块做出决定；运行时、数据模型或依赖不适配时，优先移植纯模块并接入 SullyOS 原生接口。
 - 保留每个来源的许可证、版权声明、NOTICE 和额外条件；记录上游 commit、具体文件、改动范围和授权依据。
 - 最终检查是否重复实现已有功能、是否引入重复依赖、数据迁移是否安全，并运行针对性回归测试和 CI。
+
+
+## 2026-12-26 第三轮新增候选：源码与许可证事实
+
+| 项目 | 上游分支 / 审计版本 | 实际许可证 | 可用范围与决定 |
+|---|---|---|---|
+| [Kallamo](https://github.com/Kallamo/Kallamo) | main `5bf4f66fa11f0a80458a407d224604f9e70e4d8c`，release v2.0.3 | 根 `LICENSE` 已核实 AGPL-3.0 | 重点候选：Narrative contracts、taxonomy、quality gate、epistemic resolver、turn-draft rollback。若移植具体文件需保留 AGPL 与来源。 |
+| [Serene Pub](https://github.com/doolijb/serene-pub) | main 较旧；本轮活动分支 develop `2ce65d4511117c83a17bfe5ab25394e457cbecc7` | 根 `LICENSE` 已核实 AGPL-3.0 | 可审 Knowledge tie、character visibility、relationship visibility、Graph provenance 与 RAG scoping。移植前要映射 Svelte/server 依赖。 |
+| [Aventuras](https://github.com/AventurasTeam/Aventuras) | master `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`，release v0.7.14 | 根 `LICENSE.md` 已核实 AGPL-3.0 | 可审纯 `reconcileRange`、时间修复、Story / Branch retry guard；Svelte/Tauri/SQLite runtime 不整套搬。 |
+| [Bragi](https://github.com/chasepd/bragi) | main `4cf204bd98500cf786cd226033a9fff6b0545edf` | 根 `LICENSE` 已核实 MIT | 可以直接评估知识边界纯模块和测试的适配 / 移植；Python 服务 / DB / provider runtime 不搬。 |
+| [ChungusHub](https://github.com/patcireamo/ChungusHub) | main `2014f40c3b9346f190bdfea538e59099ac7ca747`，release v1.1.1 | 根 `LICENSE` 已核实 AGPL-3.0 | 可审 `message-tree.ts` / `story-map-layout.ts` / tests 的纯树算法；Svelte UI 不直接搬。 |
+| [Grimoire](https://github.com/maoweiming/grimoire) | main `251b5a14de88ac1a12360d4ad4bdb3b69ef64757` | 根目录未发现 LICENSE | World/Campaign/Scene/Chronicle 代码与测试确实存在；仅参考，不复制代码。World-to-Campaign three-way sync spec 仍是设计稿。 |
+| [ChronicleDB](https://github.com/alani-fan-club/chronicledb) | master `6dced3d121a64994cfa507f39331720a4192ea77` | README 声明许可尚未确定 / 未提交 LICENSE | 不复制；其多源图 + 向量检索与 SullyOS 现有检索系统大量重叠，仅作架构参考。 |
+
+本表不替代逐文件来源记录。任何实际复制仍须记录具体 path、blob/commit、版权和依赖许可，遵守适用条件；用户对 SullyOS Fork 二改的授权不能自动扩大为第三方作者对所有依赖和素材的授权。
+
