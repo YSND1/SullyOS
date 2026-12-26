@@ -114,10 +114,6 @@ export default function MemoryEventGraphPanel({
     const cyRef = useRef<CytoscapeInstance | null>(null);
     const dragSourceBoxRef = useRef<string | null>(null);
     const graphRelationBusyRef = useRef(false);
-    const addRelationRef = useRef(onAddRelation);
-    const relationTypeRef = useRef(relationType);
-    addRelationRef.current = onAddRelation;
-    relationTypeRef.current = relationType;
     const [query, setQuery] = useState('');
     const [connectMode, setConnectMode] = useState(false);
     const connectModeRef = useRef(false);
@@ -125,6 +121,10 @@ export default function MemoryEventGraphPanel({
     const [sourceBoxId, setSourceBoxId] = useState(boxes[0]?.id || '');
     const [targetBoxId, setTargetBoxId] = useState(boxes[1]?.id || '');
     const [relationType, setRelationType] = useState<LinkType>('causal');
+    const addRelationRef = useRef(onAddRelation);
+    const relationTypeRef = useRef(relationType);
+    addRelationRef.current = onAddRelation;
+    relationTypeRef.current = relationType;
     const [selectedMemoryId, setSelectedMemoryId] = useState('');
     const [memberTargetBoxId, setMemberTargetBoxId] = useState('');
     const [pendingMemberChange, setPendingMemberChange] = useState<{
