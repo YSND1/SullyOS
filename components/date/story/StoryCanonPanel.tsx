@@ -12,6 +12,7 @@ import type {
 } from '../../../types';
 import { makeStoryTheaterId } from '../../../utils/storyTheater';
 import { DB } from '../../../utils/db';
+import { getEmbeddingConfig } from '../../../utils/memoryPalace/embedding';
 import { indexStoryCanonRecord, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
 import {
     createEmptyStoryCanonArchive,
@@ -186,6 +187,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const buildSemanticResults = async () => {
         if (!needle) {
             setFeedback('请先输入一个问题或关键词。');
+            return;
+        }
+        if (!getEmbeddingConfig()) {
+            setFeedback('尚未配置 Embedding API。请在现有记忆宫殿 Embedding API 设置中配置；设定库不会新增重复配置入口。');
             return;
         }
         setSemanticLoading(true);
@@ -404,7 +409,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                     <div className='flex flex-wrap items-center gap-2'>
                         <label className='min-w-0 flex-1'>
                             <span className='mb-1 block text-[9px] font-semibold text-slate-500'>当前查看的世界 / 分支</span>
-                            <select className={fieldClass} value={activeBranch.id} onChange={event => { setBranchId(event.target.value); setSelectedId(''); setEditing(false); }}>
+                            <select className={fieldClass} value={activeBranch.id} onChange={event => { setBranchId(event.target.value); setSelectedId(''); setEditing(false); setSemanticResults([]); }}>
                                 {family.map(entry => <option key={entry.id} value={entry.id}>{entryLabel(entry)}</option>)}
                             </select>
                         </label>
@@ -452,8 +457,16 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 {semanticResults.length > 0 && <section className='rounded-2xl border border-violet-200 bg-violet-50/60 p-3'>
                     <div className='mb-2 flex items-center justify-between gap-2'><h2 className='text-[10px] font-bold text-violet-900'>语义候选（需人工核实）</h2><span className='text-[8px] text-violet-700'>当前故事 / 世代 / 分支已先过滤</span></div>
                     <div className='space-y-1.5'>
-                        {semanticResults.map(result => <button key={result.record.id} type='button' onClick={() => { openRecord(result.record); setFeedback('语义命中已定位到完整设定记录。'); }} className='w-full rounded-xl border border-violet-100 bg-white p-2.5 text-left'>
-                            <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>候选相似度 {(result.similarity * 100).toFixed(1)}%</span></div>
+                        {semanticResults.map(result => <button key={result.record.id} type='button' onClick={() => {
+                                setArchive(current => ({
+                                    ...current,
+                                    records: current.records.map(item => item.id === result.record.id ? result.record : item),
+                                }));
+                                openRecord(result.record);
+                                void DB.getStoryCanonVectors(rootEntry.id).then(setVectorRows).catch(() => {});
+                                setFeedback('已定位到完整设定记录。请核实设定内容和适用范围。');
+                            }} className='w-full rounded-xl border border-violet-100 bg-white p-2.5 text-left'>
+                            <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>相似度分数 {result.similarity.toFixed(3)}（非准确率）</span></div>
                             <p className='mt-1 line-clamp-2 text-[9px] leading-5 text-slate-500'>{result.record.content}</p>
                             <span className='mt-1 inline-block text-[8px] text-slate-400'>版本 v{result.record.version} · 命中 {result.matchedChunks} 个片段</span>
                         </button>)}
