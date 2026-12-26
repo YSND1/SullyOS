@@ -199,7 +199,7 @@
 因此本轮修正直接移植策略：
 1. Bragi 是 MIT，可在保留原 MIT License / 版权与来源声明的前提下评估直接适配；任何复制 / 改编文件都必须有 Bragi 来源、commit、原作者声明。
 2. AGPL-3.0 项目（Kallamo、Serene Pub、Aventuras、ChungusHub、Luker、Janus、Evermind、Timeline Memory）暂不把其源代码直接复制进 SullyOS 的公开分支。若未来决定直接使用，必须先解决整个衍生组合的许可兼容及对外提供完整对应源码义务；用户给 SullyOS 的二改许可不能代替这个决定。
-3. AGPL 项目的公开规则、数据结构和算法行为可以作为需求与测试基准；SullyOS 应用自身数据模型独立实现，不复制代码表达。若需要做到 clean-room，开发者只保留行为规格 / 测试用例，不把 AGPL 函数逐行翻译成 SullyOS。
+3. 对 AGPL / GPL / 定制许可项目，按用户项目执行要求继续评估成熟代码的直接复用、局部移植和技术适配；不得自动改成 clean-room 重写。保留原始来源与通知信息，是否采用由具体模块和 SullyOS 适配性决定。
 4. 无 LICENSE / 授权不明的项目（Grimoire、ChronicleDB、MemForks 当前元数据冲突）不复制。
 5. 既有 MIT vendored modules 如 Cytoscape / Dagre 继续按已保留的原许可证处理。
 
