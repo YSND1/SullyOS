@@ -167,6 +167,23 @@
 - GroupChat Round-Robin 已经给出 SullyOS 原生的**生成调度和隔离上下文模式**，不需要引入第二个 role scheduler，也不需要重建一套 ContextBuilder。
 - 最适合的组合：保留 GroupChat 的 per-speaker generation / shared-scene dedupe / public-only orchestration；在它与 Story Theater 之间增加共享 Epistemic eligibility / evidence gate；让 Story Theater 使用类似的 per-actor context slice，而不是把 actorContext 拼成一个共享 prompt。
 
+### 2.10.1 Story Theater 现状的进一步审查：世界书合并与镜像写入不是人物知情隔离
+
+已读取 utils/storyTheater.ts 中的 storyTheaterMemoryRecipientIds 和 StoryTheaterSession.tsx 的 buildActorContexts / saveCentralAndMirrors。具体结论：
+- storyTheaterMemoryRecipientIds(entry) 直接返回 entry.characterIds 全部演员，并在用户侧 mask.type === 'character' 时额外加入该角色。它没有检查某条消息中的 scene presence / witness / heard / reported。
+- saveCentralAndMirrors 在 entry.writesToCharacterMemory 开启时，把同一条中央剧情 assistant 回复镜像给 memoryActors 中的所有收件角色；因此“这个角色是剧情演员”目前足以使整段正文进入其普通记忆流，不代表其亲历或知晓正文全部内容。
+- buildActorContexts 为每位 actor 单独读取其近期消息与向量召回，这一块是良好的 per-actor 数据准备；但随后把所有 blocks join 成一个 actorContext 字符串，放入同一条 API 请求中。
+- 更关键的是每个角色自己的 buildCoreContext 都传入 skipWorldbookIds: allBookIds，先把所有演员挂载的世界书从各自个人块中排除；后面 selectedBooks 又通过 dedupeTheaterWorldbooks(memoryActors) 汇总，再只调用一次 buildWorldbookRequest，并把所有演员名称 join 到 charName。这样原本只由某一个角色挂载的世界书也会进入同一次共享 prompt。
+- 参与者 memoryMode=sealed 时只把个人记忆块降为 buildBareTheaterActorContext；全局 selectedBooks 仍会合并到统一 prompt。因此 sealed 不等于对该角色隐藏其他人的私有 Worldbook。
+- buildStoryActorMemoryEnvelope 会在文本里标注“角色专属记忆”，但这属于 prompt 语义标记，不是模型可绕过不了的权限边界。
+
+**因此 Story Theater 必须分两层修复：**
+1. 写入层：剧情正文先保存为 Story Theater shared narrative；人物个人记忆只由该人物的 participant / witness / reported / inferred 证据生成，不能按 roster 全员镜像同一整段正文。现有 writesToCharacterMemory 行为要迁移为兼容选项或转成逐人物知识记忆，而不是静默把全篇灌给每个演员。
+2. 读取层：各 actor 仅拿到自己的已确认 knowledge / belief / memory + 明确共享的 public scene / shared worldbook；一个 actor 独享的 Lorebook 不应在共同 prompt 中暴露给其他人。检索过滤必须在 BM25/vector Top-K 前执行。
+3. Scene presence、witness、hearsay 要有独立证据；“actor 在 roster 内”不等于本幕出场，更不等于听见所有台词。
+4. 现有中央消息和 mirror 的原子写入、source refs、高水位保护均要保留；重生成必须按 revision ID 只撤销旧回复派生的记忆与知识，不要倒退整个角色记忆水位。
+5. 把 StoryPersonRecord.id 绑定到 CharacterProfile.id 必须通过用户确认的显式 binding。当前 StoryPersonRecord 只有 ID / name / aliases / role / identitySummary / scope / reviewStatus，没有 characterProfileId，也不能按名称自动匹配。
+
 **边界 / 尚缺的保护：**
 - 轮询草稿是各角色自己输出的公开候选发言；在进入公共时间线之前，尚没有证据表明存在结构化 knownBy 检验。角色仍可能在自己的 prompt 有误召回、模型幻觉或含混来源时说出其无权知道的事实。
 - 共享编排器能看到所有**公开草稿台词**，因此它可排列和编写 NPC；它看不到 privateLines。如果未来增加角色的隐藏思考、私密知识摘要或非公开推理，必须继续保持不进入 orchestrator。
