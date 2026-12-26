@@ -58,7 +58,12 @@ export async function generateStoryArchiveSummary(
     if (!api.baseUrl || !api.model) throw new Error('请先配置主 API');
     const firstLocalFloor = branchStartDate?.trim() ? messages.findIndex(row => !row.metadata?.theaterInheritedFloor) : -1;
     const transcript = messages.map((message, index) => {
-        const content = extractContent({ choices: [{ message: { content: message.content } }] });
+        // A local BlobRef is a storage pointer, not readable story text. Preserve
+        // the image's position in the transcript without leaking the token or
+        // pretending the text-only archive summarizer has inspected the pixels.
+        const content = message.type === 'image'
+            ? '[用户在此处发送了一张图片；原图保留在剧情楼层中，本次文字归档未解析图像内容]'
+            : extractContent({ choices: [{ message: { content: message.content } }] });
         if (!content) throw new Error('事件盒原文缺少正文，未生成总结');
         const storyDate = message.metadata?.theaterStoryDate;
         const time = typeof storyDate === 'string' && storyDate.trim() ? `【剧情时间：${storyDate.trim()}】` : '';
