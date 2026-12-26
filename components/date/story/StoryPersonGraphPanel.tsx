@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, ClockCounterClockwise, LinkSimple, MagnifyingGlass, Plus, UsersThree, X } from '@phosphor-icons/react';
 import type {
-    CharacterProfile,
     StoryPersonGraph,
     StoryPersonRecord,
     StoryPersonRelationship,
