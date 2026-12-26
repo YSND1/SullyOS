@@ -79,6 +79,7 @@ function getAncestorIds(entry: StoryTheaterEntry, family: StoryTheaterEntry[]): 
 export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranchId, onBack, onSaveGraph }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
+    const graphDragSourcePersonRef = useRef<string | null>(null);
     const family = useMemo(() => entries.filter(entry =>
         entry.id === rootEntry.id || entry.branch?.rootId === rootEntry.id
     ), [entries, rootEntry.id]);
