@@ -1183,11 +1183,25 @@ export const buildStoryWorldbookScanMessages = (
     ];
 };
 
+export const buildStoryCharacterTagsContext = (char: CharacterProfile): string => {
+    const tags = [...new Set((Array.isArray(char.tags) ? char.tags : [])
+        .filter((tag): tag is string => typeof tag === 'string')
+        .map(tag => tag.trim())
+        .filter(Boolean))].slice(0, 60);
+    if (tags.length === 0) return '';
+    return [
+        `### ${char.name} 的角色卡标签`,
+        tags.map(tag => `- ${tag}`).join('\n'),
+        '以上是这位角色的资料标签，用于理解人物定位、身份或创作关键词；请自然融入表演，不必逐字复述。标签不是本轮剧情事实，不代表某件事已经发生，也不自动表示该角色知道某个秘密。',
+    ].join('\n');
+};
+
 export const buildBareTheaterActorContext = (char: CharacterProfile): string => [
     `### 剧情角色：${char.name}`,
     `- 名字：${char.name}`,
     `- 核心指令：\n${char.systemPrompt || '无额外核心指令'}`,
     char.worldview?.trim() ? `- 世界观：\n${char.worldview.trim()}` : '',
+    buildStoryCharacterTagsContext(char),
 ].filter(Boolean).join('\n');
 
 export const buildStoryActorMemoryEnvelope = (
