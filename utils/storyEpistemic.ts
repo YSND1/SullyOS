@@ -174,7 +174,9 @@ export function evaluateStoryEpistemicAccess(
         return { allowed: false, reason: 'missing_scope' };
     }
     if (!record.source || !nonEmpty(record.source.sourceId)
-        || !nonEmpty(record.source.sourceBranchId)) {
+        || !nonEmpty(record.source.sourceBranchId)
+        || !['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(record.source.kind)
+        || !['user', 'assistant', 'import'].includes(record.source.createdBy)) {
         return { allowed: false, reason: 'missing_source' };
     }
     if (record.source.createdBy === 'assistant' && !nonEmpty(record.source.generationRevisionId)) {
@@ -222,7 +224,7 @@ export function evaluateStoryEpistemicAccess(
     }
 
     const isHolder = requesterMatchesPerson(requester.personId, record.holderPersonId, identityLinks);
-    const isRecipient = record.recipientPersonIds.some(id =>
+    const isRecipient = Array.isArray(record.recipientPersonIds) && record.recipientPersonIds.some(id =>
         nonEmpty(id) && requesterMatchesPerson(requester.personId as string, id, identityLinks)
     );
 
