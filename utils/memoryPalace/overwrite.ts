@@ -458,26 +458,41 @@ export function planMemoryPalaceOverwrite(
 }
 
 
-function fingerprintValue(value: string): string {
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index++) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
+function fingerprintWords(values: Iterable<number>): string {
+    // Four independent 32-bit lanes make an accidental stale-preview collision
+    // substantially less likely than a single 32-bit checksum.
+    let a = 0x811c9dc5;
+    let b = 0x9e3779b9;
+    let c = 0x85ebca6b;
+    let d = 0xc2b2ae35;
+    for (const value of values) {
+        a = Math.imul(a ^ value, 0x01000193);
+        b = Math.imul(b ^ value, 0x27d4eb2d);
+        c = Math.imul(c ^ value, 0x165667b1);
+        d = Math.imul(d ^ value, 0x9e3779b1);
+        a ^= a >>> 13;
+        b ^= b >>> 15;
+        c ^= c >>> 16;
+        d ^= d >>> 14;
     }
-    return (hash >>> 0).toString(16).padStart(8, '0');
+    return [a, b, c, d].map(value => (value >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+function fingerprintValue(value: string): string {
+    const units: number[] = [];
+    for (let index = 0; index < value.length; index++) {
+        const code = value.charCodeAt(index);
+        units.push(code & 0xff, code >>> 8);
+    }
+    return fingerprintWords(units);
 }
 
 function fingerprintVector(vector: MemoryVector): string {
-    // Hash the actual Float32 values without serializing thousands of decimal numbers.
+    // Hash the actual Float32 bytes without serializing thousands of decimal numbers.
     const bytes = vector.vector instanceof Uint8Array
         ? vector.vector
         : new Uint8Array(new Float32Array(vector.vector as number[] | Float32Array).buffer);
-    let hash = 2166136261;
-    for (const byte of bytes) {
-        hash ^= byte;
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16).padStart(8, '0');
+    return fingerprintWords(bytes);
 }
 
 export function fingerprintMemoryPalaceOverwriteSnapshot(snapshot: MemoryPalaceOverwriteSnapshot): string {
