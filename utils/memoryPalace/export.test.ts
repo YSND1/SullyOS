@@ -195,6 +195,24 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(importedBox.storyScope).toEqual(scope);
     });
 
+    it('旧事件盒成员清单唯一归属时，可补齐缺失的节点反向 eventBoxId', async () => {
+        const src = 'char_src_legacy_event_backref';
+        await seedChar(src);
+        const sourceNodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(sourceNodes.map(node =>
+            node.id === 'n1' ? { ...node, eventBoxId: undefined } : node,
+        ));
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_legacy_event_backref';
+
+        await importMemoryPalace(file, dst);
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedBox = (await EventBoxDB.getByCharId(dst))[0];
+        const summary = importedNodes.find(node => node.id === importedBox.summaryNodeId);
+
+        expect(summary?.eventBoxId).toBe(importedBox.id);
+    });
+
     it('目标 Embedding 模型不匹配时保留正文，但不复用来源向量', async () => {
         const src = 'char_src_vector_mismatch';
         await seedChar(src);
