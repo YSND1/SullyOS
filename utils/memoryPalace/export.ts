@@ -267,10 +267,12 @@ export async function importMemoryPalace(
                 boxesByMemberId.set(id, boxIds);
             }
         }
-        const uniqueBoxByMemberId = new Map(
-            [...boxesByMemberId].filter(([, boxIds]) => boxIds.size === 1)
-                .map(([nodeId, boxIds]) => [nodeId, [...boxIds][0]]),
-        );
+        const uniqueBoxByMemberId = new Map<string, string>();
+        for (const [nodeId, boxIds] of boxesByMemberId) {
+            if (boxIds.size !== 1) continue;
+            const [boxId] = boxIds;
+            if (boxId) uniqueBoxByMemberId.set(nodeId, boxId);
+        }
 
         // 节点
         for (const n of c.nodes || []) {
