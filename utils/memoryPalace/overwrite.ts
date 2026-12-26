@@ -462,23 +462,30 @@ function fingerprintValue(value: string): string {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+function fingerprintVector(vector: MemoryVector): string {
+    // Hash the actual Float32 values without serializing thousands of decimal numbers.
+    const bytes = vector.vector instanceof Uint8Array
+        ? vector.vector
+        : new Uint8Array(new Float32Array(vector.vector as number[] | Float32Array).buffer);
+    let hash = 2166136261;
+    for (const byte of bytes) {
+        hash ^= byte;
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function fingerprintMemoryPalaceOverwriteSnapshot(snapshot: MemoryPalaceOverwriteSnapshot): string {
-    const nodes = [...snapshot.nodes].sort((a, b) => a.id.localeCompare(b.id)).map(node => ({
-        id: node.id, charId: node.charId, content: node.content,
-        storyScope: node.storyScope, sourceRefs: node.sourceRefs, sourceId: node.sourceId,
-        eventBoxId: node.eventBoxId, archived: node.archived, isBoxSummary: node.isBoxSummary,
-        embedded: node.embedded,
-    }));
-    const boxes = [...snapshot.eventBoxes].sort((a, b) => a.id.localeCompare(b.id)).map(box => ({
-        id: box.id, updatedAt: box.updatedAt, storyScope: box.storyScope,
-        summaryNodeId: box.summaryNodeId, liveMemoryIds: box.liveMemoryIds,
-        archivedMemoryIds: box.archivedMemoryIds, summaryCoveredMemoryIds: box.summaryCoveredMemoryIds,
-        predecessorBoxId: box.predecessorBoxId,
-    }));
+    // Include every persisted field that replacement could delete or that can change
+    // the protection plan. Metadata-only edits must invalidate an old preview too.
+    const nodes = [...snapshot.nodes].sort((a, b) => a.id.localeCompare(b.id));
+    const boxes = [...snapshot.eventBoxes].sort((a, b) => a.id.localeCompare(b.id));
     const vectors = [...snapshot.vectors].sort((a, b) => a.memoryId.localeCompare(b.memoryId))
-        .map(vector => ({ memoryId: vector.memoryId, dimensions: vector.dimensions, model: vector.model }));
-    const links = [...snapshot.links].sort((a, b) => a.id.localeCompare(b.id))
-        .map(link => ({ id: link.id, sourceId: link.sourceId, targetId: link.targetId, type: link.type }));
+        .map(vector => ({
+            memoryId: vector.memoryId, charId: vector.charId, dimensions: vector.dimensions,
+            model: vector.model, vectorFingerprint: fingerprintVector(vector),
+        }));
+    const links = [...snapshot.links].sort((a, b) => a.id.localeCompare(b.id));
     const anticipations = [...snapshot.anticipations].sort((a, b) => a.id.localeCompare(b.id));
     const plates = [...snapshot.roomPlates].sort((a, b) => a.id.localeCompare(b.id));
     const characterLinks = (snapshot.character?.memories || [])
