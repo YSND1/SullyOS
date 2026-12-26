@@ -88,8 +88,8 @@ function uniqueIds(values: Array<string | null | undefined>): string[] {
 
 function rawNodeIdsInBox(box: EventBox): Array<string | null | undefined> {
     return [
-        ...box.liveMemoryIds,
-        ...box.archivedMemoryIds,
+        ...(box.liveMemoryIds || []),
+        ...(box.archivedMemoryIds || []),
         box.summaryNodeId,
         ...(box.summaryCoveredMemoryIds || []),
     ];
@@ -108,6 +108,7 @@ function hasMalformedEventBoxMembership(box: EventBox): boolean {
     return live.some(id => !id)
         || archived.some(id => !id)
         || covered.some(id => !id)
+        || (typeof box.summaryNodeId === 'string' && !box.summaryNodeId)
         || hasDuplicates(live)
         || hasDuplicates(archived)
         || hasDuplicates(covered)
