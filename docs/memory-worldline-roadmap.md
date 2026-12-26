@@ -14,6 +14,121 @@
 - [ ] 每个模块在最终提交前完成重复功能、依赖、数据生命周期、Story / Generation / Branch 范围和 Prompt 注入边界审查，并通过回归测试与 CI。
 - 详细来源、授权记录与采用决定见 [第三方项目移植与社区义务清单](./third-party-license-obligations.md)。
 
+## 2026-12-26 成熟项目再评估：优先审计 Luker，停止重复造同类工具
+
+本轮根据用户提供的项目线索，对真实 GitHub 源码、上游提交、文档、测试与许可证进行二次审计。结论不是把 SullyOS 改成 SillyTavern，也不是把整套 Luker 复制进来；而是暂停新增相似 UI / 图谱 / 编辑工具，优先评估其可隔离内核和 Lens。
+
+### 核心项目
+
+#### Luker — 第一优先级，做纯模块移植审计
+
+- 仓库：[funnycups/Luker](https://github.com/funnycups/Luker)
+- 审计分支：`release`
+- 审计时最新 HEAD：`cae26917d04c0ed053c02046579af0683fd68cb5`
+- 本轮审计时有新提交：2026-12-26；仓库仍在维护。
+- 许可证：AGPL-3.0（需保留原始许可与适用的版权 / NOTICE / 对外提供源码义务；本用户已明确本次 Fork 有授权范围，不得自动拒绝复制）。
+- 重点文档：
+  - `docs/zh-CN/features/memory-graph.md`
+  - `docs/zh-CN/features/workbench.md`
+  - `docs/zh-CN/features/state-system.md`
+  - `docs/development/extension-api/memory-graph.md`
+- 重点代码：
+  - `public/scripts/extensions/memory-graph/primitives.js`
+  - `public/scripts/extensions/memory-graph/graph-ops.js`
+  - `public/scripts/extensions/memory-graph/persistence.js`
+  - `public/scripts/extensions/memory-graph/retriever.js`
+  - `public/scripts/extensions/memory-graph/vector-index-core.js`
+  - `public/scripts/extensions/memory-graph/import-export.js`
+  - `public/scripts/extensions/memory-graph/lens/model.js`
+  - `public/scripts/extensions/memory-graph/lens/views/graph-view.js`
+  - `public/scripts/extensions/memory-graph/lens/views/table-view.js`
+  - `public/scripts/extensions/memory-graph/lens/views/timeline-view.js`
+  - `public/scripts/extensions/memory-graph/lens/edit/edit-model.js`
+  - `public/scripts/extensions/memory-graph/lens/schema/schema-model.js`
+
+**可直接或部分移植的候选：**
+- 图操作纯函数：边增删、节点删除、父子结构修复、回滚快照克隆、层级环检测、时间序排序。
+- Lens 纯数据模型：节点归一化、类型展示、过滤、摘要解析、章节时间线构建、检索结果排序。
+- Schema Editor 草稿模型：类型 / 字段草稿转化、字段保留、差异预览。
+- Graph / Table / Timeline 视图的布局、交互和编辑器 UI；优先适配 SullyOS 已有 React / Cytoscape / Dagre 环境，不重复引入图库。
+- 导入导出纯 shape 转换、撤销 / 差异审阅 UI 的思路与可移植实现。
+- Memory Graph 的 per-type bucket、检索候选限制、完整节点召回、摘要压缩层级设计。
+
+**不应整块移植的部分：**
+- `persistence.js` 深度依赖 Luker 的 `FloorState`，以 SillyTavern 聊天数组中的 assistant 序号 `seqTo`、floor index、swipeId 和 chat-state commit log 回滚。
+- `main.js` 依赖 Luker 的 `Luker.getContext()`、扩展设置、插件提示词通道、WorkBench API、WorldInfo、tool-call orchestration。
+- 向量 IO shell 依赖它自己的 EmbeddingService 和 `/api/vector/*` collection。
+- 这些层需接 SullyOS 的 Story Theater、IndexedDB、Story / Generation / Branch 三重范围和用户现有原文来源系统；不能把 SillyTavern 的楼层序号当作 SullyOS 故事时间 / 分支 ID。
+
+**重要映射原则：**
+- Luker 的 event / character_sheet / location_state / thread / rule_constraint 不等于 SullyOS 的 EventBox / StoryPersonGraph / StoryCanon。
+- 应先建立类型映射矩阵，再考虑统一 Lens。
+- 正式设定、人物知识权限、经历事件记忆继续分离；不能因图谱统一显示就合并生命周期。
+- 现实消息序号只作为来源锚点，不可替代 Story Time。
+- 不要自动开启全量记忆注入；先检索基准、角色知情过滤与 token 预算。
+
+#### Grimoire — 世界 / Campaign / Scene 设定同步机制
+
+- 仓库：[maoweiming/grimoire](https://github.com/maoweiming/grimoire)
+- 上游 main 审计 SHA：`251b5a14de88ac1a12360d4ad4bdb3b69ef64757`
+- GitHub 元数据没有 SPDX 许可证，仓库根目录没有确认到 LICENSE 文件；用户授权不能被臆造扩大到未知版权覆盖，具体纯模块仍需按已确认适用范围记录。
+- 可用设计：[Worlds & Campaigns spec](https://github.com/maoweiming/grimoire/blob/main/docs/superpowers/specs/2026-06-20-worlds-campaigns-design.md)
+- 核心价值：World 是可复用设定模板；Campaign 是 copy-on-create 后自由分化的独立副本；使用 `world/base/mine` 三方内容 hash 计算新增 / 更新 / 冲突；每个对象单独接受或保留本地版本。
+- 这对 SullyOS 的主线 / 分支、世代间设定继承有直接启发：分支继承应该是明确来源 + 独立副本 + 用户审核，而不只是扩大召回范围。
+- 不可直接搬整套应用：Grimoire 是 Python 后端 / Markdown 文件存储 / 独立 UI，不匹配浏览器端 SullyOS IndexedDB。优先抽取三方 hash / conflict resolution / accept-reject 纯算法，并按 Story / Generation / Branch 适配。
+- 注意：Grimoire 的 worlds/campaigns 主 spec 原文标注 Status: Design — not yet implemented；不能把它宣传成已成熟实装功能。其 per-character playstate 中 current_state / knows / suspects 是值得参考的数据分层，但仍需验证实际知识更新路径。
+
+#### MemForks — 版本化记忆分支模型
+
+- 仓库：[Ghost-xDD/memforks](https://github.com/Ghost-xDD/memforks)
+- 上游 main 审计 SHA：`314b207b05e52e7a299393be70991da73b690739`
+- README 明确描述 immutable commit DAG、branch refs、fork、merge resolver、分支写权限。
+- 实用启发：主线和假设 / IF 分支可以产生独立记忆提交；合并时显式对比、拒绝或合并，失败分支也能保留。
+- 它主要面向 AI agent memory SDK、研究工具和链式 / 链上治理，含 TS packages、CLI、LangGraph、Move / 加密存储等，不适合整套变成 SullyOS runtime。
+- README 声称 Apache-2.0 badge，但 GitHub 元数据显示 license 为 Other / NOASSERTION；需要进一步核对根 LICENSE 实际文本后才能决定移植代码。当前只记录为架构参考，不把它写成已移植。
+- 对 SullyOS 最值得借鉴的是轻量 commit DAG / branch snapshot / merge preview，不是链上 attestation。
+
+#### Saga — Lore / Timeline / Knowledge Gate
+
+- 仓库：[MentallyQuill/Saga](https://github.com/MentallyQuill/Saga)
+- 上游 main 审计 SHA：`d6ae15b8958ac0c256cf5c2200058fed846617cf`
+- 许可证：MIT。
+- 版本：`0.5.0-beta.2`，仍属于 beta，不是稳定成熟底座。
+- 重点价值：Loredeck/Lorecard 数据模型、Context-aware retrieval、时间线、角色知情范围、隐藏信息和当前时间适用性、审阅队列、分级召回和 prompt audit。
+- 这是数据模型和知识门控的参考来源。它深度绑定 SillyTavern 的扩展提示词注入 API、文件 API 与自身状态管理；不整套搬。
+- 用户长期坚持的“事实是否成立”和“角色是否知道”必须分离；Saga 的 knowledge gate schema 可继续作为人物知情数据模型的对照对象。
+
+#### Timeline Memory
+
+- 仓库：[unkarelian/timeline-memory](https://github.com/unkarelian/timeline-memory)
+- 上游 master 审计 SHA：`2d7193cb82ecc22ee67c8ef57334c7b962a87f9e`
+- 许可证：AGPL-3.0。
+- 已有章节摘要、章节时间线、Arc Analyzer、Timeline Fill、Agentic Timeline Fill 和 Lore Management。
+- 但它的核心是线性 chapter marker + SillyTavern floor range + 注入宏；不能直接解决多世 / 多分支硬隔离和独立故事时间。
+- 可参考章节查询 / 检索交互，避免重新实现线性摘要面板；不替代 SullyOS 的分支树和双时间。
+
+#### Living Storybook
+
+- 仓库：[seehiong/living-storybook](https://github.com/seehiong/living-storybook)
+- 上游 main 审计 SHA：`9787695f4e0e7ce1b2dcbcc4a1feb91c5bd882ca`
+- 许可证：MIT。
+- 当前公开历史仅有 2 个主要提交，不能按成熟产品处理。
+- 可研究修改过去生成平行世界的因果关系图，但不要把原型工程用作核心 runtime。
+
+### 本轮策略调整
+
+1. 暂停从零开发新的图谱 / 时间线 / 数据表 / 节点编辑器。
+2. 先建立 Luker → SullyOS 功能映射矩阵，拆分纯内核与 SillyTavern 适配层。
+3. 优先审计并尝试在隔离的新目录里移植 Luker 的纯 graph-ops + Lens model/schema-model；先做最小纯模块，不立即接入持久化或 Prompt。
+4. 先对现有 StoryPersonGraphPanel / MemoryEventGraphPanel / StoryTimelinePanel 做功能差距比较，明确可替换的 UI 子面板，避免两套并行。
+5. 评估把现有几种记忆结构用一个通用 Lens 渲染，但底层仍保留 Event / Person / Canon 不同 schema 与生命周期。
+6. Grimoire 的 per-object three-way hash / accept / reject 机制优先进入世界线设定继承设计；必须支持分支独立、来源追踪、冲突预览、逐条接受 / 保留。
+7. MemForks 作为后续轻量 merge / branch snapshot 的算法参考，不引入链上系统。
+8. Saga 的 knowledge gate / temporal lore 模型用于完善人物知情范围；不得以 Lore 的存在推断角色都知道。
+9. 不将第三方项目的 SillyTavern message floor、角色卡、WorldInfo binding、prompt hook 视为 SullyOS 可直接适配的身份或时间字段。
+10. 本轮以上仅完成源码审计和策略文档，不表示已移植 Luker 的完整 Memory Graph。后续必须用测试和 CI 证明实际移植。
+
+
 ## 1.0.1 故事身份、来源追溯与三重时间体系
 - [x] 消息保存现实记录时间戳（不可变）。
 - [x] 剧情消息可保存剧情时间标签与分支时间锚点。
