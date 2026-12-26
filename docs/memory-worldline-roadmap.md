@@ -157,7 +157,7 @@
 - [x] 已有多路候选融合、去重、EventBox 折叠和自动向量化 / consolidation；七种 MemoryRoom 是记忆分类，不是七套数据库。
 - [x] retrieveMemories / hybridSearch 等原生路径保留普通经历记忆的生命周期和召回职责。
 - [ ] 按真实角色对话建立召回准确率、来源可解释性、冲突更正、旧记忆召回、速度和 token 成本基准。
-- [ ] 复核 Story / Generation / Branch 范围是否在向量 Top-K 竞争前过滤，防止不可见分支占据候选名额。
+- [ ] 修复向量召回的范围过滤顺序：当前 hybridSearch 先从角色向量集合取 Top-K，再对命中结果做 Story / Generation / Branch 过滤；不可见分支可能占据候选名额。必须改为先硬过滤允许范围内的向量 / 节点，再计算相似度和 Top-K，并补充跨世代、兄弟分支与高相似干扰项测试。
 - [ ] 明确自动归档、consolidation 和异常恢复的触发条件；不把尚未验证的固定夜间七通道流程写成既有能力。
 - [ ] 普通经历记忆与正式设定 Canon 保持独立检索通道，之后由 prompt 组装层按权限合并。
 
