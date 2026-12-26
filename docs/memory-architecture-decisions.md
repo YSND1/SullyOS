@@ -103,3 +103,43 @@ Use Kallamo turn-draft / replacement-draft semantics and Aventuras restore-scope
 SullyOS `storyChronology.ts` intentionally stores story dates as user-facing strings and handles branch anchors, inherited floors and explicit following anchors. Do not coerce arbitrary labels into real-world timestamps or impose a fixed story-time flow rate.
 Aventuras `reconcileRange` is only an algorithm candidate when a branch has a user-defined, ordered, computable calendar and explicit interval constraints. Keep opaque labels as anchors; a repair preview must state which labels cannot be reconciled without user input.
 
+
+## 2026-12-26: Reuse native GroupChat Round-Robin, do not merge every actor context
+
+SullyOS already contains a per-member Round-Robin path in GroupChat:
+- Each member gets its own request with their own stable profile, recent private messages and per-character memory recall.
+- Shared scene construction only lifts a Worldbook to the shared block when it is mounted by at least two members; unique Worldbooks stay in their owner's block. Worldviews are shared only when all members' worldview text is identical.
+- The orchestrator receives public draft lines only. Private draft lines are stored separately and excluded from orchestrator input; a callback view filters other members' private lines.
+- Existing tests cover per-member prompt construction, private-line redaction, unique/shared Worldbook assignment and no private recall receipt writes.
+
+Source refs:
+- apps/GroupChat.tsx: c2b9266519cadccc898d3e1cd53e8ab8fba3d268
+- utils/groupChat/requestPipeline.ts: 770baf9da63e5eb93dde51ea3ad6aa6c38950318
+- utils/groupChat/requestPipeline.test.ts: 56dad0775a371478d72ac1ba804f89621a89d6d9
+- utils/groupChat/orchestrate.ts: b5485058087542eeddc05bf18712b076a95b05fd
+- utils/groupChat/orchestrate.test.ts: f43ac93ce9566716bc3a430a7c5ff16547afb319
+- docs/group-chat.md: 7f7215a320f73b1a9157d35cb292380a6e2e5706
+
+Decision:
+1. Reuse / generalize this native per-speaker generation + public-only orchestration path for Story Theater's multi-character conversational scenes. Do not build a new scheduler.
+2. Keep a narrator path for presets that intentionally produce third-person prose; explicitly define narrator visibility separately from character POV.
+3. Add the same holder-specific epistemic gate to each actor context, before any memory/worldbook retrieval and Prompt assembly.
+4. Keep actor-private Worldbooks out of shared context. Shared Worldbooks should require explicit public/shared membership, not merely inclusion in selected books.
+5. The orchestrator may see public draft lines to arrange timeline, but never privateLines / hidden inner thoughts or a holder's private knowledge summary.
+6. Public output still needs a source-aware leak check; per-actor prompt isolation reduces accidental cross-context exposure but does not prove every spoken claim is justified.
+7. Before storing actor-specific memory, establish whether that character was a participant, witness or recipient of a report. The current storyTheaterMemoryRecipientIds returns every roster actor and the user-side character mask; this is not enough evidence for knowledge ownership.
+
+## 2026-12-26: Story Theater memory writes must be holder-specific
+
+Current source behavior:
+- storyTheaterMemoryRecipientIds(entry) returns all entry.characterIds plus the user-side mask character ID. It does not inspect per-turn scene presence, who witnessed an event, who heard a line or who was told later.
+- saveCentralAndMirrors copies the whole central assistant story reply into each memory recipient's normal character message stream when writesToCharacterMemory is enabled.
+- The current actor context builder calculates individual memories first, but later joins all actor blocks into one shared actorContext. It excludes every actor's mounted Worldbook from those per-actor blocks and then injects a merged selectedBooks set through a single buildWorldbookRequest call with all character names.
+- memoryMode='sealed' drops a participant's ordinary memory block, but does not prevent the merged selectedWorldbook prompt from exposing another actor's private book.
+
+Required:
+- Treat the story thread as the shared narrative source of truth. Character memory is a derived perspective, not a copy of the entire story for every cast member.
+- Store per-holder Knowledge / Belief / Observation / Awareness references with source message + revision IDs and visibility. The record must say whether the person participated, witnessed, was told, inferred, or remains unaware.
+- Shared narration can still be archived once; actor memory injection reads only records whose holder, source visibility and Story / Generation / Branch scope match.
+- Preserve a compatibility path for existing writesToCharacterMemory data; migrations must not silently erase existing memories or assume all old mirrors are true knowledge.
+- Add per-turn mirror tests: absent actor does not receive the event; present but not witness actor does not receive a hidden conversation; reported knowledge carries the teller and source; explicitly shared facts appear only after disclosure.
