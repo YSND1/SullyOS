@@ -272,22 +272,40 @@ export async function importMemoryPalace(
         const sourceBoxes = c.eventBoxes || [];
         const sourceNodeById = new Map(sourceNodes.map(node => [node.id, node]));
         const sourceBoxById = new Map(sourceBoxes.map(box => [box.id, box]));
-        const boxesByMemberId = new Map<string, Set<string>>();
+        // Ownership is defined only by live / archived members and the summary node.
+        // summaryCoveredMemoryIds is a coverage reference and may point to nodes owned
+        // by a predecessor EventBox; never use it to infer or overwrite eventBoxId.
+        const ownerBoxesByMemberId = new Map<string, Set<string>>();
         const invalidBoxIds = new Set<string>();
 
         for (const box of sourceBoxes) {
-            const memberIds = [
+            const ownedIds = [
                 ...(box.liveMemoryIds || []),
                 ...(box.archivedMemoryIds || []),
                 ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+            ];
+            const coveredIds = [
+                ...ownedIds,
                 ...(box.summaryCoveredMemoryIds || []),
             ];
             if (hasMalformedEventBoxMembership(box)) invalidBoxIds.add(box.id);
-            for (const id of new Set(memberIds.filter((value): value is string => typeof value === 'string' && value.length > 0))) {
-                const boxIds = boxesByMemberId.get(id) || new Set<string>();
-                boxIds.add(box.id);
-                boxesByMemberId.set(id, boxIds);
+
+            for (const id of new Set(coveredIds.filter(
+                (value): value is string => typeof value === 'string' && value.length > 0,
+            ))) {
                 const node = sourceNodeById.get(id);
+                if (!node || !sameMemoryStoryScope(node.storyScope, box.storyScope)) {
+                    invalidBoxIds.add(box.id);
+                }
+            }
+
+            for (const id of new Set(ownedIds.filter(
+                (value): value is string => typeof value === 'string' && value.length > 0,
+            ))) {
+                const node = sourceNodeById.get(id);
+                const ownerBoxIds = ownerBoxesByMemberId.get(id) || new Set<string>();
+                ownerBoxIds.add(box.id);
+                ownerBoxesByMemberId.set(id, ownerBoxIds);
                 if (!node || (node.eventBoxId && node.eventBoxId !== box.id)
                     || !sameMemoryStoryScope(node.storyScope, box.storyScope)) {
                     invalidBoxIds.add(box.id);
@@ -295,19 +313,22 @@ export async function importMemoryPalace(
             }
         }
 
-        // Nodes assigned to a box must also appear in that box's explicit member lists.
+        // A node with eventBoxId must be structurally owned by that box.
+        // summary-covered-only references do not qualify as ownership.
         for (const node of sourceNodes) {
             if (!node.eventBoxId) continue;
             if (!sourceBoxById.has(node.eventBoxId)
-                || !boxesByMemberId.get(node.id)?.has(node.eventBoxId)) {
+                || !ownerBoxesByMemberId.get(node.id)?.has(node.eventBoxId)) {
                 if (sourceBoxById.has(node.eventBoxId)) invalidBoxIds.add(node.eventBoxId);
             }
         }
 
-        // One node cannot belong to multiple EventBoxes. Drop every conflicting box
-        // rather than leave duplicate membership or guess the user's intended owner.
-        for (const boxIds of boxesByMemberId.values()) {
-            if (boxIds.size > 1) for (const boxId of boxIds) invalidBoxIds.add(boxId);
+        // One node cannot be structurally owned by multiple EventBoxes. Summary
+        // coverage references may overlap across a successor and its predecessor.
+        for (const ownerBoxIds of ownerBoxesByMemberId.values()) {
+            if (ownerBoxIds.size > 1) {
+                for (const boxId of ownerBoxIds) invalidBoxIds.add(boxId);
+            }
         }
 
         const validBoxIds = new Set(sourceBoxes
@@ -316,11 +337,11 @@ export async function importMemoryPalace(
         skippedEventBoxes += invalidBoxIds.size;
 
         // Legacy exports may have complete EventBox member lists but missing node.eventBoxId.
-        // Infer the reverse reference only when exactly one valid box claims the node.
+        // Infer the reverse reference only from exactly one valid ownership box.
         const uniqueBoxByMemberId = new Map<string, string>();
-        for (const [nodeId, boxIds] of boxesByMemberId) {
-            if (boxIds.size !== 1) continue;
-            const [boxId] = boxIds;
+        for (const [nodeId, ownerBoxIds] of ownerBoxesByMemberId) {
+            if (ownerBoxIds.size !== 1) continue;
+            const [boxId] = ownerBoxIds;
             if (boxId && validBoxIds.has(boxId)) uniqueBoxByMemberId.set(nodeId, boxId);
         }
 
