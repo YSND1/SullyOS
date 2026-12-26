@@ -218,7 +218,7 @@ export function buildBranchWorldPrompt(
         '### 当前分支世界设定（仅本分支有效，不得反向覆盖主线或其他分支）',
         `世界主要分类：${categoryLabel}`,
         `世界特征标签：${tags.filter(tag => (world.tagIds || []).includes(tag.id)).map(tag => tag.label).join('、') || '无'}`,
-        ...(world.kind === 'compass' ? ['造梦罗盘的设定：这是天道赠予苏予的礼物，是他开启、管理和修改分支世界的凭证。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
+        ...(world.kind === 'compass' ? ['造梦罗盘用于浏览、创建、进入和管理分支世界。罗盘世界是独立分支，进入和退出都不得自动改写主线。'] : []),
         `世界名称：${world.worldName.trim() || (world.worldNameAuthor === 'character' ? '由角色在正文中自然命名' : '待用户命名')}`,
         `造世主导者：${authorLabel(world.creator)}${world.creator === 'character' && world.characterAuthorId ? `（${world.participants.find(person => person.participantId === world.characterAuthorId)?.participantName || '指定角色'}）` : ''}`,
         world.creator === 'user' ? '造世权限：用户决定新世界的核心方向；AI 仅补全被明确授权由角色创作的字段，不得擅自改写用户设定。' : world.creator === 'character' ? '造世权限：角色依照用户授权自主创作；用户明确填写的字段始终优先。' : '造世权限：用户和角色共同创作；用户约束优先，角色补齐细节。',
