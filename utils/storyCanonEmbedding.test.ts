@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { EmbeddingConfig, StoryCanonRecord, StoryCanonScope } from '../types';
+import type { EmbeddingConfig, StoryCanonArchive, StoryCanonRecord, StoryCanonScope, StoryTheaterEntry } from '../types';
 import * as embedding from './memoryPalace/embedding';
 import { DB } from './db';
 import {
@@ -27,6 +27,30 @@ const secondLife: StoryCanonScope = {
     generationId: 'second-life',
 };
 
+async function saveCanonFamily(id: string, records: StoryCanonRecord[], updatedAt = 110): Promise<void> {
+    const archive: StoryCanonArchive = {
+        schema: 'sullyos.story-canon',
+        version: 1,
+        storyId: id,
+        records,
+        updatedAt,
+    };
+    await DB.saveStoryTheater({
+        id,
+        title: `Canon test ${id}`,
+        premise: '',
+        createdAt: 10,
+        updatedAt,
+        storyCanon: archive,
+    } as StoryTheaterEntry);
+}
+
+async function getCanonFamily(id: string): Promise<StoryTheaterEntry> {
+    const root = (await DB.getStoryTheaters()).find(entry => entry.id === id);
+    if (!root) throw new Error('Canon test root missing');
+    return root;
+}
+
 function makeRecord(
     id: string,
     scope: StoryCanonScope,
@@ -46,7 +70,7 @@ function makeRecord(
 
 afterEach(async () => {
     vi.restoreAllMocks();
-    if (storyId) await DB.deleteStoryCanonVectorsForStory(storyId);
+    if (storyId) await DB.deleteStoryTheater(storyId);
     storyId = undefined;
 });
 
@@ -75,6 +99,7 @@ describe('Story Canon vectorization and scoped semantic retrieval', () => {
             storyId, level: 'branch', generationId: 'second-life', branchId: 'sibling',
         });
         const pending = makeRecord('pending-rule', { storyId, level: 'generation', generationId: 'second-life' }, 'pending_review');
+        await saveCanonFamily(storyId, [visible, firstLife, sibling, pending]);
 
         const embedSpy = vi.spyOn(embedding, 'getEmbeddings').mockImplementation(async texts =>
             texts.map(() => new Float32Array([1, 0])),
@@ -101,11 +126,14 @@ describe('Story Canon vectorization and scoped semantic retrieval', () => {
     it('ignores stale version/hash vectors until the revised record is re-indexed', async () => {
         storyId = `canon-version-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const original = makeRecord('versioned-rule', { storyId, level: 'generation', generationId: 'second-life' });
+        await saveCanonFamily(storyId, [original]);
         vi.spyOn(embedding, 'getEmbeddings').mockResolvedValue([new Float32Array([1, 0])]);
         vi.spyOn(embedding, 'getEmbedding').mockResolvedValue(new Float32Array([1, 0]));
 
         await indexStoryCanonRecord(original, config, 300);
         const revised = reviseStoryCanonRecord(original, { content: '修订后的白塔规则。' }, 400);
+        const root = await getCanonFamily(storyId);
+        await DB.saveStoryTheater({ ...root, storyCanon: { ...root.storyCanon!, records: [revised], updatedAt: 400 }, updatedAt: 400 });
         const query = { storyId, records: [revised] };
         const scope = { storyId, branchId: 'mainline', generationId: 'second-life' };
         expect(await searchStoryCanonRecords('白塔规则', query, scope, { config })).toEqual([]);
@@ -114,5 +142,23 @@ describe('Story Canon vectorization and scoped semantic retrieval', () => {
         const results = await searchStoryCanonRecords('白塔规则', query, scope, { config });
         expect(results.map(result => result.record.id)).toEqual(['versioned-rule']);
         expect(results[0].record.version).toBe(2);
+    });
+
+    it('does not publish an embedding result after the Canon record changes in another tab', async () => {
+        storyId = `canon-stale-write-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const original = makeRecord('race-rule', { storyId, level: 'generation', generationId: 'second-life' });
+        await saveCanonFamily(storyId, [original]);
+        const revised = reviseStoryCanonRecord(original, { content: '另一个页面保存的新设定。' }, 500);
+        vi.spyOn(embedding, 'getEmbeddings').mockImplementation(async () => {
+            const root = await getCanonFamily(storyId!);
+            await DB.saveStoryTheater({
+                ...root,
+                storyCanon: { ...root.storyCanon!, records: [revised], updatedAt: 500 },
+                updatedAt: 500,
+            });
+            return [new Float32Array([1, 0])];
+        });
+        await expect(indexStoryCanonRecord(original, config, 600)).rejects.toThrow('已被修改');
+        expect(await DB.getStoryCanonVectors(storyId)).toEqual([]);
     });
 });
