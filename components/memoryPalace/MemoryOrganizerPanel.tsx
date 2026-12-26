@@ -6,6 +6,8 @@ import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, Memor
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
+import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
+import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 
 interface Props {
     charId: string;
@@ -49,22 +51,39 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     const [selectedTimelineGroup, setSelectedTimelineGroup] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [showUnlinkedMemories, setShowUnlinkedMemories] = useState(true);
 
     useEffect(() => {
         let active = true;
         setLoading(true);
         setError('');
-        void Promise.all([MemoryNodeDB.getByCharId(charId), EventBoxDB.getByCharId(charId)]).then(([memoryRows, boxes]) => {
-            if (active) {
-                setNodes(memoryRows);
-                setEventBoxes(boxes);
+        const reload = async () => {
+            const [memoryRows, boxes] = await Promise.all([
+                MemoryNodeDB.getByCharId(charId),
+                EventBoxDB.getByCharId(charId),
+            ]);
+            if (!active) return;
+            setNodes(memoryRows);
+            setEventBoxes(boxes);
+        };
+        const handleChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ charId?: string }>).detail;
+            if (!detail?.charId || detail.charId === charId) {
+                void reload().catch(reason => {
+                    if (active) setError(reason instanceof Error ? reason.message : '刷新导入记忆失败');
+                });
             }
-        }).catch(reason => {
+        };
+        void reload().catch(reason => {
             if (active) setError(reason instanceof Error ? reason.message : '读取记忆失败');
         }).finally(() => {
             if (active) setLoading(false);
         });
-        return () => { active = false; };
+        window.addEventListener(MEMORY_NODES_CHANGED, handleChanged);
+        return () => {
+            active = false;
+            window.removeEventListener(MEMORY_NODES_CHANGED, handleChanged);
+        };
     }, [charId]);
 
     useEffect(() => {
@@ -79,7 +98,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
 
     const availableBranches = useMemo(() => {
         const ids = new Set<string>();
-        for (const node of nodes) for (const source of node.sourceRefs || []) ids.add(source.branchId);
+        for (const node of nodes) {
+            if (node.storyScope?.branchId) ids.add(node.storyScope.branchId);
+            for (const source of node.sourceRefs || []) ids.add(source.branchId);
+        }
         return [...ids].sort((a, b) => a.localeCompare(b));
     }, [nodes]);
 
@@ -94,23 +116,19 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         return [...values.entries()].sort((a, b) => a[1].localeCompare(b[1]));
     }, [nodes]);
 
-    const storyNodes = useMemo(() => {
-        const needle = query.trim().toLocaleLowerCase();
-        return nodes
-            .filter(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
-            .filter(node => branchFilter === 'all' || node.sourceRefs?.some(source => source.branchId === branchFilter))
-            .filter(node => generationFilter === 'all'
-                ? true
-                : generationFilter === 'unclassified'
-                    ? !node.storyScope?.generationId && !node.sourceRefs?.some(source => source.generationId)
-                    : node.storyScope?.generationId === generationFilter || node.sourceRefs?.some(source => source.generationId === generationFilter))
-            .filter(node => !needle || node.content.toLocaleLowerCase().includes(needle)
-                || node.sourceRefs?.some(source => source.storyTime?.label.toLocaleLowerCase().includes(needle)
-                    || source.storyId.toLocaleLowerCase().includes(needle)
-                    || source.branchId.toLocaleLowerCase().includes(needle)))
-            .sort((a, b) => Math.max(...(b.sourceRefs || []).map(source => source.recordedAt))
-                - Math.max(...(a.sourceRefs || []).map(source => source.recordedAt)));
-    }, [nodes, query, branchFilter, generationFilter]);
+    const { sourced: nodesWithSource, unlinked: nodesWithoutSource } = useMemo(
+        () => splitMemoryOrganizerNodes(nodes),
+        [nodes],
+    );
+    const storyNodes = useMemo(() => nodesWithSource
+        .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => Math.max(...(b.sourceRefs || []).map(source => source.recordedAt))
+            - Math.max(...(a.sourceRefs || []).map(source => source.recordedAt))),
+    [nodesWithSource, query, branchFilter, generationFilter]);
+    const unlinkedNodes = useMemo(() => nodesWithoutSource
+        .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [nodesWithoutSource, query, branchFilter, generationFilter]);
 
     const availableRecallScopes = useMemo(() => {
         const byId = new Map(storyEntries.map(entry => [entry.id, entry]));
@@ -148,8 +166,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
     }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
 
     const visibleEventBoxes = useMemo(() => (
-        selectVisibleMemoryEventBoxes(eventBoxes, storyNodes.map(node => node.id))
-    ), [eventBoxes, storyNodes]);
+        selectVisibleMemoryEventBoxes(eventBoxes, nodes.map(node => node.id))
+    ), [eventBoxes, nodes]);
 
     const refreshGraphData = async () => {
         const [freshNodes, freshBoxes] = await Promise.all([
@@ -157,7 +175,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
         ]);
         setNodes(freshNodes);
         setEventBoxes(freshBoxes);
-        const freshVisibleBoxes = selectVisibleMemoryEventBoxes(freshBoxes, storyNodes.map(node => node.id));
+        const freshVisibleBoxes = selectVisibleMemoryEventBoxes(freshBoxes, freshNodes.map(node => node.id));
         const memberIds = [...new Set(freshVisibleBoxes.flatMap(box => [
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
         ]))];
@@ -265,14 +283,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                 </button>
                 <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 750 }}>剧情记忆整理器</div>
-                    <div style={{ fontSize: 11, color: '#64748b' }}>{charName} · 来源溯源工作台</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>{charName} · 记忆宫殿同步与来源溯源工作台</div>
                 </div>
             </div>
 
             <div style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 12, marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#3730a3', marginBottom: 5 }}>现实时间与剧情时间分开记录</div>
                 <div style={{ fontSize: 11, lineHeight: 1.65, color: '#475569' }}>
-                    现实时间是消息落库时间；剧情时间来自原文标签或用户校正。两者只建立对应关系，不换算固定流速。点开剧情日期，可查看该日对应的楼层小时间轴。
+                    记忆宫殿中的记忆会同步显示在这里。带原文引用的记录可查看剧情楼层；导入的旧记忆或缺少楼层引用的记录会保留在“待关联来源”中，不会被系统猜测剧情日期或原文位置。
                 </div>
             </div>
 
@@ -333,7 +351,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
             </div>
 
             {loading ? (
-                <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取带来源的剧情记忆…</div>
+                <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取记忆宫殿记忆与剧情来源…</div>
             ) : error ? (
                 <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{error}</div>
             ) : timelineMode === 'graph' ? (
@@ -346,7 +364,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                         {graphLoading && <div role="status" style={{ padding: 8, color: '#64748b', fontSize: 10 }}>正在读取事件盒之间的记忆关联…</div>}
                         <MemoryEventGraphPanel
                             boxes={visibleEventBoxes}
-                            memories={storyNodes}
+                            memories={nodes}
                             links={eventLinks}
                             onOpenSource={onOpenSource}
                             onAddRelation={addEventRelation}
