@@ -116,6 +116,12 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             firstSeenRefs,
             sourceRefs,
             reviewStatus: reviewStatus === 'source_verified' && !firstSeenRefs.length && !sourceRefs.length ? 'pending_review' : reviewStatus,
+            ...(safeId(item.characterProfileId) ? {
+                characterProfileId: safeId(item.characterProfileId),
+                characterProfileLinkStatus: ['user_confirmed', 'pending_review', 'rejected'].includes(item.characterProfileLinkStatus)
+                    ? item.characterProfileLinkStatus
+                    : 'pending_review',
+            } : {}),
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
         };
@@ -238,6 +244,28 @@ export function selectConfirmedPersonIdentityLinks(
     );
 }
 
+
+/**
+ * Resolve a profile to a StoryPersonRecord only when the user explicitly linked it.
+ * Exact branch + generation scope is intentional: ancestor inheritance must carry its own
+ * fork-floor proof before a mapping can be reused in a descendant branch.
+ */
+export function selectUserConfirmedPersonForCharacter(
+    graph: StoryPersonGraph,
+    characterProfileId: string,
+    target: StoryPersonScope,
+): StoryPersonRecord | undefined {
+    const profileId = safeId(characterProfileId);
+    if (!profileId || graph.storyId !== target.storyId || !target.generationId) return undefined;
+    const matches = graph.people.filter(person =>
+        person.characterProfileId === profileId
+        && person.characterProfileLinkStatus === 'user_confirmed'
+        && person.scope.storyId === target.storyId
+        && person.scope.generationId === target.generationId
+        && person.scope.branchId === target.branchId
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+}
 
 /** Prompt-safe people: only user-confirmed or source-backed records are returned. */
 export function selectConfirmedStoryPeople(
