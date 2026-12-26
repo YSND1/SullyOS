@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -12,6 +12,7 @@ import { storyTheaterThreadId, makeStoryTheaterId, selectStoryArchiveBatch } fro
 import { hasSummaryReasoningLeak } from './summaryReasoning';
 import { storyArchiveRecipientIds, storySummaryBoxes } from './storySummaryBoxes';
 import { storyArchiveTimeContext } from './storyChronology';
+import { normalizeStoryCanonArchive } from './storyCanon';
 
 /** Summaries must come from the final channel, never a reasoning-only fallback. */
 export function parseStoryArchiveSummary(data: any): string {
@@ -376,6 +377,59 @@ export function describeStoryMessageFloorActions(
  * Saves non-archive fields of a StoryTheaterEntry while preserving the persisted `archives` list
  * if the entry already exists, so form/preset saves never clobber boxes committed in the background.
  */
+/**
+ * Save a Story Canon archive atomically against the latest Story Theater root.
+ * Only the Canon field and root updatedAt are replaced; every other field is
+ * retained from the same IndexedDB transaction snapshot. A version mismatch
+ * aborts rather than overwriting another tab's edits.
+ */
+export async function saveStoryCanonArchiveAtomic(
+    rootId: string,
+    archive: StoryCanonArchive,
+    expectedUpdatedAt: number,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => {
+            if (saved) resolve(saved);
+            else reject(new Error('正式设定库没有保存结果'));
+        };
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('正式设定库保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到正式设定库所属的故事主线。');
+                }
+                const currentVersion = existing.storyCanon?.updatedAt ?? existing.createdAt ?? 0;
+                if (currentVersion !== expectedUpdatedAt) {
+                    throw new Error('这份设定档案已在其他页面更新。请返回剧情列表后重新打开设定库，避免覆盖新内容。');
+                }
+                const nextArchive = normalizeStoryCanonArchive(archive, rootId, Date.now());
+                saved = {
+                    ...existing,
+                    storyCanon: nextArchive,
+                    updatedAt: Date.now(),
+                };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
 export async function saveStoryTheaterPreservingArchives(next: StoryTheaterEntry): Promise<StoryTheaterEntry> {
     const db = await openDB();
     return new Promise<StoryTheaterEntry>((resolve, reject) => {
