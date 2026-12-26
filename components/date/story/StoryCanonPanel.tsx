@@ -102,7 +102,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     ), [entries, rootEntry.id]);
     const [branchId, setBranchId] = useState(initialBranchId);
     const [archive, setArchive] = useState<StoryCanonArchive>(() =>
-        normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.updatedAt || rootEntry.createdAt), rootEntry.id)
+        normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.createdAt || rootEntry.updatedAt), rootEntry.id)
     );
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<ReviewFilter>('all');
@@ -122,7 +122,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const [formValidTo, setFormValidTo] = useState('');
 
     useEffect(() => {
-        setArchive(normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.updatedAt || rootEntry.createdAt), rootEntry.id));
+        setArchive(normalizeStoryCanonArchive(rootEntry.storyCanon || createEmptyStoryCanonArchive(rootEntry.id, rootEntry.createdAt || rootEntry.updatedAt), rootEntry.id));
     }, [rootEntry.id, rootEntry.storyCanon]);
 
     useEffect(() => {
