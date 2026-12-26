@@ -13,6 +13,7 @@ interface Props {
     charId: string;
     charName: string;
     onBack: () => void;
+    onOpenRules: () => void;
     onOpenSource: (source: MemorySourceRef) => void;
     onEdit: (node: MemoryNode) => void;
     activeRecallScope?: MemoryStoryRecallScope;
@@ -37,7 +38,7 @@ const localDateKey = (value: number) => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 
-export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
+export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenRules, onOpenSource, onEdit, activeRecallScope, onSaveRecallScope }: Props) {
     const [nodes, setNodes] = useState<MemoryNode[]>([]);
     const [eventBoxes, setEventBoxes] = useState<EventBox[]>([]);
     const [eventLinks, setEventLinks] = useState<MemoryLink[]>([]);
@@ -281,10 +282,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenS
                     style={{ width: 38, height: 38, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'grid', placeItems: 'center' }}>
                     <ArrowLeft size={19} />
                 </button>
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 17, fontWeight: 750 }}>剧情记忆整理器</div>
                     <div style={{ fontSize: 11, color: '#64748b' }}>{charName} · 记忆宫殿同步与来源溯源工作台</div>
                 </div>
+                <button type="button" onClick={onOpenRules}
+                    style={{ flexShrink: 0, border: '1px solid #c7d2fe', borderRadius: 10, background: '#eef2ff', color: '#4338ca', padding: '8px 10px', fontSize: 10, fontWeight: 750 }}>
+                    记忆整理规范
+                </button>
             </div>
 
             <div style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 12, marginBottom: 14 }}>
