@@ -1010,8 +1010,8 @@ export default function MemoryPalaceApp() {
         ]).then(([nodes, storyEntries]) => {
             if (cancelled) return;
             const unique = new Map<string, { key: string; label: string }>();
-            const addScope = (scope: { storyId?: string; storyLabel?: string; generationId?: string; generationLabel?: string; branchId?: string }, branchLabel?: string) => {
-                if (!scope.storyId || !scope.generationId || !scope.branchId) return;
+            const addScope = (scope?: { storyId?: string; storyLabel?: string; generationId?: string; generationLabel?: string; branchId?: string }, branchLabel?: string) => {
+                if (!scope?.storyId || !scope.generationId || !scope.branchId) return;
                 const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
                 if (!unique.has(key)) {
                     unique.set(key, {
