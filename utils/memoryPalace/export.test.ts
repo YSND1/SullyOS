@@ -27,7 +27,7 @@ function makeNode(id: string, charId: string, over: Partial<MemoryNode> = {}): M
 
 async function seedChar(charId: string) {
     // 两条节点 + 一个把它们装在一起的事件盒（n1 是 summary，n2 是 live 成员）
-    const n1 = makeNode('n1', charId, { embedded: true, content: '整合回忆', isBoxSummary: true });
+    const n1 = makeNode('n1', charId, { embedded: true, content: '整合回忆', isBoxSummary: true, eventBoxId: 'box1' });
     const n2 = makeNode('n2', charId, { eventBoxId: 'box1', sourceId: 'n1' });
     await MemoryNodeDB.saveMany([n1, n2]);
 
@@ -42,6 +42,7 @@ async function seedChar(charId: string) {
     const box: EventBox = {
         id: 'box1', charId, name: '一次出游', tags: ['trip'],
         summaryNodeId: 'n1', liveMemoryIds: ['n2'], archivedMemoryIds: [],
+        summaryCoveredMemoryIds: ['n2'], // revived live member may remain represented by the summary
         compressionCount: 1, createdAt: 1000, updatedAt: 2000, lastCompressedAt: 2000,
     };
     await EventBoxDB.save(box);
@@ -113,10 +114,12 @@ describe('记忆宫殿导出 / 导入', () => {
         const ids = new Set(nodes.map(n => n.id));
         expect(box.summaryNodeId && ids.has(box.summaryNodeId)).toBe(true);
         expect(box.liveMemoryIds.every(id => ids.has(id))).toBe(true);
+        expect(box.summaryCoveredMemoryIds?.every(id => ids.has(id))).toBe(true);
         // 节点反向指回新盒
         const summaryNode = nodes.find(n => n.id === box.summaryNodeId)!;
         const liveNode = nodes.find(n => n.id === box.liveMemoryIds[0])!;
         expect(liveNode.eventBoxId).toBe(box.id);
+        expect(summaryNode.eventBoxId).toBe(box.id);
         // sourceId 也按映射重写到 summary 节点
         expect(liveNode.sourceId).toBe(summaryNode.id);
 
