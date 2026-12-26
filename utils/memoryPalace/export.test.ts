@@ -224,11 +224,57 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(nodes).toHaveLength(4);
         const boxes = await EventBoxDB.getByCharId(dst);
         expect(boxes).toHaveLength(2);
+        const nodesForLinks = await MemoryNodeDB.getByCharId(dst);
+        const importedLinks = await MemoryLinkDB.getByNodeIds(nodesForLinks.map(node => node.id));
+        expect(importedLinks).toHaveLength(2);
         // 两个盒子的成员集合互不相交（各自指向自己那批新节点）
         const [b0, b1] = boxes;
         const members = (b: typeof b0) => [b.summaryNodeId, ...b.liveMemoryIds].filter(Boolean) as string[];
         const overlap = members(b0).filter(id => members(b1).includes(id));
         expect(overlap).toHaveLength(0);
+    });
+
+    it('导入同一文件两次时，每份副本都拥有独立重映射的关系边', async () => {
+        const src = 'char_src_relationship_copies';
+        await seedChar(src);
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_relationship_copies';
+
+        await importMemoryPalace(file, dst);
+        await importMemoryPalace(file, dst);
+
+        const nodes = await MemoryNodeDB.getByCharId(dst);
+        const links = await MemoryLinkDB.getByNodeIds(nodes.map(node => node.id));
+        expect(nodes).toHaveLength(4);
+        expect(links).toHaveLength(2);
+        expect(new Set(links.map(link => link.id)).size).toBe(2);
+        for (const link of links) {
+            expect(nodes.some(node => node.id === link.sourceId)).toBe(true);
+            expect(nodes.some(node => node.id === link.targetId)).toBe(true);
+        }
+        expect(links[0].sourceId).not.toBe(links[1].sourceId);
+        expect(links[0].targetId).not.toBe(links[1].targetId);
+    });
+
+    it('关系边不能通过合并导入跨越不同 Story / Generation / Branch', async () => {
+        const src = 'char_src_cross_scope_link';
+        await seedChar(src);
+        const nodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(nodes.map((node, index) => ({
+            ...node,
+            storyScope: {
+                storyId: 'story-a',
+                generationId: index === 0 ? 'generation-a' : 'generation-b',
+                branchId: index === 0 ? 'branch-a' : 'branch-b',
+                confidence: 'user_confirmed' as const,
+            },
+        })));
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        expect(file.characters[0].links).toHaveLength(1);
+
+        const result = await importMemoryPalace(file, 'char_dst_cross_scope_link');
+        expect(result.links).toBe(0);
+        expect(result.skippedLinks).toBe(1);
     });
 
     it('房间门牌随导出走、导入按合并语义并入目标角色（去重 + 容量上限 + 重生成条目 ID）', async () => {
