@@ -347,7 +347,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                         <button type='button' onClick={() => { resetForm(); }} className={`${buttonClass} bg-violet-600 text-white`}><Plus size={13} /> 新增设定</button>
                     </div>
                     <div className='mt-3 flex flex-wrap gap-1.5'>
-                        {([['all', '全部'], ['prompt', '可进入正式提示词'], ['review', '待审核']] as Array<[ReviewFilter, string]>).map(([value, label]) =>
+                        {([['all', '全部'], ['prompt', '已审核有效'], ['review', '待审核']] as Array<[ReviewFilter, string]>).map(([value, label]) =>
                             <button key={value} type='button' onClick={() => setFilter(value)} className={`rounded-full px-3 py-1.5 text-[9px] font-semibold ${filter === value ? 'bg-violet-100 text-violet-700' : 'bg-slate-100 text-slate-500'}`}>{label}</button>
                         )}
                     </div>
@@ -374,7 +374,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 {feedback && <div className='rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-600'>{feedback}</div>}
 
                 <section className='space-y-2'>
-                    <div className='flex items-center justify-between px-1 text-[10px] font-semibold text-slate-600'><span>当前范围的设定（{filteredRecords.length}）</span><span>{promptEligibleIds.size} 条可进入提示词</span></div>
+                    <div className='flex items-center justify-between px-1 text-[10px] font-semibold text-slate-600'><span>当前范围的设定（{filteredRecords.length}）</span><span>{promptEligibleIds.size} 条已审核有效</span></div>
                     {filteredRecords.length === 0 ? <div className='rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center'><BookOpen size={25} className='mx-auto text-slate-300' /><p className='mt-2 text-[10px] font-semibold text-slate-600'>当前范围还没有设定</p><p className='mt-1 text-[9px] text-slate-400'>可以先记录世界规则、人物背景和长期约定。</p></div> : filteredRecords.map(record =>
                         <button key={record.id} type='button' onClick={() => openRecord(record)} className={`w-full rounded-2xl border p-3 text-left shadow-sm ${selectedId === record.id && !editing ? 'border-violet-300 bg-violet-50' : 'border-slate-200 bg-white'}`}>
                             <div className='flex items-start justify-between gap-2'>
