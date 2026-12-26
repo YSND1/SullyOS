@@ -12,6 +12,7 @@ import { handleLocalBack } from '../utils/localBackHandlers';
 import { updateVirtualTimeIfChanged } from '../utils/blurPolicy';
 import {isHomeAssetDisposal} from '../utils/homeAssetCancellation';
 import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
+import { DEFAULT_MEMORY_ORGANIZER_PROMPT, normalizeMemoryOrganizerPrompt } from '../utils/memoryPalace/organizerRules';
 import { homeSharedRecipients } from '../utils/homeSharedEvents';
 import { homeRecords } from '../utils/homeRecords';
 import { readFriendFeed } from '../utils/friendFeed';
@@ -334,6 +335,8 @@ const defaultRealtimeConfig: RealtimeConfig = {
 // 记忆宫殿全局配置（所有角色共用 embedding、副 LLM 和 rerank）
 export interface MemoryPalaceGlobalConfig {
   relativeTimeAnnotations?: boolean;
+  /** Editable rules injected only into Memory Palace organization requests. */
+  organizerPrompt: string;
   manualMaintenance?: boolean;
   maintenanceIntervalSeconds?: number;
   embedding: {
@@ -358,6 +361,7 @@ export interface MemoryPalaceGlobalConfig {
 }
 
 const defaultMemoryPalaceConfig: MemoryPalaceGlobalConfig = {
+  organizerPrompt: DEFAULT_MEMORY_ORGANIZER_PROMPT,
   embedding: { baseUrl: '', apiKey: '', model: 'BAAI/bge-m3', dimensions: 1024 },
   lightLLM: { baseUrl: '', apiKey: '', model: '' },
   rerank: { enabled: false, baseUrl: '', apiKey: '', model: 'BAAI/bge-reranker-v2-m3', topN: 5 },
@@ -372,6 +376,7 @@ const normalizeMemoryPalaceConfig = (value?: Partial<MemoryPalaceGlobalConfig> |
     : { ...defaultMemoryPalaceConfig.lightLLM };
   return {
     relativeTimeAnnotations: value?.relativeTimeAnnotations === true,
+    organizerPrompt: normalizeMemoryOrganizerPrompt(value?.organizerPrompt),
     manualMaintenance: value?.manualMaintenance === true,
     maintenanceIntervalSeconds: Math.max(1, Math.min(3600, Number(value?.maintenanceIntervalSeconds) || 60)),
     embedding: {
