@@ -167,80 +167,56 @@
 - [x] 已有多路候选融合、去重、EventBox 折叠和自动向量化 / consolidation；七种 MemoryRoom 是记忆分类，不是七套数据库。
 - [x] retrieveMemories / hybridSearch 等原生路径保留普通经历记忆的生命周期和召回职责。
 - [ ] 按真实角色对话建立召回准确率、来源可解释性、冲突更正、旧记忆召回、速度和 token 成本基准。
-- [x] 修复向量召回的范围过滤顺序：已将 Story / Generation / Branch 硬过滤前移到向量相似度评分和 Top-K 之前；有故事范围时使用预过滤后的本地向量候选，避开只按 charId 截断的远程 RPC。兄弟分支高相似度干扰项、未分类 / archived / unembedded 排除等 scope 专项回归测试已通过；合并的全套 CI 仍需等 Canon 测试修正后的最新 HEAD 重新跑完。
+- [x] 修复向量召回的范围过滤顺序：Story / Generation / Branch 硬过滤已前移到向量相似度评分和 Top-K 之前；有故事范围时使用预过滤的本地候选，避免只按 charId 截断的远程 RPC。兄弟分支高相似干扰、未分类 / archived / unembedded 排除专项测试已在前一完整 HEAD 通过；当前新 Canon 向量功能仍需最新 CI 再验证。
 - [ ] 明确自动归档、consolidation 和异常恢复的触发条件；不把尚未验证的固定夜间七通道流程写成既有能力。
 - [ ] 普通经历记忆与正式设定 Canon 保持独立检索通道，之后由 prompt 组装层按权限合并。
 
-## 1.0.11 正式设定库与设定向量化（结构化管理与手动向量检索已写入分支；最新 CI 验证中）
+## 1.0.11 正式设定库与设定向量化（剧情模式结构化管理、手动向量索引和候选检索已写入分支；最新 CI 验证中）
 
-用户提出部分长期设定也需要向量化，以便角色能够根据语义找回世界规则、人物背景、关系背景和其他长期设定。该需求已纳入 Story Archive 1.0 的长期设计。
+用户明确要求 Story Canon 只放在 Story Theater / 剧情模式中。普通聊天和 Memory Palace 不增加设定库入口。
 
-- **产品入口约束（用户已确认）**：Story Canon 的创建、浏览、编辑、审核和废止入口只放在 Story Theater / 剧情模式，按故事家族及当前世代 / 分支管理；不在普通聊天界面或 Memory Palace 中增加 Canon 管理入口。普通记忆宫殿继续管理角色经历记忆。Embedding API 仍复用现有配置，但配置复用不意味着入口放在记忆宫殿。
-- Prompt 注入时使用独立的正式设定区块，并按当前剧情范围和当前角色知情权限选择；不把设定注入普通聊天的经历记忆通道。
+### 当前实现状态（以代码为准，CI 以最新 HEAD 为准）
 
-### 适合向量化的设定
-- 世界观和世界规则的长文本解释。
-- 人物稳定背景、身份说明、长期性格设定。
-- 地点、组织、阵营、物品和能力的背景。
-- 人物关系背景、关系发展原因和长期约定。
-- 复杂规则、限制条件的自然语言解释。
-- 用户明确选择加入语义召回的其他设定。
-
-### 必须保留结构化精确字段的设定
-- Story / Generation / Branch / World ID。
-- 人物和关系稳定 ID。
-- 具体日期、数值、状态、权限。
-- 明确禁令、例外、触发条件。
-- 用户确认状态、原文证据、有效期。
-- 人物知情范围和允许读取的世界线。
-
-### 推荐架构
-- 建立独立的 `StoryCanonRecord`（正式设定记录），不把设定伪装成普通对话提取出的 MemoryNode。
-- Canon 原始记录是唯一事实来源；向量只是派生的语义检索索引。
-- 每条记录有稳定 ID、设定类型、Character / Story / Generation / Branch 范围、可选稳定 personIds / entityIds 关联、来源引用、权威状态、版本、有效故事时间、被替代关系、内容哈希和向量状态；人物与实体关联只接收稳定 ID，不根据显示姓名自动匹配。
-- 权威状态区分用户确认、原文核实、AI 待审核、用户否定、已废止 / 被新版本取代；只有用户确认或来源核实的有效版本可作为正式事实进入 prompt。
-- 召回先做 Story / Generation / Branch 与人物知情范围的硬过滤，再做语义检索和关键词检索。
-- AI 新抽取的设定默认进入待审核，不可直接变为正式规则或注入 prompt。
-- 修改正文时根据内容哈希重建对应向量；删除或废止设定时撤销派生索引；Embedding 模型变化时可检测和重建。
-- 复用现有 Embedding API 设置（记忆宫殿 → Embedding API），避免新建重复 API 配置。
-- 当前 MemoryNode / MemoryVector / EventBox 是普通经历记忆的成熟管线，设定库应有独立记录类型、召回入口和生命周期，避免被普通记忆衰减、压缩、合并和删除逻辑误处理。
-- 源码适配核查（2026-12-26）：现有 embedding.ts 提供 OpenAI 兼容的 getEmbedding / getEmbeddings；但 MemoryVector 绑定 memoryId + charId，vectorizeAndStore 只接收 MemoryNode 并在同一角色普通记忆向量间做语义去重，本地 MemoryVectorDB 与远程 memory_vectors / RPC 也按普通记忆节点组织。因此不能把 Canon 直接塞入现有普通记忆写入链路或云表。
-- 复用现有 Embedding API 客户端、向量格式归一化、余弦相似度 / Worker 等底层能力；Canon 使用独立 StoryCanonRecord、StoryCanonVector 类型与专属索引命名空间。底层可继续复用 SullyOS 的 IndexedDB / openDB，不另建一套完整数据库；本地对象存储与云端表 / RPC 的选择以备份迁移和远程同步审计为准。
-- 开源项目研究结论（2026-12-26）：Anchor Memory 的确定性预筛 + 有界候选重排 / fail-closed；VectFox LoreBase 的按场景选条目与注入预算；Serene Pub 的 World Lore / Character Lore 分离和角色知情范围；Nexus 的显式 Story Scope 与读写权限；Graphiti 的事实有效时间和来源 episode；Mem0 的语义 / BM25 / 实体多信号融合。补充检查 rp-engine 的小规模 Lore 基准和 SillyTavern Character Memory 的检索文档：小样本下 Embedding 相似度无法可靠区分部分正确改写与泛化误命中；主题标签和聚焦切块值得保留。rp-engine 与独立 Character Memory 扩展未发现可核实 LICENSE，不复制代码。详细结果见 docs/third-party-license-obligations.md。这些项目提供设计参考，不是已移植依赖。
-- 长设定允许按语义段落分块；每个向量块保存 Canon ID、版本、块序号、正文哈希、Embedding 模型和维度。召回命中后回到原始 Canon 记录去重并组装，不能把孤立片段当成完整规则。
-- Canon 召回必须先做 Character / Story / Generation / Branch / World 和人物知情权限硬过滤，再计算向量相似度并选 Top-K；关键词 / 精确字段查询与语义召回互补，相似度不能越过分支或世代边界。
-- 普通经历记忆的向量检索与 Canon 设定检索保持独立生命周期；不让 Canon 进入普通 MemoryNode 的重要性衰减、EventBox 压缩、普通记忆去重或自动清理。
-
-### 当前实现状态（当前分支代码；CI 最终结果以 PR #1 最新 HEAD 为准）
-
-- [x] StoryCanonRecord / StoryCanonArchive / StoryCanonRevision 数据契约：稳定 ID、类别、正文、标签、Story / Generation / Branch 范围、可选 personIds / entityIds、审核状态、故事有效时间、版本快照、废止状态。
-- [x] 正式设定管理入口只存在 Story Theater / 剧情模式的故事列表中；普通聊天和 Memory Palace 没有 Canon 管理入口。
-- [x] 手动创建、编辑、搜索、审核状态调整、废止 / 恢复和版本历史浏览。
-- [x] 故事 / 世代 / 分支可见范围硬过滤；故事级共享必须显式选择，分支设定默认只在本分支可见，后代继承必须显式开启；兄弟分支互相隔离。
-- [x] 预留稳定人物 ID / 实体 ID 关联字段，导入时去重、剔除无效值并随版本快照保存；人物 / 实体选择器尚未接入，不按姓名自动推断。
-- [x] source_verified 无可验证来源时降为待审核；只有用户确认，或具备来源证据的原文核实记录，才可成为可检索正式设定。
-- [x] 设定写入采用 IndexedDB 单笔事务：事务内重新读取最新故事主线、校验 Canon 版本，再只更新 storyCanon 字段；冲突时拒绝写入，不覆盖同时发生的剧情、人物关系或分支设置。
-- [x] IndexedDB v82 新增独立 story_canon_vectors store，按 storyId / recordId 索引；不复用普通 MemoryVector，不进入 MemoryNode / EventBox 生命周期。
-- [x] Canon 向量按记录版本、内容指纹和语义段落分块保存；索引生成复用现有 Embedding API；同一记录重建时原子替换旧分块，模型 / 版本 / 内容指纹不匹配的旧向量不会参与召回。
-- [x] 语义召回先读取持久化的故事主线，以已审核有效且当前 Story / Generation / Branch 范围可见的 Canon 记录建立白名单，再计算向量相似度；兄弟分支、其他世代、待审核、被否定、已废止记录不会进入候选。
-- [x] Story Theater 设定面板支持用户手动建立 / 更新单条 Canon 向量索引和语义候选搜索；候选展示相似度分数（非准确率），点击后回到完整设定人工核实，不自动注入角色回复。
-- [x] 用户否定、退回待审核或废止设定时清理派生向量；删除故事家族时同一事务清理其 Canon 向量。
-- [x] Story Theater 整机备份导出 / 恢复增加 storyCanonVectors；旧版备份没有该字段但包含 Story Theater 数据时，会清理本机残留 Canon 向量，避免孤儿索引。
-- [x] 已加入范围隔离、审核、版本快照、向量分块、索引更新、stale embedding 并发拒绝、向量清理、备份 round-trip 回归测试，并纳入 CI 命令；本段最新代码仍需等待当前 HEAD 的 Actions 结果。
-- [x] 已完成开源设计和许可证复核；本轮没有把 AGPL / GPL、无 LICENSE 或许可证冲突项目的代码复制进 SullyOS。
+- [x] StoryCanonRecord / StoryCanonArchive / StoryCanonRevision：稳定 ID、设定类别、正文、标签、Story / Generation / Branch 范围、可选 personIds / entityIds、审核状态、故事有效时间、版本快照、废止状态和来源字段。
+- [x] Story Theater 故事列表内的正式设定库入口；按故事家族主线持久化，普通聊天和 Memory Palace 不出现 Canon 管理入口。
+- [x] 手动创建、编辑、搜索、审核状态调整、废止 / 恢复、故事时间起止和版本历史浏览。
+- [x] 故事级共享必须显式选择；世代级设定严格匹配 Generation；分支级设定默认仅本分支可见，后代继承必须显式开启；兄弟分支隔离。
+- [x] 仅接受稳定人物 / 实体 ID 关联，不按显示姓名自动推断；人物 / 实体选择器尚未接入。
+- [x] source_verified 没有可验证来源时降为 pending_review；只有用户确认或具备来源证据的原文核实记录才可进入正式候选集。
+- [x] Canon 保存使用单笔 IndexedDB 事务；事务内重读最新故事主线并校验档案版本，冲突时拒绝写入，只更新 storyCanon 字段，不覆盖并发剧情编辑。
+- [x] IndexedDB v82 新增 story_canon_vectors 独立 store，按 storyId / recordId 索引；不复用普通 MemoryVector，不进入 MemoryNode / EventBox 生命周期。
+- [x] 手动索引单条已审核设定：复用现有 Embedding API；保留段落边界，按语义段落分块；每块记录 Canon ID、版本、块序号、内容指纹、模型和维度。
+- [x] 重新索引同一记录时原子替换其旧块；写入前后重读权威故事档案，若另一页面在 Embedding 期间修改了设定则拒绝发布旧向量。
+- [x] 语义搜索先归一化并读取持久化的故事主线，先按审核状态和 Story / Generation / Branch / 明确允许的祖先分支过滤，再计算向量相似度；返回完整 Canon 记录的候选，不返回孤立 chunk。
+- [x] Story Theater 设定面板提供“建立 / 更新语义索引”和“语义检索”；候选相似度分数不是准确率，需人工打开完整设定核实，不自动注入角色回复。
+- [x] 用户否定、退回待审核或废止设定时清理其向量；删除故事家族时同一事务删除该家族派生向量。
+- [x] 完整备份导出 / 恢复加入 storyCanonVectors；旧备份有 Story Theater 数据但没有该字段时清理本机旧 Canon 向量，避免孤儿索引。
+- [x] 已加入 Canon 结构化范围、审核、版本、向量分块、索引更新、stale Embedding 并发拒绝、向量清理、Story Theater 备份往返测试，并纳入 CI 工作流。
 
 ### 尚未实现（不得标记为已交付）
 
-- [ ] Story Theater 原文楼层选择器、来源跳转和证据摘录；当前数据模型可保存来源，但 UI 尚未接入选择器。
+- [ ] Story Theater 原文楼层选择器、来源跳转和证据摘录。
 - [ ] 从人物关系网 / 实体目录选择 personIds / entityIds 的 UI；没有稳定 ID 时保持未关联，不按姓名自动匹配。
-- [ ] Keyword / exact-field / semantic hybrid retrieval 与 Rerank；当前是独立语义候选列表，还没有与 BM25 / 实体 / 日期信号融合。
-- [ ] 为小规模 Lore / 中文长剧情建立金标准检索集，比较关键词、向量和混合召回；测 Precision / Recall、误召回率、漏召回率、不同模型阈值和 token 成本。rp-engine 的小规模合成基准显示不同模型可能没有稳定阈值，因此不能将固定余弦分数当成事实正确率。
-- [ ] 按当前回复需要、人物知情范围和 token 预算选择 Canon 条目；当前最多显示候选，不做生成上下文的自动组装。
+- [ ] Keyword / exact-field / semantic hybrid retrieval 与 Rerank；当前是独立语义候选列表，尚未与 BM25 / 实体 / 日期信号融合。
+- [ ] 为中文长剧情建立金标准检索集，比较关键词、向量和混合召回；测 Precision / Recall、误召回率、漏召回率、不同模型阈值和 token 成本。rp-engine 的小规模合成基准显示不同模型可能没有稳定阈值，因此不能将固定余弦分数当成事实正确率。
+- [ ] 按当前回复需要、人物知情范围和 token 预算选择 Canon 条目；当前最多显示候选，不自动组装生成上下文。
 - [ ] 将已审核 Canon 接入 Story Theater 角色 Prompt；当前候选仅供查看和人工核实，Prompt 自动注入尚未接入。
 - [ ] AI 自动抽取候选、原文证据绑定、审核收件箱与撤销工作流。
-- [ ] 与人物关系、事件关系图、角色知情范围、秘密可见性及遗忘 / 恢复联动。
-- [ ] Embedding 模型更换时的批量重建 / 进度与失败恢复；当前用户可逐条重建，过期模型向量会被搜索过滤。
-- [ ] 继续补充旧版本 IndexedDB v81 → v82 升级测试、旧版备份无 Canon 向量字段的恢复测试和异常中断回滚测试。
+- [ ] 与人物关系、事件关系图、角色知情范围、秘密可见性以及遗忘 / 恢复联动。
+- [ ] Embedding 模型更换时的批量重建、进度与失败恢复；当前用户可逐条重建，过期模型向量会被搜索过滤。
+- [ ] 进一步验证 v81 → v82 数据库升级、旧备份恢复、异常中断回滚和大规模向量备份性能。
+
+### 开源项目研究结论
+
+- Anchor Memory：确定性预筛、有界候选重排和 fail-closed。
+- VectFox LoreBase：按场景选择 Lore 条目并控制注入预算。
+- Serene Pub：World Lore 与 Character Lore 分离，按角色知情范围过滤。
+- Nexus：显式 Story Scope 与读写权限。
+- Graphiti：事实有效时间和来源 episode。
+- Mem0：语义、BM25 和实体信号融合。
+- rp-engine：小规模合成 Lore 检索试验中，Embedding 未形成对所有模型都可靠的相似度阈值；不应把候选分数当成正确率。
+- SillyTavern Character Memory：主题标签和短而聚焦的文本块有助于检索，但其独立扩展没有可核实 LICENSE。
+- 许可核验、研究链接和不复制范围见 docs/third-party-license-obligations.md；本轮未复制 AGPL / GPL、无许可证或许可冲突项目的源码。
 
 ## 1.0.12 人物知情范围、秘密与角色视角隔离
 - [ ] 为人物建立与事件 / Canon 关联的知情记录，明确区分亲历、目击、听说、被告知、怀疑、误解、只知道一部分、不知道、忘记、恢复记忆和被隐瞒。
@@ -279,6 +255,10 @@
 - 尚未完成：旧记忆待确认/批量重分类 UI、拆分和解绑混合事件盒、前世关联与角色知情范围模型、剧情日期编辑及人物/地点筛选、整机备份迁移校验、苏予 2725 条旧记忆的安全导入验收、updater 首次实际运行、UI 实机测试。
 
 ## 开发记录｜2026-12-26
+
+- 09:01:01 UTC：完成 Canon 专属向量存储、备份 / 恢复、手动 Embedding 索引和范围过滤候选检索代码；当前 HEAD：`bc5110967db1068e98d8d3aced0006b89866c9c6`。
+
+
 
 - 本文按 Story Archive 1.0 功能模块重排；模块编号只表示产品结构，不表示提交先后。实际开发时间仍按 GitHub commit 时间（UTC）记录。
 
