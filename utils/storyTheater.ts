@@ -1240,6 +1240,57 @@ export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => [
     '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
 ].join('\n');
 
+export type StoryTheaterKnowledgeAcquisition = 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred';
+export type StoryTheaterKnowledgeAudience = 'public_story' | 'recipients' | 'narrator_only' | 'unknown';
+
+export interface StoryTheaterKnowledgeStamp {
+    audience: 'public_story' | 'recipients';
+    acquisition: StoryTheaterKnowledgeAcquisition;
+    recipientCharacterIds: string[];
+    tellerCharacterId?: string;
+}
+
+/**
+ * Resolve explicit message-level knowledge scope for character-memory mirroring.
+ * The cast roster is an allow-list, never evidence that its members witnessed an event.
+ * Missing audience, acquisition or reported-by evidence returns no recipients.
+ */
+export const resolveStoryTheaterKnowledgeStamp = (
+    entry: StoryTheaterEntry,
+    metadata: Record<string, unknown> | undefined,
+): StoryTheaterKnowledgeStamp | undefined => {
+    if (!metadata) return undefined;
+    const audience = metadata.theaterKnowledgeAudience;
+    const acquisition = metadata.theaterKnowledgeAcquisition;
+    const validAcquisitions: StoryTheaterKnowledgeAcquisition[] = [
+        'participant', 'seen', 'heard', 'overheard', 'reported', 'inferred',
+    ];
+    if (!validAcquisitions.includes(acquisition as StoryTheaterKnowledgeAcquisition)) return undefined;
+    const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+        ? metadata.theaterKnowledgeTellerCharacterId.trim() : '';
+    if (acquisition === 'reported' && !tellerCharacterId) return undefined;
+
+    const allowed = new Set(storyTheaterMemoryRecipientIds(entry));
+    let recipientCharacterIds: string[] = [];
+    if (audience === 'public_story') {
+        recipientCharacterIds = [...allowed];
+    } else if (audience === 'recipients' && Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)) {
+        recipientCharacterIds = [...new Set(metadata.theaterKnowledgeRecipientCharacterIds
+            .filter((id): id is string => typeof id === 'string')
+            .map(id => id.trim())
+            .filter(id => id && allowed.has(id)))];
+    } else {
+        return undefined;
+    }
+    if (recipientCharacterIds.length === 0) return undefined;
+    return {
+        audience,
+        acquisition: acquisition as StoryTheaterKnowledgeAcquisition,
+        recipientCharacterIds,
+        ...(tellerCharacterId ? { tellerCharacterId } : {}),
+    };
+};
+
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
     if (entry.mask?.type === 'character') ids.add(entry.mask.id);
