@@ -157,6 +157,25 @@ describe('Story Epistemic access gate', () => {
         }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
     });
 
+    it('checks original parent source floor when an inherited memory has been copied into the child scope', () => {
+        const copiedToChild = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
+        });
+        const childRequester = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess({
+            ...copiedToChild,
+            source: { ...copiedToChild.source, sourceFloor: 9 },
+        }, childRequester).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(copiedToChild, childRequester)).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_exceeded',
+        });
+    });
+
     it('does not infer branch ancestry from Story membership alone', () => {
         const result = evaluateStoryEpistemicAccess(record(), requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
