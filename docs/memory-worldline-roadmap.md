@@ -289,7 +289,7 @@
 
 - **Kataki**：当前最接近苏予复杂剧情中“角色是否能知道 / 回忆秘密”的行为基准。其 hard gate 让知识资格先于语义相关性；支持亲历、目击、被告知、耳闻、谣言、推断，记忆随故事时间变淡，并显式限制跨故事回忆为同一角色的过去自己。仓库 README 写明 Licence TBD / all rights reserved，且为 pre-alpha；不复制源码，只把这些不变量变成 SullyOS 的自动化测试。
 - **Smart Memory**：最接近已有群聊产品界面的逐角色 `knows / suspects / unaware / believes / hiding` 五类视角，以及关系历史、场景历史、剧情线索和记忆图。其 name-keyed 知识存储、跨聊天共享和 checkpoint 不自动回滚是明显限制；AGPL-3.0，行为 / UI 参考，不复制源码。
-- **Bragi**：目前最值得作为实际窄模块适配对象的成熟来源。MIT 许可；确定性 knowledge boundary、来源可见性、fail-closed 和结构化漏泄审查已有源文件与单测。先评估其 Python 规则映射到 SullyOS TypeScript holder / source / Story scope 的最小接口；保留 MIT LICENSE / copyright。不可把 LLM leak audit 当成第一道访问控制。
+- **Bragi**：目前最值得作为实际窄模块适配对象的成熟来源。MIT 许可；确定性 knowledge boundary、来源可见性、fail-closed 和结构化漏泄审查已有源文件与单测。细审发现其 `allowed_character_scoped_targets` 是带 holder label 的聚合结果，不能作为公共 Prompt 块；必须先按当前发言者投影。并且 `may_know` 只按置信度阈值开门，acquisition / evidence quote 的真实性仍须由 SullyOS 自己验证。先评估其 Python 规则映射到 SullyOS TypeScript holder / source / Story scope 的最小接口；保留 MIT LICENSE / copyright。不可把 LLM leak audit 当成第一道访问控制。
 - **Noveler**：MIT 分支事务和 TimelineTree 值得比较；branch-scoped relationship / event 可复制以及可视化树有参考价值，但角色档案项目级共享，不能代替人物知识模型；不另建第二套 world memory database。
 - **Quillgon**：MIT continuity checks 可作后续“角色未知事实 / 事件顺序 / payoff”自动审核候选，暂不属于核心角色扮演记忆引擎。
 - **Lorekeeper**：章节原文证据 quote、源文本 fingerprint 和 stale memory detection 非常贴合“记忆必须回溯原文”；但其 Source Available Non-Commercial 是自定义许可，只参考行为和测试，不复制代码。
