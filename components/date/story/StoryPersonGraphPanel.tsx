@@ -19,6 +19,7 @@ import {
     selectVisibleStoryRelationships,
 } from '../../../utils/storyPersonGraph';
 import { loadCytoscape, type CytoscapeInstance } from './MemoryEventGraphPanel';
+import { resolveGraphNodeConnection } from '../../../utils/graphConnection';
 import { useOS } from '../../../context/OSContext';
 
 interface Props {
@@ -209,10 +210,13 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 graphDragSourcePersonRef.current = String(event.target.data('personId') || '');
             });
             cy.on('tapend', 'node', event => {
-                const fromId = graphDragSourcePersonRef.current;
-                const toId = String(event.target.data('personId') || '');
+                const connection = resolveGraphNodeConnection(
+                    graphDragSourcePersonRef.current,
+                    event.target.data('personId'),
+                );
                 graphDragSourcePersonRef.current = null;
-                if (!fromId || !toId || fromId === toId) return;
+                if (!connection) return;
+                const { sourceId: fromId, targetId: toId } = connection;
                 setFromPersonId(fromId);
                 setToPersonId(toId);
                 setShowPersonForm(false);
