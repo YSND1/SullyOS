@@ -84,6 +84,7 @@ describe('Story Canon vectorization and scoped semantic retrieval', () => {
         };
         const chunks = chunkStoryCanonRecord(longRecord, 500);
         expect(chunks.length).toBeGreaterThan(1);
+        expect(chunks.every(chunk => chunk.text.length <= 500)).toBe(true);
         expect(chunks[0].text).toContain(longRecord.title);
         expect(chunks[0].text).toContain('世界规则');
         expect(storyCanonContentHash(longRecord)).toBe(storyCanonContentHash(longRecord));
