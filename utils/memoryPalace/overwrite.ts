@@ -430,14 +430,38 @@ export function planMemoryPalaceOverwrite(
     const boxMembers = new Map<string, string[]>();
     for (const box of snapshot.eventBoxes.filter(item => item.charId === targetCharId)) {
         const members = nodeIdsInBox(box);
+        const memberIds = new Set(members);
         boxMembers.set(box.id, members);
         const targetMembers = members.filter(id => targetIds.has(id));
         if (targetMembers.length && !candidateBoxes.has(box.id)) {
             for (const id of targetMembers) protect(id, '范围外或未分类事件盒仍引用这条记忆；为避免事件盒断链而保护');
         }
-        if (candidateBoxes.has(box.id) && members.some(id => !targetIds.has(id) || !nodeById.has(id))) {
-            protectedBoxReasons.set(box.id, '事件盒包含范围外 / 缺失成员；为防止摘要与成员引用损坏，保留整个事件盒');
-            for (const id of targetMembers) protect(id, '所属事件盒含有范围外 / 缺失成员；需要整体审核');
+        if (!candidateBoxes.has(box.id)) continue;
+
+        // Validate both directions. A sibling-scope node can still point at this
+        // box even when a stale box member array forgot to list it.
+        const unlistedBackReferences = currentNodes.filter(node =>
+            node.eventBoxId === box.id && !memberIds.has(node.id),
+        );
+        const conflictingMemberBackReferences = members.some(id => {
+            const member = nodeById.get(id);
+            return !!member?.eventBoxId && member.eventBoxId !== box.id;
+        });
+        const malformedMembership = unlistedBackReferences.length > 0
+            || conflictingMemberBackReferences
+            || new Set(rawNodeIdsInBox(box).filter((id): id is string => !!id)).size
+                !== rawNodeIdsInBox(box).filter((id): id is string => !!id).length;
+
+        if (members.some(id => !targetIds.has(id) || !nodeById.has(id)) || malformedMembership) {
+            protectedBoxReasons.set(
+                box.id,
+                malformedMembership
+                    ? '事件盒与记忆节点的双向成员关系不一致；为避免遗留悬空引用，保留整个事件盒'
+                    : '事件盒包含范围外 / 缺失成员；为防止摘要与成员引用损坏，保留整个事件盒',
+            );
+            for (const id of targetMembers) {
+                protect(id, '所属事件盒含有范围外 / 缺失成员或成员绑定冲突；需要整体审核');
+            }
         }
     }
 
