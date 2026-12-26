@@ -184,8 +184,12 @@ function prepareIncoming(
             const newId = nodeMap.get(node.id);
             if (!newId) continue;
             const exportedVector = incomingVectors.get(node.id);
+            // A vector is reusable only when the destination has an explicit model
+            // and the export records the exact same model + a consistent dimension.
             const vectorCompatible = !!exportedVector
-                && (!expectedEmbeddingModel || exportedVector.model === expectedEmbeddingModel)
+                && !!expectedEmbeddingModel
+                && !!exportedVector.model
+                && exportedVector.model === expectedEmbeddingModel
                 && exportedVector.dimensions > 0
                 && exportedVector.vector.length === exportedVector.dimensions;
             const { roomLabel: _roomLabel, relativeTimeExport: _relativeTimeExport, ...rest } =
