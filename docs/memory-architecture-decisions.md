@@ -11,3 +11,15 @@ Generation IDs such as First Life and Second Life require explicit user confirma
 Retrieval must hard-filter Character → Story → Generation → Branch → participant knowledge permissions before vector or keyword ranking. Whether an event happened and whether a participant knows/remembers it are separate facts.
 
 Legacy records without IDs remain `unclassified/unknown`; do not infer, rewrite content, or modify original timestamps. Migration must back up first, preview diffs, and support rollback.
+
+## Mature upstream systems: integration boundary
+
+- Luker is the first implementation candidate for graph operations and a multi-view Lens. Reuse graph primitives, schema / edit draft models, and view logic where practical; do not inherit its SillyTavern FloorState / floor-index timeline as SullyOS persistence.
+- Grimoire's World → Campaign copy-on-create and three-way hash manifest are a design reference for user-reviewed branch setting inheritance. A child's scope must remain separate; updates from the parent are offers, not silent overwrites.
+- MemForks' immutable commit DAG is a reference for hypothesis branches and merge previews. Keep this local / lightweight; do not import chain-specific governance or storage.
+- Saga's knowledge gates reinforce that truth and character awareness are different dimensions. Character knowledge filtering must happen before semantic ranking.
+- A shared visual Lens may render Event, Person and Canon data, but it must not collapse them into one storage model or lifecycle.
+
+## Reuse decision rule
+
+Before adding any new graph, timeline, editor, branch or retrieval feature, search the current SullyOS implementation and the selected upstream source first. Only create new code for verified gaps; after every port, perform a second overlap audit and retain source notices.
