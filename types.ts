@@ -3808,6 +3808,8 @@ export interface CharacterProfile {
   videoCallPerformancePersona?: string;
   videoCallPerformancePersonaGeneratedAt?: number;
   description: string;
+  /** 角色卡标签（如职业、人物定位、性格关键词）；Story Theater 会按角色分别注入，不作为已发生的剧情事实。 */
+  tags?: string[];
   /** Only the chat title uses the remark; the canonical name stays unchanged. */
   chatShowRemark?: boolean;
   systemPrompt: string;
