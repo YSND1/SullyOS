@@ -80,6 +80,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
     const graphDragSourcePersonRef = useRef<string | null>(null);
+    const graphDragHoverTargetPersonRef = useRef<string | null>(null);
     const family = useMemo(() => entries.filter(entry =>
         entry.id === rootEntry.id || entry.branch?.rootId === rootEntry.id
     ), [entries, rootEntry.id]);
@@ -217,14 +218,28 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             cy.on('tapstart', 'node', event => {
                 if (!connectModeRef.current) return;
                 graphDragSourcePersonRef.current = String(event.target.data('personId') || '');
+                graphDragHoverTargetPersonRef.current = null;
             });
-            cy.on('tapend', 'node', event => {
-                if (!connectModeRef.current) return;
+            // Track the actual hovered drop node across mouse and touch gestures.
+            cy.on('tapdragover', 'node', event => {
+                if (connectModeRef.current && graphDragSourcePersonRef.current) {
+                    graphDragHoverTargetPersonRef.current = String(event.target.data('personId') || '');
+                }
+            });
+            cy.on('tapdragout', 'node', event => {
+                if (connectModeRef.current
+                    && graphDragHoverTargetPersonRef.current === String(event.target.data('personId') || '')) {
+                    graphDragHoverTargetPersonRef.current = null;
+                }
+            });
+            cy.on('tapend', event => {
+                if (!connectModeRef.current || !graphDragSourcePersonRef.current) return;
                 const connection = resolveGraphNodeConnection(
                     graphDragSourcePersonRef.current,
-                    event.target.data('personId'),
+                    graphDragHoverTargetPersonRef.current,
                 );
                 graphDragSourcePersonRef.current = null;
+                graphDragHoverTargetPersonRef.current = null;
                 if (!connection) return;
                 const { sourceId: fromId, targetId: toId } = connection;
                 setFromPersonId(fromId);
@@ -269,6 +284,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         const next = !connectModeRef.current;
         connectModeRef.current = next;
         graphDragSourcePersonRef.current = null;
+        graphDragHoverTargetPersonRef.current = null;
         setConnectMode(next);
         cyRef.current?.nodes().forEach(node => {
             if (next) node.ungrabify();
