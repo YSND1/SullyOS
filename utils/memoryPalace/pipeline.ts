@@ -451,6 +451,12 @@ export async function retrieveMemories(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !recallOptions?.epistemicAccess
+        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
+            node.epistemic,
+            recallOptions.epistemicAccess.requester,
+            recallOptions.epistemicAccess.identityLinks || [],
+        ).allowed);
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -709,14 +715,7 @@ export async function retrieveMemories(
             const storyScopedNodes = recallOptions?.storyScope
                 ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope))
                 : allNodes;
-            const scopedNodes = recallOptions?.epistemicAccess
-                ? storyScopedNodes.filter(node => node.epistemic
-                    && evaluateStoryEpistemicAccess(
-                        node.epistemic,
-                        recallOptions.epistemicAccess!.requester,
-                        recallOptions.epistemicAccess!.identityLinks || [],
-                    ).allowed)
-                : storyScopedNodes;
+            const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBox summaries do not yet carry holder-level epistemic provenance.
             // They are intentionally omitted whenever a holder gate is active.
             const scopedEventBoxes = recallOptions?.epistemicAccess
@@ -938,7 +937,7 @@ export async function retrieveMemories(
 
         // 2.4 EventBox 本地轻索引：Resolver 的 event_box query 已经走完上面的旧 hybrid recall，
         //     这里再补查 box.name/tags/summary/live metadata。两路合流，不替换旧结果、不额外调 API。
-        if (eventBoxRouterSpikes.length > 0) {
+        if (eventBoxRouterSpikes.length > 0 && !recallOptions?.epistemicAccess) {
             const eventBoxT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -985,7 +984,7 @@ export async function retrieveMemories(
         // 2.5 明确实体路径：精确查找独立于 vector/BM25 分数，命中项保底进入 formatter。
         //     旧节点没有 entities 时，lookup 会回退到 tags/content；EventBox 同时查 name/tags。
         const explicitAnalysis = recallOptions?.explicitEntityAnalysis;
-        if (explicitAnalysis?.hasSignals) {
+        if (explicitAnalysis?.hasSignals && !recallOptions?.epistemicAccess) {
             const explicitT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -1070,6 +1069,9 @@ export async function retrieveMemories(
         if (recallOptions?.storyScope) {
             results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
 
         if (results.length === 0) {
             console.log(`🏰 [Retrieve] 混合搜索 + 日期路径均无结果，跳过记忆注入`);
@@ -1087,6 +1089,9 @@ export async function retrieveMemories(
         results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
         if (recallOptions?.storyScope) {
             results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
         }
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
@@ -1117,7 +1122,9 @@ export async function retrieveMemories(
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
-        if (ruminatedNode && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))) {
+        if (ruminatedNode
+            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))
+            && isEpistemicallyEligibleNode(ruminatedNode)) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;
@@ -1188,9 +1195,10 @@ export async function retrieveMemories(
                 // 不改 finalScore：保留 rerank pick 自己 hybridSearch 里的原始分，
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
-                    const safeRerankPicks = recallOptions?.storyScope
-                        ? rerankPicks.filter(p => canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
-                        : rerankPicks;
+                    const safeRerankPicks = rerankPicks.filter(p =>
+                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
+                        && isEpistemicallyEligibleNode(p.sm.node)
+                    );
                     results = [...results, ...safeRerankPicks.map(p => p.sm)];
                     formatterCap = Math.max(formatterCap, 15 + safeRerankPicks.length);
                 }
@@ -1204,9 +1212,14 @@ export async function retrieveMemories(
         if (recallOptions?.storyScope) {
             results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
         }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
 
-        // 9. 获取期盼
-        const anticipations = await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
+        // 9. 获取期盼。Anticipation 尚无 holder-level provenance；启用 Epistemic gate 时 fail closed。
+        const anticipations = recallOptions?.epistemicAccess
+            ? []
+            : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
 
         // 10. 格式化
         const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt }));
