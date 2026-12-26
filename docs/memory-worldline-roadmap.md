@@ -119,6 +119,39 @@
 - 不把“某人信任/怨恨变化”文字记忆等同于明确的角色知情范围数据模型。
 - 本轮仅读取 README，未做完整源码测试和实际安装。
 
+## 本轮深入源码核验补充（2026-12-26）
+
+本轮已深入读取 Kallamo 的 `src/narrative/` 与 `src/main/features/narrative/` 源码目录，并确认以下关键文件的实际内容与 Git blob：
+- `src/narrative/contracts.ts` — `2bf2e541a710a9bade9b8630f0f58d5556dbad6d`
+- `src/narrative/narrative-taxonomy.ts` — `4a14270d6979185e1f152d58136dff1bf585383b`
+- `src/narrative/validation.ts` — `123a92c3a57bd0a812953d6d38d5da71b8c05f1e`
+- `src/narrative/ledger.ts` — `45faf30a42f001db45f74443d50698b2692b4129`
+- `src/main/features/narrative/narrative-quality.ts` — `b6dad7d44180dcc40959c0448637f9d36a2aa1bc`
+- `src/main/features/narrative/epistemic-resolver.ts` — `09b4f8340271a3dc608eae91f74453c69495b2ae`
+- `src/main/features/narrative/agentic-epistemic-tools.ts` — `62892d8fa26810e3632b7b1dc09ae37c5e99d8c6`
+- `src/main/features/narrative/narrative-maintenance.ts` — `ae86f9e2c0885cc2bdee9e393fa6e29afec35176`
+- `src/main/features/narrative/character-scene-memory.ts` — `8ab68a2e24acf900e339df9aa0d2f097d3e07bbd`
+- `src/main/features/narrative/chat-context.ts` — `1ecbfe88f267e8d2a87d445a4db4ea1c67d8cea7`
+- `src/main/features/narrative/context-manifest.ts` — `5e4d8217fd0a6c5ff34b3da78b8793a39e89fa96`
+
+已核实机制：
+- NarrativeFact、Observation、Awareness、Knowledge、Belief、NarrativeMemory、RelationshipState、Scene、NarrativeEvent 是独立契约。Knowledge / Belief 带 holder / subject、来源事件、acquisition、accessibility、status、category 和 supersedes；记忆支持稳定 entry identity、supersedes 与 merge refs。
+- acquisition 区分 participant / witness / reported / inferred；hearsay 可记录 informant，first-hand observation 不应虚构 teller。
+- Knowledge accessibility 区分 available / suppressed / inaccessible；状态包括 active / forgotten / revoked / superseded。Belief 与 canon truth 分开，含 aligned / contradicted / uncertain / unknown，并区分 believes / suspects。
+- taxonomy 以封闭 durable / transient 类别描述知识、记忆与关系原因；validation 在执行前验证类型、类别、来源 ID、holder、事件引用和状态。
+- narrative-quality 在 fingerprint/store 前审查提取内容，拒绝 transient category、低质量 / 低置信记录、自我指涉错误和低显著性记忆；设置每类操作预算（knowledge 6、belief 3、memory 3；每轮事件总预算 12）并输出拒绝原因。这些数值只可作对照，不能未经样本基准直接照搬。
+- epistemic-resolver / agentic-epistemic-tools 将角色 knowledge / belief 与 Worldbuild knowledge cards 对齐，支持检查和比较某个角色的知识，不是单靠 RAG 相似度猜“知道”。
+- character-scene-memory 独立保存场景内 perceived / heard 即时记忆，并明确不通过 Narrative State durability gate，避免短时状态永久污染长期知识。
+- chat-context 将可用信息标注 epistemic metadata，再由上下文组装器决定是否进入当前角色 Prompt；context-manifest 保存认知评估信息。
+- narrative-maintenance 可预览重复、scene-state、identifier-content 清理并记录退休原因。
+
+版本与许可再核对：
+- Kallamo 根 LICENSE 为 AGPL-3.0；GitHub Releases API 返回正式 v2.0.3，发布于 2026-12-23 UTC。
+- Serene Pub 根 LICENSE 为 AGPL-3.0；最高可见 tag v0.6.0-pr-10，prerelease=true（2026-12-04 UTC）；README 仍明确 Beta / rapid development。
+- ChungusHub 根 LICENSE 为 AGPL-3.0；可见 release v1.1.1，发布于 2026-09-27 UTC。
+- Janus 根 LICENSE 为 AGPL-3.0；README 技术栈为 SvelteKit + Rust/Tauri + SurrealDB。
+- 本轮没有安装运行这些桌面应用、没有用真实剧情进行端到端测试，也没有移植代码；不能称“已试用”。用户最新决定是暂缓用户端反复测试，待开发与统一对照测试准备充分后再统一验收。
+
 ### 6. 暂定功能优先矩阵（不是产品总排名）
 
 | 目标机制 | 首要审计来源 | SullyOS 现有对应 | 需要进一步验证 |
