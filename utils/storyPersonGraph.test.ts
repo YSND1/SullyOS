@@ -70,9 +70,23 @@ describe('story person graph foundations', () => {
                 sourceRefs: [source('main', 7), source('main', 7), { ...source('main', 8), originMessageId: 0 }],
             }],
         }, 'story-1', 20);
-        expect(graph.people[0].aliases).toEqual(['谢寻', 'Xie Xun', 'p1']);
+        expect(graph.people[0].aliases).toEqual(['谢寻', 'Xie Xun']);
         expect(graph.people[0].sourceRefs).toHaveLength(1);
         expect(graph.people[0].sourceRefs[0].originMessageId).toBe(7);
+    });
+
+    it('rejects source evidence copied from a sibling branch or another generation', () => {
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [{
+                ...person('p1', 'branch-a', 'life-1'),
+                sourceRefs: [source('branch-a'), source('branch-b'), { ...source('branch-a', 3), generationId: 'life-2' }],
+            }],
+        }, 'story-1', 20);
+        expect(graph.people[0].sourceRefs.map(ref => ref.branchId)).toEqual(['branch-a']);
+        expect(graph.people[0].sourceRefs).toHaveLength(1);
     });
 
     it('keeps relationships branch- and generation-scoped, and rejects cross-generation edges', () => {

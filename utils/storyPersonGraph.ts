@@ -30,12 +30,14 @@ function normalizeScope(value: any, storyId: string): StoryPersonScope | undefin
     return { storyId, branchId, ...(generationId ? { generationId } : {}) };
 }
 
-function normalizeEvidenceRefs(value: unknown, storyId: string): StoryPersonEvidenceRef[] {
+function normalizeEvidenceRefs(value: unknown, storyId: string, scope?: StoryPersonScope): StoryPersonEvidenceRef[] {
     if (!Array.isArray(value)) return [];
     const seen = new Set<string>();
     return value.flatMap((raw: any) => {
         if (!raw || safeId(raw.storyId || storyId) !== storyId) return [];
         const branchId = safeId(raw.branchId);
+        const generationId = safeId(raw.generationId);
+        if (scope && (branchId !== scope.branchId || generationId !== (scope.generationId || ''))) return [];
         const messageId = Number(raw.messageId);
         const originMessageId = Number(raw.originMessageId ?? raw.messageId);
         const recordedAt = Number(raw.recordedAt);
@@ -47,7 +49,6 @@ function normalizeEvidenceRefs(value: unknown, storyId: string): StoryPersonEvid
         seen.add(key);
         const label = safeText(raw.storyTime?.label, 120);
         const confidence = raw.storyTime?.confidence === 'inherited' ? 'inherited' : 'explicit';
-        const generationId = safeId(raw.generationId);
         const originBranchId = safeId(raw.originBranchId);
         return [{
             kind: 'story_theater' as const,
@@ -109,8 +110,8 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             ...(safeText(item.role, 300) ? { role: safeText(item.role, 300) } : {}),
             ...(safeText(item.identitySummary, 2000) ? { identitySummary: safeText(item.identitySummary, 2000) } : {}),
             state,
-            firstSeenRefs: normalizeEvidenceRefs(item.firstSeenRefs, targetStoryId),
-            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId),
+            firstSeenRefs: normalizeEvidenceRefs(item.firstSeenRefs, targetStoryId, scope),
+            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope),
             reviewStatus: normalizeReviewStatus(item.reviewStatus),
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
@@ -119,6 +120,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         return [record];
     }).slice(0, 10000);
 
+    const seenRelationshipIds = new Set<string>();
     const relationships = (Array.isArray(raw.relationships) ? raw.relationships : []).flatMap((item: any) => {
         const id = safeId(item?.id);
         const scope = normalizeScope(item?.scope, targetStoryId);
@@ -126,7 +128,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         const toPersonId = safeId(item?.toPersonId);
         const from = peopleById.get(fromPersonId);
         const to = peopleById.get(toPersonId);
-        if (!id || !scope || !from || !to || fromPersonId === toPersonId
+        if (!id || seenRelationshipIds.has(id) || !scope || !from || !to || fromPersonId === toPersonId
             || from.scope.generationId !== to.scope.generationId
             || (from.scope.generationId && scope.generationId !== from.scope.generationId)
             || (to.scope.generationId && scope.generationId !== to.scope.generationId)) return [];
@@ -134,6 +136,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         if (!types.includes(item.type)) return [];
         const customLabel = safeText(item.customLabel, 120);
         if (item.type === 'other' && !customLabel) return [];
+        seenRelationshipIds.add(id);
         const validFromLabel = safeText(item.validFrom?.label, 120);
         const validToLabel = safeText(item.validTo?.label, 120);
         const storyTimeConfidence = (v: any) => v?.confidence === 'inherited' || v?.confidence === 'unknown' ? v.confidence : 'explicit';
@@ -146,7 +149,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             state,
             ...(validFromLabel ? { validFrom: { label: validFromLabel, confidence: storyTimeConfidence(item.validFrom) } } : {}),
             ...(validToLabel ? { validTo: { label: validToLabel, confidence: storyTimeConfidence(item.validTo) } } : {}),
-            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId),
+            sourceRefs: normalizeEvidenceRefs(item.sourceRefs, targetStoryId, scope),
             reviewStatus: normalizeReviewStatus(item.reviewStatus),
             ...(safeId(item.supersedesRelationshipId) ? { supersedesRelationshipId: safeId(item.supersedesRelationshipId) } : {}),
             createdAt: safeTime(item.createdAt, now),
@@ -154,13 +157,15 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         } as StoryPersonRelationship];
     }).slice(0, 20000);
 
+    const seenIdentityLinkIds = new Set<string>();
     const identityLinks = (Array.isArray(raw.identityLinks) ? raw.identityLinks : []).flatMap((item: any) => {
         const id = safeId(item?.id);
         const fromPersonId = safeId(item?.fromPersonId);
         const toPersonId = safeId(item?.toPersonId);
-        if (!id || !peopleById.has(fromPersonId) || !peopleById.has(toPersonId) || fromPersonId === toPersonId) return [];
+        if (!id || seenIdentityLinkIds.has(id) || !peopleById.has(fromPersonId) || !peopleById.has(toPersonId) || fromPersonId === toPersonId) return [];
         const types = ['same_person','reincarnation_of','parallel_version_of','same_name_only'];
         if (!types.includes(item.type)) return [];
+        seenIdentityLinkIds.add(id);
         return [{
             id, fromPersonId, toPersonId,
             type: item.type,
