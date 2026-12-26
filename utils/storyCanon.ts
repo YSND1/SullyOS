@@ -141,6 +141,8 @@ function normalizeRevision(value: unknown, storyId: string): StoryCanonRevision 
         sourceRefs,
         ...(nonEmptyString(raw.validFrom) ? { validFrom: nonEmptyString(raw.validFrom) } : {}),
         ...(nonEmptyString(raw.validTo) ? { validTo: nonEmptyString(raw.validTo) } : {}),
+        active: raw.active !== false,
+        ...(nonEmptyString(raw.supersedesId) ? { supersedesId: nonEmptyString(raw.supersedesId) } : {}),
         updatedAt: safeTimestamp(raw.updatedAt, Date.now()),
     };
 }
@@ -179,8 +181,6 @@ export function normalizeStoryCanonArchive(
             id,
             createdAt: safeTimestamp(item.createdAt, now),
             revisions,
-            active: item.active !== false,
-            ...(nonEmptyString(item.supersedesId) ? { supersedesId: nonEmptyString(item.supersedesId) } : {}),
         });
     }
 
@@ -252,6 +252,8 @@ export function snapshotStoryCanonRecord(record: StoryCanonRecord): StoryCanonRe
         sourceRefs: record.sourceRefs.map(ref => ({ ...ref, ...(ref.storyTime ? { storyTime: { ...ref.storyTime } } : {}) })),
         ...(record.validFrom ? { validFrom: record.validFrom } : {}),
         ...(record.validTo ? { validTo: record.validTo } : {}),
+        active: record.active,
+        ...(record.supersedesId ? { supersedesId: record.supersedesId } : {}),
         updatedAt: record.updatedAt,
     };
 }
@@ -290,7 +292,7 @@ export function reviseStoryCanonRecord(
 }
 
 export function createStoryCanonRecord(
-    input: Omit<StoryCanonRevision, 'version' | 'updatedAt'> & { id: string },
+    input: Omit<StoryCanonRevision, 'version' | 'updatedAt' | 'active'> & { id: string; active?: boolean },
     now: number = Date.now(),
 ): StoryCanonRecord {
     return {
@@ -299,6 +301,6 @@ export function createStoryCanonRecord(
         updatedAt: now,
         createdAt: now,
         revisions: [],
-        active: true,
+        active: input.active !== false,
     };
 }
