@@ -2828,6 +2828,89 @@ export interface StoryPersonGraph {
     updatedAt: number;
 }
 
+export type StoryCanonCategory =
+    | 'worldview'
+    | 'world_rule'
+    | 'character'
+    | 'relationship'
+    | 'location'
+    | 'organization'
+    | 'item'
+    | 'ability'
+    | 'timeline'
+    | 'agreement'
+    | 'other';
+
+export type StoryCanonReviewStatus =
+    | 'user_confirmed'
+    | 'source_verified'
+    | 'ai_inferred'
+    | 'pending_review'
+    | 'rejected';
+
+export type StoryCanonScopeLevel = 'story' | 'generation' | 'branch';
+
+/**
+ * Canon is owned by the Story Theater family root. A story-wide scope is an
+ * explicit cross-generation choice; generation and branch scopes are strict.
+ */
+export interface StoryCanonScope {
+    storyId: string;
+    level: StoryCanonScopeLevel;
+    /** Required for generation scope; optional for branch scope only when that branch is unclassified. */
+    generationId?: string;
+    /** Required for branch scope. */
+    branchId?: string;
+    /** Branch-scoped entries are inherited only by descendants when explicitly enabled. */
+    inheritToDescendants?: boolean;
+}
+
+export interface StoryCanonEvidenceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    recordedAt: number;
+    storyTime?: {
+        label: string;
+        confidence: 'explicit' | 'inherited';
+    };
+}
+
+export interface StoryCanonRevision {
+    version: number;
+    title: string;
+    category: StoryCanonCategory;
+    content: string;
+    tags: string[];
+    scope: StoryCanonScope;
+    reviewStatus: StoryCanonReviewStatus;
+    sourceRefs: StoryCanonEvidenceRef[];
+    validFrom?: string;
+    validTo?: string;
+    updatedAt: number;
+}
+
+export interface StoryCanonRecord extends StoryCanonRevision {
+    id: string;
+    createdAt: number;
+    /** Full previous snapshots are retained; a revision never overwrites history. */
+    revisions: StoryCanonRevision[];
+    active: boolean;
+    supersedesId?: string;
+}
+
+export interface StoryCanonArchive {
+    schema: 'sullyos.story-canon';
+    version: 1;
+    storyId: string;
+    records: StoryCanonRecord[];
+    updatedAt: number;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
@@ -2847,6 +2930,8 @@ export interface StoryTheaterEntry {
     memoryRecallMode?: 'branch' | 'shared_story';
     /** 独立人物关系网仅保存在故事家族根剧情；每条人物/关系自身仍携带 Story/Generation/Branch 范围。 */
     personGraph?: StoryPersonGraph;
+    /** Formal world/story facts are managed only inside Story Theater, never in ordinary chat memory UI. */
+    storyCanon?: StoryCanonArchive;
     /** 根剧情的入口触发配置；新分支继承根剧情的同一组关键词。 */
     branchWorldTriggerConfig?: StoryBranchTriggerConfig;
     /** 仅属于当前分支的状态标签；AI 更新不会写入主线或兄弟分支。 */
