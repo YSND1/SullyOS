@@ -71,12 +71,25 @@ describe('记忆宫殿导出 / 导入', () => {
             const detail = (event as CustomEvent<{ charId?: string }>).detail;
             if (detail?.charId) refreshEvents.push(detail.charId);
         };
-        window.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+        // Vitest uses Node, not jsdom. Provide the smallest browser event surface
+        // needed to verify the organizer invalidation emitted by a completed import.
+        const previousWindow = (globalThis as { window?: Window }).window;
+        const testWindow = new EventTarget();
+        Object.defineProperty(globalThis, 'window', {
+            configurable: true,
+            value: testWindow,
+        });
+        testWindow.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
         let result: Awaited<ReturnType<typeof importMemoryPalace>>;
         try {
             result = await importMemoryPalace(file, dst);
         } finally {
-            window.removeEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+            testWindow.removeEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+            if (previousWindow) {
+                Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow });
+            } else {
+                delete (globalThis as { window?: Window }).window;
+            }
         }
         expect(refreshEvents.filter(charId => charId === dst).length).toBeGreaterThanOrEqual(2);
         expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
