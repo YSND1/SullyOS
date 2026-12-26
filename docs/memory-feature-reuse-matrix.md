@@ -218,6 +218,50 @@
 - 对三方继承采取 base / parent-current / child-current 差异预览和逐条 accept / keep child；用户明确确认后才改变 child base。Grimoire 只提供设计规格，根目录无 LICENSE，不复制代码。
 - 加测试：parent forkFloor 之前记录可见；parent forkFloor 之后新增 / 更改记录在 child 隐藏；grandchild 逐级截断；同一 parent branch 不同 forkFloor 的两个子分支可见集合不同；兄弟分支始终不可见；手工无来源事实必须有 fork snapshot 或默认不继承。
 
+## 2.12 原生记忆类型的精确边界与新增模型的最小范围
+
+已读取的关键类型 / 持久化源码：
+- `utils/memoryPalace/types.ts` blob `4dbbd341f2a801fcafe074ea41f5da3a9ec0f3c0`
+- `types.ts` blob `614fb9aeb6ac01302bff8167c604ccf7c4d263bd`
+- `utils/memoryPalace/storyProvenance.ts` blob `600a314297edab23f0a9016925c7101fceaac234`
+- `utils/memoryPalace/storyScope.ts` blob `e08bd53eaba2f36c59baf64581ee43c7a3070fb7`
+- `utils/storyPersonGraph.ts` blob `ffa1291e60afa8f4d1434688d083bd16f7cac46b`
+- `utils/storyCanon.ts` blob `23328c0d117e88d87db8c510cf7672cdad9d7716`
+- `utils/db.ts` blob `1679167b40c5200a0c0cdcd5d1f2185d860fb8d3`（IndexedDB version 82）
+- `utils/memoryPalace/db.ts` blob `2167dfbf0a09b26c80093750290735790c373900`
+
+### 现有类型负责什么
+
+| 现有类型 / store | 已有职责 | 不能代表什么 |
+|---|---|---|
+| `MemoryNode` | 可被检索的个人 / 群聊 / Story Theater 记忆正文，标签、情绪、重要性、向量关联、`sourceRefs`、`storyScope`、EventBox | `charId` 是记录所在的聊天 / 存储线程；不代表这条记忆有明确 holder evidence。没有 per-record acquisition / witness / teller / audience / belief-vs-truth。 |
+| `MemorySourceRef` | Story / Generation / Branch、来源 message ID、origin message / branch、现实 recordedAt、storyTime label、来源置信度 | 只证明来源位置 / 时间，不证明某人物参与、看见、听见、被告知或相信。 |
+| `MemoryStoryScope` | 确认 Story / Generation / Branch 硬范围；召回可以显式列 allowedBranchIds | 没有 ancestor fork-floor cutoff 或 event-time audience。 |
+| `StoryPersonGraph` | 稳定人物 ID、身份映射（same_person / reincarnation_of / parallel_version_of / same_name_only）、方向关系、审核状态、原文 evidence refs | 关系图不是人物认知图；relationship edge 不代表某方知道关系、相信传闻或目击事件。 |
+| `StoryCanon` | 正式世界事实、分类、作用域、显式 inheritToDescendants、来源证据、revision snapshots、独立向量索引 | Canon 对读者 / 世界为真，不代表所有人物知道。 |
+| `StoryTheaterEntry.branch` | parentId、rootId、forkFloor、storyDate、openingDate、world config | 当前 selector 多数只拿 ancestor branch IDs；没有用每一祖先的 forkFloor 截断可见来源。 |
+| `story_theaters` / `memory_nodes` / `memory_vectors` / `event_boxes` / `story_canon_vectors` | 已存在 IndexedDB 分表与事务；Memory Palace `runMemoryTransaction` 明确禁止在事务内 await 网络 / LLM | 不需要另一个 SQLite / Postgres / 向量库；新增 epistemic data 可以评估同一 IndexedDB DB 的专用 store / indexes，但要先完成 schema / query plan，不能塞进 memory tags。 |
+
+### 需要新增的最小概念，而不是重写现有数据
+
+1. **Observation / Witness**：某事件在发生时，哪个稳定 person ID 以何种方式感知（participant / seen / heard / overheard / reported / inferred），来源消息和事件 revision 是什么。
+2. **Knowledge / Disclosure**：某 holder 因何来源知道什么；被告知要保留 teller / source / recipient，秘密分享要建立新的 disclosure 记录，不扩大原 secret 的 audience。
+3. **Belief**：持有者对命题的 attitude / polarity / confidence / relationToCanon；允许错误信念，不把 Canon truth 直接注入每个角色。
+4. **Epistemic revision / provenance**：每条 AI-derived Observation / Knowledge / Belief / Memory 都绑定 logical turn + generation revision + Story / Generation / Branch；重生成只替换该 revision 派生数据。
+5. **Visibility / audience**：至少区分 public-to-story、holder-only、explicit recipient group、narrator-only、inaccessible / suppressed；缺字段的旧记录默认 unknown / review，不默认 public。
+6. **Fork lineage**：每条 ancestor branch 有独立 cutoff；有 message evidence 的记录按 origin source floor 判断；无 source evidence 的手工设定需要在 fork 时写入 child-specific base snapshot / hash。
+
+### 具体避免重复与潜在风险
+
+- 不另建第二套人物关系图：复用 `StoryPersonRecord` / `StoryPersonIdentityLink`。Epistemic record 只引用稳定 `personId` / `entityId`，不重存名字和关系档案。
+- 不把新的 holder scope 塞进 `MemoryNode.charId`：它会混淆存储线程与人物身份，也会破坏 legacy memory / group memory / Story Theater mirror 的现有语义。
+- 不把 `StoryCanon` 改为“角色记忆”：Canon 保持世界层事实；Knowledge / Belief 用 evidence ref 关联 Canon。
+- `MemoryStoryRecallScope.sharedWorldlines` 是一个宽范围 Story continuity recall 开关，不能代替已确认的 same-person / reincarnation identity link。跨 Generation 召回必须按 person identity link + 允许的记忆类型 / audience 显式授权，不能仅因同一个 Story ID 或名字相同而打开。
+- `selectVisibleStoryPeople` / `selectVisibleStoryRelationships` / Story Canon selector 现在接收 ancestorBranchIds，但没有对每个祖先应用 forkFloor 截断。新增 selector 需要接收 `ancestorCutoffs: Record<branchId, floor>` 或等价的有序 lineage entries，并拒绝晚于 child fork point 的来源。
+- IndexedDB `runMemoryTransaction` 要求 body 所有请求在同一笔事务中完成；LLM / 网络调用必须在事务外。推荐调用前取 revision snapshot，模型返回后开启短 readwrite transaction，核对 snapshot 未变化后原子 promote，否则 discard / retry。
+
+**存储结论（待 schema migration review）：** 当前 IndexedDB version 82 已有 `story_theaters` 与 `story_canon_vectors` 专用 store，Memory Palace 另有 nodes / vectors / links / event_boxes 等 store。若 epistemic records 规模上升，优先评估在同一数据库新增按 storyId / generationId / branchId / holderPersonId / sourceEventId / generationRevisionId 建索引的专用 object store；不要把大量 knowledge history 塞进 StoryTheaterEntry 根对象，更不能新增第二个数据库或向量引擎。正式决定前先完成 query-pattern / migration / backup / import-export 审计。
+
 ## 3. 真实缺口：外部项目能提供什么
 
 ### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
