@@ -2888,6 +2888,10 @@ export interface StoryCanonRevision {
     tags: string[];
     scope: StoryCanonScope;
     reviewStatus: StoryCanonReviewStatus;
+    /** Stable StoryPersonRecord IDs; never derived from display names. */
+    personIds?: string[];
+    /** Stable IDs for non-person entities managed by future Story Theater entity tools. */
+    entityIds?: string[];
     sourceRefs: StoryCanonEvidenceRef[];
     validFrom?: string;
     validTo?: string;
