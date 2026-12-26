@@ -2891,6 +2891,8 @@ export interface StoryCanonRevision {
     sourceRefs: StoryCanonEvidenceRef[];
     validFrom?: string;
     validTo?: string;
+    active: boolean;
+    supersedesId?: string;
     updatedAt: number;
 }
 
@@ -2899,8 +2901,6 @@ export interface StoryCanonRecord extends StoryCanonRevision {
     createdAt: number;
     /** Full previous snapshots are retained; a revision never overwrites history. */
     revisions: StoryCanonRevision[];
-    active: boolean;
-    supersedesId?: string;
 }
 
 export interface StoryCanonArchive {
