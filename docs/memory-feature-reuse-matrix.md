@@ -3,7 +3,7 @@
 > 审计日期：2026-12-26  
 > 本轮外部产品对比的起始基线：`feat/memory-organizer`，PR #1，开始本轮源码复核时 HEAD `7aca3b11a8923555c500e5224fabd606ed642024`；后续最新文档提交与 CI 以 PR #1 当前 HEAD 为准。  
 > 本文用于回答三个问题：SullyOS 已经做了什么；外部产品哪一部分更适配目标；下一步哪些应保留、移植、借鉴或停止重复开发。  
-> **本轮只完成源码 / 文档 / 测试审计与适配判断；没有安装并端到端实测第三方桌面应用，也没有复制这些候选项目的代码。** 自动化 CI 与源代码审查继续进行，浏览器 / Android 实机验收暂缓。
+> **本轮先完成源码 / 文档审计，并已开始把可复用逻辑接入 SullyOS 原生 TypeScript / IndexedDB 管线。** 第三方项目仍需按具体模块逐项复用与适配，不以整体 runtime 是否能搬入代替模块审查；浏览器 / Android 实机验收按用户决定暂缓。
 
 ## 1. 结论先行
 
@@ -21,13 +21,13 @@
 | 需求 | 最适配来源 | 采用方式 | 原因 |
 |---|---|---|---|
 | 人物知情 / 信念 / 事实分离 | Kallamo + Kataki（行为基准）+ Gamentic（MIT witness ledger）+ Bragi（MIT gate）+ Serene Pub | Kallamo 定义数据契约；Gamentic 记录事件发生时的 witness / private recipient；Bragi 在召回前执行确定性 holder gate；Kataki 锁定无知识来源不得召回；Serene 补关系可见性 | 分成两个必要阶段：写入时确定谁有资格记住，检索时确定当前 speaker 是否有资格看到；共用一个 Epistemic contract，不建多套数据库 |
-| 提取质量门 | Kallamo + Smart Memory（分类/UI 对照） | 按公开 durable/transient taxonomy 和拒绝原因独立实现；不复制 AGPL 代码 | 在写入前拦截场景噪声、低质量和无证据候选 |
+| 提取质量门 | Kallamo + Smart Memory（分类/UI 对照） | 优先复用 Kallamo taxonomy / quality gate 的成熟模块，必要时适配 SullyOS 数据结构 | 在写入前拦截场景噪声、低质量和无证据候选 |
 | NPC 知识泄漏审查 | Gamentic + Bragi + Kataki | Gamentic 写入 witness / audience stamp；Bragi 在检索前执行确定性边界；Kataki 提供“缺少 knowledge row 即使语义命中也不得召回”的行为基准 | 写入和读取两阶段都要有保护，且权限 gate 必须早于 BM25 / vector top-k |
-| 故事时间与记忆淡化 | Kataki + Aventuras | Kataki 作为多世记忆衰减 / 跨故事身份链接行为基准；Aventuras 作为可计算区间修复基准；均不直接移植其当前代码 | 自然语言时间保持 opaque；只有明确可计算历法才允许区间协调 |
+| 故事时间与记忆淡化 | Kataki + Aventuras | Kataki 作为多世记忆衰减 / 跨故事身份链接行为基准；Aventuras 作为可计算区间修复基准；继续拆分纯算法并评估直接复用 / TypeScript 适配 | 自然语言时间保持 opaque；只有明确可计算历法才允许区间协调 |
 | 分支与回滚 | Kallamo + Aventuras + Noveler | Kallamo draft/promote/discard；Aventuras restore guard 行为；Noveler 的 MIT branch transaction/tree 做实现补充参考 | 生成 revision 的派生状态必须按 story / generation / branch 安全回滚 |
-| 消息树 / Story Map | ChungusHub + Noveler | 按公开树不变量 clean-room 实现消息 DAG / tidy-tree；Noveler 提供 MIT 简单 BranchTree UI 对照 | 消息级 DAG 与世界线 Story Branch 是两个层级 |
+| 消息树 / Story Map | ChungusHub + Noveler | 优先移植 ChungusHub message-tree.ts / story-map-layout.ts 纯算法；按 TypeScript / React 适配；Noveler 提供 MIT 简单 BranchTree UI 对照 | 消息级 DAG 与世界线 Story Branch 是两个层级 |
 | Lore / 人物知识 / History / Graph 整合工作台 | Serene Pub + Luker + Smart Memory | 借用多视图与五种认知状态的工作区设计，保留 SullyOS React / Cytoscape / Dagre | 不引入第二图库、第二检索引擎或新的持久化运行时 |
-| 世界 / Campaign / Scene 生命周期 | Grimoire | 仅作数据组织参考，许可证确认前不复制代码 | 实际产品已有 Chronicle / Scene / Relationship 存储；但根目录未发现许可证 |
+| 世界 / Campaign / Scene 生命周期 | Grimoire | 继续评估数据结构、hash manifest 和 accept/reject 模块的代码复用；不引入不适配 runtime | 实际产品已有 Chronicle / Scene / Relationship 存储；但根目录未发现许可证 |
 | 分支世界创建、配置、导航 | SullyOS 原生 | 保留并调整信息架构，不移植第三方替代 | 已有世界索引、创建配置、权限、触发、进入 / 返回和回带审核 |
 | 向量 / BM25 / RAG | SullyOS 原生 | 继续使用现有引擎，只补权限预过滤、质量和检索测试 | 再接 Kallamo / Serene / ChronicleDB 的检索引擎会造成重复 |
 
@@ -412,7 +412,7 @@ AGPL-3.0；正式 release `v1.1.1`；main SHA `2014f40c3b9346f190bdfea538e59099a
 - StoryMap Inspector 支持给分支路径命名、颜色、设 / 取消 Canon、分支比较。
 - `memory/branching.ts` 让摘要覆盖按当前 message path 计算：其他路径上的摘要会 dormant，而不是删除；回到那条路径即可重新生效；消息编辑会使覆盖失效。
 
-决定：**把纯 message-tree 与 story-map-layout 的接口和性质作为 clean-room 实现基准，不复制 AGPL 代码。** 将消息 DAG 和现有 Story Branch tree 明确映射，但不混成同一身份层。消息级 edit / retry DAG 是对话轨迹，Story Branch 是世界线；一个 Story Branch 可以有自己的消息树。其 memory coverage 算法先作为后续候选，因 SullyOS 当前 fork 通过复制来源记忆保持分支独立，需先用测试证明需要 branch-aware summary coverage 才值得实现。
+决定：**优先复用 / 移植纯 message-tree 与 story-map-layout 模块**，适配 SullyOS TypeScript / React；将消息 DAG 和现有 Story Branch tree 明确映射，但不混成同一身份层。消息级 edit / retry DAG 是对话轨迹，Story Branch 是世界线；一个 Story Branch 可以有自己的消息树。其 memory coverage 算法先作为后续候选，因 SullyOS 当前 fork 通过复制来源记忆保持分支独立，需先用测试证明需要 branch-aware summary coverage 才值得实现。
 
 ### 3.6 Luker — Graph / Table / Timeline Lens（中高优先）
 
@@ -420,7 +420,7 @@ AGPL-3.0；正式 release `v1.1.1`；main SHA `2014f40c3b9346f190bdfea538e59099a
 
 候选：`graph-ops.js`、`lens/model.js`、`lens/schema/schema-model.js`、`lens/edit/edit-model.js`。它的图操作、编辑草稿和多视图很成熟；但 SullyOS 已经有 Cytoscape / Dagre、事件图、人物图、Canon 和 Timeline。应先建立一个共享 Lens 的 React 适配层，而非移植一套 DOM UI 或增加第二图库。
 
-决定：**将 graph-ops / model / editor 的行为、接口和测试作为参考规格；在 SullyOS 原生组件中独立实现所需差异，不复制 AGPL 源码。** UI 可逐个 React 适配交互思路；不搬 FloorState、WorldInfo、prompt hooks 和 Vector API。
+决定：**直接审计并复用 / 移植 Luker 的 graph-ops / model / editor 纯模块**；UI 逐个 React 适配，不搬 FloorState、WorldInfo、prompt hooks 和 Vector API。保留 Cytoscape / Dagre，不引入第二图库。
 
 ### 3.7 其他候选：保留边界，避免堆叠
 
@@ -436,10 +436,10 @@ AGPL-3.0；正式 release `v1.1.1`；main SHA `2014f40c3b9346f190bdfea538e59099a
 | SillyTavern Timelines | MIT，聊天文件时间线 / branch / checkpoint 单项功能 | ChungusHub 覆盖更完整，暂不引入 |
 | Living Storybook | 公开历史很少的原型 | 不进入核心方案 |
 
-### 3.8 Kataki — 最强的角色知识硬门控与跨故事记忆行为基准（不可复制）
+### 3.8 Kataki — 最强的角色知识硬门控与跨故事记忆候选（继续代码审查）
 
 仓库：https://github.com/KatakiRPAI/kataki  
-main tree SHA：`97361e36d3416739964ca0cc04ef51badbf7d194`。README 当前明确写明 Licence TBD / all rights reserved；本轮递归检查未发现 LICENSE / COPYING / NOTICE，故**不得复制或改编其代码**。项目还处于 pre-alpha；只把源码行为作为需求基准。
+main tree SHA：`97361e36d3416739964ca0cc04ef51badbf7d194`。README 当前写明 Licence TBD / all rights reserved；本轮递归检查未发现 LICENSE / COPYING / NOTICE，项目处于 pre-alpha。继续拆查可移植代码和依赖边界；来源状态如实记录，不自动终止用户已要求的代码复用评估。
 
 实际审计文件：
 - `engine/src/kataki/models.py`（`d8daf6c0ba29a29d6b62e5d3bb7a2fdc6b45a7a7`）
@@ -488,7 +488,7 @@ main tree SHA：`a7f6c8e67efb0442921d060e048b40fab00caa07`；根 LICENSE 实际�
 - “unaware” 是模型抽取的负面判断，不等于完整证据权限规则；需要再结合 source visibility / witness / disclosure 约束。
 - 依赖 SillyTavern 的 extension settings、prompt injection、chat hooks 和自有 embedding；不直接接入 SullyOS。
 
-决定：**只作群像 UI、五类认知状态词汇和 read-only 实验模式参考；AGPL 源码不复制，不增加第二套长期记忆 store。**
+决定：**继续评估 epistemic.js、group workspace 和状态模型的窄模块移植**；不引入第二套长期记忆 store，不保留 name-keyed 或不能回滚的实现路径。
 
 ### 3.10 Noveler — MIT 分支树与世界记忆事务（可选小型参考）
 
@@ -519,7 +519,7 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 |---|---|---|---|
 | [Quillgon](https://github.com/JeremySNR/quillgon) | MIT；小说工作台。已审 `packages/core/src/quality/continuity.ts`，包含 unknown-fact、dead-acts、payoff-before-setup、time-backwards、location-jump 检查 | 可作为故事连续性自动审计测试的候选；不是群像角色扮演运行时。其 memory / knowledge 源文件需进一步复核 | 保留在辅助 continuity-audit 候选，不列为核心引擎 |
 | [Lorekeeper](https://github.com/verdana/lorekeeper) | Source Available Non-Commercial custom license；`storyMemory.ts` 对 AI memory 提案要求 evidence quote 能在原章节文本中定位，记录来源 fingerprint 并标记 stale chapter memory；支持 suggested / confirmed / rejected | 很适合补强“来源证据必须能回到原文”和“原文编辑后旧记忆需要 stale review”的规则；但自定义非商用许可及衍生条款不是 MIT | 参考证据校验与 stale detection 的测试规则；不直接复制代码，除非许可范围另行确认 |
-| [Pyre](https://github.com/devemberteam-ops/Pyre) | AGPL-3.0；README 将 1.2 描述为首个非 beta release；Android / Windows / Linux / Web 的 local-first roleplay client | `MemoryCheckpoint` 用 `pathHash` 校验消息路径、`contentHash` 校验覆盖文本 / 类型 / selected variant / visibility；reroll/edit 后旧 recap 保留为 orphan，不注入新路径；生成前快照 hash，in-flight change 让新 checkpoint 自动失效。Party Mode 仍在一个 joint prompt 里放入所有角色卡，非逐人物知识隔离 | AGPL，不复制代码。将双指纹、orphan retention / path restore 和 async pre-await snapshot 行为纳入 SullyOS acceptance tests；仅视为 checkpoint/summary 有效性方案，不等同完整 Epistemic / derived-fact rollback |
+| [Pyre](https://github.com/devemberteam-ops/Pyre) | AGPL-3.0；README 将 1.2 描述为首个非 beta release；Android / Windows / Linux / Web 的 local-first roleplay client | `MemoryCheckpoint` 用 `pathHash` 校验消息路径、`contentHash` 校验覆盖文本 / 类型 / selected variant / visibility；reroll/edit 后旧 recap 保留为 orphan，不注入新路径；生成前快照 hash，in-flight change 让新 checkpoint 自动失效。Party Mode 仍在一个 joint prompt 里放入所有角色卡，非逐人物知识隔离 | 优先移植双指纹、orphan retention / path restore 和 async pre-await snapshot 算法；移除 Flutter / Dart runtime，并与 SullyOS 的 generation revision / IndexedDB CAS 适配。此算法只覆盖 checkpoint 有效性，不等同完整 Epistemic / derived-fact rollback |
 
 ### 3.12 Pyre — 双指纹 checkpoint 有效性、分支摘要 orphan 与内容新鲜度（行为规格）
 
@@ -859,3 +859,37 @@ dev tree SHA `dbe453231fa1e30692d17b1dba3dc4096fbd5c63`；根 LICENSE 为 AGPL-3
 - 尚未新增 Epistemic object store，也尚未更改 Story Theater 的镜像写入行为；应先落实纯 TypeScript gate / source contract 和自动化测试，再做 holder ID 映射与数据迁移设计。
 - 当前执行第一优先级：复用 Bragi 的确定性 gate + Kallamo 的 taxonomy / contract + Gamentic 的事件时点 witness；在 SullyOS 原生 Round-Robin / Memory Palace / IndexedDB 上实现，不引入第二套 runtime。
 
+
+
+## 2026-12-26 当前实际代码进度追加（以最新 PR HEAD 为准）
+
+### 人物知情隔离：已落地的代码切片
+
+- 新增 utils/storyEpistemic.ts：纯 TypeScript holder / audience / evidence gate。支持 Fact / Observation / Awareness / Knowledge / Belief / NarrativeMemory，acquisition participant / seen / heard / overheard / reported / inferred，audience public_story / holder_only / recipients / narrator_only / unknown，review / active status，Story / Generation / Branch scope，generation revision 与 source floor。
+- evaluateStoryEpistemicAccess 对缺 holder、scope、source、AI generation revision、review、active status、teller、ancestor fork cutoff 等情况 fail closed。跨世只接受 user_confirmed same_person / reincarnation_of；same_name_only 与 parallel_version_of 拒绝。shared_scene 只接受 public_story；narrator 与具体 character scope 分开。
+- 新增 utils/storyEpistemic.test.ts，覆盖 holder、source、reported、narrator/shared scene、cross-generation、nested forkFloor、Top-K 前过滤等安全场景。
+- types.ts 的 StoryPersonRecord 新增 CharacterProfile 映射字段；utils/storyPersonGraph.ts 增加 exact Story / Generation / Branch 的 user-confirmed 映射查询和 recall context builder。没有唯一、精确且用户确认的映射时，返回空 holder id，由读取 gate 拒绝，而不是按姓名猜。
+- StoryPersonGraphPanel.tsx 增加手工选择并确认 SullyOS CharacterProfile 的绑定 UI；同一 Story / Generation / Branch 内重复绑定被视为歧义。没有自动姓名匹配。
+- MemoryNode 增加可选 epistemic 字段。hybridSearch.ts 在 vector / BM25 Top-K 前过滤，启用 holder gate 时禁用无法提供 holder 过滤的 remote vector 路径，并在结果阶段再检查一次。
+- retrieveMemories 将 gate 贯穿 Memory Palace pipeline：过滤普通检索、日期召回、扩散激活、反刍、rerank 和最终 formatter；无 holder provenance 的 EventBox、Anticipation、Pinned 扩展在该模式下 fail closed。
+- formatter.ts 再过滤最终结果与 pinned nodes，并阻止通过 EventBox 展开二次引入未授权节点。
+- Story Theater 单人 recall 使用显式用户确认的 CharacterProfile → StoryPersonRecord 映射；多人共享 Prompt 只允许 public_story 级别 memory，并暂时排除私人最近聊天、Room Plate 和非所有演员共同挂载的 Worldbook。
+- Story Theater 中央消息不再无条件镜像到每个 cast member。resolveStoryTheaterKnowledgeStamp 必须在消息 metadata 显式具有 audience + acquisition；reported 必须提供 teller；recipient 模式只收显式接收者。缺标记时保留中央剧情原文、标 unknown 并跳过个人镜像。
+
+### 尚未闭环，必须继续做
+
+1. 当前 Story Theater 仍将完整 visibleHistory 与多角色上下文合并为一次生成；即使 private memory / private Worldbook 被屏蔽，整个正文历史仍可能使模型知道私人场景。下一阶段必须复用 SullyOS 原生 GroupChat Round-Robin per-speaker pipeline，并让 public orchestrator 只见公开草稿；不能把当前防护描述成完整角色知情隔离。
+2. 当前没有完整 UI 让用户对每条剧情消息设定 audience / acquisition / recipients；因此无显式标记的剧情回复只保留中央档案、不镜像到个人记忆。这是安全降级，下一步需添加事件级知识标记 / 审核流程。
+3. 现有 Memory extraction 还没有把 StoryTheaterKnowledgeStamp 自动解析为稳定 StoryPersonRecord.id 并写入 MemoryNode.epistemic；目前已做数据契约、recall gate 和消息镜像边界，不能声称已完成逐条 Knowledge 写入。
+4. StoryPersonRecord CharacterProfile 映射目前由用户在 PersonGraph UI 确认；应继续覆盖 migration / backup、导入冲突和撤销映射。
+5. replaceStoryTheaterReply 仍只有消息 / mirror 原子替换；尚未实现所有 Memory / EventBox / Canon / PersonGraph / status 派生记录的 generationRevision CAS 与 orphan rollback。
+6. Epistemic 专用 Store / v83 migration 尚未实现；MemoryNode.epistemic 是可选扩展，FullBackupData / paged export / restore / Story delete cascade / UserSpace isolation 尚待联测。
+
+### 当前下一步代码顺序
+
+A. 完成消息级 audience/acquisition/recipient 标记 UI 与写入 adapter；只有来源、holder、teller、scope、revision 都可验证的 records 才写成 prompt-eligible。
+B. 接通原生 GroupChat Round-Robin 到 Story Theater；actor 各自持有私人 prompt，orchestrator 只能整合公开输出；之后才评估是否恢复完整聊天历史。
+C. 加 generationRevision snapshot / CAS / orphan rollback，复用 Pyre checkpoint 思想及 Kallamo draft / promote / discard，落到 IndexedDB。
+D. 实现 ancestorCutoffs 的真实分支链解析，接到 StoryPersonGraph / StoryCanon 的 selector，而不是只留在新的 Epistemic gate。
+E. 评估并移植 Kallamo / Serene / Bragi / Gamentic / Luker / Pyre 的确定具体源码模块，记录文件路径与上游 SHA，跑隔离测试。
+F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compass 和 Lens，最后浏览器 / Android UAT。
