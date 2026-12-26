@@ -143,3 +143,18 @@ Required:
 - Shared narration can still be archived once; actor memory injection reads only records whose holder, source visibility and Story / Generation / Branch scope match.
 - Preserve a compatibility path for existing writesToCharacterMemory data; migrations must not silently erase existing memories or assume all old mirrors are true knowledge.
 - Add per-turn mirror tests: absent actor does not receive the event; present but not witness actor does not receive a hidden conversation; reported knowledge carries the teller and source; explicitly shared facts appear only after disclosure.
+
+## 2026-12-26: Branch ancestry must include the fork-floor cutoff
+
+Existing StoryPersonGraph selectors accept a list of visible ancestor branch IDs, but no per-ancestor fork floor. Existing StoryCanon branch inheritance similarly allows a descendant when inheritToDescendants is true and the ancestor ID is present, without checking whether the record existed at the child's fork point.
+The child Story Theater record stores forkFloor and inherited messages keep originBranchId / originMessageId; these are enough to define a cutoff for source-backed records, but the selectors currently do not accept that cutoff map.
+
+Required:
+1. Resolve ancestry as ordered tuples (ancestorBranchId, maxVisibleOriginFloor) rather than a bare string list.
+2. For ancestor evidence, include only source refs at or before the descendant's fork floor; walk nested forks using each edge's own cutoff.
+3. For records with no source message (manual edits / world settings), capture a child-specific base snapshot / hash at fork time. If no trustworthy base exists, do not silently inherit later parent changes.
+4. Compare base / parent-current / child-current and surface conflicts with per-record accept-parent / keep-child. Do not overwrite a child just because its ancestor changed.
+5. Add tests for different children forked at different parent floors, nested forks, parent future additions/updates, sibling isolation and manual no-source settings.
+
+Do not mark this as solved by filtering siblings alone. Parent future state is also outside the child snapshot.
+
