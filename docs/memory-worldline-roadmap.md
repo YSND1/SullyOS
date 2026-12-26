@@ -293,7 +293,13 @@
 - **Noveler**：MIT 分支事务和 TimelineTree 值得比较；branch-scoped relationship / event 可复制以及可视化树有参考价值，但角色档案项目级共享，不能代替人物知识模型；不另建第二套 world memory database。
 - **Quillgon**：MIT continuity checks 可作后续“角色未知事实 / 事件顺序 / payoff”自动审核候选，暂不属于核心角色扮演记忆引擎。
 - **Lorekeeper**：章节原文证据 quote、源文本 fingerprint 和 stale memory detection 非常贴合“记忆必须回溯原文”；但其 Source Available Non-Commercial 是自定义许可，只参考行为和测试，不复制代码。
-- **Pyre**：README 将 1.2 作为首个非 beta release line，Android / Desktop / Web local-first 角色扮演成品值得以后统一体验；但目前尚未核实它有稳定的 person-level epistemic hard gate、三世身份和生成副作用事务；AGPL-3.0，不搬 runtime。
+- **Pyre**：除 Android / Desktop / Web 成品外，实际 `memory.dart` + `chat_fingerprint.dart` 已有 branch-aware checkpoint：`pathHash` 校验所选消息变体路径，`contentHash` 校验覆盖消息正文 / 类型 / 可见性；reroll 后旧 recap orphan 保留，覆盖消息原位编辑也会使旧 recap stale；摘要生成在异步模型调用前快照两个 hash，避免把另一路径的结果误认成有效。Party Mode 仍把所有角色卡放进同一 joint prompt，没有逐人物私有知识隔离。AGPL-3.0，不复制 runtime；将双指纹、orphan 保留 / 路径恢复和 async snapshot 作为 SullyOS 测试规格。
+
+### Pyre checkpoint 方案的进一步核实
+
+本轮实际检查了 `lib/services/memory.dart`、`lib/services/chat_fingerprint.dart`、`lib/models/models.dart` 与 `test/memory_test.dart` / `test/checkpoint_rolling_recap_test.dart`。Pyre 将 checkpoint 的 branch path 与 covered content 分为两个正交指纹：前者由消息 ID + selected variant 构成，后者由消息 ID / kind / selected text / variant / greeting visibility 的链式 SHA-256 构成。重选变体后旧 checkpoint 保留但不进入新路径；编辑已覆盖消息正文，即使消息 ID 不变也会令 checkpoint 失效。生成前快照 hash，并以 in-flight lock 防止重复并发摘要。
+
+这是一项很适合吸收为**行为规格与自动化验收**的设计，但不是完整消息 revision DAG，也不撤销所有派生人物事实。SullyOS 应在自己的 message revision / source references 上实现，并为 Evidence / Knowledge / EventBox / Canon 另设各自 derived revision 状态。Pyre 的 Party Mode 仍把全体角色卡和联合场景指令放入一个 Prompt，因此不能作为人物私有知识隔离的方案。AGPL 源码不复制。
 
 ### 纠正 Aventuras 的许可证记录
 
