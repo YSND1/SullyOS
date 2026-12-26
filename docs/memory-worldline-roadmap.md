@@ -366,7 +366,8 @@
 4. 在 Story Theater 区分全知旁白和角色 POV；补 per-character Knowledge / Belief / Witness gating，不把 actors roster 或共享世界书视为 knowledge proof。
 5. 将 central message / mirror / EventBox / PersonGraph / Canon 等派生记录与不可变 generation revision 关联；沿用现有 IDB transaction 做 promote / supersede / rollback，保护用户编辑与后续生成。
 6. 将 Pyre / Lettuce 的双指纹、orphan summary、依赖检查、operation idempotency 转为测试规格，映射到 SullyOS 原生 revision / source graph。
-7. 先完成上述自动化测试、代码审查和 CI；用户端桌面 / 浏览器 / Android 实机验收继续暂停，等功能候选全部通过代码审核后集中进行。
+7. 若确认需要专用 Epistemic IndexedDB store，先完成 v82→v83 migration、FullBackupData / 分页导出 / importFullData / Story & Branch 删除级联 / UserSpace 隔离的整体设计与自动化测试；不能只交付本地 CRUD。
+8. 先完成上述自动化测试、代码审查和 CI；用户端桌面 / 浏览器 / Android 实机验收继续暂停，等功能候选全部通过代码审核后集中进行。
 
 **本轮没有移植第三方代码，也没有安装 / 实测任何桌面应用。** Gamentic / Bragi 是新的 MIT 窄模块候选；当前先审接口、依赖与 native overlap，只有确认有复用收益才开始实际复制 / 适配。
 
