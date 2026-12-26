@@ -1,4 +1,4 @@
-import type { EmbeddingConfig, StoryCanonRecord, StoryCanonVector } from '../types';
+import type { EmbeddingConfig, StoryCanonArchive, StoryCanonRecord, StoryCanonVector } from '../types';
 import { DB } from './db';
 import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings } from './memoryPalace/embedding';
 import {
@@ -108,6 +108,20 @@ function isPromptApproved(record: StoryCanonRecord): boolean {
     );
 }
 
+async function readLatestStoryCanonRecord(record: StoryCanonRecord): Promise<StoryCanonRecord> {
+    const root = (await DB.getStoryTheaters()).find(entry => entry.id === record.scope.storyId && !entry.branch);
+    const latest = root?.storyCanon?.records.find(item => item.id === record.id);
+    if (!latest
+        || latest.version !== record.version
+        || latest.active !== record.active
+        || latest.reviewStatus !== record.reviewStatus
+        || storyCanonContentHash(latest) !== storyCanonContentHash(record)
+        || JSON.stringify(latest.scope) !== JSON.stringify(record.scope)) {
+        throw new Error('设定在向量化期间已被修改。为避免旧向量覆盖新版本，请重新打开设定后再建立索引。');
+    }
+    return latest;
+}
+
 function vectorRowId(storyId: string, recordId: string, version: number, chunkIndex: number): string {
     return `${storyId}::${recordId}::v${version}::c${chunkIndex}`;
 }
@@ -121,7 +135,8 @@ export async function indexStoryCanonRecord(
     config: EmbeddingConfig | null = getEmbeddingConfig(),
     now: number = Date.now(),
 ): Promise<StoryCanonVectorizeResult> {
-    if (!isPromptApproved(record)) {
+    const latestRecord = await readLatestStoryCanonRecord(record);
+    if (!isPromptApproved(latestRecord)) {
         await DB.replaceStoryCanonVectors(record.scope.storyId, record.id, []);
         return { status: 'skipped-unapproved', chunks: 0 };
     }
@@ -166,6 +181,9 @@ export async function indexStoryCanonRecord(
         vector: Array.from(embeddings[index]),
         createdAt: now,
     }));
+    // The Embedding call may take seconds. Re-read the authoritative Canon record
+    // before replacing the old index so an edit in another tab cannot publish stale chunks.
+    await readLatestStoryCanonRecord(record);
     await DB.replaceStoryCanonVectors(record.scope.storyId, record.id, rows);
     return { status: 'indexed', chunks: rows.length, model: config.model };
 }
@@ -195,8 +213,12 @@ export async function searchStoryCanonRecords(
     const config = options.config ?? getEmbeddingConfig();
     if (!config?.baseUrl || !config.apiKey || !config.model) return [];
 
+    if (archive.storyId !== requestedScope.storyId) return [];
+    const latestRoot = (await DB.getStoryTheaters()).find(entry => entry.id === archive.storyId && !entry.branch);
+    const latestArchive: StoryCanonArchive | undefined = latestRoot?.storyCanon;
+    const sourceRecords = latestArchive?.records ?? archive.records;
     const visible = selectPromptEligibleStoryCanonRecords(
-        { schema: 'sullyos.story-canon', version: 1, storyId: archive.storyId, records: archive.records, updatedAt: Date.now() },
+        { schema: 'sullyos.story-canon', version: 1, storyId: archive.storyId, records: sourceRecords, updatedAt: latestArchive?.updatedAt ?? Date.now() },
         requestedScope,
         options.ancestorBranchIds || [],
     );
