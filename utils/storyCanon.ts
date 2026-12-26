@@ -236,7 +236,8 @@ export function selectPromptEligibleStoryCanonRecords(
 ): StoryCanonRecord[] {
     return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds)
         .filter(record => record.active && (
-            record.reviewStatus === 'user_confirmed' || record.reviewStatus === 'source_verified'
+            record.reviewStatus === 'user_confirmed'
+            || (record.reviewStatus === 'source_verified' && record.sourceRefs.length > 0)
         ));
 }
 
