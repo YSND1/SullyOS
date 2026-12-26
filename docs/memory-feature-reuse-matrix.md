@@ -1,7 +1,7 @@
 # SullyOS Story Archive — 已有实现与开源复用总矩阵
 
 > 审计日期：2026-12-26  
-> 当前基线：`feat/memory-organizer`，PR #1，审计时 HEAD `7aca3b11a8923555c500e5224fabd606ed642024`。  
+> 本轮外部产品对比的起始基线：`feat/memory-organizer`，PR #1，开始本轮源码复核时 HEAD `7aca3b11a8923555c500e5224fabd606ed642024`；后续最新文档提交与 CI 以 PR #1 当前 HEAD 为准。  
 > 本文用于回答三个问题：SullyOS 已经做了什么；外部产品哪一部分更适配目标；下一步哪些应保留、移植、借鉴或停止重复开发。  
 > **本轮只完成源码 / 文档 / 测试审计与适配判断；没有安装并端到端实测第三方桌面应用，也没有复制这些候选项目的代码。** 自动化 CI 与源代码审查继续进行，浏览器 / Android 实机验收暂缓。
 
@@ -481,6 +481,50 @@ master tree SHA：`79d48fec6db0adde4089b715a69c0cd72656edb1`；根 LICENSE 实�
 14. 用用户确认的苏予样本建立脱敏 / 不可变 fixture：第一世 / 第二世 / 第三世，前世与今世同名人物，IF / 梦境，秘密分属不同角色，单向感情，事实与信念冲突，兄弟分支、祖先分支、重生成回滚、故事日期锚点。
 15. 自动化测试、类型检查、完整 CI 继续运行；缺少实机验收的地方明确标“尚未实机验收”。
 16. 暂不要求用户反复安装 Kallamo / Serene / ChungusHub / Aventuras；等源码审计、移植和统一测试集准备好后再集中进行一次浏览器 / Android 验收。
+
+## 6. 自动化验收基准：让“角色知道什么”可测试
+
+在用户端实机验收之前，先将下面这些作为纯单元 / 服务集成 / Prompt 构建测试。每一项都要有明确的 Story / Generation / Branch 和 person ID fixture；不允许仅靠 Prompt 文案作为预期结果。
+
+### A. 人物知情资格与证据
+
+1. **秘密逐字命中**：某秘密已存在于 Canon / EventBox，但目标人物没有 Knowledge / Observation / disclosure；即使检索 query 与秘密逐字相同，也必须返回空。
+2. **亲历者**：人物实际参与事件，且 source visibility 允许，才可获得 participant acquisition 的知识。
+3. **目击者与旁观者**：只给实际 witness；“同场”“附近”“同一 cast”不能自动变 witness。
+4. **转述链**：A 告诉 B，B 的知识记录必须保留 teller=A 和来源消息；C 不因同场自动知道。
+5. **耳闻 / 偷听**：只有消息或场景证据显示人物实际听见时才授予 overheard；不可因为 transcript 中存在秘密就授予所有角色。
+6. **谣言与推断**：rumor / inferred 不能被提升为 first-hand truth；Belief 必须与 Canon truth 分离。
+7. **不知道与隐藏**：unaware / kept-from / secret visibility 会产生 fail-closed 结果；不允许模型生成的自然语言说明覆盖确定性规则。
+8. **关系单向性**：A 的 affection / suspicion 不会自动变成 B 的相互感情或知情事实；secret / acknowledged / public 变更需要证据或用户确认。
+
+### B. 多世 / 多世界线 / 记忆时间
+
+9. **跨世同名人物**：第一世与第二世同名但没有 identity link，不共享人物知识或个人记忆。
+10. **确认的同一人物跨世**：只有用户确认的 same-person / reincarnation link 可授权回忆；只开放明确允许的个人记忆，不复制前世 Canon 到今世。
+11. **不同人物的平行版本**：parallel-version link 不自动等于同一人格或共享全部记忆。
+12. **故事时间淡化**：记忆淡化只依据可解释的故事时间跨度和 salience；现实聊天间隔不能替代故事时间，未知历法不能擅自插值。
+13. **分支 future isolation**：子分支只看到 fork floor 之前的父分支来源记录；父分支 fork 之后新增的 Canon / 人物 / 关系不能流入旧 child。
+14. **兄弟分支隔离**：branch A 的私有事件 / Knowledge / summary 永远不能进入 sibling branch B，除非用户显式创建受审查的分享记录。
+15. **废弃分支**：inactive / abandoned / discarded 的消息路径及派生记忆不进入活动路径召回。
+
+### C. 生成修订、来源和摘要治理
+
+16. **重生成丢弃旧 revision**：旧 assistant reply 的 provisional Knowledge / Memory / branch state 不再生效；新 revision 的派生状态只在确认后 promote。
+17. **已提交 revision 的受控撤销**：只 supersede 旧 revision 的派生记录；不倒退整个角色 high-water mark，不删除之后其他聊天的有效记忆。
+18. **并发编辑**：生成期间用户改动原文时，整个消息 / derived-state replacement transaction 中止，不能部分替换。
+19. **证据 quote 校验**：candidate evidence 必须能在 source message / chapter 的原文中定位；来源已编辑 / 删除时标 stale 或待复核，不悄悄保留为 source_verified。
+20. **durable / transient**：短暂动作、寒暄、情绪、常规合作不写入长期事实；拒绝原因应可查看，不能静默丢弃。
+21. **摘要覆盖范围**：只有明确记录 covered source IDs 的摘要才可以作为这些 source 的替代；无覆盖证据的旧摘要不能被假定为包含所有成员。
+22. **用户修订优先**：用户手动确认或改写的内容不会被自动去重、抽取或 reroll 静默覆盖；所有 AI changes 可预览、审核、撤销。
+
+### D. 造梦罗盘与消息树
+
+23. **导航与创建双核心**：罗盘入口可浏览 / 搜索 / 定位 / 进入 / 返回已有世界，也可直接开始创建 / 配置新世界；两条路径都是一等任务。
+24. **创建向导复用**：从索引页开始创建必须复用现有 CompassWizard 和 branch creation service；取消创建不产生 Story / Branch / world record。
+25. **退出回带**：创建配置的 exit carryover = none 时无状态写回；review 时只将用户批准项写回源世界。
+26. **消息 DAG vs 世界线树**：同一个 Story Branch 下可以有多个消息级 edit / retry 分支；消息节点变化不能误改 Story / Generation / Branch 身份。
+
+这些测试先进入自动化层；只有覆盖并通过后，才安排一次集中式浏览器 / Android 实机验收，而不是让用户反复安装候选产品。
 
 ## 6. 审计边界与诚信声明
 
