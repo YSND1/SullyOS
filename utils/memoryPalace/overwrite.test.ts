@@ -345,6 +345,29 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(unconfigured.importNodes[0].embedded).toBe(false);
     });
 
+    it('rejects vectors that cannot be represented as finite Float32 values', () => {
+        for (const invalidValue of [Number.POSITIVE_INFINITY, 1e40]) {
+            const incoming = sourceFile(
+                [node('invalid-vector-node', scopeA)],
+                [],
+                { vectors: [{
+                    memoryId: 'invalid-vector-node',
+                    dimensions: 1,
+                    model: 'embed-v1',
+                    vector: [invalidValue],
+                }] },
+            );
+            const plan = planMemoryPalaceOverwrite(incoming, 'target', {
+                mode: 'story_generation_branch',
+                storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+            }, snapshot(), { expectedEmbeddingModel: 'embed-v1' });
+
+            expect(plan.importVectors).toHaveLength(0);
+            expect(plan.importNodes[0].embedded).toBe(false);
+            expect(plan.skippedIncoming.some(item => item.id === 'invalid-vector-node')).toBe(true);
+        }
+    });
+
     it('never imports an orphaned derived memory or incomplete EventBox', () => {
         const incoming = sourceFile(
             [
