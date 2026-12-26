@@ -198,8 +198,8 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
             }, { ancestorBranchIds: ancestorIds, topK: 8 });
             setSemanticResults(results);
             setFeedback(results.length
-                ? `语义检索找到 ${results.length} 条当前剧情范围内的正式设定。结果仅显示在设定库，不会自动注入角色回复。`
-                : '当前范围没有已审核且已建立有效向量的匹配设定。');
+                ? `语义检索返回 ${results.length} 条候选。相似度只是排序信号，请点开核实；结果不会自动注入角色回复。`
+                : '当前范围没有超过候选阈值的已审核向量结果；也可能是相关设定尚未建立索引。');
         } catch (error) {
             setFeedback(error instanceof Error ? error.message : '正式设定语义检索失败。');
         } finally {
@@ -450,10 +450,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 {feedback && <div className='rounded-xl border border-slate-200 bg-white px-3 py-2 text-[10px] text-slate-600'>{feedback}</div>}
 
                 {semanticResults.length > 0 && <section className='rounded-2xl border border-violet-200 bg-violet-50/60 p-3'>
-                    <div className='mb-2 flex items-center justify-between gap-2'><h2 className='text-[10px] font-bold text-violet-900'>语义检索结果</h2><span className='text-[8px] text-violet-700'>当前故事 / 世代 / 分支已先过滤</span></div>
+                    <div className='mb-2 flex items-center justify-between gap-2'><h2 className='text-[10px] font-bold text-violet-900'>语义候选（需人工核实）</h2><span className='text-[8px] text-violet-700'>当前故事 / 世代 / 分支已先过滤</span></div>
                     <div className='space-y-1.5'>
                         {semanticResults.map(result => <button key={result.record.id} type='button' onClick={() => { openRecord(result.record); setFeedback('语义命中已定位到完整设定记录。'); }} className='w-full rounded-xl border border-violet-100 bg-white p-2.5 text-left'>
-                            <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>相似度 {(result.similarity * 100).toFixed(1)}%</span></div>
+                            <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>候选相似度 {(result.similarity * 100).toFixed(1)}%</span></div>
                             <p className='mt-1 line-clamp-2 text-[9px] leading-5 text-slate-500'>{result.record.content}</p>
                             <span className='mt-1 inline-block text-[8px] text-slate-400'>版本 v{result.record.version} · 命中 {result.matchedChunks} 个片段</span>
                         </button>)}
