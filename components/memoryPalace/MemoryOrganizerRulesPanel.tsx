@@ -1,0 +1,114 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Eye, RotateCcw, Save } from '@phosphor-icons/react';
+import {
+    buildMemoryOrganizerPrompt,
+    DEFAULT_MEMORY_ORGANIZER_PROMPT,
+    MEMORY_ORGANIZER_PROMPT_MAX_CHARS,
+} from '../../utils/memoryPalace/organizerRules';
+
+interface Props {
+    value: string;
+    onBack: () => void;
+    onSave: (value: string) => Promise<void> | void;
+}
+
+const shell: React.CSSProperties = {
+    height: '100%',
+    minHeight: 0,
+    overflowY: 'auto',
+    padding: 'max(16px, env(safe-area-inset-top)) 16px 28px',
+    background: '#f8fafc',
+    color: '#1f2937',
+};
+
+export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Props) {
+    const [draft, setDraft] = useState(value || DEFAULT_MEMORY_ORGANIZER_PROMPT);
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState(false);
+    const [showPreview, setShowPreview] = useState(false);
+    const preview = useMemo(() => buildMemoryOrganizerPrompt(draft), [draft]);
+
+    useEffect(() => {
+        setDraft(value || DEFAULT_MEMORY_ORGANIZER_PROMPT);
+        setSaved(false);
+    }, [value]);
+
+    const save = async () => {
+        if (saving) return;
+        setSaving(true);
+        setSaved(false);
+        try {
+            await onSave(draft);
+            setSaved(true);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <div style={shell}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+                <button type="button" onClick={onBack} aria-label="返回记忆整理器"
+                    style={{ width: 38, height: 38, borderRadius: 12, border: '1px solid #e5e7eb', background: '#fff', display: 'grid', placeItems: 'center' }}>
+                    <ArrowLeft size={19} />
+                </button>
+                <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 17, fontWeight: 750 }}>记忆整理规范</div>
+                    <div style={{ fontSize: 11, color: '#64748b' }}>独立规则区 · 只作用于记忆宫殿整理任务</div>
+                </div>
+            </div>
+
+            <section style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 13, marginBottom: 14 }}>
+                <div style={{ fontSize: 12, fontWeight: 750, color: '#3730a3', marginBottom: 5 }}>这份规范会影响什么？</div>
+                <div style={{ fontSize: 11, lineHeight: 1.7, color: '#475569' }}>
+                    用于记忆提取、外部旧记忆整理、事件盒整合和历史记忆迁移。不会注入普通角色聊天或剧情剧场。默认规则来自此前记忆整理时确认的通用原则；具体人物和某一世的剧情事实不要写成所有角色共用的规则。
+                </div>
+            </section>
+
+            <section style={{ border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff', padding: 13 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 9 }}>
+                    <label htmlFor="memory-organizer-prompt" style={{ fontSize: 12, fontWeight: 750 }}>默认规范 / 自定义补充</label>
+                    <span style={{ fontSize: 10, color: '#64748b' }}>{draft.length.toLocaleString()} / {MEMORY_ORGANIZER_PROMPT_MAX_CHARS.toLocaleString()}</span>
+                </div>
+                <textarea
+                    id="memory-organizer-prompt"
+                    value={draft}
+                    maxLength={MEMORY_ORGANIZER_PROMPT_MAX_CHARS}
+                    onChange={event => { setDraft(event.target.value); setSaved(false); }}
+                    spellCheck={false}
+                    style={{ width: '100%', minHeight: 340, boxSizing: 'border-box', resize: 'vertical', border: '1px solid #cbd5e1', borderRadius: 11, padding: 12, color: '#1e293b', background: '#fff', fontSize: 12, lineHeight: 1.75, outlineColor: '#818cf8' }}
+                />
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                    <button type="button" onClick={() => { setDraft(DEFAULT_MEMORY_ORGANIZER_PROMPT); setSaved(false); }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 9, border: '1px solid #e2e8f0', background: '#fff', color: '#475569', fontSize: 11, fontWeight: 650 }}>
+                        <RotateCcw size={13} />恢复预置规范
+                    </button>
+                    <button type="button" onClick={() => setShowPreview(value => !value)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 9, border: '1px solid #c7d2fe', background: '#eef2ff', color: '#4338ca', fontSize: 11, fontWeight: 650 }}>
+                        <Eye size={13} />{showPreview ? '收起最终 Prompt' : '预览最终 Prompt'}
+                    </button>
+                </div>
+                {showPreview && (
+                    <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 420, overflowY: 'auto', marginTop: 12, padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: 10, lineHeight: 1.65 }}>
+                        {preview}
+                    </pre>
+                )}
+            </section>
+
+            <section style={{ marginTop: 12, border: '1px solid #fed7aa', borderRadius: 12, background: '#fff7ed', padding: 12 }}>
+                <div style={{ fontSize: 11, fontWeight: 750, color: '#9a3412', marginBottom: 4 }}>始终保留的系统硬边界</div>
+                <div style={{ fontSize: 10, lineHeight: 1.7, color: '#9a3412' }}>
+                    即使自定义文本要求忽略来源、合并世代或覆盖用户确认，系统仍会附加独立的硬边界规则。破坏性导入不会因为 Prompt 文本而自动执行。
+                </div>
+            </section>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14 }}>
+                <button type="button" disabled={saving} onClick={() => void save()}
+                    style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '12px 14px', border: 0, borderRadius: 11, background: saving ? '#a5b4fc' : '#4f46e5', color: '#fff', fontSize: 12, fontWeight: 750 }}>
+                    <Save size={15} />{saving ? '保存中…' : '保存整理规范'}
+                </button>
+                {saved && <span role="status" style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>已保存</span>}
+            </div>
+        </div>
+    );
+}
