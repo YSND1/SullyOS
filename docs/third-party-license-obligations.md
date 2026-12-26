@@ -140,6 +140,27 @@
 - 其定制条款要求衍生版本免费、保持开放源码、不得闭源或商业分发，并按其要求提供完整源代码。
 - 这是一项额外条件，不代表 SullyOS 现行 LICENSE 自动被替换；是否让整个 Fork 采用兼容许可，应由仓库所有者另行决定。
 
+## 新增成熟项目审计记录（2026-12-26）
+
+| 项目 | 上游 / 版本 | 许可证 / 状态 | 已审查内容 | 决策 |
+|---|---|---|---|---|
+| [Luker](https://github.com/funnycups/Luker) | `release` @ `cae26917d04c0ed053c02046579af0683fd68cb5` | AGPL-3.0；持续更新 | Memory Graph、Workbench、Graph Ops、FloorState persistence、Retriever、Lens graph/table/timeline/model/schema editor、import/export、migrations | 第一优先级纯模块移植审计。可拆 graph-ops / Lens / schema / editor；不整套搬客户端和 SillyTavern FloorState。 |
+| [Grimoire](https://github.com/maoweiming/grimoire) | `main` @ `251b5a14de88ac1a12360d4ad4bdb3b69ef64757` | GitHub 元数据未标明 SPDX，未确认根 LICENSE | Worlds/Campaigns 设计、hash manifest、逐对象 accept/reject、playstate current_state/knows/suspects | 高价值设计 / 算法参考。主 spec 明确标注尚未实现；不把它当成熟代码直接引入。 |
+| [MemForks](https://github.com/Ghost-xDD/memforks) | `main` @ `314b207b05e52e7a299393be70991da73b690739` | README badge 显示 Apache-2.0，GitHub 元数据 Other / NOASSERTION；需核对根 LICENSE | Immutable commit DAG、branch refs、fork / merge resolver / diff | 借鉴轻量记忆 commit graph；不引入链上、加密、Move 或 SDK 全套；许可证需进一步确认。 |
+| [Saga](https://github.com/MentallyQuill/Saga) | `main` @ `d6ae15b8958ac0c256cf5c2200058fed846617cf`，0.5.0-beta.2 | MIT；Beta | Loredecks/Lorecards、timeline、knowledge gates、review-first edits、context retrieval | 知识门控 / 时态设定数据模型参考；SillyTavern 注入与存储 runtime 不整套搬。 |
+| [Timeline Memory](https://github.com/unkarelian/timeline-memory) | `master` @ `2d7193cb82ecc22ee67c8ef57334c7b962a87f9e` | AGPL-3.0 | Linear chapter summaries、Arc Analyzer、Timeline Fill、Lore management | 参考章节查询与摘要 UI；不能替代多世 / 多分支硬隔离及双时间。 |
+| [Living Storybook](https://github.com/seehiong/living-storybook) | `main` @ `9787695f4e0e7ce1b2dcbcc4a1feb91c5bd882ca` | MIT | Graph / story-fork service；仅有 2 个主要提交 | 原型级启发，不作为成熟核心底座。 |
+
+### Luker 重点模块采用 / 不采用记录
+
+- 候选移植：`graph-ops.js`、`primitives.js` 中不依赖聊天楼层的纯函数、`lens/model.js` 可泛化节点视图模型、`lens/schema/schema-model.js`、`lens/edit/edit-model.js`、图 / 表 / 时间线 Lens 的展示逻辑。
+- 先核对依赖：Lens 模型当前导入自身 i18n / shared UI utilities；需要适配为 SullyOS 原生 React / Tailwind / Phosphor / Cytoscape，不搬一整套 UI framework。
+- 不直接搬：`persistence.js` 的 FloorState adapter、`main.js` 与 Luker context、`world-info` / SillyTavern prompt hooks、`/api/vector/*` IO shell。
+- 时间适配：Luker `seqTo` / floor index 只是原聊天序号；SullyOS 需要 Story / Generation / Branch / recordedAt / storyTime 独立保存。不得用 `seqTo` 代替剧情时间。
+- 数据类型适配：Luker 的 event / character_sheet / location_state / thread / rule_constraint 与 SullyOS 的 EventBox / StoryPersonGraph / StoryCanon 不一一等价；先做映射矩阵，保留底层生命周期分离。
+- 本轮尚未复制 Luker 源码；下一步完成逐文件依赖审计和隔离导入测试后，再挑最小模块进入 Fork。
+
+
 ## 当前移植选择（本节已按 2026-12-26 用户授权确认更新）
 - 优先复用 SullyOS 本体已有功能；随后检查上游 Branch 与外部项目的实际源码和测试。
 - 用户明确授权范围内，GPL / AGPL / 定制许可证代码也可以直接或部分移植；不能仅按许可证类别自动拒绝。
