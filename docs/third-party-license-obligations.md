@@ -1,5 +1,38 @@
 # 第三方项目移植与社区义务清单
 
+> **当前有效规则（2026-12-26）：用户明确确认本次 SullyOS Fork 二改工作具备所需授权，允许在授权范围内直接复用、复制、修改所选第三方项目代码。** 因此，开发时不得仅因仓库标注 GPL / AGPL / Copyleft，或初次检索未发现 LICENSE，就自动把“不能复制”作为结论；必须继续检查具体源码、实现价值、运行时依赖、与 SullyOS 的重合度，并按用户确认的授权进行直接移植或部分适配。许可证仍是必须记录和履行的来源义务，不是本项目一刀切的技术禁令。不得臆造未被用户确认的授权范围，也不得丢弃原项目的版权声明、NOTICE、许可证文本或明确附加条件。
+
+## 强制开发流程：先复用，再补缺
+
+每一项功能都必须按以下顺序完成，不得一上来另写一套：
+
+1. **盘点 SullyOS 本体**：先搜索现有组件、工具函数、状态管理、IndexedDB、Embedding、搜索、图谱、Prompt 管线和测试，确认哪些能力已经存在。
+2. **建立重合矩阵**：拆分功能子项，标出 SullyOS 已有、部分已有、缺失、旧功能不应重复的部分。
+3. **检查上游和外部项目**：搜索 SullyOS 其他 Branch、相关插件和独立开源仓库；读取实际源码、测试、依赖和近期提交，不能只看 README 或项目宣传。
+4. **选最小可复用单元**：优先直接搬运可隔离的纯函数 / 组件 / 数据流程；不能整块搬时就部分移植，再适配 SullyOS 的 TypeScript、React、Story Theater、IndexedDB 和原生服务；只有确实没有可复用实现的缺口才新写。
+5. **集成时避免平行系统**：复用 SullyOS 原生持久化、消息、Embedding、图形加载器、UI 组件与生命周期；需要隔离的数据可以新增独立 Store / 类型，但不能复制一套重复引擎。
+6. **记录移植来源与授权**：对每次复制或实质改编记录项目 URL、上游 commit、源文件、移植范围、改动说明、原许可证、用户确认的授权依据 / 适用范围，以及版权声明、NOTICE、源代码提供或其他明确条件。
+7. **最终重合与适配审查**：检查重复入口 / 重复索引 / 重复依赖 / 生命周期冲突 / 数据迁移 / Prompt 边界，再增加针对性测试并跑完整 CI。不能把“代码写完”当成“功能完成”。
+
+### 授权与许可证处理方式
+
+- 用户已明确表示本次 Fork 二改具备直接复用相关项目代码的授权。开发执行时应将其作为本项目的授权前提，不得反复以 AGPL/GPL 标签劝退或擅自把可复用方案改成从零重写。
+- 每个移植项目仍需保留其实际许可证、作者版权、NOTICE、文件头及明确额外条件；授权与许可证义务分别记录，不互相抹除。
+- 若具体文件或作者不在用户确认的授权范围内，或仓库条款存在冲突，先标记该**具体来源 / 文件**的范围待核实，再找同仓库可授权部分、已确认授权的 Fork、可移植纯模块或其他替代方案；不得把整个功能方向一并放弃。
+- 无 LICENSE 的仓库不是“自动可复制”，也不是“自动不可复制”：应明确登记用户确认授权的适用范围；仍无法确定具体文件是否覆盖时，缩小复用范围并标注待核实。
+- Copyleft、定制许可证、无许可证、双重许可证等都要记原始事实及附加义务；不能因拥有授权就删除原始许可信息，也不能反过来因为许可证类别就否定已获授权的复用。
+- 项目自身的 LICENSE、素材、商标、服务端接口和第三方依赖需要分别记录；一个仓库的复用授权不自动延伸到它依赖的其他项目。
+
+### 本轮已核实的复用决定（2026-12-26）
+
+| 来源 | 上游状态 / 许可证 | 具体审查与决定 |
+|---|---|---|
+| SullyOS 原生 `utils/memoryPalace/embedding.ts`、`vectorStore.ts`、IndexedDB 与 Cytoscape loader | 当前 Fork 自身实现 | 优先复用。Canon 已调用原生 Embedding / cosine API，继续保持 Canon 专属数据生命周期，不另建 Embedding 引擎；图谱继续复用现有 Cytoscape + Dagre loader。 |
+| [Lorebook Manager](https://github.com/XaYS-101/Lorebook-Manager-Silly-Tavern) | main `8c476bc364a8820f156c1bae5baa0639003c51d6`；MIT | 已将 `src/search.js` 中多关键词 AND 搜索规则适配到 Story Canon：每个词可以命中标题、类别、正文或标签中的任一字段，所有词都要命中。只采用纯搜索规则，不搬 SillyTavern WorldInfo 缓存、jQuery 弹窗或书籍 API。原 MIT 版权与许可证见 `docs/THIRD_PARTY_NOTICES.md`。 |
+| [VectFox / LoreBase](https://github.com/KritBlade/VectFox) | main `4caf7d65884b6cd638070d4c9855e50e00e83dff`；AGPL-3.0 | 已审阅 LoreBase 选择、分块、完整条目交付和候选排序模块。值得部分移植的方向是“按当前对话需要选择完整 Canon 条目、预算限制和失败关闭”；Qdrant、SillyTavern WorldInfo 扫描钩子与现有 SullyOS Prompt 运行时不兼容，不能整套搬入。当前不应因许可标签拒绝移植，下一步应围绕纯选择 / 预算模块制作 SullyOS 适配和检索基准。 |
+| [SillyTavern MemoryBooks](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) | main `8971577102d1acfce7794139d0d036a341494a64`；AGPL-3.0 | 已审阅 `branchLorebooks.js` 和对应测试，提取了分支复制、谱系根、身份映射和回滚保护的边界。其语义是复制 SillyTavern 聊天 Lorebook；SullyOS Story Theater 已有分支身份与 Canon 作用范围，不直接复制整套聊天绑定控制器。只有后续确实新增“分支复制设定快照”时，再适配其中纯计划 / 校验函数。 |
+| [SullyOS 原生 Story Canon](../utils/storyCanon.ts) | 本 Fork | Canon 已具备 Story / Generation / Branch 硬隔离、审核、版本与来源；不得另建 Lorebook 平行实体。向量索引保持独立于普通 MemoryVector。 |
+
 这份清单区分“可借鉴交互”“可以复制的代码”和“复制后要承担的许可证义务”。公开可下载不代表允许任意复制；必须按每个项目当前 LICENSE 原文执行。 本次新增了长剧情 Lore / temporal memory 项目研究（2026-12-26）；所有尚未移植的项目均明确标记为设计参考。
 
 ## 可考虑直接移植的宽松许可项目
@@ -12,7 +45,7 @@
 | [BetterSimTracker](https://github.com/ghostd93/BetterSimTracker) | MIT | 状态变化追踪的实现参考 | 项目 README 标注维护状态不活跃；不作为核心依赖，采用前先检查当前代码与许可证 |
 | [Graphiti](https://github.com/getzep/graphiti) | Apache-2.0 | 时态事实图、事实有效区间（valid_at / invalid_at）、来源 episode | 许可允许在保留 LICENSE / NOTICE 的前提下复用；但它是 Python + 图数据库框架，本项目暂不引入其运行时依赖，仅借鉴数据治理模型 |
 
-## 需要先完成许可核验 / 不直接复制
+## 需要核对具体授权覆盖与架构适配（不是预设拒绝）
 
 | 项目 | 已知情况 | 当前策略 |
 |---|---|---|
@@ -20,7 +53,7 @@
 | [Anchor Memory](https://github.com/kenny019/anchor-memory) | 当前仓库未发现 LICENSE 文件；检索流程包括确定性预筛、有限候选 LLM 重排与失败时 fail-closed | 许可未核实前不复制代码；仅记录为算法流程参考 |
 | [Another Universe](https://github.com/mangkoodkung/another-universe) | 定制许可；要求衍生项目持续免费、开源、不得闭源/商业分发，并承担署名及源码可得义务 | 不把它当作标准 MIT/BSD 许可；除非明确接受并履行其完整定制条款，否则只借鉴高层交互思路 |
 
-## Copyleft 代码：暂不直接移植
+## Copyleft 项目：按已确认授权评估直接 / 部分移植
 
 | 项目 | 已核实许可 | 风险与策略 |
 |---|---|---|
@@ -107,8 +140,9 @@
 - 其定制条款要求衍生版本免费、保持开放源码、不得闭源或商业分发，并按其要求提供完整源代码。
 - 这是一项额外条件，不代表 SullyOS 现行 LICENSE 自动被替换；是否让整个 Fork 采用兼容许可，应由仓库所有者另行决定。
 
-## 当前移植选择
-- 优先复用 MIT 项目中与身份创建和时间轴导航相关的小块实现。
-- 优先使用 SullyOS 已有 IndexedDB、消息、角色和备份结构，避免额外引入 Node/SQLite 服务端。
-- 暂不复制 GPL/AGPL 或许可证不明确的项目代码。
-- 每次复制代码前先记录来源、采用范围和版权声明，再让 CI 验证。
+## 当前移植选择（本节已按 2026-12-26 用户授权确认更新）
+- 优先复用 SullyOS 本体已有功能；随后检查上游 Branch 与外部项目的实际源码和测试。
+- 用户明确授权范围内，GPL / AGPL / 定制许可证代码也可以直接或部分移植；不能仅按许可证类别自动拒绝。
+- 完整移植、部分移植与不采用必须逐个模块做出决定；运行时、数据模型或依赖不适配时，优先移植纯模块并接入 SullyOS 原生接口。
+- 保留每个来源的许可证、版权声明、NOTICE 和额外条件；记录上游 commit、具体文件、改动范围和授权依据。
+- 最终检查是否重复实现已有功能、是否引入重复依赖、数据迁移是否安全，并运行针对性回归测试和 CI。
