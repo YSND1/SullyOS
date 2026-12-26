@@ -57,6 +57,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const [maskLocked, setMaskLocked] = useState(false);
     const [deletingEntry, setDeletingEntry] = useState<StoryTheaterEntry | null>(null);
     const [deletingStory, setDeletingStory] = useState(false);
+    const [openCompassForEntryId, setOpenCompassForEntryId] = useState<string | null>(null);
     const importInput = useRef<HTMLInputElement>(null);
     const presets = useMemo(() => withBuiltInStoryPresets(customPresets), [customPresets]);
 
