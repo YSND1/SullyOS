@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readShareFile } from '../../../utils/pngShare';
 import { storyArchiveRecipientIds } from '../../../utils/storySummaryBoxes';
-import { Archive, ArrowLeft, Compass, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
+import { Archive, ArrowLeft, BookOpen, Compass, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
-import type { StoryBranchTriggerConfig, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import {
     BUILTIN_NIGHT_SCREENING_PRESET,
@@ -34,6 +34,8 @@ import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
 import StoryPersonGraphPanel from './StoryPersonGraphPanel';
+import StoryCanonPanel from './StoryCanonPanel';
+import { createEmptyStoryCanonArchive, normalizeStoryCanonArchive } from '../../../utils/storyCanon';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -41,7 +43,7 @@ interface Props {
     onClose: () => void;
 }
 
-type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph';
+type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph' | 'canon';
 
 const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) => {
     const { characters, userProfile, addToast, remoteVectorConfig, apiConfig } = useOS();
@@ -126,6 +128,30 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         addToast('人物关系网已保存', 'success');
+    }, [addToast]);
+
+    const saveStoryCanon = useCallback(async (rootId: string, archive: StoryCanonArchive, expectedUpdatedAt: number) => {
+        // Re-read the family root and use optimistic version checking; never replace a
+        // newer Canon archive from another tab/session with an old editor snapshot.
+        const latestEntries = await DB.getStoryTheaters();
+        const latestRoot = latestEntries.find(item => item.id === rootId && !item.branch);
+        if (!latestRoot) throw new Error('找不到正式设定库所属的故事主线。');
+        const currentArchive = normalizeStoryCanonArchive(
+            latestRoot.storyCanon || createEmptyStoryCanonArchive(rootId, latestRoot.updatedAt || latestRoot.createdAt),
+            rootId,
+        );
+        if (currentArchive.updatedAt !== expectedUpdatedAt) {
+            throw new Error('这份设定档案已在其他页面更新。为避免覆盖新内容，请返回剧情列表后重新打开设定库。');
+        }
+        const nextArchive = normalizeStoryCanonArchive(archive, rootId, Date.now());
+        const saved = await saveStoryTheaterPreservingArchives({
+            ...normalizeStoryTheater(latestRoot),
+            storyCanon: nextArchive,
+            updatedAt: Date.now(),
+        });
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        addToast('正式设定库已保存', 'success');
     }, [addToast]);
 
     const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
@@ -432,6 +458,18 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         />;
     }
 
+    if (view === 'canon' && activeEntry) {
+        const canonRoot = entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id) && !item.branch);
+        if (canonRoot) return <StoryCanonPanel
+            key={canonRoot.id}
+            rootEntry={canonRoot}
+            entries={entries}
+            initialBranchId={activeEntry.id}
+            onBack={() => setView('list')}
+            onSaveArchive={(archive, expectedUpdatedAt) => saveStoryCanon(canonRoot.id, archive, expectedUpdatedAt)}
+        />;
+    }
+
     if (view === 'worldIndex') return <BranchWorldIndexPanel
         entries={entries}
         activeEntryId={activeEntry?.id}
@@ -505,6 +543,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                                 <time className='text-[9px] text-slate-400'>{new Date(item.updatedAt).toLocaleDateString()}</time>
                             </button>
                             <button onClick={() => { setActiveEntry(item); setView('personGraph'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-emerald-600' title='人物关系网' aria-label={`查看人物关系网：${item.title}`}><UsersThree size={17} /></button>
+                            <button onClick={() => { setActiveEntry(item); setView('canon'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-amber-700' title='正式设定库' aria-label={`查看正式设定库：${item.title}`}><BookOpen size={17} /></button>
                             {item.archives.some(archive => archive.strategy === 'summary') && <button onClick={() => { setActiveEntry(item); setView('archives'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情事件盒' aria-label='查看本剧情事件盒'><Archive size={17} /></button>}
                             {hasVectorArchive && <button onClick={() => { setActiveEntry(item); setView('vectors'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情向量记忆' aria-label='查看本剧情向量记忆'><Database size={17} /></button>}
                             <button onClick={() => setDeletingEntry(item)} className='w-10 h-10 shrink-0 rounded-full grid place-items-center text-rose-400 active:bg-rose-50' title={item.branch ? '删除这个分支' : '删除整个剧情'} aria-label={`删除${item.branch ? '分支' : '剧情'} ${item.title}`}><Trash size={17} /></button>
