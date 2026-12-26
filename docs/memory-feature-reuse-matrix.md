@@ -1,0 +1,268 @@
+# SullyOS Story Archive — 已有实现与开源复用总矩阵
+
+> 审计日期：2026-12-26  
+> 当前基线：`feat/memory-organizer`，PR #1，审计时 HEAD `9bd57a3f9a1d89d3f6ba7d5ba1e8acd95d7626a2`。  
+> 本文用于回答三个问题：SulIyOS 已经做了什么；外部产品哪一部分更适配目标；下一步哪些应保留、移植、借鉴或停止重复开发。  
+> **本轮只完成源码 / 文档 / 测试审计与适配判断；没有安装并端到端实测第三方桌面应用，也没有复制这些候选项目的代码。** 自动化 CI 与源代码审查继续进行，浏览器 / Android 实机验收暂缓。
+
+## 1. 结论先行
+
+**不推翻 SullyOS，也不继续无差别扩张功能。** 当前的 Story / Generation / Branch 隔离、分支世界配置、事件图、人物图、Canon、双时间来源和混合检索已经有真实代码。最大缺口不是再做一个图或再接一套 RAG，而是：
+
+1. 把“世界中发生的事实”与“每个角色知道、相信、亲历、听说、怀疑或遗忘的内容”变成可审计的数据层，并在检索排序和 Prompt 组装前执行权限过滤。
+2. 为自动记忆提取增加 durable / transient 分类与入库前质量门，避免短时场景内容变成长效记忆。
+3. 把生成、编辑、重试和重新生成对记忆 / 世界状态的副作用放进可回滚、受 Story / Branch 保护的事务。
+4. 补齐故事时间锚点、异常识别、局部修复与分支共享前史保护。
+5. 为消息级编辑 / 重试分支提供可视化树与 Canon 路径；它与现有世界线分支是两种不同层级。
+6. 在已有实体数据模型之上统一工作台视图，而不是把 EventBox、人物档案、Canon 和 Knowledge 合并成一个表。
+
+### 候选方案的适配优先级
+
+| 需求 | 最适配来源 | 采用方式 | 原因 |
+|---|---|---|---|
+| 人物知情 / 信念 / 事实分离 | Kallamo + Bragi + Serene Pub | 核心模型以 Kallamo 为主；确定性权限边界参考 Bragi；可见性语义参考 Serene | 三者分别补足数据契约、运行时阻断和关系私密性，不需要三套知识数据库 |
+| 提取质量门 | Kallamo | 移植纯分类 / 质量判断逻辑并适配 SullyOS schema | 在写入前拦截瞬时噪声，比事后再整理更可靠 |
+| NPC 知识泄漏审查 | Bragi | 参考或部分移植结构化审核服务；只能作为第二道保险 | 确定性过滤优先，模型审核不替代访问控制 |
+| 故事时间纠错 | Aventuras | 先移植纯区间算法并适配本地故事日历 | 有锚点、时长、空档、稳定性和大量单元测试；比从零设计更成熟 |
+| 消息树 / Story Map | ChungusHub | 复用纯 message-tree / tidy-tree 布局算法，接入 SullyOS 原生消息 | 消息级 DAG 是当前世界线树之外的独立缺口 |
+| Lore / 人物知识 / History / Graph 整合工作台 | Serene Pub + Luker | 借用多视图组织和 Lens 思路，保留 SullyOS React / Cytoscape / Dagre | Serene 功能组合更贴近群像知识；Luker 更适合通用 Graph/Table/Timeline Lens |
+| 世界 / Campaign / Scene 生命周期 | Grimoire | 仅作数据组织参考，许可证确认前不复制代码 | 实际产品已有 Chronicle / Scene / Relationship 存储；但根目录未发现许可证 |
+| 分支世界创建、配置、导航 | SullyOS 原生 | 保留并调整信息架构，不移植第三方替代 | 已有世界索引、创建配置、权限、触发、进入 / 返回和回带审核 |
+| 向量 / BM25 / RAG | SullyOS 原生 | 继续使用现有引擎，只补权限预过滤、质量和检索测试 | 再接 Kallamo / Serene / ChronicleDB 的检索引擎会造成重复 |
+
+## 2. SullyOS 已经做好的部分：保留，不重写
+
+### 2.1 世界线与造梦罗盘
+
+已存在：
+- `BranchWorldIndexPanel.tsx`：世界索引、搜索、分类 / 标签过滤、进入世界、返回主线、配置触发词。
+- `CompassWizard.tsx`：创建和编辑世界；选择世界名称、世界观、时代、初始场景、规则的作者；设置每位参与者的身份、记忆、外貌、性格、性别；设置中途修改权限、世界编辑权、结束权和返回主线的回带规则。
+- `StoryTheaterSession.tsx`：触发词识别、创建 / 编辑 Wizard、创建独立分支、状态更新和返回上下文。
+- `storyBranchWorld.ts`：世界类型、分类 / 标签、触发匹配、生成 Prompt、世界控制块、状态更新解析和回主线上下文。
+- `storyTheaterBranches.ts`：从指定历史位置分叉，复制剧情前缀、归档、记忆、事件盒、关联和向量，重映射新分支来源。
+
+**产品定义已纠正：造梦罗盘有两个同等重要的核心入口。**
+1. 导航现有世界：浏览、搜索、筛选、查看信息、选择、进入、返回。
+2. 创建 / 配置新世界：填写世界观、身份、参与者、记忆规则、权限和结束 / 回带规则。
+
+不能把创建配置降为“次要功能”或只留一个很隐蔽的辅助按钮；也不能把罗盘缩减成只有创建向导。两个主任务都要在罗盘工作流中明确可达，创建配置可以进入独立步骤页面，但必须保留一等功能地位。
+
+### 2.2 故事身份、分支与双时间
+
+已存在：
+- Story / Generation / Branch 是硬范围，不是普通标签。
+- 召回会在向量 / BM25 候选排序之前做故事范围约束；祖先分支只在明确允许时可读，兄弟分支隔离。
+- 现实记录时间 `recordedAt` 保持不变；故事时间作为独立标签保存，不从现实时间推算。
+- `MemorySourceRef` 可保留原消息、原分支、来源批次、现实时间和故事时间。
+- 分支创建保留共享前史来源指纹并重映射新分支楼层 ID。
+- `MemoryStoryScope` 保留故事、世代、分支和确认状态。
+
+不重复做：第二套故事标识、第二套时间字段、第二套向量库或第二套分支数据库。
+
+### 2.3 事件图、人物图、Canon 与 Timeline
+
+| 现有模块 | 已实现能力 | 当前边界 |
+|---|---|---|
+| `MemoryEventGraphPanel` + `eventGraph.ts` | EventBox / MemoryLink 图；关系编辑、移动 / 解绑预览、审计与撤销；复用 Cytoscape + Dagre | 不是完整通用数据工作台；事件盒合并 / 拆分和原文差异工作流仍有缺口 |
+| `StoryPersonGraphPanel` + `storyPersonGraph.ts` | 稳定人物 ID、别名、关系方向 / 类型 / 状态、故事时间、来源、审核；跨世代身份映射；范围过滤 | 第一版主要手工维护；没有完整 AI 候选审核、逐条原文证据选择和角色知情状态 |
+| `StoryCanonPanel` + `storyCanon.ts` | 正式设定 CRUD、审核、版本快照、supersedes、来源引用、Story / Generation / Branch 可见性；独立 Canon 向量索引 | Canon 是“世界中正式成立的设定”，不等于某个角色知道它；不能用 Canon 审核状态替代 Knowledge |
+| `StoryTimelinePanel` | 故事内部日期 / 时间轴、分支切换、来源楼层和现实记录时间 | 还缺少经过审计的时间锚点、异常报告、区间修复、修改前后差异 |
+| `StoryPlotSearchPanel` + `storyTextSearch.ts` | 多词匹配的原生共享搜索，可定位主线 / 分支原文 | 长剧情分页 / 索引和更细的范围选择仍待完善 |
+
+人物图 / Canon / EventBox 必须保留独立 schema 与生命周期；可以由一个 Lens 展示，不能把它们强行变成同一种节点。
+
+### 2.4 记忆召回与持久化
+
+已存在：
+- MemoryNode、EventBox、MemoryLink、MemoryVector 与 IndexedDB。
+- Embedding、余弦相似度、BM25 倒排索引、混合召回、显式实体锚点、EventBox 轻量索引、日期候选、图谱一跳扩散和可选 rerank。
+- Pinned facts（`pinnedUntil`）、Anticipation 生命周期、事件盒压缩 / 巩固和归档。
+- Story / Generation / Branch 硬范围在候选生成与召回路径中受限。
+
+因此**不移植另一个完整 RAG / 向量引擎**。需要增强的是：每个知识记录的持有者与可见性、提取质量门，以及检索前的认知权限过滤和漏召回 / 误召回基准。
+
+## 3. 真实缺口：外部项目能提供什么
+
+### 3.1 Kallamo — 事实 / Knowledge / Belief / Memory 分离与质量门（最高优先）
+
+仓库：https://github.com/Kallamo/Kallamo  
+已核实版本：v2.0.3；AGPL-3.0；审计主分支：main，commit `5bf4f66fa11f0a80458a407d224604f9e70e4d8c`。
+
+实际审计文件：
+- `src/narrative/contracts.ts`（blob `2bf2e541a710a9bade9b8630f0f58d5556dbad6d`）
+- `src/narrative/narrative-taxonomy.ts`（`4a14270d6979185e1f152d58136dff1bf585383b`）
+- `src/narrative/validation.ts`（`123a92c3a57bd0a812953d6d38d5da71b8c05f1e`）
+- `src/main/features/narrative/narrative-quality.ts`（`b6dad7d44180dcc40959c0448637f9d36a2aa1bc`）
+- `src/main/features/narrative/epistemic-resolver.ts`（`09b4f8340271a3dc608eae91f74453c69495b2ae`）
+- `src/main/features/narrative/chat-context.ts`（`1ecbfe88f267e8d2a87d445a4db4ea1c67d8cea7`）
+- `src/main/features/narrative/character-scene-memory.ts`（`8ab68a2e24acf900e339df9aa0d2f097d3e07bbd`）
+- `src/main/features/narrative/umwelt/story-timelines.ts`（`124d53119146fffd90c7df2d0483a8034f1a5809`）
+- `tests/narrative/memory-lifecycle.test.ts`（`633b05f4fda69d749e5ae5526d31b40acb7a55ed`）
+
+适配判断：
+- 核心模型最接近目标：NarrativeFact、Observation、Awareness、Knowledge、Belief、NarrativeMemory、RelationshipState 是不同类型；Knowledge / Belief 具有持有者、来源事件、获取方式、可访问性、状态和 supersedes。
+- 获取方式区分亲历 / 目击 / 转述 / 推断；Belief 还区分相信与怀疑，且不把世界真相直接写成角色信念。
+- Durable / transient 封闭 taxonomy 与入库前 Quality Gate 可直接对照 SullyOS extraction pipeline；分类与拒绝原因进入测试。
+- 当前场景 perceived / heard 记忆不通过长期耐久性门，避免把即时状态都永久写入。
+- StoryTimelines 使用 turn-specific draft / replacement draft，将尚未确认的状态放在草稿里；重生成 / 删除可丢弃草稿，确认操作再 promote。它不是 SullyOS 的世界线分支树，而是“单轮状态变更事务”的实现参考。
+
+决定：**优先核心移植 / 适配模型与质量门；不搬 Electron / SQLite / Umwelt / Prompt runtime。** 数值预算必须通过 SullyOS 测试样本校准，不直接照抄 Kallamo 数字。
+
+### 3.2 Bragi — 确定性人物知情边界 + NPC 知识泄漏审核（高优先，MIT）
+
+仓库：https://github.com/chasepd/bragi  
+许可证：MIT；当前审计 main SHA `4cf204bd98500cf786cd226033a9fff6b0545edf`（最近可核实主线提交 2026-09-06，版本活跃度低于 Kallamo / Aventuras）。
+
+实际审计：
+- `bragi/services/knowledge_boundary.py`（`f26edeb322e59b2bfd7e08e6581ffb5da8478afd`）
+- `bragi/services/npc_knowledge_audit_service.py`（`60473997f664758c9520bc10cf2777b9c841e88f`）
+- `bragi/persistence/models.py`（`d1db624e5869f55628e688cf8b77c5bc37424197`）
+- `tests/unit/services/test_knowledge_boundary.py`（`9e09951e2843026a7adce53ee038cabd23a8db7e`）
+- `tests/unit/services/test_npc_knowledge_audit_service.py`（`bb8469c235687d237dc7ee030e14e7ea67fd1f53`）
+
+适配判断：
+- 通过 SceneSnapshot 中的出场人物、最新消息点名人物、CharacterKnowledgeEdge 和 MessageVisibility 计算可用目标。
+- 对每个角色分别做 allow / block，支持 knows / may_know / does_not_know；检查知识来源消息是否对该人物可见。
+- 场景角色规模超限时 fail closed，而不是为了方便扩大可见范围。
+- 另有结构化 NPC knowledge leak audit，支持 soft-fail / hard-fail；把输入标为不可信证据，检测角色使用了证据不能证明其知道的事实。
+- Bragi 的审计器适合作为第二道检查，不可取代确定性检索过滤，也不可在未基准测试时每轮强制调用。
+
+决定：**优先适配纯知识边界规则和测试思路；可复用 MIT 许可下的独立算法，但 Python persistence / provider runtime 不进入 SullyOS。** 可选的漏泄审核先做低频 / 关键场景策略，不阻塞正常生成。
+
+### 3.3 Serene Pub — Lore / Knowledge / Graph / History 的集成工作区（高优先）
+
+仓库：https://github.com/doolijb/serene-pub  
+许可证：AGPL-3.0；README 明确 Beta。当前 main 相对较旧；本轮实审活动开发分支 `develop` SHA `2ce65d4511117c83a17bfe5ab25394e457cbecc7`。GitHub 可见 release `v0.6.0-pr-10` 标记为 prerelease，不视作稳定正式版。
+
+源码与测试：
+- `src/lib/server/lorebooks/entryKnowledge.ts`（`3b7677e6ddd04f8d47190ffd8c1fe88f0c9be53c`）
+- `src/lib/shared/utils/characterLoreVisibility.ts`（`b24fef9ea5357404cf44af4366814e937242332a`）
+- `src/lib/server/utils/relationshipVisibility.ts`（`d62f825adade93a22e007dea1b58b5f65142863a`）
+- `src/lib/server/sockets/narrativeGraph.relationships.ts`（`7d417315721f5e3a41ce630046cc73e0ebc9844f`）
+- `src/lib/server/embedding/ragContext.ts`（`93833e0e284b74a8cd56bf4b47659c873a94c280`）
+- `src/lib/server/scenes/historyEntryOfDate.ts`（`739cb0465c53850dd34af10b535ab020bb7b03f1`）
+- `src/lib/server/lorebooks/entryKnowledge.test.ts`（`27aa420a3da23a49c8c401c1f16e33bd667687f8`）
+- `src/lib/server/utils/relationshipVisibility.test.ts`（`c7deff76ee01f2fb3d85f7293c8db12b28ab9eeb`）
+- 多个 `narrativeGraph.*.int.test.ts` 覆盖关系图构建、来源、冲突、review、合并与跨租户引用。
+
+适配判断：
+- Lore entry 可标记为非公共知识，并通过角色知识 ties 确定哪些人物可读；“kept from”可以隐藏某人物的内容。
+- Character Lore 的角色绑定直接决定 Prompt 可见范围；无角色绑定的世界信息只进入 narrator 视角。
+- 关系可见性 secret / acknowledged / public；推断不能将关系抬升为 public，且显式作者设定的 public 不应被后续自动扫描覆盖。
+- RAG candidates 按当前 session / lorebook / character / history / graph source scope 先约束，再做排名；有来源截断诊断。
+- History 按故事日期和分支归属；父分支 fork date 之前的共享日期由祖先拥有，子分支不能重复创作或覆盖。
+
+决定：**参考其知识 gate、关系可见性、来源证据和工作区多视图；不搬 SvelteKit / 服务端 / 多租户 / Lorebook 数据库。** 与 Kallamo / Bragi 的重合部分必须归并进 SullyOS 单一 epistemic contract，而不是出现三个平行知识系统。
+
+### 3.4 Aventuras — 故事时间修复、分支回滚与世界状态快照（高优先）
+
+仓库：https://github.com/AventurasTeam/Aventuras  
+正式 release：`v0.7.14`（2026-12-25）；master SHA `b8d8e5e79e2f05e666dde00c708e7c3a7afcffeb`；根许可证文件为 `LICENSE.md`，内容 AGPL-3.0。
+
+源码与测试：
+- `src/lib/services/storyTime/reconcile.ts`（`7de34d9c1119c160e019925f882a4f080834affe`）
+- `src/lib/services/storyTime/reconcile.test.ts`（`3656f2472903a34fb6ba19c32aabacdeed231c90`）
+- `src/lib/services/storyTime/reconciliation.ts` 与 `reconciliation.test.ts`（文件见上游 master）
+- `src/lib/services/generation/RetryService.ts`（`e79038c41fa3c2e72825e357d7327d5ab141d913`）
+- `src/lib/services/generation/RetryService.test.ts`（`c2939c14871267fdfd5dc54ba16d48a3383d17c5`）
+- `src/lib/utils/storyTime.ts`（`fd273dc6f8a4924303ce7061d55b68a579a8ae6c`）
+- migrations：`013_branches.sql`、`015_branch_world_state.sql`、`026_cow_branches.sql`、`029_branch_entity_snapshots.sql`。
+
+适配判断：
+- `reconcileRange` 是纯计算模块：将剧情 entry duration 与相邻条目间隔交替作为权重，按用户时间锚点在一个区间内分配时间；明确处理未知时长、用户 action 即时点、重叠、倒退、零长度、缺失区间和区间边界。
+- 测试验证重复应用结果稳定、比例保留、边界精确、用户 action 不占时长、异常区间需提供信息等。
+- `planReconciliation` / `reconciliationStatements` 进一步更新章节跨度、checkpoint clocks、world-state snapshots，并用 preview fingerprint 防止用户确认后源数据发生变化。
+- RetryService 在修改任何持久化状态前检查 storyId + branchId；拒绝跨故事 / 跨分支的快照恢复，并同时支持完整快照与 ID 级回滚。
+- COW branch migration 给继承实体加 `overrides_id`；`snapshot_complete` 表示分支完成全量实体快照后不再依赖 lineage 查找。
+
+决定：**先核心移植纯 `reconcileRange` 算法并适配 SullyOS StoryTime / 自定义历法；再研究事务计划和 checkpoint/snapshot 更新。** 不直接搬其 TimeTracker 的 Year/Day/Minute 数据类型，也不引入它的 Tauri / Svelte / SQLite。SullyOS 当前深拷贝分支已有隔离性，未证明存在性能瓶颈前不改成 COW。
+
+### 3.5 ChungusHub — 消息级 DAG 和 Story Map（高优先）
+
+仓库：https://github.com/patcireamo/ChungusHub  
+AGPL-3.0；正式 release `v1.1.1`；main SHA `2014f40c3b9346f190bdfea538e59099ac7ca747`。
+
+源码：
+- `src/lib/utils/message-tree.ts`（`ac9b4635fa02f533fbddba0dd3dd1f3eb6780313`）
+- `src/lib/utils/message-tree.test.ts`（`14a3fa27a091b7c58a05148bb6090e8f43964007`）
+- `src/lib/utils/story-map-layout.ts`（`5474db16b22e89244fe054bf6de1cdc6fb3ffbef`）
+- `src/lib/components/storymap/StoryMapView.svelte`（`7b8cfc8dc11b15f2915c818d8f81f15408636962`）
+- `src/lib/components/storymap/StoryMapInspector.svelte`（`5580ffb6d0a7c4d87affa637e02396f856178876`）
+- `src/lib/memory/branching.ts`（`bd52aebb1bb3e6b228525cefe1bada584fcb89d3`）。
+
+适配判断：
+- `message-tree.ts` 提供 active path、siblings、subtree BFS、破坏操作影响半径和可安全 splice 检查。
+- `story-map-layout.ts` 使用 Buchheim–Jünger–Leipert tidy-tree，支持多根 forest，节点标记 fork、活动路径与 Canon 路径；使用显式栈避免深剧情递归溢出。
+- StoryMap Inspector 支持给分支路径命名、颜色、设 / 取消 Canon、分支比较。
+- `memory/branching.ts` 让摘要覆盖按当前 message path 计算：其他路径上的摘要会 dormant，而不是删除；回到那条路径即可重新生效；消息编辑会使覆盖失效。
+
+决定：**优先考虑移植纯 message-tree 与 story-map-layout；将消息 DAG 和现有 Story Branch tree 明确映射，但不混成同一身份层。** 消息级 edit / retry DAG 是对话轨迹，Story Branch 是世界线；一个 Story Branch 可以有自己的消息树。其 memory coverage 算法先作为后续候选，因 SullyOS 当前 fork 通过复制来源记忆保持分支独立，需先用测试证明需要 branch-aware summary coverage 才可移植。
+
+### 3.6 Luker — Graph / Table / Timeline Lens（中高优先）
+
+仓库：https://github.com/funnycups/Luker；release SHA `cae26917d04c0ed053c02046579af0683fd68cb5`；AGPL-3.0。
+
+候选：`graph-ops.js`、`lens/model.js`、`lens/schema/schema-model.js`、`lens/edit/edit-model.js`。它的图操作、编辑草稿和多视图很成熟；但 SullyOS 已经有 Cytoscape / Dagre、事件图、人物图、Canon 和 Timeline。应先建立一个共享 Lens 的 React 适配层，而非移植一套 DOM UI 或增加第二图库。
+
+决定：**先适配纯 graph-ops / model / editor logic；UI 仅抽取交互思想或逐个 React 适配；不搬 FloorState、WorldInfo、prompt hooks 和 Vector API。**
+
+### 3.7 其他候选：保留边界，避免堆叠
+
+| 项目 | 审计判断 | 决定 |
+|---|---|---|
+| Grimoire | World / Campaign / Scene / append-only Chronicle、定向感情与对称 bond 已有实现；`chronicle.py`、`relationships.py`、`scenes.py` 和测试可核实。World-to-Campaign 三方 hash / accept-reject 设计还不能写成已完全实装。根目录未发现 LICENSE | 参考架构，不复制源码 |
+| Saga | MIT beta；Loredeck/Knowledge gate 值得看，但与 Kallamo / Serene 的 epistemic 能力高度重合且依赖 SillyTavern | 暂不引入独立模型 |
+| MemForks | immutable commit DAG 值得参考；README Apache badge 与 GitHub license metadata 不一致，须核实原 LICENSE | 暂不复制 |
+| Timeline Memory | 线性 chapter / ST floor marker；不符合多世、多分支故事时间模型 | 不采用其 runtime |
+| Janus | SurrealDB 原生图、Timeline、记忆图与检索；另建图数据库会与 SullyOS IndexedDB/Cytoscape 重复 | 仅作 schema / UX 参考 |
+| Evermind | 记忆摘要编辑、pin、重生成回滚和聊天分支值得参考；群像关系功能尚未形成完整模型 | 优先级低于 Kallamo / ChungusHub |
+| ChronicleDB | ST 插件、graph + vector retrieval；尚无 LICENSE | 只参考，不复制；不再造 RAG |
+| SillyTavern Timelines | MIT，聊天文件时间线 / branch / checkpoint 单项功能 | ChungusHub 覆盖更完整，暂不引入 |
+| Living Storybook | 公开历史很少的原型 | 不进入核心方案 |
+
+## 4. 反重复开发清单
+
+以下工作暂时禁止另起实现：
+- 第二套 Embedding / vector / BM25 / RAG 检索引擎。
+- 第二套 IndexedDB store 或独立 SQLite persistence。
+- 第二个图可视化依赖；继续使用已有 Cytoscape + Dagre。
+- 第二套 Story / Generation / Branch identity。
+- 第二个故事内部时间字段或把现实时间当故事时间。
+- 把 EventBox、PersonGraph、StoryCanon 合并为统一 schema。
+- 用简单知识 tags 替代逐人物知情记录。
+- 把聊天 message DAG 和世界线 Story Branch 混成一棵树。
+- 把“提示词写了角色不知道”当成确定性访问控制。
+
+## 5. 下一阶段的代码审查与实施顺序
+
+### 阶段 A — 先把数据契约与边界审清楚
+1. 审计当前 StoryTheaterSession / prompt context / memory retrieval 的角色上下文组装，确认每一位出场角色的知识载体和来源。
+2. 设计最小 Epistemic contract：持有者 personId、目标 fact/entity/event、acquisition、evidence/source、confidence、belief polarity/attitude、accessibility、status、Story / Generation / Branch、review state、supersedes。
+3. 事实真伪由 StoryCanon / 原文证据表示；人物是否知道由 Knowledge 表示；人物相信但事实错误由 Belief 表示；目击/听说来源由 Observation / acquisition 表示。
+4. 先做纯 selector/filter 函数，确保在 BM25 / vector ranking 和 Prompt injection 之前过滤；没有证据时 fail closed / unknown，不自动发明知情。
+5. 为提取添加 durable / transient 质量门和拒绝原因诊断；AI 结果先作为 candidate，不能静默变正式确认。
+6. 用 Bragi 的 NPC leak audit 作为可选第二道审核，不可替代确定性 filter。
+
+### 阶段 B — 时间、回滚与分支数据安全
+7. 审计 SullyOS 现有故事时间修改路径与生成 retry 的状态覆盖边界。
+8. 将 Aventuras 的纯 `reconcileRange` 算法适配当前 StoryTime / 自定义历法，保留 anchor、间隔、未知时长、幂等、单调性与分支 fork guard 测试。
+9. 检查 Kallamo turn draft / replacement draft 是否能适配 SullyOS 的现有消息 generation IDs；只采用“草稿写入—确认 promote—重试 discard”的事务模式，不照搬其 timeline store。
+10. 为每个 rollback / retry snapshot 加 story / generation / branch 身份校验，任何跨分支快照在执行 mutation 前拒绝。
+
+### 阶段 C — 消息树和统一工作台
+11. 用 ChungusHub 的纯 tree helpers 与 tidy-tree layout 对照 SullyOS 消息模型；决定消息节点是否需 parentId / siblingIndex / active leaf / canon leaf，先不改 Story Branch 结构。
+12. 以 Luker Lens / Serene 多视图工作区为参考，将现有 panels 组织成共享 Lens 导航；底层依然分别读取 EventBox、StoryPersonGraph、StoryCanon。
+13. 重新审计罗盘双核心任务：导航世界和创建 / 配置世界都是一等功能；检查入口、跳转、取消、返回、回带审核和创建权限的闭环。
+
+### 阶段 D — 测试先行与统一验收
+14. 用用户确认的苏予样本建立脱敏 / 不可变 fixture：第一世 / 第二世 / 第三世，前世与今世同名人物，IF / 梦境，秘密分属不同角色，单向感情，事实与信念冲突，兄弟分支、祖先分支、重生成回滚、故事日期锚点。
+15. 自动化测试、类型检查、完整 CI 继续运行；缺少实机验收的地方明确标“尚未实机验收”。
+16. 暂不要求用户反复安装 Kallamo / Serene / ChungusHub / Aventuras；等源码审计、移植和统一测试集准备好后再集中进行一次浏览器 / Android 验收。
+
+## 6. 审计边界与诚信声明
+
+- 本文所列上游路径 / SHA 来自实际读取的 README、源码、测试、迁移和 LICENSE；列出某个项目不代表已把它安装运行。
+- Kallamo、Serene Pub、Aventuras、Bragi、ChungusHub 和 Luker 已进行重点文件级审计，但不是这些仓库每个文件的完整安全审计。
+- Grimoire 根目录未发现 LICENSE；ChronicleDB README 说明许可待定；MemForks 许可元数据不一致。没有许可证证据时不复制代码。
+- 本文没有声称已移植 Kallamo / Serene / Aventuras / Bragi / ChungusHub / Luker 的代码；先完成映射、依赖分析、许可检查与最小模块测试。
+- 用户端桌面安装、真实剧情测试、浏览器完整交互和 Android 实机验收均未完成；按用户决定暂缓。
