@@ -318,6 +318,38 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(plan.skippedIncoming.some(item => item.id === 'source-box')).toBe(true);
     });
 
+    it('keeps predecessor ownership when a successor summary covers prior-box nodes', () => {
+        const priorNode = node('prior-node', scopeA, { eventBoxId: 'prior-box' });
+        const successorSummary = node('successor-summary', scopeA, {
+            eventBoxId: 'successor-box',
+            isBoxSummary: true,
+        });
+        const priorBox = box('prior-box', scopeA, ['prior-node']);
+        const successorBox = box('successor-box', scopeA, []);
+        successorBox.summaryNodeId = 'successor-summary';
+        successorBox.summaryCoveredMemoryIds = ['prior-node'];
+        successorBox.predecessorBoxId = 'prior-box';
+
+        const plan = planMemoryPalaceOverwrite(
+            sourceFile([priorNode, successorSummary], [priorBox, successorBox]),
+            'target',
+            { mode: 'story_generation_branch', storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a' },
+            snapshot(),
+        );
+
+        expect(plan.importNodes).toHaveLength(2);
+        expect(plan.importEventBoxes).toHaveLength(2);
+        const importedPriorNode = plan.importNodes.find(item => item.content === 'prior-node')!;
+        const importedSuccessorSummary = plan.importNodes.find(item => item.content === 'successor-summary')!;
+        const importedPriorBox = plan.importEventBoxes.find(item => item.name === 'prior-box')!;
+        const importedSuccessorBox = plan.importEventBoxes.find(item => item.name === 'successor-box')!;
+
+        expect(importedPriorNode.eventBoxId).toBe(importedPriorBox.id);
+        expect(importedSuccessorSummary.eventBoxId).toBe(importedSuccessorBox.id);
+        expect(importedSuccessorBox.predecessorBoxId).toBe(importedPriorBox.id);
+        expect(importedSuccessorBox.summaryCoveredMemoryIds).toEqual([importedPriorNode.id]);
+    });
+
     it('reuses vectors only when the destination model exactly matches the export', () => {
         const incomingNode = node('vector-node', scopeA);
         const vector: ExportedVector = {
