@@ -845,15 +845,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }
             return centralId;
         }
+        const approvedKnowledgeStamp = knowledgeStamp;
+        if (!approvedKnowledgeStamp) return centralId;
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of mirrorActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
                 entry, actor.id, {
                     id: centralId, role, type, content, timestamp: now,
-                    metadata: { ...centralMetadata, theaterKnowledgeAudience: knowledgeStamp.audience,
-                        theaterKnowledgeAcquisition: knowledgeStamp.acquisition,
-                        theaterKnowledgeRecipientCharacterIds: knowledgeStamp.recipientCharacterIds,
-                        ...(knowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: knowledgeStamp.tellerCharacterId } : {}) },
+                    metadata: { ...centralMetadata, theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
+                        theaterKnowledgeAcquisition: approvedKnowledgeStamp.acquisition,
+                        theaterKnowledgeRecipientCharacterIds: approvedKnowledgeStamp.recipientCharacterIds,
+                        ...(approvedKnowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: approvedKnowledgeStamp.tellerCharacterId } : {}) },
                 },
             ));
         }
