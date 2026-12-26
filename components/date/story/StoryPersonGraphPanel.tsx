@@ -202,6 +202,27 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 ],
                 layout: { name: 'dagre', rankDir: 'LR', nodeSep: 38, rankSep: 70, padding: 22 },
             });
+            // Drag between person nodes to prefill both endpoints and open the
+            // existing relationship editor. The user still chooses the relation type
+            // and direction before the edge is persisted.
+            cy.on('tapstart', 'node', event => {
+                graphDragSourcePersonRef.current = String(event.target.data('personId') || '');
+            });
+            cy.on('tapend', 'node', event => {
+                const fromId = graphDragSourcePersonRef.current;
+                const toId = String(event.target.data('personId') || '');
+                graphDragSourcePersonRef.current = null;
+                if (!fromId || !toId || fromId === toId) return;
+                setFromPersonId(fromId);
+                setToPersonId(toId);
+                setShowPersonForm(false);
+                setShowRelationshipForm(true);
+                setSelectedPersonId('');
+                setSelectedRelationshipId('');
+                const fromName = visiblePersonById.get(fromId)?.name || '人物 A';
+                const toName = visiblePersonById.get(toId)?.name || '人物 B';
+                setFeedback(`已选择“${fromName}”和“${toName}”作为连线两端。选择关系类型和方向后保存即可。`);
+            });
             cy.on('tap', 'node', event => {
                 setSelectedPersonId(String(event.target.data('personId') || ''));
                 setSelectedRelationshipId('');
@@ -424,7 +445,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 {graphError && <div className='rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[10px] text-rose-700'>图形引擎：{graphError}。人物列表仍可继续使用。</div>}
 
                 <section className='overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'>
-                    <div className='flex items-center justify-between border-b border-slate-100 px-3 py-2.5'><div className='flex items-center gap-2 text-[11px] font-semibold text-slate-700'><UsersThree size={15} /> 人物网络图</div><span className='text-[9px] text-slate-400'>点击人物或连线查看详情</span></div>
+                    <div className='flex items-center justify-between border-b border-slate-100 px-3 py-2.5'><div className='flex items-center gap-2 text-[11px] font-semibold text-slate-700'><UsersThree size={15} /> 人物网络图</div><span className='text-[9px] text-slate-400'>点击人物或连线查看详情 · 拖拽人物节点到另一人物以创建关系</span></div>
                     <div ref={containerRef} className='w-full bg-gradient-to-br from-violet-50/60 to-stone-50' style={{ height: 340 }} />
                     {filteredPeople.length === 0 && <div className='border-t border-slate-100 px-4 py-8 text-center text-[10px] leading-5 text-slate-400'>当前范围还没有人物档案。可以先添加人物，再建立关系。</div>}
                 </section>
