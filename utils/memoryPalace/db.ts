@@ -1050,20 +1050,6 @@ export const MemoryLinkDB = {
 
     save: (link: MemoryLink) => put<MemoryLink>(STORE_MEMORY_LINKS, compactMemoryLink(link)),
 
-    /** Batch import relationship edges in one transaction. */
-    saveMany: async (items: MemoryLink[]): Promise<void> => {
-        if (!items.length) return;
-        const db = await openDB();
-        await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction(STORE_MEMORY_LINKS, 'readwrite');
-            const store = tx.objectStore(STORE_MEMORY_LINKS);
-            for (const link of items) store.put(compactMemoryLink(link));
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error || new Error('记忆关系批量保存失败'));
-            tx.onabort = () => reject(tx.error || new Error('记忆关系批量保存已回滚'));
-        });
-    },
-
     delete: (id: string) => deleteByKey(STORE_MEMORY_LINKS, id),
 
     getBySourceId: (sourceId: string) =>
