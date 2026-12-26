@@ -397,7 +397,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 <div className='rounded-2xl border border-violet-200 bg-violet-50/70 p-3'>
                     <div className='flex items-center gap-2 text-[10px] font-bold text-violet-900'><ShieldCheck size={15} /> 只在当前剧情模式使用</div>
                     <p className='mt-1 text-[9px] leading-5 text-violet-900/80'>这里保存世界规则、人物背景和长期约定。普通聊天和 Memory Palace 不会出现设定管理入口。当前尚未接通 Canon 到角色提示词的召回，所以本模块不会声称设定已自动注入。</p>
-                    <p className='mt-1 text-[9px] leading-5 text-violet-800/70'>当前已实现结构化设定、范围隔离和版本记录；专属向量索引及语义召回尚未接通。</p>
+                    <p className='mt-1 text-[9px] leading-5 text-violet-800/70'>当前支持手动建立独立向量索引和按当前故事范围进行语义检索；搜索结果仅供查看，尚未自动注入角色回复。</p>
                 </div>
 
                 <div className='rounded-2xl border border-slate-200 bg-white p-3 shadow-sm'>
