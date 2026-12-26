@@ -814,11 +814,14 @@ describe('本轮关系备注', () => {
         const mirror = createStoryTheaterMirrorMessage(entry, 'suyu-char', {
             id: 42,
             role: 'assistant',
-            content: '原始剧情内容',
+            type: 'image',
+            content: 'blobref:b_story_image',
             timestamp: 1_710_000_000_000,
             metadata: { theaterStoryDate: '兰历三十二年六月' },
         });
 
+        expect(mirror.type).toBe('image');
+        expect(mirror.content).toBe('blobref:b_story_image');
         expect(mirror.metadata).toMatchObject({
             source: 'story_theater_memory',
             theaterId: 'suyu-second-life',
