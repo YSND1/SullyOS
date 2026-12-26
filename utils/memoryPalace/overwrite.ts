@@ -44,6 +44,7 @@ export interface MemoryPalaceOverwritePlan {
     importNodes: MemoryNode[];
     importVectors: MemoryVector[];
     importEventBoxes: EventBox[];
+    importLinks: MemoryLink[];
     importAnticipations: Anticipation[];
     importRoomPlates: RoomPlate[];
     protectedNodes: OverwriteProtectedItem[];
@@ -59,6 +60,7 @@ export interface MemoryPalaceOverwritePlan {
         importNodes: number;
         importVectors: number;
         importEventBoxes: number;
+        importLinks: number;
         importAnticipations: number;
         importRoomPlateEntries: number;
     };
@@ -73,17 +75,28 @@ function matchesScope(scope: MemoryPalaceOverwriteScope, candidate?: MemoryStory
         && candidate.branchId === scope.branchId;
 }
 
+function sameMemoryStoryScope(a?: MemoryStoryScope, b?: MemoryStoryScope): boolean {
+    if (!a || !b) return !a && !b;
+    return a.storyId === b.storyId
+        && a.generationId === b.generationId
+        && a.branchId === b.branchId;
+}
+
 function uniqueIds(values: Array<string | null | undefined>): string[] {
     return [...new Set(values.filter((value): value is string => typeof value === 'string' && value.length > 0))];
 }
 
-function nodeIdsInBox(box: EventBox): string[] {
-    return uniqueIds([
+function rawNodeIdsInBox(box: EventBox): Array<string | null | undefined> {
+    return [
         ...box.liveMemoryIds,
         ...box.archivedMemoryIds,
         box.summaryNodeId,
         ...(box.summaryCoveredMemoryIds || []),
-    ]);
+    ];
+}
+
+function nodeIdsInBox(box: EventBox): string[] {
+    return uniqueIds(rawNodeIdsInBox(box));
 }
 
 function vectorByMemoryId(vectors: ExportedVector[] | undefined): Map<string, ExportedVector> {
@@ -98,6 +111,7 @@ interface PreparedImport {
     nodes: MemoryNode[];
     vectors: MemoryVector[];
     boxes: EventBox[];
+    links: MemoryLink[];
     anticipations: Anticipation[];
     plates: RoomPlate[];
     skipped: OverwriteProtectedItem[];
@@ -117,6 +131,7 @@ function prepareIncoming(
     const nodes: MemoryNode[] = [];
     const vectors: MemoryVector[] = [];
     const boxes: EventBox[] = [];
+    const links: MemoryLink[] = [];
     const anticipations: Anticipation[] = [];
     const plates: RoomPlate[] = [];
     const skipped: OverwriteProtectedItem[] = [];
@@ -131,6 +146,38 @@ function prepareIncoming(
         const selectedBoxes = sourceBoxes.filter(box => matchesScope(scope, box.storyScope));
         const selectedBoxIds = new Set(selectedBoxes.map(box => box.id));
         const incomingVectors = vectorByMemoryId(source.vectors);
+        const membershipBoxByNodeId = new Map<string, string>();
+        const invalidBoxIds = new Set<string>();
+        const invalidMemberIds = new Set<string>();
+        for (const box of selectedBoxes) {
+            const rawMemberIds = rawNodeIdsInBox(box).filter((id): id is string => typeof id === 'string' && id.length > 0);
+            const members = nodeIdsInBox(box);
+            if (new Set(rawMemberIds).size !== rawMemberIds.length) invalidBoxIds.add(box.id);
+            for (const id of members) {
+                const node = sourceNodeById.get(id);
+                const previousBoxId = membershipBoxByNodeId.get(id);
+                if (!node || !selectedNodeIds.has(id)
+                    || (node.eventBoxId && node.eventBoxId !== box.id)
+                    || !sameMemoryStoryScope(node.storyScope, box.storyScope)) {
+                    invalidBoxIds.add(box.id);
+                    invalidMemberIds.add(id);
+                    continue;
+                }
+                if (previousBoxId && previousBoxId !== box.id) {
+                    invalidBoxIds.add(box.id);
+                    invalidBoxIds.add(previousBoxId);
+                    invalidMemberIds.add(id);
+                } else {
+                    membershipBoxByNodeId.set(id, box.id);
+                }
+            }
+        }
+        // A malformed box cannot be imported piecemeal: all of its members stay out.
+        for (const box of selectedBoxes) {
+            if (!invalidBoxIds.has(box.id)) continue;
+            for (const id of nodeIdsInBox(box)) invalidMemberIds.add(id);
+            skipped.push({ id: box.id, reason: '事件盒成员、节点反向绑定或 Story / Generation / Branch 范围不一致；为避免导入断裂关系而跳过整盒' });
+        }
 
         const acceptedNodeIds = new Set<string>(selectedNodeIds);
         const skippedIds = new Set<string>();
@@ -144,21 +191,37 @@ function prepareIncoming(
         while (changed) {
             changed = false;
             acceptedBoxIds = new Set(selectedBoxes.filter(box =>
-                nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
+                !invalidBoxIds.has(box.id)
+                && nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
             ).map(box => box.id));
 
             for (const node of selectedNodes) {
                 if (!acceptedNodeIds.has(node.id)) continue;
+                if (invalidMemberIds.has(node.id)) {
+                    acceptedNodeIds.delete(node.id);
+                    skip(node.id, '所属事件盒结构不一致；为避免导入错误归属而跳过');
+                    changed = true;
+                    continue;
+                }
                 if (node.sourceId && !acceptedNodeIds.has(node.sourceId)) {
                     acceptedNodeIds.delete(node.id);
                     skip(node.id, '派生记忆的源记忆未能完整导入；为避免丢失来源链而跳过');
                     changed = true;
                     continue;
                 }
-                if (node.eventBoxId) {
-                    const linkedBox = sourceBoxById.get(node.eventBoxId);
-                    if (!selectedBoxIds.has(node.eventBoxId) || !acceptedBoxIds.has(node.eventBoxId)
-                        || !linkedBox || !nodeIdsInBox(linkedBox).includes(node.id)) {
+                const membershipBoxId = membershipBoxByNodeId.get(node.id);
+                if (node.eventBoxId && node.eventBoxId !== membershipBoxId) {
+                    acceptedNodeIds.delete(node.id);
+                    skip(node.id, '节点的 eventBoxId 与事件盒成员清单不一致；为避免悬空引用而跳过');
+                    changed = true;
+                    continue;
+                }
+                const effectiveBoxId = node.eventBoxId || membershipBoxId;
+                if (effectiveBoxId) {
+                    const linkedBox = sourceBoxById.get(effectiveBoxId);
+                    if (!selectedBoxIds.has(effectiveBoxId) || invalidBoxIds.has(effectiveBoxId)
+                        || !acceptedBoxIds.has(effectiveBoxId) || !linkedBox
+                        || !nodeIdsInBox(linkedBox).includes(node.id)) {
                         acceptedNodeIds.delete(node.id);
                         skip(node.id, '节点和事件盒成员清单不一致或事件盒未通过完整性检查；为避免悬空引用而跳过');
                         changed = true;
@@ -168,7 +231,8 @@ function prepareIncoming(
         }
         // Any box whose full membership is not inside the final accepted node set stays out.
         acceptedBoxIds = new Set(selectedBoxes.filter(box =>
-            nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
+            !invalidBoxIds.has(box.id)
+            && nodeIdsInBox(box).every(id => acceptedNodeIds.has(id)),
         ).map(box => box.id));
         for (const box of selectedBoxes) {
             if (!acceptedBoxIds.has(box.id)) {
@@ -191,7 +255,8 @@ function prepareIncoming(
                 && !!exportedVector.model
                 && exportedVector.model === expectedEmbeddingModel
                 && exportedVector.dimensions > 0
-                && exportedVector.vector.length === exportedVector.dimensions;
+                && exportedVector.vector.length === exportedVector.dimensions
+                && exportedVector.vector.every(Number.isFinite);
             const { roomLabel: _roomLabel, relativeTimeExport: _relativeTimeExport, ...rest } =
                 node as MemoryNode & { roomLabel?: string; relativeTimeExport?: unknown };
             nodes.push({
@@ -199,7 +264,9 @@ function prepareIncoming(
                 id: newId,
                 charId: targetCharId,
                 sourceId: node.sourceId ? nodeMap.get(node.sourceId) : node.sourceId,
-                eventBoxId: node.eventBoxId ? boxMap.get(node.eventBoxId) : undefined,
+                eventBoxId: (node.eventBoxId || membershipBoxByNodeId.get(node.id))
+                    ? boxMap.get((node.eventBoxId || membershipBoxByNodeId.get(node.id))!)
+                    : undefined,
                 embedded: vectorCompatible,
             });
             if (vectorCompatible && exportedVector) {
@@ -227,7 +294,33 @@ function prepareIncoming(
                 archivedMemoryIds: box.archivedMemoryIds.map(id => nodeMap.get(id)).filter((id): id is string => !!id),
                 summaryCoveredMemoryIds: box.summaryCoveredMemoryIds?.map(id => nodeMap.get(id)).filter((id): id is string => !!id),
                 predecessorBoxId: box.predecessorBoxId ? boxMap.get(box.predecessorBoxId) : undefined,
+                // Undo/audit records retain IDs from the source database and are not portable.
+                relationHistory: undefined,
+                membershipHistory: undefined,
             });
+        }
+
+        const seenLinks = new Set<string>();
+        for (const link of source.links || []) {
+            const sourceId = nodeMap.get(link.sourceId);
+            const targetId = nodeMap.get(link.targetId);
+            const sourceNode = sourceNodeById.get(link.sourceId);
+            const targetNode = sourceNodeById.get(link.targetId);
+            if (!sourceId || !targetId || sourceId === targetId || !sourceNode || !targetNode) {
+                skipped.push({ id: link.id, reason: '关联边引用了本次未完整导入的节点；为避免悬空关系而跳过' });
+                continue;
+            }
+            if (!sameMemoryStoryScope(sourceNode.storyScope, targetNode.storyScope)) {
+                skipped.push({ id: link.id, reason: '关联边跨越不同 Story / Generation / Branch；为保持剧情隔离而跳过' });
+                continue;
+            }
+            const key = JSON.stringify([sourceId, targetId, link.type]);
+            if (seenLinks.has(key)) {
+                skipped.push({ id: link.id, reason: '重复的关联边已去重' });
+                continue;
+            }
+            seenLinks.add(key);
+            links.push({ ...link, id: makeId('ml'), sourceId, targetId });
         }
 
         if (scope.mode === 'character') {
@@ -283,7 +376,7 @@ function prepareIncoming(
         }
         plates.splice(0, plates.length, ...merged.values());
     }
-    return { nodes, vectors, boxes, anticipations, plates, skipped };
+    return { nodes, vectors, boxes, links, anticipations, plates, skipped };
 }
 
 /**
@@ -420,6 +513,10 @@ export function planMemoryPalaceOverwrite(
         scope.mode === 'story_generation_branch'
             ? '局部覆盖会保留没有世代 / 分支元数据的旧记忆、所有 RoomPlate 和没有世代范围的期盼。'
             : '全角色覆盖仍会保护被角色档案引用、依赖链不完整或跨范围关联的记忆。',
+        prepared.links.length
+            ? `本次将导入 ${prepared.links.length} 条来源关联边；旧版备份若没有 links 字段，则无法恢复其原始关系图。`
+            : '本次导入文件没有可完整恢复的关联边；如覆盖范围内旧记忆存在关系边，替换后这些旧边将随旧节点删除。',
+        '事件盒的成员关系会按导出成员清单校验；来源库中的撤销审计历史不跨新 ID 导入。',
         '覆盖前必须先导出并验证完整目标角色备份；实际替换须在单笔 IndexedDB 事务中完成。',
     ];
 
@@ -435,6 +532,7 @@ export function planMemoryPalaceOverwrite(
         importNodes: prepared.nodes,
         importVectors: prepared.vectors,
         importEventBoxes: prepared.boxes,
+        importLinks: prepared.links,
         importAnticipations: prepared.anticipations,
         importRoomPlates: prepared.plates,
         protectedNodes: [...protectedReasons].map(([id, reason]) => ({ id, reason })),
@@ -450,6 +548,7 @@ export function planMemoryPalaceOverwrite(
             importNodes: prepared.nodes.length,
             importVectors: prepared.vectors.length,
             importEventBoxes: prepared.boxes.length,
+            importLinks: prepared.links.length,
             importAnticipations: prepared.anticipations.length,
             importRoomPlateEntries: prepared.plates.reduce((sum, plate) => sum + plate.entries.length, 0),
         },
@@ -544,6 +643,7 @@ export interface ExecuteMemoryPalaceOverwriteResult {
     importedNodes: number;
     importedVectors: number;
     importedEventBoxes: number;
+    importedLinks: number;
     importedAnticipations: number;
     importedRoomPlateEntries: number;
     protectedNodes: OverwriteProtectedItem[];
@@ -611,6 +711,7 @@ export async function executeMemoryPalaceOverwrite(
             vectorsStore.put({ ...vector, vector: vecForStorage(vector.vector) });
         }
         for (const box of plan.importEventBoxes) boxesStore.put(box);
+        for (const link of plan.importLinks) linksStore.put(link);
         for (const anticipation of plan.importAnticipations) anticipationsStore.put(anticipation);
         for (const plate of plan.importRoomPlates) platesStore.put(plate);
         savedNodes = plan.importNodes;
@@ -622,6 +723,7 @@ export async function executeMemoryPalaceOverwrite(
             importedNodes: plan.importNodes.length,
             importedVectors: plan.importVectors.length,
             importedEventBoxes: plan.importEventBoxes.length,
+            importedLinks: plan.importLinks.length,
             importedAnticipations: plan.importAnticipations.length,
             importedRoomPlateEntries: plan.counts.importRoomPlateEntries,
             protectedNodes: plan.protectedNodes,
@@ -644,7 +746,13 @@ export async function executeMemoryPalaceOverwrite(
         const raw = localStorage.getItem('os_remote_vector_config');
         const remoteConfig = raw ? JSON.parse(raw) as RemoteVectorConfig : undefined;
         if (remoteConfig?.enabled && remoteConfig.initialized && deletedIds.length) {
-            void Promise.all(deletedIds.map(id => deleteVector(remoteConfig, id).catch(() => false)));
+            // Bound concurrency so large character replacements do not fan out thousands of requests.
+            void (async () => {
+                for (let offset = 0; offset < deletedIds.length; offset += 20) {
+                    const batch = deletedIds.slice(offset, offset + 20);
+                    await Promise.all(batch.map(id => deleteVector(remoteConfig, id).catch(() => false)));
+                }
+            })().catch(() => { /* Local database remains authoritative; remote cache cleanup can be retried. */ });
         }
     } catch { /* Local database is authoritative; remote cleanup can be retried. */ }
 
