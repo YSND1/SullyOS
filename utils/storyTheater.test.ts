@@ -13,6 +13,7 @@ import {
     buildStoryHistory,
     buildStoryUserTurnContent,
     buildStoryActorMemoryEnvelope,
+    buildStoryCharacterTagsContext,
     buildStoryArchiveMemoryEnvelope,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
@@ -250,6 +251,37 @@ describe('剧情原文导出', () => {
         expect(output.indexOf('走出车站。')).toBeLessThan(output.indexOf('<story_text>他撑开伞。</story_text>'));
         expect(makeStoryTheaterFileName('雨/夜', new Date(2026, 7, 13).getTime())).toBe('雨_夜_剧情记录_2026-08-13.txt');
         expect(makeStoryPresetFileName('雨/夜：预设')).toBe('雨_夜：预设.json');
+    });
+});
+
+describe('Story Theater 角色卡标签识别', () => {
+    it('按角色姓名单独注入角色卡 tags，并明确标签不等于剧情事实', () => {
+        const actorA = {
+            id: 'actor-a',
+            name: '苏予',
+            tags: ['探花', '书生', ' 现代生活 ', '探花', '', '   '],
+            systemPrompt: '角色设定',
+        } as CharacterProfile;
+        const actorB = {
+            id: 'actor-b',
+            name: '谢寻',
+            tags: ['丞相', '克制'],
+        } as CharacterProfile;
+        const a = buildStoryCharacterTagsContext(actorA);
+        const b = buildStoryCharacterTagsContext(actorB);
+        expect(a).toContain('苏予 的角色卡标签');
+        expect(a).toContain('- 探花');
+        expect(a).toContain('- 书生');
+        expect(a).toContain('- 现代生活');
+        expect(a.match(/- 探花/g)).toHaveLength(1);
+        expect(a).toContain('标签不是本轮剧情事实');
+        expect(a).not.toContain('谢寻');
+        expect(b).toContain('谢寻 的角色卡标签');
+        expect(b).not.toContain('探花');
+    });
+
+    it('没有角色标签时不添加空白提示', () => {
+        expect(buildStoryCharacterTagsContext({ id: 'actor-empty', name: '无标签' } as CharacterProfile)).toBe('');
     });
 });
 
