@@ -66,6 +66,39 @@ describe('剧情重写上下文和保存', () => {
         expect(central.metadata?.theaterMirrorIds).toEqual({ 'actor-b': actorBMessages[0].id });
     });
 
+    it('same-recipient reroll gets a fresh mirror ID and increments the source revision', async () => {
+        const entry = {
+            ...createStoryTheaterDraft(100),
+            id: 'reroll-same-recipient',
+            writesToCharacterMemory: true,
+            characterIds: ['actor-a'],
+        };
+        const centralId = await DB.saveMessage({ charId: entry.id, role: 'assistant', type: 'text', content: '旧回复', metadata: {
+            source: 'story_theater', theaterId: entry.id, theaterRevision: 1,
+            theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'participant',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'], theaterMirrorIds: {},
+        } });
+        const oldMirrorId = await DB.saveMessage({ charId: 'actor-a', role: 'assistant', type: 'text', content: '旧回复', metadata: {
+            source: 'story_theater_memory', theaterId: entry.id, theaterCentralId: centralId, theaterRevision: 1,
+            theaterKnowledgeHolderCharacterId: 'actor-a',
+        } });
+        await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-a': oldMirrorId } }));
+        const original = (await DB.getMessagesByCharId(entry.id, true))[0];
+
+        await replaceStoryTheaterReply(original, '新版本', {
+            theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'participant',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+        }, entry);
+
+        const mirrors = await DB.getMessagesByCharId('actor-a', true);
+        expect(mirrors).toHaveLength(1);
+        expect(mirrors[0].id).not.toBe(oldMirrorId);
+        expect(mirrors[0]).toMatchObject({ content: '新版本', metadata: { theaterRevision: 2 } });
+        const central = (await DB.getMessagesByCharId(entry.id, true))[0];
+        expect(central.metadata?.theaterRevision).toBe(2);
+        expect(central.metadata?.theaterMirrorIds).toEqual({ 'actor-a': mirrors[0].id });
+    });
+
     it('任意镜像在请求期间被编辑，整个事务回滚保留用户修改和原正文', async () => {
         const old = await seed('reroll-conflict');
         const mirrorId = Number((old.metadata?.theaterMirrorIds as Record<string, number>).actor);
