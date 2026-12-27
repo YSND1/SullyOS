@@ -6714,8 +6714,13 @@ export default function MemoryPalaceApp() {
                                                             variant: 'warning',
                                                         });
                                                         if (confirmed) {
-                                                            await removeMemoryFromBox(linkedNode.id);
-                                                            await loadLinkedMemories(selectedNode!.id);
+                                                            try {
+                                                                await removeMemoryFromBox(linkedNode.id);
+                                                                await loadLinkedMemories(selectedNode!.id);
+                                                            } catch (error) {
+                                                                console.warn('[MemoryPalace] 移出事件盒失败:', error);
+                                                                addToast(error instanceof Error ? error.message : '移出失败，请刷新后重试。', 'error');
+                                                            }
                                                         }
                                                     }
                                                 }}
