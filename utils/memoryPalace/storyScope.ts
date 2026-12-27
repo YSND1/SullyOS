@@ -1,4 +1,5 @@
 import type { Message } from '../../types';
+import { storyFloorOriginKey } from './storyLineage';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
 
 /**
@@ -130,16 +131,18 @@ export function canRecallMemoryStoryScope(
     // stable and fall within a verified original-branch cutoff from the fork.
     if (isAncestor) {
         if (!Array.isArray(sourceRefs) || sourceRefs.length === 0) return false;
-        const limits = new Map((requested.ancestorOriginLimits || []).map(item =>
-            [item.originBranchId, item.maxOriginMessageId]));
-        if (!sourceRefs.every(source => source.kind === 'story_theater'
-            && source.storyId === requested.storyId
-            && source.originConfidence === 'stable'
-            && typeof source.originBranchId === 'string'
-            && Number.isSafeInteger(source.originMessageId)
-            && source.originMessageId > 0
-            && limits.has(source.originBranchId)
-            && source.originMessageId <= limits.get(source.originBranchId)!)) return false;
+        const allowedOriginKeys = new Set(requested.ancestorOriginKeys || []);
+        if (!allowedOriginKeys.size || !sourceRefs.every(source => {
+            if (source.kind !== 'story_theater' || source.storyId !== requested.storyId
+                || source.originConfidence !== 'stable' || !source.originBranchId
+                || !Number.isSafeInteger(source.originMessageId) || source.originMessageId <= 0) return false;
+            const key = storyFloorOriginKey(source.storyId, {
+                originMessageId: source.originMessageId,
+                originBranchId: source.originBranchId,
+                confidence: 'stable',
+            });
+            return !!key && allowedOriginKeys.has(key);
+        })) return false;
     }
 
     // Story-wide opt-in can include sibling branches and generations, but it
