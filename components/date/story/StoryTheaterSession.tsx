@@ -1425,7 +1425,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             ) => {
                 const historyRows = visibleHistory.filter(message => {
                     if (message.role !== 'assistant') return true;
-                    const stamp = resolveStoryTheaterKnowledgeStamp(entry, message.metadata);
+                    const stamp = resolveStoryTheaterKnowledgeStamp(promptEntry, message.metadata);
                     if (!stamp) return !historyRecipientId && !publicHistoryOnly;
                     if (publicHistoryOnly) return stamp.audience === 'public_story';
                     if (historyRecipientId) return stamp.recipientCharacterIds.includes(historyRecipientId);
