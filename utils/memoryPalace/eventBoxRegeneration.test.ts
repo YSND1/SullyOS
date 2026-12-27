@@ -35,6 +35,7 @@ import {
 } from './eventBoxCompression';
 import { EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './db';
 import { bulkSetArchived } from './supabaseVector';
+import { canRecallMemoryStoryScope } from './storyScope';
 
 const llmConfig = { baseUrl: 'https://llm.example/v1', apiKey: 'key', model: 'flash' };
 const embeddingConfig = {
@@ -128,6 +129,51 @@ describe('hasSummaryReasoningLeak', () => {
 });
 
 describe('regenerateEventBoxSummary', () => {
+    it('将所有来源 revision 传递到 summary，过期来源使摘要整体失去召回资格', async () => {
+        const scope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+            activeSourceRevisions: {
+                [JSON.stringify(['main', 101])]: 1,
+                [JSON.stringify(['main', 102])]: 3,
+            },
+        };
+        const sourceRef = (messageId: number, sourceRevision: number) => ({
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
+            branchId: 'main', messageId, originMessageId: messageId,
+            originBranchId: 'main', originConfidence: 'stable' as const,
+            sourceRevision, recordedAt: messageId,
+        });
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        await EventBoxDB.save({ ...box(), storyScope });
+        await MemoryNodeDB.save(memory('archived-1', '原文 A', { sourceRefs: [sourceRef(101, 1)] }));
+        await MemoryNodeDB.save(memory('live-1', '原文 B', { archived: false, sourceRefs: [sourceRef(102, 3)] }));
+        mocks.responses.push(completion('同时覆盖 A 与 B 的摘要。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.sourceRefs).toHaveLength(2);
+        expect(canRecallMemoryStoryScope(scope, result.summary.storyScope, result.summary.sourceRefs)).toBe(true);
+
+        const staleScope = {
+            ...scope,
+            activeSourceRevisions: {
+                [JSON.stringify(['main', 101])]: 2,
+                [JSON.stringify(['main', 102])]: 3,
+            },
+        };
+        expect(canRecallMemoryStoryScope(staleScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+
+        const { expandAndFormat } = await import('./formatter');
+        const recalled = await expandAndFormat(
+            [{ node: result.summary, finalScore: 1 } as any],
+            'char-1', [], undefined, 15, { storyScope: staleScope },
+        );
+        expect(recalled).not.toContain('同时覆盖 A 与 B 的摘要');
+    });
+
     it('精简后仍超目标时完整保存、向量化，召回也包含末尾事实', async () => {
         const longSummary = '压缩后仍然超长'.repeat(150) + '末尾事实：我把钥匙交给了小林。';
         mocks.responses.push(completion('完整记忆'.repeat(400)), {

@@ -71,6 +71,29 @@ function generateNodeId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * Carry the complete source-revision set into a derived EventBox summary.
+ * Conflicting revisions are deliberately retained so the recall gate rejects
+ * a blended/stale summary rather than silently choosing one version.
+ */
+function mergeSummarySourceRefs(sourceNodes: MemoryNode[]): NonNullable<MemoryNode['sourceRefs']> {
+    const refs = new Map<string, NonNullable<MemoryNode['sourceRefs']>[number]>();
+    for (const node of sourceNodes) {
+        for (const ref of node.sourceRefs || []) {
+            const key = JSON.stringify([
+                ref.kind, ref.storyId, ref.generationId || '', ref.originBranchId || '',
+                ref.originMessageId, ref.sourceRevision ?? null,
+            ]);
+            if (!refs.has(key)) refs.set(key, { ...ref });
+        }
+    }
+    return [...refs.values()].sort((a, b) =>
+        a.recordedAt - b.recordedAt
+        || a.originMessageId - b.originMessageId
+        || (a.sourceRevision || 0) - (b.sourceRevision || 0),
+    );
+}
+
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
     try {
         const raw = localStorage.getItem('os_remote_vector_config');
@@ -411,6 +434,7 @@ async function compressEventBox(
         summaryNode = {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(sourceNodes),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -614,6 +638,7 @@ async function regenerateEventBoxSummaryUnlocked(
         }
         : {
             ...createSummaryNode(box, result, now),
+            sourceRefs: mergeSummarySourceRefs(sourceNodes),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
     if (summaryNode.summaryDateRange === undefined) {

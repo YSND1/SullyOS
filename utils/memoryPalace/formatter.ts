@@ -12,7 +12,8 @@
  *  - 便利贴置顶不占名额
  */
 
-import type { Anticipation, EventBox, MemoryNode, ScoredMemory } from './types';
+import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
+import { canRecallMemoryStoryScope } from './storyScope';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
@@ -62,7 +63,7 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext },
+    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext; storyScope?: MemoryStoryRecallScope },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
@@ -72,14 +73,16 @@ export async function expandAndFormat(
             options.epistemicAccess.requester,
             options.epistemicAccess.identityLinks || [],
         ).allowed);
-    const safeResults = options?.epistemicAccess
-        ? results.filter(result => isEpistemicallyEligibleNode(result.node))
-        : results;
+    const isStoryScopeEligibleNode = (node: MemoryNode): boolean => !options?.storyScope
+        || canRecallMemoryStoryScope(options.storyScope, node.storyScope, node.sourceRefs);
+    const isPromptEligibleNode = (node: MemoryNode): boolean =>
+        isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node);
+    const safeResults = results.filter(result => isPromptEligibleNode(result.node));
     // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）。
     //    Epistemic 模式下只加载有 holder / audience / evidence 记录且当前 speaker 可见的节点。
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
-    const safeCharNodes = allCharNodes.filter(isEpistemicallyEligibleNode);
+    const safeCharNodes = allCharNodes.filter(isPromptEligibleNode);
     const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
 
@@ -125,7 +128,11 @@ export async function expandAndFormat(
             renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
             continue;
         }
-        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates);
+        const boxScope = options?.storyScope
+            ? { ...options.storyScope, activeSourceRevisions: undefined }
+            : undefined;
+        if (boxScope && !canRecallMemoryStoryScope(boxScope, box.storyScope)) continue;
+        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, Boolean(options?.storyScope));
         if (item) renderItems.push(item);
     }
 
@@ -319,17 +326,20 @@ async function buildBoxItem(
     now: number,
     guaranteed: boolean = false,
     omitDates: boolean = false,
+    requireScopedSnapshot: boolean = false,
 ): Promise<RenderItem | null> {
     // 加载 summary（如有）
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId) {
-        const s = localNodeMap.get(box.summaryNodeId) || (await MemoryNodeDB.getById(box.summaryNodeId)) || null;
+        const s = localNodeMap.get(box.summaryNodeId)
+            || (!requireScopedSnapshot ? (await MemoryNodeDB.getById(box.summaryNodeId)) || null : null);
         if (s) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
-        const n = localNodeMap.get(id) || (await MemoryNodeDB.getById(id));
+        const n = localNodeMap.get(id)
+            || (!requireScopedSnapshot ? await MemoryNodeDB.getById(id) : undefined);
         if (n && !n.archived) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
