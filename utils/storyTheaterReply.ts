@@ -97,7 +97,7 @@ export async function invalidateStoryTheaterSources(
                     profileChanged = true;
                 }
                 const hasSourceLinkedFragments = memories.some(memory => (memory.storySourceRefs || []).some(ref =>
-                    sourceKeys.includes(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+                    storyArchiveSourceRefMatches(ref, sourceKeys),
                 ));
                 if (hasSourceLinkedFragments) {
                     memories = applyStorySourceArchiveChoice(memories, sourceKeys, choice);
