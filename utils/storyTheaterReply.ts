@@ -4,7 +4,7 @@ import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
 import type { MemorySourceRef } from './memoryPalace/types';
-import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED } from './memoryPalace/linkedArchiveDeletion';
+import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED, storyArchiveSourceRefMatches } from './memoryPalace/linkedArchiveDeletion';
 /** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
 export async function invalidateStoryTheaterSources(
     messages: Message[],
@@ -62,7 +62,7 @@ export async function invalidateStoryTheaterSources(
             const nodeIds = idsByCharacter.get(profile.id) || [];
             return profile.memories.some(memory => Boolean(
                 (memory.palaceMemoryId && nodeIds.includes(memory.palaceMemoryId))
-                || (memory.storySourceRefs || []).some(ref => sourceKeys.includes(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]))),
+                || (memory.storySourceRefs || []).some(ref => storyArchiveSourceRefMatches(ref, sourceKeys)),
             ));
         });
         if (!hasLinkedArchive) return;
