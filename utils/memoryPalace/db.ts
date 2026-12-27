@@ -2193,7 +2193,8 @@ export async function mutatePlate(
         const next = change(fresh);
         if (!next) return null;
         await RoomPlateDB.save(next);
-        return next;
+        // Return the committed (source-validated) value, not the caller's stale snapshot.
+        return (await RoomPlateDB.get(charId, room)) || next;
     };
     // 前一次的成败不影响后一次排上队（两个分支都是 run），但队尾要吞掉异常——
     // 不吞的话一次落库失败会变成后面每一次的 unhandled rejection。
