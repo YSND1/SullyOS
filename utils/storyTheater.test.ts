@@ -94,6 +94,15 @@ describe('Story Theater 多演员公开草稿过滤', () => {
         expect(draft).not.toContain('选项 A');
     });
 
+    it('decodes before classifying so encoded private tags never enter public drafts', () => {
+        const draft = extractStoryTheaterPublicDraft(
+            '&lt;story_text&gt;公开动作。&lt;secret&gt;PRIVATE&lt;/secret&gt;继续公开动作。&lt;/story_text&gt;',
+        );
+        expect(draft).toContain('公开动作');
+        expect(draft).toContain('继续公开动作');
+        expect(draft).not.toContain('PRIVATE');
+    });
+
     it('removes private tags nested inside story_text and truncates unclosed private blocks', () => {
         const nested = extractStoryTheaterPublicDraft('<story_text>公开动作。<secret>私密事实。</secret>继续公开动作。</story_text>');
         expect(nested).toContain('公开动作');
