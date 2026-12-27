@@ -56,9 +56,16 @@ export const ROOM_LABEL_PREFIX: Record<PlateRoom, string> = {
     study:     'S',
 };
 
-export interface PlateLLMItem {
-    room: string;
+export interface PlateLLMEntry {
     text: string;
+    /** Reference existing entry label (e.g. "U2") to inherit provenance and firstLearnedAt. */
+    basedOn?: string | null;
+    tag?: string | null;
+    sourceMemoryIds?: string[];
+}
+
+export interface PlateLLMItem extends PlateLLMEntry {
+    room: string;
     /** 引用现有条目标签（如 "U2"）= 这是对旧条目的延续/更新，继承 firstLearnedAt */
     basedOn?: string | null;
     /** 2-4 字分类标签（家庭/居住/重要他人/工作/雷区/习惯…） */
@@ -113,7 +120,7 @@ export function violatesBedroomRule(text: string): boolean {
 export function mergePlateEntries(
     room: PlateRoom,
     existing: PlateEntry[],
-    items: PlateLLMItem[],
+    items: PlateLLMEntry[],
     now: number,
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
@@ -247,7 +254,7 @@ export function remapBasedOnLabels(
 function keepLocalEditsOverStaleRewrites(
     room: PlateRoom,
     current: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    items: PlateLLMEntry[],
     snapshotAt: number,
 ): Array<{ text: string; basedOn?: string | null; tag?: string | null }> {
     const prefix = ROOM_LABEL_PREFIX[room];
