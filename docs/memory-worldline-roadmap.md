@@ -1279,3 +1279,13 @@ CI 状态必须以最新 HEAD 对应的 Actions 为准：#746 因自动压缩变
 ### CI 核验补记（2026-12-27）
 
 Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、指定回归测试（含 final formatter revision refresh test）与生产构建全部通过。后续文档 HEAD 的验证仍以它自己的 Actions run 为准。
+
+
+## 2026-12-27 sourceRefs dependency index — current implementation
+
+- PR HEAD code now adds a stable IndexedDB multiEntry key, `sourceDependencyKeys`, derived from `[kind, storyId, branchId, messageId]`. Source revision is intentionally excluded so one source-floor lookup finds memories from every prior revision.
+- IndexedDB schema is v83. Existing `memory_nodes` rows are backfilled once inside the versionchange transaction; ordinary startup does not scan characters or memory rows.
+- `MemoryNodeDB.getBySourceRef()` performs an exact index lookup. MemoryNode save, batch save, vectorized save, guarded commit, EventBox membership writes, and paged backup restore normalize the derived keys.
+- Malformed / null refs are ignored, keys are deduplicated and sorted, and legacy nodes without refs get an empty key list. Tests are in `utils/memoryPalace/sourceDependency.test.ts` and added to the typecheck workflow regression list.
+- This is the dependency-index foundation, **not yet physical invalidation**. Remaining: sourceId descendant closure, local supersession, vector/BM25/MemoryLink invalidation, EventBox mixed-source rebuild, Daily Archive archiveChoice, and source-edit lifecycle wiring. The existing revision gate remains the safety net until those stages are complete.
+- Current implementation commits: `3001257` (v83 migration), `76338a5` (MemoryNode index-aware writes / lookup), `8062f3f` and `bf943c3` (EventBox direct write paths), `3944a98` (malformed legacy ref guard), `f282740` (null-ref regression case). Verify Actions against the latest PR HEAD; do not reuse an earlier SHA's green result.
