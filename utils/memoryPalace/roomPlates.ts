@@ -99,8 +99,11 @@ async function callPlateLLM(
         2, PLATE_LLM_TIMEOUT_MS, { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '门牌整理' }
     );
 
-    const allowedSourceIds = materials.flatMap(material => material.sourceMemoryIdsByLine || []).flat();
-    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '', allowedSourceIds);
+    const allowedSourceIdsByRoom = Object.fromEntries(materials.map(material => [
+        material.room,
+        [...new Set((material.sourceMemoryIdsByLine || []).flat())],
+    ]));
+    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '', allowedSourceIdsByRoom);
 }
 
 /**
