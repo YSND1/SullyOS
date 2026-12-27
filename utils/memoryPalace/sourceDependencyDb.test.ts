@@ -164,4 +164,21 @@ describe('MemoryNodeDB source dependency index', () => {
         const descendants = await MemoryNodeDB.getDescendantsBySourceIds([rootA.id, rootB.id], 'dependency-index-character');
         expect(descendants.map(node => node.id)).toEqual(['scope-child-valid']);
     });
+
+    it('does not supersede an explicitly scoped sibling-branch descendant', async () => {
+        const sourceA = makeRef('branch-a', 801, 1);
+        const sourceB = makeRef('branch-b', 802, 1);
+        const root = makeNode('scope-invalidation-root-a', sourceA);
+        const siblingScopedChild = {
+            ...makeNode('scope-invalidation-child-b', sourceB),
+            sourceId: root.id,
+        };
+        await MemoryNodeDB.saveMany([root, siblingScopedChild]);
+
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs([sourceA]);
+        expect(invalidated).toContain(root.id);
+        expect(invalidated).not.toContain(siblingScopedChild.id);
+        expect((await MemoryNodeDB.getById(root.id))?.supersededAt).toBeGreaterThan(0);
+        expect((await MemoryNodeDB.getById(siblingScopedChild.id))?.supersededAt).toBeUndefined();
+    });
 });
