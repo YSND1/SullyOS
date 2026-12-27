@@ -1528,6 +1528,18 @@ export const parseStoryDisplayBlocks = (content: string): StoryDisplayBlock[] =>
     return blocks;
 };
 
+/**
+ * Only the observable scene draft may cross from a private actor request to the
+ * shared director. Backstage, mind-weather, mini-theater, choices, affinity and
+ * other non-public display blocks remain private to the actor that generated them.
+ */
+export const extractStoryTheaterPublicDraft = (content: string): string => parseStoryDisplayBlocks(content)
+    .filter(block => block.kind === 'story' || block.kind === 'scene')
+    .map(block => block.text.trim())
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+
 export const formatActorRecentMessages = (
     char: CharacterProfile,
     messages: Message[],
