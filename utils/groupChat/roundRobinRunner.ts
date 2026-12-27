@@ -92,9 +92,13 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
             if (options.signal?.aborted) {
                 return { drafts, timeline, callbacks, aborted: true };
             }
-            const fallback = await options.onOrchestrationError?.(error, drafts, timeline);
-            if (fallback?.timeline !== undefined) timeline = fallback.timeline;
-            if (fallback?.callbacks !== undefined) callbacks = fallback.callbacks;
+            if (options.onOrchestrationError) {
+                const fallback = await options.onOrchestrationError(error, drafts, timeline);
+                if (fallback?.timeline !== undefined) timeline = fallback.timeline;
+                if (fallback?.callbacks !== undefined) callbacks = fallback.callbacks;
+            } else {
+                console.warn('[RoundRobin] orchestration failed; using fallback timeline', error);
+            }
         }
     }
 
