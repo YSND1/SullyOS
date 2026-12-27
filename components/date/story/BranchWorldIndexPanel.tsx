@@ -42,8 +42,8 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
     const root = roots.find(entry => entry.id === rootId) || roots[0];
 
     useEffect(() => {
-        if (activeRootId && roots.some(entry => entry.id === activeRootId)) setRootId(activeRootId);
-    }, [activeRootId, roots]);
+        if (activeRootId) setRootId(activeRootId);
+    }, [activeRootId]);
     const [config, setConfig] = useState<StoryBranchTriggerConfig>(() => createDefaultBranchWorldTriggerConfig());
     const [phrase, setPhrase] = useState('');
     const [phraseKind, setPhraseKind] = useState<StoryBranchWorldKind>('compass');
