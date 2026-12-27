@@ -3,7 +3,7 @@ import { runMemoryTransaction, txRequest as read } from './memoryPalace/db';
 import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
 import { currentStoryAnchor } from './storyChronology';
-import { getStoryFloorOrigin } from './memoryPalace/storyLineage';
+import { getStoryFloorOrigin, storyFloorOriginKey } from './memoryPalace/storyLineage';
 import { makeStoryTheaterId, storyTheaterThreadId } from './storyTheater';
 import { startStepTrace, type StepTraceWriter } from './taskTrace';
 
@@ -207,15 +207,15 @@ export async function forkStoryBranch(options: {
         // Record a provenance-based cutoff for every original branch represented
         // in the copied prefix. Message IDs are not interchangeable with floor
         // indexes, and legacy origins are deliberately omitted (fail closed).
-        const forkOriginLimits = new Map<string, number>();
+        const forkOriginKeys = new Set<string>();
         const prefixRows: Message[] = await Promise.all(prefix.map(messageId =>
             read(tx.objectStore('messages').get(messageId))));
         for (const row of prefixRows) {
             const origin = getStoryFloorOrigin(row, parent);
             if (origin.confidence !== 'stable' || !origin.originBranchId
                 || !Number.isSafeInteger(origin.originMessageId) || origin.originMessageId <= 0) continue;
-            forkOriginLimits.set(origin.originBranchId,
-                Math.max(forkOriginLimits.get(origin.originBranchId) || 0, origin.originMessageId));
+            const key = storyFloorOriginKey(familyId(parent), origin);
+            if (key) forkOriginKeys.add(key);
         }
         const id = makeStoryTheaterId();
         const shared = sharedArchives(parent, prefix, atTip);
@@ -229,9 +229,7 @@ export async function forkStoryBranch(options: {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
             openingMode: options.world ? 'assistant' : parent.openingMode,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
-                forkOriginLimits: [...forkOriginLimits].map(([originBranchId, maxOriginMessageId]) => ({
-                    originBranchId, maxOriginMessageId,
-                })),
+                forkOriginKeys: [...forkOriginKeys],
                 ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
                 ...(options.world ? { world: options.world } : {}),
             },
