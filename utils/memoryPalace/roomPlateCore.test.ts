@@ -35,8 +35,10 @@ describe('RoomPlate provenance', () => {
     expect(prompt).toContain('[sourceMemoryIds: memory-real-1]');
     const parsed = parsePlateLlmReply(JSON.stringify([
       { room: 'user_room', text: '家庭事实', sourceMemoryIds: ['memory-real-1', 'model-invented-id'] },
-    ]), ['memory-real-1']);
+      { room: 'self_room', text: '角色事实', sourceMemoryIds: ['memory-real-1'] },
+    ]), { user_room: ['memory-real-1'], self_room: [] });
     expect(parsed[0].sourceMemoryIds).toEqual(['memory-real-1']);
+    expect(parsed[1].sourceMemoryIds).toEqual([]);
   });
 
   it('basedOn and same-text merges preserve existing sources and add only whitelisted new sources', () => {
