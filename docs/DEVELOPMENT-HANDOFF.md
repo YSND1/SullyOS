@@ -1494,3 +1494,10 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - This supersedes character MemoryNodes derived from the deleted branch, removes their local vectors and MemoryLinks, applies the Daily Archive choice for palace-linked and neural-only snapshots, and leaves sibling-branch memories untouched.
 - Branch deletion continues to physically remove the branch-private Story Theater vector partition; character memories are retained as superseded audit records rather than being silently erased.
 - Added regression coverage proving selected-branch actor memories are superseded, local vectors and links are removed, the selected branch's private vector partition is deleted, and sibling branch memory/vector data remains active.
+
+
+### Abort lifecycle regression and current validation
+
+- Added `utils/meetingGeneration.test.ts` covering stop idempotency, immediate rejection of `wait()` when a request is still pending, completed-generation stop rejection, and preventing an aborted generation from being reported as successful. The test is included in the PR regression workflow.
+- Run #902 (SHA `75776f9`) completed successfully, including EventBox surviving-source rebuild coverage and production build.
+- Current HEAD after the abort regression addition is validated by Run #912; its typecheck workflow is in progress and must be checked against the exact current SHA before reporting green.
