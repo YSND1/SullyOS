@@ -196,7 +196,7 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
                     ];
 
                     for (const item of checks) {
-                        expect(item.text).toContain(originalSummary);
+                        expect(item.text, `${charId} offlineTimeOn=${offlineTimeOn} annotate=${annotate} showDates=${item.showDates}`).toContain(originalSummary);
                         expect(item.text.includes(range)).toBe(item.showDates);
                         expect(item.text.includes('距今约1～3天')).toBe(item.showDistance);
                         expect(item.text.includes('2026年12月10日（今天）] ' + originalSummary)).toBe(false);
