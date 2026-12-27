@@ -538,22 +538,6 @@ export const MemoryNodeDB = {
                         collectLinks(linkSourceIndex.getAll(IDBKeyRange.only(id)));
                         collectLinks(linkTargetIndex.getAll(IDBKeyRange.only(id)));
                     }
-                    // RoomPlate facts are derived memories too. Update them in this same
-                    // transaction so a source edit cannot leave a stale always-on prompt fact.
-                    const invalidatedSet = new Set(invalidatedIds);
-                    const plateRequest = plates.getAll();
-                    plateRequest.onsuccess = () => {
-                        for (const plate of plateRequest.result as RoomPlate[]) {
-                            if (!changedCharacters.has(plate.charId)) continue;
-                            const entries = plate.entries.filter(entry =>
-                                !entry.sourceMemoryIds?.some(id => invalidatedSet.has(id)),
-                            );
-                            if (entries.length !== plate.entries.length) {
-                                plates.put({ ...plate, entries, updatedAt: supersededAt, version: plate.version + 1 });
-                            }
-                        }
-                    };
-                    plateRequest.onerror = fail;
                 };
                 const drain = () => {
                     while (queue.length > 0) {
