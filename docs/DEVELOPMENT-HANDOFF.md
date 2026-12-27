@@ -1369,3 +1369,9 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Run #784 (SHA `d6e06a1f466e65117c2170daec0ab2d71abcfab4`) completed successfully: TypeScript, upstream sync syntax, regression tests, and production build all green. It validates the scoped-overwrite normalization.
 - Run #787 is the first CI run for the v84 sourceId index + transitive closure changes. Do not claim the latest HEAD is green until this run completes.
 - This still only provides lineage discovery. Physical supersession, vector/BM25/MemoryLink invalidation, EventBox partial rebuild, Daily Archive archiveChoice, and source edit/reroll lifecycle wiring remain outstanding. The existing source-revision recall gate remains the fail-closed safety boundary.
+
+
+### v84 migration review correction
+
+- Final schema audit confirmed the `sourceId` index must be created independently of the `sourceDependencyKeys` index: both fresh-store creation and existing-store migration now create it unconditionally when absent. This matters for users whose database already has the v83 multiEntry index; the v84 migration must not accidentally nest the new index creation inside the v83 conditional.
+- The sourceId lineage integration test exercises the indexed lookup on a fresh test database. Run CI against the latest commit after this correction.
