@@ -725,7 +725,7 @@ export async function retrieveMemories(
             let allVectors = rawVectors;
             if (allNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                 try {
-                        const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                    const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
                         'DB.getMessagesByIds(story provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
                     );
@@ -734,12 +734,7 @@ export async function retrieveMemories(
                     console.warn('[MemoryPalace] source revision snapshot unavailable; story memories fail closed', error);
                     sourceRevisionSnapshot = new Map();
                 }
-                allNodes = allNodes.filter(node =>
-                    isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
-                );
                 // Remote vector RPC cannot enforce the local revision whitelist before Top-K.
-                // If it was selected before we discovered story-derived nodes, switch to
-                // the local vector table and filter it by the exact eligible memory IDs.
                 if (useRemoteVector || !rawVectors) {
                     useRemoteVector = false;
                     allVectors = await tRetrieve(
@@ -747,9 +742,29 @@ export async function retrieveMemories(
                         MemoryVectorDB.getAllByCharId(charId),
                     );
                 }
-                const allowedIds = new Set(allNodes.map(node => node.id));
-                allVectors = (allVectors || []).filter(vector => allowedIds.has(vector.memoryId));
                 recallOptions.sourceRevisionSnapshot = sourceRevisionSnapshot;
+            }
+            // Even if the best-effort physical invalidation was interrupted, a stale
+            // source node and every sourceId descendant are excluded before entity
+            // routing, BM25/vector ranking and context expansion.
+            const staleStoryRootIds = sourceRevisionSnapshot
+                ? allNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+                    && !isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!)).map(node => node.id)
+                : [];
+            const invalidRoots = [...new Set([
+                ...rawNodes.filter(node => node.supersededAt).map(node => node.id),
+                ...staleStoryRootIds,
+            ])];
+            const invalidDescendants = invalidRoots.length
+                ? await tRetrieve('MemoryNodeDB.getDescendantsBySourceIds(stale lineage)', 'IDB',
+                    MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId))
+                : [];
+            const blockedIds = new Set([...invalidRoots, ...invalidDescendants.map(node => node.id)]);
+            allNodes = allNodes.filter(node => !blockedIds.has(node.id)
+                && (!sourceRevisionSnapshot || isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot)));
+            if (invalidRoots.length && allVectors) {
+                const allowedIds = new Set(allNodes.map(node => node.id));
+                allVectors = allVectors.filter(vector => allowedIds.has(vector.memoryId));
             }
 
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
