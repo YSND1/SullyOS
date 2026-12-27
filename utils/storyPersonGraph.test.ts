@@ -57,7 +57,7 @@ describe('story person graph foundations', () => {
         const snapshot = createStoryPersonGraphForkSnapshot(graph, {
             parentBranchId: 'story-1', rootBranchId: 'story-1',
             verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
-            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         expect(snapshot.people.map(item => item.id).sort()).toEqual(['before', 'manual']);
         expect(snapshot.relationships.map(item => item.id)).toEqual(['manual-link']);
@@ -79,7 +79,7 @@ describe('story person graph foundations', () => {
         const parentSnapshot = createStoryPersonGraphForkSnapshot(rootGraph, {
             parentBranchId: 'story-1', rootBranchId: 'story-1',
             verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
-            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         const parentManual = { ...person('parent-manual', 'parent'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const };
         const parentEvidence = { ...person('parent-evidence', 'parent'), firstSeenRefs: [stableSource('parent', 2)], sourceRefs: [stableSource('parent', 2)] };
@@ -91,7 +91,7 @@ describe('story person graph foundations', () => {
         const nested = createStoryPersonGraphForkSnapshot(latest, {
             parentBranchId: 'parent', rootBranchId: 'story-1', inheritedSnapshot: parentSnapshot,
             verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'parent', 2])],
-            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         expect(nested.people.map(item => item.id).sort()).toEqual(['parent-evidence', 'parent-manual', 'root-person']);
     });
@@ -379,7 +379,7 @@ describe('story person graph foundations', () => {
         }, 'story-1', 20);
         const snapshot = createStoryPersonGraphForkSnapshot(graph, {
             parentBranchId: 'story-1', rootBranchId: 'story-1', verifiedOriginKeys: [],
-            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         const context = buildStoryEpistemicRecallContextForCharacter(
             graph, 'char-1', { storyId: 'story-1', branchId: 'child', generationId: 'life-1' },
