@@ -286,27 +286,35 @@ export function buildAutoArchiveFragments(
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
 
-    const byDate = new Map<string, { bullets: string[]; storySourceRefs: Map<string, { storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }>();
-    const sortedMems = [...memories].sort((a, b) => a.createdAt - b.createdAt);
-    for (const memory of sortedMems) {
+    const storyBackedFragments = memories.flatMap(memory => {
+        const storySourceRefs = collectStorySourceRefs([memory]);
+        if (!storySourceRefs.length) return [];
+        return [{
+            id: `mp_story_${memory.id}`,
+            date: fmtDate(memory.createdAt),
+            summary: `- ${memory.content.replace(/\n/g, ' ').trim()}`,
+            mood: 'palace',
+            storySourceRefs,
+        }];
+    });
+    const byDate = new Map<string, string[]>();
+    const sortedNonStoryMems = [...memories]
+        .filter(memory => collectStorySourceRefs([memory]).length === 0)
+        .sort((a, b) => a.createdAt - b.createdAt);
+    for (const memory of sortedNonStoryMems) {
         const date = fmtDate(memory.createdAt);
-        const bucket = byDate.get(date) || { bullets: [], storySourceRefs: new Map() };
-        bucket.bullets.push(`- ${memory.content.replace(/\n/g, ' ').trim()}`);
-        for (const ref of collectStorySourceRefs([memory])) {
-            bucket.storySourceRefs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
-        }
-        byDate.set(date, bucket);
+        const bullets = byDate.get(date) || [];
+        bullets.push(`- ${memory.content.replace(/\n/g, ' ').trim()}`);
+        byDate.set(date, bullets);
     }
 
-    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }> = [];
-    for (const [date, bucket] of byDate) {
-        const storySourceRefs = [...bucket.storySourceRefs.values()];
+    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }> = [...storyBackedFragments];
+    for (const [date, bullets] of byDate) {
         fragments.push({
             id: `mp_auto_${date}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             date,
-            summary: bucket.bullets.join('\n'),
+            summary: bullets.join('\n'),
             mood: 'palace',
-            ...(storySourceRefs.length ? { storySourceRefs } : {}),
         });
     }
 
@@ -335,7 +343,7 @@ export function mergePalaceFragmentsIntoMemories(
     const result = existing.slice();
     for (let i = 0; i < result.length; i++) {
         const m = result[i];
-        if (m.mood === 'palace' && !m.palaceMemoryId) palaceByDate.set(m.date, i);
+        if (m.mood === 'palace' && !m.palaceMemoryId && !m.storySourceRefs?.length) palaceByDate.set(m.date, i);
     }
 
     for (const frag of incoming) {
@@ -352,6 +360,12 @@ export function mergePalaceFragmentsIntoMemories(
                 }
                 result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()] };
             }
+            continue;
+        }
+        if (frag.storySourceRefs?.length) {
+            // Keep source-backed story memories as separate snapshots so a later
+            // source edit can apply archiveChoice without deleting unrelated bullets.
+            result.push(frag);
             continue;
         }
         const existingIdx = frag.mood === 'palace' ? palaceByDate.get(frag.date) : undefined;
