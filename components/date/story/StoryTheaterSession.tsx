@@ -364,8 +364,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const identity = entry.memoryIdentity;
         if (!identity) return undefined;
         const byId = new Map((familyEntries || []).map(item => [item.id, item]));
-        const allowedBranchIds = [entry.id];
-        const seen = new Set(allowedBranchIds);
+        const allowedBranchIds: string[] = [];
+        const seen = new Set([entry.id]);
         const originLimits = new Map<string, number>();
         let current = byId.get(entry.id);
         while (current?.branch?.parentId) {
