@@ -1399,3 +1399,11 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 typecheck、回归测试（含
 - Archive unpack/restore preserves the original central source content/revision; it must not clear a previously set `supersededAt` marker. A restored source can be reprocessed into new memories, but old superseded nodes remain audit-only.
 - EventBox multi-source local rebuild already exists in `regenerateEventBoxSummary()`: it excludes superseded members and old summaries, rebuilds from surviving valid members, updates box coverage, and has a regression for mixed valid/invalid source members. Remaining work is to audit that the user-facing rebuild action is reachable and decide whether invalidation should schedule it automatically.
 - Remaining lifecycle audit is focused on explicit undo/restore semantics, branch-fork ancestry edge cases, and non-Story-Theater source types; it is no longer accurate to describe Story Theater retry/delete or EventBox local rebuild as wholly unimplemented.
+
+
+### Branch-scoped sourceId lineage and digestion provenance
+
+- Added Story/Generation/Branch-aware scope matching for sourceId traversal. Both `getDescendantsBySourceIds()` (recall-time stale descendant closure) and `supersedeBySourceRefs()` (physical invalidation) now stop at explicit sibling-branch or different-generation boundaries. Legacy descendants with no explicit scope remain traversable and fail closed.
+- Formatter final ancestry validation now stops at an explicit branch/generation boundary, so a superseded parent-branch ancestor cannot suppress an independent child-branch snapshot. Missing/legacy ancestry remains fail closed.
+- Cognitive digestion now inherits a parent's `storyScope` and complete `sourceRefs` into newly derived memories. Conflicting explicit scopes reject the derived node rather than silently crossing branches; MemoryNode write normalization builds dependency keys for inherited refs.
+- Added regression coverage for same-branch descendants, legacy unscoped descendants, sibling-branch descendants, different-generation descendants, formatter sibling-branch recall, and lineage inheritance/conflict rejection.
