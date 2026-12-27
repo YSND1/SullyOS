@@ -121,7 +121,7 @@ export async function hybridSearch(
     //    会先占满候选名额，把当前世界线真正相关的记忆挤掉。
     const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
     const storyScopedNodes = prefetch?.storyScope
-        ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope))
+        ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope, node.sourceRefs))
         : allNodes;
     const scopedNodes = prefetch?.epistemicAccess
         ? storyScopedNodes.filter(node => node.epistemic
