@@ -202,4 +202,18 @@ describe('MemoryNodeDB source dependency index', () => {
         expect((await MemoryNodeDB.getById(legacyNode.id))?.supersededAt).toBeGreaterThan(0);
         expect((await MemoryNodeDB.getById(nodeB.id))?.supersededAt).toBeUndefined();
     });
+
+    it('does not traverse a foreign-character root into the requested character', async () => {
+        const foreignRoot = {
+            ...makeNode('foreign-lineage-root', makeRef('branch-a', 1001, 1)),
+            charId: 'foreign-character',
+        };
+        const localChild = {
+            ...makeNode('local-child-of-foreign-root', makeRef('branch-a', 1002, 1)),
+            sourceId: foreignRoot.id,
+        };
+        await MemoryNodeDB.saveMany([foreignRoot, localChild]);
+        expect(await MemoryNodeDB.getDescendantsBySourceIds([foreignRoot.id], 'dependency-index-character'))
+            .toEqual([]);
+    });
 });
