@@ -185,7 +185,7 @@ export async function expandAndFormat(
     const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
 
-    if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
+    if (safeResults.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
 
     // 1. 按 eventBoxId 去重分组（同一 box 多次命中合并；保留命中里最高分作 box 分）
     //    boxItem: { boxId, topScore, hitNodeIds[] }
@@ -427,15 +427,15 @@ async function buildBoxItem(
     // 加载 summary（如有）
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId) {
-        const s = localNodeMap.get(box.summaryNodeId)
-            || (!requireScopedSnapshot ? (await MemoryNodeDB.getById(box.summaryNodeId)) || null : null);
+        // localNodeMap contains only nodes that passed the final scope, epistemic,
+        // and source-revision checks. Never reload a stale member from IndexedDB here.
+        const s = localNodeMap.get(box.summaryNodeId) || null;
         if (s && !s.supersededAt) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
-        const n = localNodeMap.get(id)
-            || (!requireScopedSnapshot ? await MemoryNodeDB.getById(id) : undefined);
+        const n = localNodeMap.get(id);
         if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
