@@ -54,6 +54,13 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
         try {
             const id = options.getMemberId(member).trim();
             const context = await options.prepareMember(member, index);
+            // Preparation can await memory / worldbook reads. If the user stops the
+            // round during that work, do not start a fresh model request afterwards.
+            if (options.signal?.aborted) {
+                const aborted = new Error('Round-Robin generation aborted before draft request.');
+                aborted.name = 'AbortError';
+                throw aborted;
+            }
             const draft = await options.requestDraft(member, context, index);
             contexts.set(id, context);
             return draft;
