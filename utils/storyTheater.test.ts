@@ -51,6 +51,7 @@ import {
     resolveStoryTheaterKnowledgeStamp,
     selectStoryTheaterMessagesVisibleToCharacter,
     selectStoryTheaterWorldbooksForPrompt,
+    selectSharedStoryTheaterWorldbooks,
     selectStoryTheaterPublicMessages,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
@@ -102,6 +103,18 @@ describe('Story Theater 多演员公开草稿过滤', () => {
 });
 
 describe('Story Theater 多演员 Worldbook 隔离', () => {
+    it('does not treat same-ID worldbooks with different content as shared', () => {
+        const actorA = { id: 'actor-a', mountedWorldbooks: [
+            { id: 'same-id', title: 'Shared title', content: 'A version.' },
+            { id: 'exact', title: 'Exact', content: 'Identical content.' },
+        ] } as CharacterProfile;
+        const actorB = { id: 'actor-b', mountedWorldbooks: [
+            { id: 'same-id', title: 'Shared title', content: 'B version.' },
+            { id: 'exact', title: 'Exact', content: 'Identical content.' },
+        ] } as CharacterProfile;
+        expect(selectSharedStoryTheaterWorldbooks([actorA, actorB], ['same-id', 'exact']).map(book => book.id)).toEqual(['exact']);
+    });
+
     it('gives each speaker their own private books while shared-stage orchestration gets only common books', () => {
         const actorA = {
             id: 'actor-a',
