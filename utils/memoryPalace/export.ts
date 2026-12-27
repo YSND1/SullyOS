@@ -166,6 +166,8 @@ export interface ImportResult {
     nodes: number;
     eventBoxes: number;
     skippedEventBoxes: number;
+    /** Missing member IDs pruned from otherwise valid EventBoxes during import. */
+    prunedEventBoxReferences: number;
     links: number;
     skippedLinks: number;
     skippedVectors: number;
@@ -264,6 +266,7 @@ export async function importMemoryPalace(
     const boxesToSave: EventBox[] = [];
     const linksToSave: MemoryLink[] = [];
     let skippedEventBoxes = 0;
+    let prunedEventBoxReferences = 0;
     let skippedLinks = 0;
     let skippedVectors = 0;
     const antsToSave: Anticipation[] = [];
@@ -273,8 +276,26 @@ export async function importMemoryPalace(
 
     for (const c of file.characters) {
         const sourceNodes = c.nodes || [];
-        const sourceBoxes = c.eventBoxes || [];
         const sourceNodeById = new Map(sourceNodes.map(node => [node.id, node]));
+        // Full backups can retain stale member IDs after a source node was deleted.
+        // Prune only missing non-empty references; malformed lists, missing summaries,
+        // cross-scope members and reverse-ownership conflicts still invalidate the box.
+        const sourceBoxes = (c.eventBoxes || []).map(box => {
+            if (hasMalformedEventBoxMembership(box)) return box;
+            const liveMemoryIds = (box.liveMemoryIds || []).filter(id => sourceNodeById.has(id));
+            const archivedMemoryIds = (box.archivedMemoryIds || []).filter(id => sourceNodeById.has(id));
+            const summaryCoveredMemoryIds = box.summaryCoveredMemoryIds
+                ?.filter(id => sourceNodeById.has(id));
+            prunedEventBoxReferences += (box.liveMemoryIds || []).length - liveMemoryIds.length;
+            prunedEventBoxReferences += (box.archivedMemoryIds || []).length - archivedMemoryIds.length;
+            prunedEventBoxReferences += (box.summaryCoveredMemoryIds || []).length - (summaryCoveredMemoryIds || []).length;
+            return {
+                ...box,
+                liveMemoryIds,
+                archivedMemoryIds,
+                ...(box.summaryCoveredMemoryIds ? { summaryCoveredMemoryIds } : {}),
+            };
+        });
         const sourceBoxById = new Map(sourceBoxes.map(box => [box.id, box]));
         // Ownership is defined only by live / archived members and the summary node.
         // summaryCoveredMemoryIds is a coverage reference and may point to nodes owned
@@ -539,6 +560,7 @@ export async function importMemoryPalace(
         nodes: nodesToSave.length,
         eventBoxes: boxesToSave.length,
         skippedEventBoxes,
+        prunedEventBoxReferences,
         links: linksToSave.length,
         skippedLinks,
         skippedVectors,

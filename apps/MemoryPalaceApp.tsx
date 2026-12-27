@@ -2734,7 +2734,7 @@ export default function MemoryPalaceApp() {
                     title: `导入 ${totalNodes} 条记忆？`,
                     message: (
                         <span className="whitespace-pre-line">
-                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入且属于相同剧情范围时恢复。\n· 事件盒会先校验成员完整性；若有跨世代成员、缺失成员或反向绑定冲突，则跳过整个盒子，但保留其中可独立导入的记忆正文。\n${hadVectors ? '· 文件含向量；仅当目标当前 Embedding 模型与来源模型完全一致且数值有效时才会复用，否则对应记忆以未向量化状态导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
+                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入且属于相同剧情范围时恢复。\n· 事件盒会先校验成员完整性；已不存在的成员引用会被剔除；若摘要缺失、跨世代成员或反向绑定冲突，则跳过整个盒子，但保留其中可独立导入的记忆正文。\n${hadVectors ? '· 文件含向量；仅当目标当前 Embedding 模型与来源模型完全一致且数值有效时才会复用，否则对应记忆以未向量化状态导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
                         </span>
                     ),
                     confirmText: '导入合并',
@@ -2749,7 +2749,10 @@ export default function MemoryPalaceApp() {
                 const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
                 const linkPart = result.links > 0 ? `、${result.links} 条关系边` : '';
                 const skippedBoxPart = result.skippedEventBoxes > 0
-                    ? `；另有 ${result.skippedEventBoxes} 个事件盒因成员缺失、跨剧情范围或反向绑定冲突而跳过`
+                    ? `；另有 ${result.skippedEventBoxes} 个事件盒因摘要缺失、跨剧情范围或反向绑定冲突而跳过`
+                    : '';
+                const prunedBoxRefsPart = result.prunedEventBoxReferences > 0
+                    ? `；另有 ${result.prunedEventBoxReferences} 条已不存在的事件盒成员引用已清理`
                     : '';
                 const skippedLinkPart = result.skippedLinks > 0
                     ? `；另有 ${result.skippedLinks} 条关系边因端点缺失、跨剧情范围或数据无效而跳过`
@@ -2766,6 +2769,7 @@ export default function MemoryPalaceApp() {
                 setImportResult(
                     `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}${plateSourcePart}`
                     + skippedBoxPart
+                    + prunedBoxRefsPart
                     + skippedLinkPart
                     + skippedVectorPart
                     + skippedPlatePart

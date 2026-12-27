@@ -428,6 +428,35 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(merged.entries.some(item => item.text === '来源缺失时不得导入的事实')).toBe(false);
     });
 
+    it('prunes missing member references while preserving an otherwise valid full-backup EventBox', async () => {
+        const src = 'char_src_full_backup_stale_event_members';
+        const dst = 'char_dst_full_backup_stale_event_members';
+        await seedChar(src);
+
+        await MemoryNodeDB.saveMany([
+            makeNode('n3', src, { content: '有效归档成员一', eventBoxId: 'box1' }),
+            makeNode('n4', src, { content: '有效归档成员二', eventBoxId: 'box1' }),
+        ]);
+        const [box] = await EventBoxDB.getByCharId(src);
+        await EventBoxDB.save({
+            ...box,
+            archivedMemoryIds: ['n3', 'deleted-archived-a', 'n4', 'deleted-archived-b'],
+        });
+
+        const file = await exportMemoryPalace([{ id: src, name: 'full-backup-fixture' }]);
+        const result = await importMemoryPalace(file, dst);
+        expect(result.eventBoxes).toBe(1);
+        expect(result.skippedEventBoxes).toBe(0);
+        expect(result.prunedEventBoxReferences).toBe(2);
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedIds = new Set(importedNodes.map(node => node.id));
+        const [importedBox] = await EventBoxDB.getByCharId(dst);
+        expect(importedBox.archivedMemoryIds).toHaveLength(2);
+        expect(importedBox.archivedMemoryIds.every(id => importedIds.has(id))).toBe(true);
+        expect(importedBox.liveMemoryIds.every(id => importedIds.has(id))).toBe(true);
+        expect(importedNodes.filter(node => node.eventBoxId === importedBox.id)).toHaveLength(4);
+    });
     it('imports legacy full-backup RoomPlate entries without sourceMemoryIds as unknown provenance', async () => {
         const src = 'char_src_full_backup_legacy_plate';
         const dst = 'char_dst_full_backup_legacy_plate';
