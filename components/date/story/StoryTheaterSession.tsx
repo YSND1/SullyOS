@@ -1918,7 +1918,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 {memoryActors.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
                             </select>
                         </label>}
-                        {knowledgeAudience !== 'unknown' && knowledgeAcquisition === 'reported' && !knowledgeTellerId && <p className='mt-2 text-[9px] text-amber-700'>请先选择实际告知者，否则不会建立“被告知”的知情记录。</p>}
+                        {knowledgeAudience !== 'unknown' && knowledgeAcquisition === 'reported' && !memoryActors.some(actor => actor.id === knowledgeTellerId) && <p className='mt-2 text-[9px] text-amber-700'>请先选择实际告知者，否则不会建立“被告知”的知情记录。</p>}
                         <p className='mt-2 text-[9px] leading-4 text-slate-500'>在场、被提及、听说传闻不等于亲历或知情。未指定时，剧情原文仍会保存，但不会自动写入任何角色的个人记忆，也不会在后续角色上下文中当作已知事实。</p>
                     </div>}
                 </div>
