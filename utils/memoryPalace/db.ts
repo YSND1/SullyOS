@@ -326,7 +326,7 @@ export const MemoryNodeDB = {
         // BM25 倒排索引：内部按 contentSig 判断是否需要重新 tokenize，
         // touchAccess 之类只改 metadata 的写入会被自动跳过。
         bm25Index.onNodeSaved(normalizedNode);
-        syncNodeMetadataToRemote(normalizedNode);
+        if (!normalizedNode.supersededAt) syncNodeMetadataToRemote(normalizedNode);
         notifyMemoryNodesChanged(normalizedNode.charId);
     },
 
@@ -347,7 +347,7 @@ export const MemoryNodeDB = {
 
     getUnembedded: (charId: string): Promise<MemoryNode[]> =>
         getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'charId', charId)
-            .then(nodes => nodes.filter(n => !n.embedded)),
+            .then(nodes => nodes.filter(n => !n.embedded && !n.supersededAt)),
 
     /** @deprecated 旧话题盒 ID 查询，保留以兼容残留数据；新代码请用 getByEventBoxId */
     getByBoxId: (boxId: string) =>
@@ -499,7 +499,7 @@ export const MemoryNodeDB = {
 
     /** 按最新本地节点+向量快照批量同步远程 metadata；节点快照只用于提供待同步 ID。 */
     syncRemoteMetadataMany: (nodes: MemoryNode[], remoteConfigOverride?: RemoteVectorConfig): void => {
-        const memoryIds = [...new Set(nodes.filter(node => node.embedded).map(node => node.id))];
+        const memoryIds = [...new Set(nodes.filter(node => node.embedded && !node.supersededAt).map(node => node.id))];
         if (memoryIds.length === 0) return;
         const rc = (remoteConfigOverride?.enabled && remoteConfigOverride.initialized)
             ? remoteConfigOverride
