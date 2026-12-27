@@ -69,6 +69,16 @@ describe('verified Story Theater lineage', () => {
         ]);
     });
 
+    it('stamps a newly written branch floor as a stable origin in that branch', () => {
+        const branch = child();
+        const origin = getStoryFloorOrigin(floor(branch, 103), branch);
+        expect(origin).toEqual({
+            originMessageId: 103,
+            originBranchId: 'child',
+            confidence: 'stable',
+        });
+    });
+
     it('recognizes newly created floors in a branch as stable origins for a later fork', () => {
         const parent = child();
         const grandchild: StoryTheaterEntry = {
