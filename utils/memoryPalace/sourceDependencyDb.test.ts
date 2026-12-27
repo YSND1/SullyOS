@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB } from './db';
+import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB, ROOM_PLATES_UPDATED_EVENT } from './db';
 import type { MemoryNode, MemorySourceRef } from './types';
 
 const makeRef = (branchId: string, messageId: number, sourceRevision: number, overrides: Partial<MemorySourceRef> = {}): MemorySourceRef => ({
@@ -156,11 +156,16 @@ describe('MemoryNodeDB source dependency index', () => {
         };
         await RoomPlateDB.save(plate);
         const at = 1_800_000_000_100;
+        const plateEvents: Array<{ charId: string; rooms: string[] }> = [];
+        const onPlateUpdate = (event: Event) => plateEvents.push((event as CustomEvent).detail);
+        window.addEventListener(ROOM_PLATES_UPDATED_EVENT, onPlateUpdate);
         await MemoryNodeDB.supersedeBySourceRefs([invalidatedRef], at);
+        window.removeEventListener(ROOM_PLATES_UPDATED_EVENT, onPlateUpdate);
 
         const saved = await RoomPlateDB.get(charId, 'user_room');
         expect(saved?.entries.map(entry => entry.id)).toEqual(['plate-safe', 'plate-legacy']);
         expect(saved?.version).toBe(4);
+        expect(plateEvents).toEqual([{ charId, rooms: ['user_room'] }]);
 
         // A writer holding a pre-invalidation snapshot cannot resurrect invalid entries:
         // RoomPlateDB.save revalidates every explicit source in the same transaction.
