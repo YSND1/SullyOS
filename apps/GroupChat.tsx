@@ -98,6 +98,7 @@ import {
 } from '../utils/groupChat/requestPipeline';
 import { isRunnableLlmApi, resolveAuxiliaryApi, resolveGlobalMainApi } from '../utils/apiSlots';
 import { dispatchMemberActions } from '../utils/groupChat/dispatch';
+import { runRoundRobinPipeline } from '../utils/groupChat/roundRobinRunner';
 import {
     GroupConfigError,
     applyCallbackOps,
@@ -1793,26 +1794,27 @@ const GroupChat: React.FC = () => {
                 });
             };
 
-            // 1) 草稿：并行，彼此看不到；不落库
+            // Shared Round-Robin shell: each member gets a private context/draft;
+            // the orchestrator sees drafts only, and callbacks receive only their own context.
             const truncatedIds = new Set<string>();
-            const drafts: MemberDraft[] = await Promise.all(groupMembers.map(async (member, index): Promise<MemberDraft> => {
-                const letter = draftLetter(index);
-                const psycheActive = isGroupPsycheActive(group, member);
-                try {
-                    const ctx = await prepareMember(member);
+            const round = await runRoundRobinPipeline({
+                members: groupMembers,
+                getMemberId: member => member.id,
+                prepareMember,
+                requestDraft: async (member, ctx, index) => {
+                    const letter = draftLetter(index);
+                    const psycheActive = isGroupPsycheActive(group, member);
                     const data = await requestMember(ctx, {
                         purpose: '群聊角色发言',
                         rerollPrompt: rerollOriginals?.length
                             ? buildGroupRerollPrompt(rerollOriginals, { mode: 'roundRobin', nameOf: speakerNameOf, memberName: member.name })
                             : undefined,
                     });
-                    contexts.set(member.id, ctx);
                     addUsage(data, currentMsgs.length);
                     const truncated = isTruncatedCompletionAtOutputLimit(data);
                     if (truncated) truncatedIds.add(member.id);
                     const reply = readRoundRobinReply(data.choices?.[0]?.message, member.name, psycheActive);
                     const draft = parseMemberDraft({ charId: member.id, name: member.name, letter }, reply, truncated);
-                    // 心象、译文、语音的会话计数：每位成员的草稿算一次发言机会；[[SKIP]]、[[WAIT]] 不算，点名补话也不算
                     if (draft.kind === 'say') {
                         const text = draft.lines.join('\n');
                         if (psycheActive) noteGroupPsycheTurn('roundRobin', draft.psyche ? 'withPsyche' : 'withoutPsyche');
@@ -1822,27 +1824,18 @@ const GroupChat: React.FC = () => {
                         noteGroupPsycheTurn('roundRobin', 'psycheOnly');
                     }
                     return draft;
-                } catch (e: any) {
-                    if (isAbort(e)) throw e;
+                },
+                onDraftError: (member, error: any, index) => {
+                    const psycheActive = isGroupPsycheActive(group, member);
                     stats.draftFailures += 1;
-                    if (psycheActive) noteGroupPsycheTurn('roundRobin', 'failed', e);
-                    noteFailure(member.name, e, `${member.name} 草稿`);
-                    return { charId: member.id, name: member.name, letter, kind: 'skip', lines: [] };
-                }
-            }));
-            stats.drafts = drafts.length;
-            stats.waited = drafts.some(draft => draft.kind === 'wait');
-
-            // 2) 编排：一次请求排出时间线、写群友的话、决定点谁的名
-            let timeline: TimelineLine[] = fallbackTimeline(drafts);
-            let callbacks: { charId: string; reason: string }[] = [];
-            const mainApi = resolveGlobalMainApi(apiConfig);
-            if (!contexts.size) {
-                // 全员草稿都失败：没有可排的，也不点名
-            } else {
-                try {
+                    if (psycheActive) noteGroupPsycheTurn('roundRobin', 'failed', error);
+                    noteFailure(member.name, error, `${member.name} 草稿`);
+                    return { charId: member.id, name: member.name, letter: draftLetter(index), kind: 'skip' as const, lines: [] };
+                },
+                fallbackTimeline,
+                orchestrate: async drafts => {
+                    const mainApi = resolveGlobalMainApi(apiConfig);
                     const historyClock = resolveGroupHistoryClock(groupMembers, userProfile.name);
-                    // 图片不附原图，只有识图描述或「[图片]」占位：编排只管先后，不必为图片多花 token
                     const history = buildGroupHistoryBlock(preparedHistory, characters, emojis, userProfile.name, 0,
                         { useVisionDescriptions: visionOn, timeZone: historyClock.timeZone, hideTimestamps: historyClock.hideTimestamps, npcs: group.npcs });
                     const memberStates = await Promise.all(drafts.map(async draft => {
@@ -1856,14 +1849,13 @@ const GroupChat: React.FC = () => {
                         return describeOrchestratorMemberState({
                             letter: draft.letter,
                             name: draft.name,
-                            // 关了聊天时间感知的成员不写时间（docs/character-timezone.md）
                             localTime: member.timeAwarenessEnabled === false ? undefined : getScheduleWallClock(member),
                             schedule,
                         });
                     }));
                     const lastMsg = currentMsgs[currentMsgs.length - 1];
                     const stream = !!(mainApi.stream ?? apiConfig.stream ?? false);
-                    const data = await safeFetchJson(`${mainApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+                    const data = await safeFetchJson(`${mainApi.baseUrl.replace(/\\/+$/, '')}/chat/completions`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${mainApi.apiKey || 'sk-none'}` },
                         body: JSON.stringify({
@@ -1880,7 +1872,6 @@ const GroupChat: React.FC = () => {
                                         hint: (groupMembers.find(m => m.id === draft.charId)?.description || '').split('\n')[0].trim().slice(0, 40),
                                     })),
                                     npcs,
-                                    // 群友只能用没限定角色的表情分类
                                     emojiContextStr: buildEmojiContextStr(emojis, categories, []),
                                     mixedClock: !!historyClock.note,
                                 }),
@@ -1903,78 +1894,75 @@ const GroupChat: React.FC = () => {
                             ? createOutputLimitError({ message: outputLimitIncompleteMessage() })
                             : new Error('编排格式无法解析');
                     }
-                    ({ timeline, callbacks } = assembleTimeline(drafts, parsed, npcs));
-                    callbacks = callbacks.filter(cb => contexts.has(cb.charId));
                     stats.orchestration = '成功';
-                } catch (e: any) {
-                    if (isAbort(e)) throw e;
+                    return assembleTimeline(drafts, parsed, npcs);
+                },
+                onOrchestrationError: (error: any, _drafts, fallback) => {
                     stats.orchestration = '失败';
-                    timeline = fallbackTimeline(drafts);
-                    callbacks = [];
-                    // 有兜底（按各自的草稿直接发出，用户的消息不丢），只记 warn、不点亮「查看报错」；提示条在这一轮收尾时弹
-                    console.warn('[GroupChat] 群聊编排失败:', e);
-                    lastError = e;
-                    explicitNotices.push(roundFailureTone(e) === 'explicit'
-                        ? joinRoundNotices([`群聊编排失败：${describeRoundError(e)}`, '这一轮按各自想说的直接发出'])
+                    console.warn('[GroupChat] 群聊编排失败:', error);
+                    lastError = error;
+                    explicitNotices.push(roundFailureTone(error) === 'explicit'
+                        ? joinRoundNotices([`群聊编排失败：${describeRoundError(error)}`, '这一轮按各自想说的直接发出'])
                         : '');
-                    if (roundFailureTone(e) !== 'explicit') softOrchestration = true;
-                }
-            }
-
-            // 3) 点名：依次进行，后被点名的看得到前一位补改后的时间线
-            for (const callback of callbacks) {
-                if (abort.signal.aborted) break;
-                const ctx = contexts.get(callback.charId)!;
-                stats.callbacks += 1;
-                try {
-                    // 别人的悄悄话不给被点名的人看；看到的序号由 view.indexMap 对回真实位置
-                    const view = buildCallbackView(timeline, ctx.member.id, nameOf);
-                    const data = await requestMember(ctx, {
-                        purpose: '群聊点名补话',
-                        followUp: buildCallbackPrompt({
-                            memberName: ctx.member.name,
-                            reason: callback.reason,
-                            timelineText: view.text,
-                        }),
-                    });
-                    addUsage(data, currentMsgs.length);
-                    const reply = readRoundRobinReply(data.choices?.[0]?.message, ctx.member.name, ctx.psycheActive);
-                    if (reply.skipped) continue;
-                    const ops = parseCallbackOps(reply.content, view.indexMap.length);
-                    if (ops === 'skip') continue;
-                    const next = applyCallbackOps(timeline, ctx.member.id, mapCallbackOps(ops, view.indexMap, timeline.length));
-                    if (JSON.stringify(next) !== JSON.stringify(timeline)) stats.callbacksChanged += 1;
-                    timeline = next;
-                    if (isTruncatedCompletionAtOutputLimit(data)) truncatedIds.add(ctx.member.id);
-                } catch (e: any) {
-                    if (isAbort(e)) throw e;
-                    noteFailure(ctx.member.name, e, `${ctx.member.name} 点名`);
-                }
-            }
-            if (abort.signal.aborted) return;
-
-            // 4) 按序播放：整轮排好才开始落库，照常带打字延迟
-            stats.npcSpoke = timeline.some(line => line.speaker === 'npc');
-            stats.posted = timeline.length > 0;
-            for (const action of timelineToActions(timeline, drafts, truncatedIds)) {
-                if (abort.signal.aborted) break;
-                await dispatchMemberActions([{ charId: action.charId, content: action.content, ...(action.psyche ? { psyche: action.psyche } : {}) }], {
-                    groupId: group.id,
-                    memberIds: group.members,
-                    npcs,
-                    characters,
-                    emojis,
-                    categories,
-                    refresh: () => notifyGroupMessagesSaved(group.id),
-                    addToast: roundToast,
-                    signal: abort.signal,
-                    resolveQuote,
-                    userName: userProfile.name,
-                    htmlMode: !!group.htmlModeEnabled,
-                    instant: false,
-                    outputLimitTruncated: !!action.truncated,
-                });
-            }
+                    if (roundFailureTone(error) !== 'explicit') softOrchestration = true;
+                    return { timeline: fallback, callbacks: [] };
+                },
+                getCallbackMemberId: callback => callback.charId,
+                applyCallback: async (timeline, callback, ctx) => {
+                    stats.callbacks += 1;
+                    try {
+                        const view = buildCallbackView(timeline, ctx.member.id, nameOf);
+                        const data = await requestMember(ctx, {
+                            purpose: '群聊点名补话',
+                            followUp: buildCallbackPrompt({
+                                memberName: ctx.member.name,
+                                reason: callback.reason,
+                                timelineText: view.text,
+                            }),
+                        });
+                        addUsage(data, currentMsgs.length);
+                        const reply = readRoundRobinReply(data.choices?.[0]?.message, ctx.member.name, ctx.psycheActive);
+                        if (reply.skipped) return timeline;
+                        const ops = parseCallbackOps(reply.content, view.indexMap.length);
+                        if (ops === 'skip') return timeline;
+                        const next = applyCallbackOps(timeline, ctx.member.id, mapCallbackOps(ops, view.indexMap, timeline.length));
+                        if (JSON.stringify(next) !== JSON.stringify(timeline)) stats.callbacksChanged += 1;
+                        if (isTruncatedCompletionAtOutputLimit(data)) truncatedIds.add(ctx.member.id);
+                        return next;
+                    } catch (error: any) {
+                        if (isAbort(error)) throw error;
+                        noteFailure(ctx.member.name, error, `${ctx.member.name} 点名`);
+                        return timeline;
+                    }
+                },
+                dispatch: async (timeline, drafts) => {
+                    stats.npcSpoke = timeline.some(line => line.speaker === 'npc');
+                    stats.posted = timeline.length > 0;
+                    for (const action of timelineToActions(timeline, drafts, truncatedIds)) {
+                        if (abort.signal.aborted) break;
+                        await dispatchMemberActions([{ charId: action.charId, content: action.content, ...(action.psyche ? { psyche: action.psyche } : {}) }], {
+                            groupId: group.id,
+                            memberIds: group.members,
+                            npcs,
+                            characters,
+                            emojis,
+                            categories,
+                            refresh: () => notifyGroupMessagesSaved(group.id),
+                            addToast: roundToast,
+                            signal: abort.signal,
+                            resolveQuote,
+                            userName: userProfile.name,
+                            htmlMode: !!group.htmlModeEnabled,
+                            instant: false,
+                            outputLimitTruncated: !!action.truncated,
+                        });
+                    }
+                },
+                signal: abort.signal,
+            });
+            stats.drafts = round.drafts.length;
+            stats.waited = round.drafts.some(draft => draft.kind === 'wait');
+            if (round.aborted || abort.signal.aborted) return;
         } catch (e: any) {
             if (!isAbort(e)) {
                 console.error('[GroupChat] 轮询模式整轮失败:', e);
