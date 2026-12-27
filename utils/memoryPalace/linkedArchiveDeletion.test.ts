@@ -4,7 +4,7 @@ import { DB } from '../db';
 import { MemoryNodeDB } from './db';
 import type { CharacterProfile, MemoryFragment } from '../../types';
 import type { MemoryNode } from './types';
-import { applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
+import { applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, storyArchiveSourceRefMatches } from './linkedArchiveDeletion';
 import { deleteMemoryNode } from './deleteMemoryNode';
 
 afterEach(() => { vi.restoreAllMocks(); document.querySelectorAll('dialog').forEach(dialog => dialog.remove()); });
@@ -55,6 +55,16 @@ describe('palace deletion archive choice', () => {
         [...dialog.querySelectorAll('button')].find(button => button.textContent === label)!.click();
         expect(await answer).toBe(choice); expect(document.querySelector('dialog')).toBeNull();
     });
+    it('matches legacy archive refs without allowing explicit generation crossover', () => {
+        const keys = [
+            JSON.stringify(['story-a', 'generation-a', 'branch-a', 10]),
+            JSON.stringify(['story-a', '*', 'branch-a', 10]),
+        ];
+        expect(storyArchiveSourceRefMatches({ storyId: 'story-a', branchId: 'branch-a', messageId: 10 }, keys)).toBe(true);
+        expect(storyArchiveSourceRefMatches({ storyId: 'story-a', generationId: 'generation-a', branchId: 'branch-a', messageId: 10 }, keys)).toBe(true);
+        expect(storyArchiveSourceRefMatches({ storyId: 'story-a', generationId: 'generation-b', branchId: 'branch-a', messageId: 10 }, keys)).toBe(false);
+    });
+
     it('deletes only individually addressable story snapshots and preserves mixed legacy snapshots', () => {
         const invalidated = { storyId: 'story-a', branchId: 'branch-a', messageId: 10, sourceRevision: 1 };
         const stillValid = { storyId: 'story-a', branchId: 'branch-a', messageId: 11, sourceRevision: 1 };
