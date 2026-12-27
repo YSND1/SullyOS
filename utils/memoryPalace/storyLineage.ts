@@ -48,12 +48,10 @@ export function getStoryFloorOrigin(
         };
     }
 
-    // Original, non-branched threads are authoritative sources for their own
-    // floors. An old branch without copied origin markers is not.
+    // A floor authored in its current thread is its own stable origin,
+    // whether that thread is the root or a child branch. An inherited floor
+    // without copied origin markers remains ambiguous and must fail closed.
     if (!explicitlyUncertain && !metadata?.theaterInheritedFloor && validOriginId(message.id)) {
-        // Root-thread floors are authoritative. New floors in child branches
-        // are explicitly stamped at creation; old child floors without stamps
-        // are ambiguous and must remain legacy fallbacks.
         return { originMessageId: message.id, originBranchId: entry.id, confidence: 'stable' };
     }
 
