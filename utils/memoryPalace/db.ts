@@ -298,6 +298,7 @@ export const MemoryNodeDB = {
     saveVectorizedMany: async (entries: { node: MemoryNode; vector: MemoryVector }[]): Promise<void> => {
         if (!entries.length) return;
         const normalizedEntries = entries.map(({ node, vector }) => ({ node: withMemorySourceDependencyKeys(node), vector }));
+        const savedEntries: typeof normalizedEntries = [];
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readwrite');
@@ -317,6 +318,7 @@ export const MemoryNodeDB = {
                         if (existing[index]?.supersededAt) return;
                         nodes.put(node);
                         vectors.put({ ...vector, vector: vecForStorage(vector.vector) });
+                        savedEntries.push({ node, vector });
                     });
                 } catch (error) { tx.abort(); reject(error); }
             };
@@ -331,8 +333,8 @@ export const MemoryNodeDB = {
                 request.onerror = () => { try { tx.abort(); } catch {} };
             });
         });
-        bm25Index.onNodesSaved(normalizedEntries.map(entry => entry.node));
-        for (const charId of new Set(normalizedEntries.map(entry => entry.node.charId))) notifyMemoryNodesChanged(charId);
+        bm25Index.onNodesSaved(savedEntries.map(entry => entry.node));
+        for (const charId of new Set(savedEntries.map(entry => entry.node.charId))) notifyMemoryNodesChanged(charId);
     },
     save: async (node: MemoryNode) => {
         const normalizedNode = withMemorySourceDependencyKeys(node);
