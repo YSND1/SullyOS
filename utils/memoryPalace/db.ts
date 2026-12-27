@@ -312,9 +312,10 @@ export const MemoryNodeDB = {
             const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readwrite');
             const nodes = tx.objectStore(STORE_MEMORY_NODES);
             const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
+            let failure: unknown;
             tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-            tx.onabort = () => reject(tx.error || new Error('记忆和向量保存已回滚'));
+            tx.onerror = () => reject(failure || tx.error);
+            tx.onabort = () => reject(failure || tx.error || new Error('记忆和向量保存已回滚'));
             const existing: Array<MemoryNode | undefined> = new Array(normalizedEntries.length);
             let pending = normalizedEntries.length;
             const commit = () => {
@@ -338,7 +339,7 @@ export const MemoryNodeDB = {
                     pending -= 1;
                     commit();
                 };
-                request.onerror = () => { try { tx.abort(); } catch {} };
+                request.onerror = () => { failure = request.error || new Error('读取待向量化记忆失败'); try { tx.abort(); } catch {} };
             });
         });
         bm25Index.onNodesSaved(savedEntries.map(entry => entry.node));
@@ -423,6 +424,7 @@ export const MemoryNodeDB = {
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
                 const queue: Array<{ id: string; scopes: MemoryStorySourceScope[] }> = [];
+                let failure: unknown;
                 const rootReads = roots.map(id => ({ id, request: store.get(id) }));
                 let pendingRoots = rootReads.length;
                 const drain = () => {
@@ -444,13 +446,14 @@ export const MemoryNodeDB = {
                             drain();
                         };
                         request.onerror = () => {
+                            failure = request.error || new Error('读取记忆派生节点失败');
                             try { tx.abort(); } catch {}
                         };
                     }
                 };
                 tx.oncomplete = () => resolve([...descendants.values()]);
-                tx.onerror = () => reject(tx.error || new Error('读取记忆派生链失败'));
-                tx.onabort = () => reject(tx.error || new Error('读取记忆派生链已中止'));
+                tx.onerror = () => reject(failure || tx.error || new Error('读取记忆派生链失败'));
+                tx.onabort = () => reject(failure || tx.error || new Error('读取记忆派生链已中止'));
                 rootReads.forEach(({ id, request }) => {
                     request.onsuccess = () => {
                         const root = request.result as MemoryNode | undefined;
@@ -460,7 +463,7 @@ export const MemoryNodeDB = {
                         pendingRoots -= 1;
                         if (pendingRoots === 0) drain();
                     };
-                    request.onerror = () => { try { tx.abort(); } catch {} };
+                    request.onerror = () => { failure = request.error || new Error('读取派生链根节点失败'); try { tx.abort(); } catch {} };
                 });
             } catch (error) { reject(error); }
         });
@@ -1134,7 +1137,10 @@ export const MemoryLinkDB = {
                         };
                         sourceNodeReq.onsuccess = () => { sourceNode = sourceNodeReq.result; sourceNodeReady = true; finishAdd(); };
                         targetNodeReq.onsuccess = () => { targetNode = targetNodeReq.result; targetNodeReady = true; finishAdd(); };
-                        sourceNodeReq.onerror = targetNodeReq.onerror = () => { failure = new Error('读取事件盒记忆失败'); tx.abort(); };
+                        sourceNodeReq.onerror = targetNodeReq.onerror = () => {
+                            failure = sourceNodeReq.error || targetNodeReq.error || new Error('读取事件盒记忆失败');
+                            tx.abort();
+                        };
                         return;
                     }
                     if (!matching.length) { result = { changed: false }; return; }
@@ -1171,13 +1177,16 @@ export const MemoryLinkDB = {
                                 commit();
                             }
                         };
-                        request.onerror = () => { failure = new Error('读取事件关联失败'); tx.abort(); };
+                        request.onerror = () => { failure = request.error || new Error('读取事件关联失败'); tx.abort(); };
                     }
                 } catch (error) { failure = error; tx.abort(); }
             };
             sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; startLinkSearch(); };
             targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; startLinkSearch(); };
-            sourceReq.onerror = targetReq.onerror = () => { failure = new Error('读取事件盒失败'); tx.abort(); };
+            sourceReq.onerror = targetReq.onerror = () => {
+                failure = sourceReq.error || targetReq.error || new Error('读取事件盒失败');
+                tx.abort();
+            };
         });
     },
 
@@ -1279,7 +1288,7 @@ export const MemoryLinkDB = {
                 if (audit.action === 'add' && audit.addedLink) {
                     const request = links.get(audit.addedLink.id);
                     request.onsuccess = () => { currentAddedLink = request.result; targetLoaded = true; linksLoaded = true; endpointsLoaded = true; commit(); };
-                    request.onerror = () => { failure = new Error('读取待撤销关系失败'); tx.abort(); };
+                    request.onerror = () => { failure = request.error || new Error('读取待撤销关系失败'); tx.abort(); };
                     return;
                 }
                 if (audit.action === 'remove') {
@@ -1293,7 +1302,7 @@ export const MemoryLinkDB = {
                     }
                     const targetReq = boxes.get(audit.targetBoxId);
                     targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commitIfReady(); };
-                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+                    targetReq.onerror = () => { failure = targetReq.error || new Error('读取目标事件盒失败'); tx.abort(); };
                     const sourceIds = [...new Set(removed.map(link => link.sourceId))];
                     let pending = sourceIds.length;
                     const sourceIndex = links.index('sourceId');
@@ -1307,7 +1316,7 @@ export const MemoryLinkDB = {
                                 commitIfReady();
                             }
                         };
-                        request.onerror = () => { failure = new Error('读取待恢复关系失败'); tx.abort(); };
+                        request.onerror = () => { failure = request.error || new Error('读取待恢复关系失败'); tx.abort(); };
                     }
                     const endpointIds = [...new Set(removed.flatMap(link => [link.sourceId, link.targetId]))];
                     let endpointPending = endpointIds.length;
@@ -1321,7 +1330,7 @@ export const MemoryLinkDB = {
                                 commitIfReady();
                             }
                         };
-                        request.onerror = () => { failure = new Error('读取关系端点失败'); tx.abort(); };
+                        request.onerror = () => { failure = request.error || new Error('读取关系端点失败'); tx.abort(); };
                     }
                     return;
                 }
@@ -1331,7 +1340,7 @@ export const MemoryLinkDB = {
             };
             const commitIfReady = () => commit();
             sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; startLookup(); };
-            sourceReq.onerror = () => { failure = new Error('读取关系历史失败'); tx.abort(); };
+            sourceReq.onerror = () => { failure = sourceReq.error || new Error('读取关系历史失败'); tx.abort(); };
         });
     },
 
@@ -1368,7 +1377,7 @@ export const MemoryLinkDB = {
                     request.onsuccess = () => {
                         for (const link of request.result || []) found.set(link.id, link);
                     };
-                    request.onerror = () => { failure = new Error('读取批量事件关系失败'); tx.abort(); };
+                    request.onerror = () => { failure = request.error || new Error('读取批量事件关系失败'); tx.abort(); };
                 };
                 for (const id of batch) {
                     collect(sourceIndex.getAll(IDBKeyRange.only(id)));
@@ -1804,8 +1813,11 @@ export const EventBoxDB = {
             sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; commit(); };
             nodeReq.onsuccess = () => { node = nodeReq.result; nodeLoaded = true; commit(); };
             if (targetReq) targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
-            sourceReq.onerror = nodeReq.onerror = () => { failure = new Error('读取事件盒成员失败'); tx.abort(); };
-            if (targetReq) targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+            sourceReq.onerror = nodeReq.onerror = () => {
+                failure = sourceReq.error || nodeReq.error || new Error('读取事件盒成员失败');
+                tx.abort();
+            };
+            if (targetReq) targetReq.onerror = () => { failure = targetReq.error || new Error('读取目标事件盒失败'); tx.abort(); };
         }).then(async result => {
             if (result.changed) {
                 const updated = await getByKey<MemoryNode>(STORE_MEMORY_NODES, memoryNodeId);
@@ -1935,11 +1947,11 @@ export const EventBoxDB = {
                 }
                 const nodeReq = nodes.get(audit.memoryNodeId);
                 nodeReq.onsuccess = () => { node = nodeReq.result; nodeLoaded = true; commit(); };
-                nodeReq.onerror = () => { failure = new Error('读取待撤销记忆失败'); tx.abort(); };
+                nodeReq.onerror = () => { failure = nodeReq.error || new Error('读取待撤销记忆失败'); tx.abort(); };
                 if (audit.targetBoxId) {
                     const targetReq = boxes.get(audit.targetBoxId);
                     targetReq.onsuccess = () => { targetBox = targetReq.result; targetLoaded = true; commit(); };
-                    targetReq.onerror = () => { failure = new Error('读取目标事件盒失败'); tx.abort(); };
+                    targetReq.onerror = () => { failure = targetReq.error || new Error('读取目标事件盒失败'); tx.abort(); };
                 } else {
                     targetLoaded = true;
                     commit();
@@ -1947,7 +1959,7 @@ export const EventBoxDB = {
             };
 
             sourceReq.onsuccess = () => { sourceBox = sourceReq.result; sourceLoaded = true; loadDetails(); };
-            sourceReq.onerror = () => { failure = new Error('读取来源事件盒失败'); tx.abort(); };
+            sourceReq.onerror = () => { failure = sourceReq.error || new Error('读取来源事件盒失败'); tx.abort(); };
         }).then(async result => {
             if (result.undone && changedMemoryId) {
                 const updated = await getByKey<MemoryNode>(STORE_MEMORY_NODES, changedMemoryId);
