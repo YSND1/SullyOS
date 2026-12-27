@@ -12,7 +12,7 @@ import { deleteStoryTheaterData } from './storyTheaterDeletion';
 import { remapIndependentUser } from './independentUserImport';
 import { currentStoryAnchor } from './storyChronology';
 import { createEmptyStoryCanonArchive, createStoryCanonRecord, reviseStoryCanonRecord, selectVisibleStoryCanonRecords } from './storyCanon';
-import { createEmptyStoryPersonGraph, selectVisibleStoryPeople } from './storyPersonGraph';
+import { buildStoryEpistemicRecallContextForCharacter, createEmptyStoryPersonGraph, selectVisibleStoryPeople } from './storyPersonGraph';
 
 async function seed(legacy = false) {
     const entry = createStoryTheaterDraft();
@@ -239,6 +239,26 @@ describe('fictional story branches', () => {
             { storyId: entry.id, branchId: fork.id }, [entry.id], [], entry.id,
             surviving.branch!.forkSnapshot!.canonRecordVersions,
         ).map(item => item.id)).toEqual(['surviving-global']);
+    });
+
+    it('keeps the branch PersonGraph snapshot usable after the root archive is deleted', async () => {
+        const { entry, ids } = await seed();
+        const person = {
+            id: 'snapshot-person', scope: { storyId: entry.id, branchId: entry.id, generationId: 'life-1' },
+            name: 'Frozen person', aliases: [], state: 'active' as const, firstSeenRefs: [], sourceRefs: [],
+            reviewStatus: 'user_confirmed' as const, characterProfileId: 'char-1',
+            characterProfileLinkStatus: 'user_confirmed' as const, createdAt: 1, updatedAt: 1,
+        };
+        entry.personGraph = { ...createEmptyStoryPersonGraph(entry.id, 10), people: [person] };
+        await DB.saveStoryTheater(entry);
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids.at(-1)!, name: '独立人物快照' });
+        await deleteStoryTheaterData(entry);
+        const surviving = (await DB.getStoryTheaters()).find(item => item.id === fork.id)!;
+        const context = buildStoryEpistemicRecallContextForCharacter(
+            undefined, 'char-1', { storyId: entry.id, branchId: fork.id, generationId: 'life-1' },
+            [], [], entry.id, surviving.branch?.personGraphSnapshot,
+        );
+        expect(context.requester.personId).toBe('snapshot-person');
     });
 
     it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
