@@ -1185,3 +1185,15 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 4. 将 message edit / reroll / delete 的 revision 绑定到 MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 和 per-holder high-water mark；使用 revision / fingerprint + CAS，不回退整个角色高水位。
 5. 完成 fork snapshot 的 FullBackupData round-trip、restore、branch / root deletion、旧 schema normalization 与数据上限。
 6. 检查 Generation-wide / Story-wide Canon 的 generation mismatch、deactivate / delete / restore 与 nested inheritance。
+
+
+## 2026-12-27：多角色私有上下文到公开导演草稿的二次隔离
+
+在共享 Round-Robin runner 与 Story Theater 多演员接入后，继续审计 director 输入，发现“只传 drafts”本身不足以保证安全：actor 的原始响应仍可能包含 backstage / mind-weather / mini-theater / affinity / private tags。现已加两层约束：
+
+1. actor prompt 增加 public-draft guard：仅输出当前场景中可观察的动作、台词和公共变化；私人记忆可以影响选择，但不得直接作为共享草稿内容。
+2. 新增 extractStoryTheaterPublicDraft，在把 actor response 交给 director 前只保留 story / scene blocks；递归深度处理 private tags，嵌套 private block 全部移除，未闭合 private block 从开口处起 fail closed。只含 private content 的 actor draft 不进入 director。
+3. actor-private Worldbooks 只进入其 owner 的 compilePayload；director 只拿所有演员共同挂载且 ID / title / content 完全一致的 books。相同 ID 但内容不同不能被视为 shared.
+4. Runner 在 private context preparation 完成后再检查 AbortSignal；取消发生在 memory / worldbook 读取期间时不启动新的模型请求；draft batch 被 abort 时不执行 orchestration / callback / dispatch。
+
+新增测试覆盖 public draft redaction、nested / unclosed / same-name nested private tags、private-only draft、private Worldbook 隔离、同 ID 不同内容拒绝共享、prepare 阶段 abort。当前 PR HEAD 与 CI 以最新 GitHub 状态为准；Run #705 正在验证 17a915e...，其后 docs / code commits 必须再核对是否触发新 run。
