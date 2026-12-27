@@ -2243,7 +2243,7 @@ async function extractAndStoreMemories(
                 const scopeMatches = request.storyScope
                     ? canShareMemoryStoryScope(request.storyScope, node.storyScope)
                     : !node.storyScope;
-                return scopeMatches ? { snapshot: node, patch: { pinnedUntil: null } } : null;
+                return scopeMatches ? { snapshot: node, patch: { pinnedUntil: null }, check: 'scope' as const } : null;
             })
             .filter((item): item is NonNullable<typeof item> => Boolean(item)));
         if (!storyCommit && allUnpinIds.size > 0) {
