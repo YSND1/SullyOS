@@ -161,6 +161,51 @@ export async function invalidateStoryTheaterSources(
     }
 }
 
+/** Retry persisted Daily Archive choices whose first transaction failed after source deletion. */
+export async function retryPendingStoryTheaterArchiveChoices(entryId: string): Promise<{ completed: number; remaining: number }> {
+    const entry = (await DB.getStoryTheaters()).find(item => item.id === entryId);
+    const pending = entry?.pendingSourceArchiveChoices || [];
+    if (!entry || !pending.length) return { completed: 0, remaining: pending.length };
+    const completed: StoryTheaterPendingArchiveChoice[] = [];
+    for (const item of pending) {
+        try {
+            const profile = await DB.getCharacter(item.charId);
+            if (profile?.memories?.length) {
+                let memories = profile.memories;
+                const changedNodes: string[] = [];
+                for (const nodeId of item.nodeIds) {
+                    if (!memories.some(memory => memory.palaceMemoryId === nodeId)) continue;
+                    memories = applyLinkedArchiveDeletion(memories, nodeId, item.choice);
+                    changedNodes.push(nodeId);
+                }
+                const hasSourceLinkedFragments = memories.some(memory => (memory.storySourceRefs || []).some(ref =>
+                    storyArchiveSourceRefMatches(ref, item.sourceKeys),
+                ));
+                if (hasSourceLinkedFragments) memories = applyStorySourceArchiveChoice(memories, item.sourceKeys, item.choice);
+                if (memories !== profile.memories) await DB.saveCharacter({ ...profile, memories });
+                if (typeof window !== 'undefined') {
+                    for (const nodeId of changedNodes) window.dispatchEvent(new CustomEvent(LINKED_ARCHIVE_DELETED, {
+                        detail: { charId: item.charId, nodeId, choice: item.choice },
+                    }));
+                    if (hasSourceLinkedFragments) window.dispatchEvent(new CustomEvent(STORY_SOURCE_ARCHIVE_UPDATED, {
+                        detail: { charId: item.charId, sourceKeys: item.sourceKeys, choice: item.choice },
+                    }));
+                }
+            }
+            completed.push(item);
+        } catch (error) {
+            console.warn('[StoryTheater] pending Daily Archive cleanup retry failed', {
+                entryId,
+                charId: item.charId,
+                createdAt: item.createdAt,
+                error,
+            });
+        }
+    }
+    if (completed.length) await removePendingArchiveChoices(entryId, completed);
+    return { completed: completed.length, remaining: pending.length - completed.length };
+}
+
 export async function invalidateStoryTheaterSource(
     message: Message,
     entry: StoryTheaterEntry,
