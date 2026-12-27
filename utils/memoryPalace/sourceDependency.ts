@@ -16,6 +16,23 @@ export function memorySourceDependencyKey(
     return JSON.stringify([ref.kind, ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
 }
 
+/**
+ * Older provenance rows may predate generationId. When a caller knows the
+ * generation, also query the legacy empty-generation key; this is deliberately
+ * conservative because an old row cannot prove which generation it belonged to.
+ */
+export function memorySourceDependencyLookupKeys(
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>,
+): string[] {
+    const exact = memorySourceDependencyKey(ref);
+    if (!exact) return [];
+    if (!ref.generationId) return [exact];
+    return [
+        exact,
+        JSON.stringify([ref.kind, ref.storyId, '', ref.branchId, ref.messageId]),
+    ];
+}
+
 /** Canonicalize the derived index field on every MemoryNode write path. */
 export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourceRefs'>>(
     node: T,
