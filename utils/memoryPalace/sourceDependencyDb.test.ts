@@ -40,13 +40,14 @@ describe('MemoryNodeDB source dependency index', () => {
         const second = makeNode('dependency-second', laterRevision);
         const sibling = makeNode('dependency-sibling', siblingBranch);
         const otherGeneration = makeNode('dependency-other-generation', makeRef('branch-a', 101, 1, { generationId: 'generation-b' }));
+        const legacyGeneration = makeNode('dependency-legacy-generation', makeRef('branch-a', 101, 1, { generationId: undefined }));
 
-        await MemoryNodeDB.saveMany([first, second, sibling, otherGeneration]);
+        await MemoryNodeDB.saveMany([first, second, sibling, otherGeneration, legacyGeneration]);
 
         expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id).sort())
-            .toEqual(['dependency-first', 'dependency-second']);
-        expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 101, 1, { generationId: 'generation-b' }))).map(node => node.id))
-            .toEqual(['dependency-other-generation']);
+            .toEqual(['dependency-first', 'dependency-legacy-generation', 'dependency-second']);
+        expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 101, 1, { generationId: 'generation-b' }))).map(node => node.id).sort())
+            .toEqual(['dependency-legacy-generation', 'dependency-other-generation']);
 
         await MemoryNodeDB.save({ ...first, sourceRefs: [makeRef('branch-a', 202, 1)] });
 
