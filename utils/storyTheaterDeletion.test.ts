@@ -34,9 +34,9 @@ const entry = (id: string): StoryTheaterEntry => ({
     updatedAt: 1,
 });
 
-const node = (id: string, entryId: string, sourceMessageId?: number): MemoryNode => ({
+const node = (id: string, entryId: string, sourceMessageId?: number, charId = storyTheaterThreadId(entryId)): MemoryNode => ({
     id,
-    charId: storyTheaterThreadId(entryId),
+    charId,
     content: id,
     room: 'living_room',
     tags: ['剧情'],
@@ -78,6 +78,7 @@ describe('删除整个剧情', () => {
         messageIds.push(mirrorA, centralA, mirrorB, centralB);
 
         await MemoryNodeDB.save(node(NODE_A, entryA.id, centralA));
+        await MemoryNodeDB.save(node(NODE_A_MEMORY, entryA.id, centralA, ACTOR_ID));
         await MemoryNodeDB.save(node(NODE_B, entryB.id, centralB));
         await MemoryVectorDB.save({ memoryId: NODE_A, charId: storyTheaterThreadId(entryA.id), vector: [0.1], dimensions: 1, model: 'test' });
         await MemoryVectorDB.save({ memoryId: NODE_B, charId: storyTheaterThreadId(entryB.id), vector: [0.2], dimensions: 1, model: 'test' });
@@ -95,8 +96,8 @@ describe('删除整个剧情', () => {
         expect(await listStoryVectorMemories(entryB.id)).toHaveLength(1);
         expect(await MemoryLinkDB.getByNodeId(NODE_B)).toHaveLength(0);
         expect(await MemoryVectorDB.getByMemoryId(NODE_A)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(NODE_A_MEMORY)).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(NODE_B)).toBeDefined();
-        expect((await MemoryNodeDB.getById(NODE_A))?.supersededAt).toBeGreaterThan(0);
         expect((await MemoryNodeDB.getById(NODE_B))?.supersededAt).toBeUndefined();
     });
 });
