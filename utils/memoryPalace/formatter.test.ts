@@ -191,6 +191,7 @@ describe('final prompt formatter source revision gate', () => {
             content: 'B 分支从独立快照产生的记忆。',
             sourceId: siblingBranchAncestorId,
             storyScope: siblingScope,
+            sourceRefs: makeNode(siblingCentralMessageId).sourceRefs?.map(ref => ({ ...ref, branchId: 'branch-b', originBranchId: 'branch-b' })),
         };
         await MemoryNodeDB.saveMany([ancestor, descendant]);
 
