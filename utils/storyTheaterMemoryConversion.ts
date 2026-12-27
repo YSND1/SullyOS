@@ -153,7 +153,9 @@ export async function convertStoryArchiveToMemory(options:{
   // A source-floor batch can be represented by multiple reviewed event boxes.
   // Include the selected archive identity so one event's converted memories can
   // never be reused as another event's summary merely because their floors overlap.
-  const conversionBatchId=sourceBatchId ? JSON.stringify([sourceBatchId, archive.id]) : undefined;
+  const conversionBatchId=sourceBatchId
+   ?JSON.stringify([sourceBatchId, archive.batchId || archive.id, archive.reviewItemId || archive.id])
+   :undefined;
   const conversionSourceRefs=conversionBatchId
    ?sourceRefs.map(source=>({...source,sourceBatchId:conversionBatchId})):sourceRefs;
   if(char.memoryPalaceEnabled&&conversionBatchId){
