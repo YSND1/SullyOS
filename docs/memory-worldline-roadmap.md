@@ -235,7 +235,7 @@
 
 **新增 shared-story 跨世范围审计（2026-12-26）：** StoryTheaterEditor 的“共享整个故事”是用户明确开启的宽范围选项，界面文字说明允许同一故事连续性下其他分支和世代参与召回；但 `canRecallMemoryStoryScope` 当前只验证同一 storyId，便放行其他 Generation / Branch。此选项可表达公共故事资料的主动共享意愿，但不能自动授权跨世私人亲历、秘密或个人 Knowledge / Memory。私有记录仍必须要求用户确认的 `same_person` / `reincarnation_of` identity link 与每条记录的 audience 权限。详见矩阵验收 57。
 
-**新增 ancestor source cutoff 审计（2026-12-26）：** `StoryTheaterSession.storyRecallScope` 把当前 branch、全部 parentId 和 rootId 作为 `allowedBranchIds`，没有把父分支的 fork boundary 应用到每条来源；`canRecallMemoryStoryScope` 只看 branchId 是否在集合中，故父分支 fork 后新写入的记录可能被旧 child 召回。进一步审计发现 SullyOS 已有 `utils/memoryPalace/storyLineage.ts`：`findVerifiedStoryCommonPrefix` / `VerifiedStoryPrefix.originKeys` 可通过真实 parent-child 消息序列验证继承前缀，`sourceRefBelongsToVerifiedPrefix` 可验证稳定 origin source；grandchild tests 已证明 root / parent origin key 的传播。**不要另造 numeric origin-floor 比较器**；应把现有 verified prefix keys 接入 `canRecallMemoryStoryScope`、BM25/vector candidate selector、PersonGraph/Canon 读取。只允许 active branch own stable keys + verified ancestor prefix keys；sourceRef 缺失、legacy_fallback 或摘要混合 fork 后来源时 fail closed / stale-review。无 source 的手工设定在 fork 时保存 child-specific base snapshot / hash。详见矩阵验收 58–60。
+**Ancestor source cutoff 实现进展（2026-12-27）：** 已确认旧逻辑存在真实缺口：`StoryTheaterSession.storyRecallScope` 曾将全部 parent/root branch ID 放入白名单，`canRecallMemoryStoryScope` 仅判断 branch ID，无法排除祖先分支在 fork 后新增的未来记忆。按既有架构原则，没有新增 numeric floor 比较器；分支创建时调用现有 `findVerifiedStoryCommonPrefix`，以真实 parent-child 消息序列和稳定 origin identity 验证实际继承前缀，并将 `VerifiedStoryPrefix.originKeys` 保存为 `branch.forkOriginKeys`。召回范围逐层汇总祖先 origin keys；`canRecallMemoryStoryScope` 在允许祖先分支时要求候选 MemoryNode 的每一条 sourceRef 都是 stable、属于同一 Story，且其 `storyFloorOriginKey` 必须命中已验证前缀。sourceRefs 缺失、legacy_fallback、前缀验证失败时 fail closed；当前分支自己的记忆不受祖先来源门槛影响。向量候选在 Top-K 前过滤，BM25 候选及远程向量回传仍经过同一 scope gate；`shared_story` 可以放宽同一 Story 的其他分支 / 世代，但不能绕过已识别祖先分支的前缀限制。新增直接召回、超界拒绝、缺来源拒绝、shared-story 不绕过 cutoff、向量过滤及多层分支 key 传播测试。**代码已提交，最新 CI 尚待结果；PersonGraph / Canon selectors 尚未接入此统一验证器，仍是后续审计项。**
 
 
 
@@ -601,6 +601,7 @@
 - [x] 角色可在整理器设置当前召回范围；检索在向量/BM25/实体/关联扩散/rerank/兜底/关联扩散之前按 scope 硬过滤。
 - [x] 真实陪伴镜像消息继承用户确认的世代范围；混合提取缓冲区按连续世代边界分组，不将不同世代压成同一批记忆。
 - [x] 剧情剧场的角色召回使用当前剧情世代，并仅可读取明确列出的祖先分支；兄弟分支不可见。
+- [x] 祖先分支召回必须命中 fork 时由 `findVerifiedStoryCommonPrefix` 验证并保存的 `forkOriginKeys`；每条来源缺失、legacy 或超出实际继承前缀时拒绝；`shared_story` 不绕过祖先前缀边界（CI 待最新提交确认）。
 - [ ] 旧节点缺少来源时明确标记“来源缺失/未验证”，不伪造楼层引用。
 
 ## 1.0.5 人物关系网实现状态
