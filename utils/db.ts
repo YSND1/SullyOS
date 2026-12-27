@@ -679,6 +679,7 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           mnStore.createIndex('boxId', 'boxId', { unique: false }); // deprecated，保留索引兼容旧数据
           mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false });
           mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
+           mnStore.createIndex('sourceId', 'sourceId', { unique: false });
       } else {
           // Migration: 为已有 memory_nodes 表补建 eventBoxId 索引（v47 新增）
           const mnStore = (event.target as IDBOpenDBRequest).transaction?.objectStore('memory_nodes');
@@ -688,6 +689,7 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           }
           if (mnStore && !mnStore.indexNames.contains('sourceDependencyKeys')) {
               mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
+           if (!mnStore.indexNames.contains('sourceId')) mnStore.createIndex('sourceId', 'sourceId', { unique: false });
           }
           // v83 backfill is bounded to the one-time schema upgrade. Cursor updates remain
           // inside the versionchange transaction; no per-character scan runs on startup.
