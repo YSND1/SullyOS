@@ -68,6 +68,47 @@ describe('剧情重写上下文和保存', () => {
         expect(actorBMessages[0].metadata?.theaterRevision).toBe(2);
     });
 
+    it('manual content replacement preserves approved recipients and increments the source revision', async () => {
+        const entry = {
+            ...createStoryTheaterDraft(100),
+            id: 'manual-edit-revision',
+            writesToCharacterMemory: true,
+            characterIds: ['actor-a'],
+        };
+        const centralId = await DB.saveMessage({
+            charId: entry.id, role: 'assistant', type: 'text', content: '原正文',
+            metadata: {
+                source: 'story_theater', theaterId: entry.id, theaterRevision: 1,
+                theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'participant',
+                theaterKnowledgeRecipientCharacterIds: ['actor-a'], theaterMirrorIds: {},
+            },
+        });
+        const oldMirrorId = await DB.saveMessage({
+            charId: 'actor-a', role: 'assistant', type: 'text', content: '原正文',
+            metadata: {
+                source: 'story_theater_memory', theaterId: entry.id, theaterCentralId: centralId,
+                theaterRevision: 1, theaterKnowledgeHolderCharacterId: 'actor-a',
+            },
+        });
+        await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-a': oldMirrorId } }));
+        const original = (await DB.getMessagesByCharId(entry.id, true))[0];
+
+        await replaceStoryTheaterReply(original, '手动修改后的正文', {}, entry);
+
+        const central = (await DB.getMessagesByCharId(entry.id, true))[0];
+        const mirrors = await DB.getMessagesByCharId('actor-a', true);
+        expect(central).toMatchObject({ content: '手动修改后的正文', metadata: {
+            theaterRevision: 2,
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+        } });
+        expect(mirrors).toHaveLength(1);
+        expect(mirrors[0].id).not.toBe(oldMirrorId);
+        expect(mirrors[0]).toMatchObject({ content: '手动修改后的正文', metadata: {
+            theaterRevision: 2, theaterKnowledgeHolderCharacterId: 'actor-a',
+        } });
+    });
+
     it('same-recipient reroll gets a fresh mirror ID and increments the source revision', async () => {
         const entry = {
             ...createStoryTheaterDraft(100),

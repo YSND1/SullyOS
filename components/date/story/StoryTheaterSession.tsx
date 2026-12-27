@@ -671,7 +671,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         if (!editingMessage || !editDraft.trim() || mutatingMessage) return;
         await runExclusiveMutation(async () => {
             try {
-                await Promise.all(relatedMessageIds(editingMessage).map(id => DB.updateMessage(id, editDraft.trim())));
+                // Reuse the CAS + single-transaction replacement path so a manual edit
+                // advances the central source revision and rebuilds only approved mirrors.
+                await replaceStoryTheaterReply(editingMessage, editDraft.trim(), {}, entry);
                 await loadMessages();
                 setEditingMessage(null);
                 setEditDraft('');
