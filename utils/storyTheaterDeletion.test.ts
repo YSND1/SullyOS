@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoryTheaterEntry } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
 import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
@@ -54,6 +54,7 @@ describe('删除整个剧情', () => {
     const messageIds: number[] = [];
 
     afterEach(async () => {
+        vi.restoreAllMocks();
         if (messageIds.length > 0) await DB.deleteMessages(messageIds.splice(0));
         await DB.deleteStoryTheater(ENTRY_A);
         await DB.deleteStoryTheater(ENTRY_B);
@@ -66,6 +67,29 @@ describe('删除整个剧情', () => {
             MemoryNodeDB.delete(NODE_A_MEMORY),
             MemoryNodeDB.delete(NODE_B),
         ]);
+    });
+
+    it('does not invalidate derived memories when source-message deletion fails', async () => {
+        const entryA = entry(ENTRY_A);
+        await DB.saveStoryTheater(entryA);
+        const centralA = await DB.saveMessage({
+            charId: storyTheaterThreadId(entryA.id),
+            role: 'assistant',
+            type: 'text',
+            content: 'central-a',
+            metadata: { source: 'story_theater', theaterId: entryA.id, theaterRevision: 1 },
+        });
+        messageIds.push(centralA);
+        await MemoryNodeDB.save(node(NODE_A, entryA.id, centralA));
+        await MemoryVectorDB.save({ memoryId: NODE_A, charId: storyTheaterThreadId(entryA.id), vector: [0.1], dimensions: 1, model: 'test' });
+
+        vi.spyOn(DB, 'deleteMessages').mockRejectedValue(new Error('source delete failed'));
+        await expect(deleteStoryTheaterData(entryA)).rejects.toThrow('source delete failed');
+
+        expect((await MemoryNodeDB.getById(NODE_A))?.supersededAt).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(NODE_A)).toBeDefined();
+        expect((await DB.getMessagesByCharId(storyTheaterThreadId(entryA.id), true)).some(message => message.id === centralA)).toBe(true);
+        expect((await DB.getStoryTheaters()).some(item => item.id === entryA.id)).toBe(true);
     });
 
     it('只清理选中剧情的条目、楼层、角色镜像与向量分区', async () => {
