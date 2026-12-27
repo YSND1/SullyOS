@@ -284,3 +284,20 @@ A branch integration test exposed that UI-only origin stamping leaves other legi
 - 需要显式、可持久化的 per-ancestor baseVersion / snapshot token，且必须在 fork 创建事务中捕获。
 - StoryCanonArchive 与 StoryPersonGraph 当前保存在 root entry；先审计 root-only archive 的所有写入和 fork 复制语义，再决定 checkpoint 放在 branch metadata 还是 archive revision ledger。不得直接把 root-only archive 拆成 branch-local copies。
 - 版本边界必须覆盖编辑、删除、撤销、fork、恢复备份和旧数据迁移；旧记录缺 checkpoint 时 fail closed 或要求用户显式确认，不能推测补齐。
+
+
+## 2026-12-27 源码生命周期审计：分支快照边界
+
+已对当前 feature branch 的 `types.ts`、`utils/storyTheaterBranches.ts`、`utils/storyCanon.ts`、`utils/storyTheaterArchive.ts`、`components/date/story/StoryTheater.tsx`、`StoryCanonPanel.tsx`、`StoryPersonGraphPanel.tsx`、`utils/db.ts` 和相关测试做源码级检查，确认：
+
+1. `StoryCanonArchive` 目前只有 archive `updatedAt`；`StoryCanonRecord` 有单记录 `version` 和最多 100 条 previous revisions。revision 不含 archive sequence，因此不能仅凭 record.version 推断某条记录在某次分支 fork 时是否存在。
+2. `StoryPersonGraph` 只有 graph `updatedAt`，person / relationship 有 createdAt、updatedAt，但没有版本历史。createdAt / updatedAt 是墙钟时间，不得用作 fork cutoff。
+3. 两个档案都在故事家族 root entry；`StoryTheater.tsx` 的保存路径会重新读取 root，Canon 通过 `saveStoryCanonArchiveAtomic` 在 IndexedDB transaction 中按 expectedUpdatedAt CAS 写入，PersonGraph 通过 root reread + preserving save，但没有相同粒度的 graph revision CAS。
+4. `forkStoryBranch` 当前事务包含 story_theaters、messages、memory_nodes、memory_vectors、memory_links、event_boxes；它从 parent 读取 entry，并通过 `{ ...parent }` 构造 child。因而 root-only 的 `personGraph` / `storyCanon` 也会被 spread 到 child，虽然面板实际始终定位 root entry。应显式清理 child 上的 root-only duplicate，避免陈旧副本成为未来误读来源。
+5. fork transaction 当前没有显式读取 root archive / graph 版本并捕获快照。对 Story-wide / Generation-wide Canon，`canSeeStoryCanonRecord` 当前直接返回 true / generation match；因此后来新增或编辑的 global record 可能进入旧 branch view。PersonGraph 手工无 sourceRefs 的记录则因祖先 selector 的 fail-closed 规则而不可见，缺少“确实在 fork 时已存在”的证据。
+6. `normalizeStoryTheater` 会 spread entry，因此新嵌套字段不会立即丢失，但仍需为 snapshot 自身实现严格 schema normalization；不能把未经验证的导入 JSON 当作可信 snapshot。
+7. Full backup 已直接包含 `storyTheaters` entries，Canon vectors 单独导出 / 恢复；不需要新 IndexedDB store，但任何 snapshot schema 都必须随 storyTheaters 一起备份、恢复、分支删除和独立用户迁移。
+
+实施方向（先写测试，再落代码）：在现有 branch metadata 中增加显式、不可由时间推断的 fork snapshot；Canon 使用 fork 时捕获的 record ID → version 映射并从 record.revisions 还原历史版本；PersonGraph 因没有 revisions，需要捕获经过父分支可见性过滤的 immutable graph projection，或先为 graph 增加完整 revision ledger。嵌套 fork 必须从 parent branch 的有效 snapshot + parent-local facts 构造，不得读取 root 当前全量数据后误把 fork 后的 global facts带入。snapshot 必须在同一 IndexedDB fork transaction 中捕获；旧 branch 缺 snapshot 时对无来源记录 fail closed，不按 timestamp 补造。
+
+分支局部 Canon 仍遵循 inheritToDescendants；即使记录存在于 root archive，也不能因 snapshot 自动越过该显式继承开关。带来源记录仍须通过 exact forkOriginKeys；snapshot 只补足无来源手工事实的“存在性证明”，不能放宽 source-prefix。
