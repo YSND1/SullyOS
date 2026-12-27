@@ -187,6 +187,12 @@ describe('Story Theater 人物知情镜像边界', () => {
             theaterKnowledgeAcquisition: 'heard',
             theaterKnowledgeRecipientCharacterIds: ['not-in-cast'],
         })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+            theaterKnowledgeTellerCharacterId: 'not-in-cast',
+        })).toBeUndefined();
     });
 });
 
