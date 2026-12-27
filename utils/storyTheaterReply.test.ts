@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
+import type { MemoryNode } from './memoryPalace/types';
+import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft } from './storyTheater';
 import { loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
@@ -92,8 +94,40 @@ describe('剧情重写上下文和保存', () => {
         });
         await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-manual-edit': oldMirrorId } }));
         const original = (await DB.getMessagesByCharId(entry.id, true))[0];
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: entry.id,
+            generationId: entry.memoryIdentity?.generationId || 'generation-a',
+            branchId: entry.id,
+            messageId: centralId,
+            originMessageId: centralId,
+            originConfidence: 'stable' as const,
+            sourceRevision: 1,
+            recordedAt: 100,
+        };
+        const directNode: MemoryNode = {
+            id: 'manual-edit-source-node', charId: 'actor-manual-edit',
+            content: '旧剧情版本派生的记忆', room: 'living_room', tags: [], importance: 7,
+            mood: 'neutral', embedded: true, createdAt: 100, lastAccessedAt: 100,
+            accessCount: 0, sourceRefs: [sourceRef],
+        };
+        const derivedNode: MemoryNode = {
+            ...directNode, id: 'manual-edit-derived-node', content: '旧派生记忆的二次消化',
+            embedded: true, sourceRefs: [], sourceId: directNode.id,
+        };
+        await MemoryNodeDB.saveMany([directNode, derivedNode]);
+        await MemoryVectorDB.saveMany([directNode, derivedNode].map(node => ({
+            memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test',
+        })));
+        await MemoryLinkDB.save({ id: 'manual-edit-derived-link', sourceId: derivedNode.id, targetId: directNode.id, type: 'causal', strength: 0.5 });
 
         await replaceStoryTheaterReply(original, '手动修改后的正文', {}, entry);
+
+        expect((await MemoryNodeDB.getById(directNode.id))?.supersededAt).toBeGreaterThan(0);
+        expect((await MemoryNodeDB.getById(derivedNode.id))?.supersededAt).toBeGreaterThan(0);
+        expect(await MemoryVectorDB.getByMemoryId(directNode.id)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(derivedNode.id)).toBeUndefined();
+        expect(await MemoryLinkDB.getByNodeIds([directNode.id, derivedNode.id])).toEqual([]);
 
         const central = (await DB.getMessagesByCharId(entry.id, true))[0];
         const mirrors = await DB.getMessagesByCharId('actor-manual-edit', true);
