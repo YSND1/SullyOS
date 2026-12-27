@@ -205,7 +205,11 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
             if (target.text === text) return null;
             return {
                 ...plate,
-                entries: plate.entries.map(e => e.id === entryId ? { ...e, text, updatedAt: Date.now() } : e),
+                // A manual correction becomes a user-authored assertion; the previous machine-derived
+                // source mapping no longer proves the edited wording.
+                entries: plate.entries.map(e => e.id === entryId
+                    ? { ...e, text, updatedAt: Date.now(), sourceMemoryIds: undefined }
+                    : e),
                 updatedAt: Date.now(),
             };
         }).then(() => {

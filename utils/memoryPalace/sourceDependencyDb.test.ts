@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './db';
+import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB } from './db';
 import type { MemoryNode, MemorySourceRef } from './types';
 
 const makeRef = (branchId: string, messageId: number, sourceRevision: number, overrides: Partial<MemorySourceRef> = {}): MemorySourceRef => ({
@@ -129,6 +129,44 @@ describe('MemoryNodeDB source dependency index', () => {
         await MemoryNodeDB.saveMany([{ ...child, supersededAt: undefined }]);
         expect((await MemoryNodeDB.getById(direct.id))?.supersededAt).toBe(at);
         expect((await MemoryNodeDB.getById(child.id))?.supersededAt).toBe(at);
+    });
+
+    it('invalidates only RoomPlate entries whose tracked source IDs were superseded, atomically', async () => {
+        const charId = 'room-plate-provenance-character';
+        const invalidatedRef = makeRef('branch-a', 1101, 1);
+        const safeRef = makeRef('branch-a', 1102, 1);
+        const invalidatedSource = { ...makeNode('plate-source-invalidated', invalidatedRef), charId };
+        const safeSource = { ...makeNode('plate-source-safe', safeRef), charId };
+        const foreignSource = { ...makeNode('plate-source-foreign', makeRef('branch-a', 1103, 1)), charId: 'another-character' };
+        await MemoryNodeDB.saveMany([invalidatedSource, safeSource, foreignSource]);
+
+        const plate = {
+            id: `${charId}:user_room`,
+            charId,
+            room: 'user_room' as const,
+            entries: [
+                { id: 'plate-invalid-single', text: '单来源事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [invalidatedSource.id] },
+                { id: 'plate-invalid-mixed', text: '多来源事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 2, sourceMemoryIds: [invalidatedSource.id, safeSource.id] },
+                { id: 'plate-safe', text: '无关有效事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [safeSource.id] },
+                { id: 'plate-foreign', text: '跨角色来源不应通过', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [foreignSource.id] },
+                { id: 'plate-legacy', text: '旧版来源未知事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+            ],
+            updatedAt: 1,
+            version: 3,
+        };
+        await RoomPlateDB.save(plate);
+        const at = 1_800_000_000_100;
+        await MemoryNodeDB.supersedeBySourceRefs([invalidatedRef], at);
+
+        const saved = await RoomPlateDB.get(charId, 'user_room');
+        expect(saved?.entries.map(entry => entry.id)).toEqual(['plate-safe', 'plate-legacy']);
+        expect(saved?.version).toBe(4);
+
+        // A writer holding a pre-invalidation snapshot cannot resurrect invalid entries:
+        // RoomPlateDB.save revalidates every explicit source in the same transaction.
+        await RoomPlateDB.save({ ...plate, version: 5, entries: plate.entries });
+        const afterStaleWrite = await RoomPlateDB.get(charId, 'user_room');
+        expect(afterStaleWrite?.entries.map(entry => entry.id)).toEqual(['plate-safe', 'plate-legacy']);
     });
 
     it('rejects an in-flight digestion commit whose source was superseded after the snapshot', async () => {

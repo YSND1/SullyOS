@@ -115,7 +115,11 @@ export const plateConsolidateHandler: FireKindHandler = {
 
   async llmOutput({ ctx, state }) {
     const { jobId, job } = state as PlateFireState;
-    const items = parsePlateLlmReply(ctx.llmOutputText || '');
+    const allowedSourceIdsByRoom = Object.fromEntries(job.materials.map(material => [
+      material.room,
+      [...new Set((material.sourceMemoryIdsByLine || []).flat())],
+    ]));
+    const items = parsePlateLlmReply(ctx.llmOutputText || '', allowedSourceIdsByRoom);
 
     if (items.length === 0) {
       // 一条都没解析出来（模型跑偏 / 输出被截断）。不送空结果——客户端收到空列表会
@@ -162,6 +166,7 @@ export const plateConsolidateHandler: FireKindHandler = {
           items,
           rooms: job.rooms,
           snapshotAt: job.snapshotAt,
+          allowedSourceIdsByRoom,
           ...(usage ? { usage } : {}),
         }),
         // 背景工作，整理完不该把人叫回来看。show:false 的 payload 上游只落收件箱、

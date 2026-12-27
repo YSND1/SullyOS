@@ -99,7 +99,11 @@ async function callPlateLLM(
         2, PLATE_LLM_TIMEOUT_MS, { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '门牌整理' }
     );
 
-    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '');
+    const allowedSourceIdsByRoom = Object.fromEntries(materials.map(material => [
+        material.room,
+        [...new Set((material.sourceMemoryIdsByLine || []).flat())],
+    ]));
+    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '', allowedSourceIdsByRoom);
 }
 
 /**
@@ -117,6 +121,7 @@ async function fallbackMergeSubmissions(
     submissions: Partial<Record<PlateRoom, string[]>>,
     now: number,
     why: string = 'LLM 整理未跑成',
+    sourceMemoryIdsByRoom?: Partial<Record<PlateRoom, string[][]>>,
 ): Promise<PlateRoom[]> {
     const updated: PlateRoom[] = [];
     for (const plate of plates) {
@@ -126,7 +131,7 @@ async function fallbackMergeSubmissions(
         // 走 mutatePlate：这块门牌上还有别的路在写（云端结果落地、门牌面板的手改），
         // 拿手上这份改完整块存回去就是把中间那次更新原地抹掉。
         const saved = await mutatePlate(plate.charId, plate.room, fresh => {
-            const merged = mergeSubmissionsIntoEntries(fresh.room, fresh.entries, lines, now);
+            const merged = mergeSubmissionsIntoEntries(fresh.room, fresh.entries, lines, now, sourceMemoryIdsByRoom?.[fresh.room]);
             return merged ? { ...fresh, entries: merged, updatedAt: now, version: fresh.version + 1 } : null;
         });
         if (!saved) continue;
@@ -161,6 +166,7 @@ async function consolidatePlates(
     preferCloud = false,
     /** 本地整理结果落库前最后核对一次原料还算数（回填用：期间源记忆被删或被改就整批不写）；回 false 则不写 */
     beforeWrite?: () => Promise<boolean>,
+    prioritySubmissionSourceIds?: Partial<Record<PlateRoom, string[][]>>,
 ): Promise<{ updated: PlateRoom[]; cloudPending?: boolean }> {
     const rooms = materials.map(m => m.room);
     // 快照时刻要在**读之前**取。读完门牌之后还要拼身份上下文、过一遍能不能交云端那几道门
@@ -197,7 +203,7 @@ async function consolidatePlates(
 
     if (preferCloud && !readMaintenanceSettings().enabled) {
         const cloud = await tryCloudConsolidation({
-            charId, charName, userName, identityContext, plates, materials, llmConfig, prioritySubmissions, snapshotAt,
+            charId, charName, userName, identityContext, plates, materials, llmConfig, prioritySubmissions, snapshotAt, prioritySubmissionSourceIds,
         });
         if (cloud.handled) return { updated: cloud.updated, cloudPending: cloud.pending };
         // 交不出去（没配 worker / 副 API 缺字段 / 服务端答复了不行）→ 原地退回本地跑。
@@ -217,7 +223,7 @@ async function consolidatePlates(
         if (llmConfig.deferPlateMaintenance) throw new Error('门牌整理没有返回有效内容，请稍后重试');
         console.warn(`🚪 [RoomPlate] LLM 未返回有效条目，门牌保持不动`);
         if (prioritySubmissions) {
-            return withRescued(await fallbackMergeSubmissions(plates, prioritySubmissions, Date.now()));
+            return withRescued(await fallbackMergeSubmissions(plates, prioritySubmissions, Date.now(), 'LLM 整理未跑成', prioritySubmissionSourceIds));
         }
         return withRescued([]);
     }
@@ -250,7 +256,7 @@ async function consolidatePlates(
     // 半失败态：LLM 只给部分房间输出了条目。没被提到的房间若有本次提交的候选，
     // 同样机械兜底并入——按房间粒度保证送达。
     if (prioritySubmissions && skippedPlates.length > 0) {
-        const rescued = await fallbackMergeSubmissions(skippedPlates, prioritySubmissions, now);
+        const rescued = await fallbackMergeSubmissions(skippedPlates, prioritySubmissions, now, 'LLM 未输出该房间', prioritySubmissionSourceIds);
         updated.push(...rescued);
     }
     return withRescued(updated);
@@ -296,6 +302,7 @@ async function tryCloudConsolidation(args: {
     prioritySubmissions?: Partial<Record<PlateRoom, string[]>>;
     /** `plates` 是什么时候读的（epoch 毫秒），原样传给提交侧记进在飞记号。 */
     snapshotAt: number;
+    prioritySubmissionSourceIds?: Partial<Record<PlateRoom, string[][]>>;
 }): Promise<CloudConsolidationOutcome> {
     // 动态 import：没开主动消息 2.0 的用户不该为这条路付首屏包体。
     // 只引这一个模块——「能不能交」那几道门也收在它里面（plateCloudGate），
@@ -306,7 +313,7 @@ async function tryCloudConsolidation(args: {
     if (gate === 'local') return { handled: false, rescued: [] };
 
     const rescued = args.prioritySubmissions
-        ? await fallbackMergeSubmissions(args.plates, args.prioritySubmissions, Date.now(), '先保底再交云端整理')
+        ? await fallbackMergeSubmissions(args.plates, args.prioritySubmissions, Date.now(), '先保底再交云端整理', args.prioritySubmissionSourceIds)
         : [];
 
     // 上一份整理还在云端跑：这轮只做送达保证，整理本身不重复交也不退回本地——本地再全量
@@ -354,12 +361,13 @@ export async function updatePlateFromBoxSummary(
     llmConfig: LightLLMConfig,
     charName: string,
     userName?: string,
+    sourceMemoryId?: string,
 ): Promise<void> {
     if (!isPlateRoom(room)) return;
     if (!summaryContent?.trim()) return;
     await consolidatePlates(
         charId, charName, userName || '用户',
-        [{ room, lines: [summaryContent.trim()] }],
+        [{ room, lines: [summaryContent.trim()], sourceMemoryIdsByLine: sourceMemoryId ? [[sourceMemoryId]] : [[]] }],
         llmConfig,
     );
 }
@@ -379,8 +387,8 @@ const MATERIAL_ANCHOR_CAP = 5;
  *   3. sinceTs 之前的老节点按 importance 取最多 MATERIAL_ANCHOR_CAP 条锚点
  * 排除 archived（已被压进 summary）。sinceTs=0 时全部算新节点（老行为兼容）。
  */
-export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
-    const candidates = nodes.filter(n => n.room === room && !n.archived);
+function pickMaterialNodes(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): MemoryNode[] {
+    const candidates = nodes.filter(n => n.room === room && !n.archived && !n.supersededAt);
     const summaries = candidates.filter(n => n.isBoxSummary);
     const fresh = candidates
         .filter(n => !n.isBoxSummary && n.createdAt > sinceTs)
@@ -391,11 +399,22 @@ export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs:
             .sort((a, b) => b.importance - a.importance || b.createdAt - a.createdAt)
             .slice(0, MATERIAL_ANCHOR_CAP)
         : [];
-    return [...summaries, ...fresh, ...anchors]
-        .slice(0, MATERIAL_NODES_PER_ROOM)
+    return [...summaries, ...fresh, ...anchors].slice(0, MATERIAL_NODES_PER_ROOM);
+}
+
+export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
+    return pickMaterialNodes(nodes, room, sinceTs)
         .map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS));
 }
 
+function pickMaterialWithProvenance(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): PlateMaterial {
+    const selected = pickMaterialNodes(nodes, room, sinceTs);
+    return {
+        room,
+        lines: selected.map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS)),
+        sourceMemoryIdsByLine: selected.map(n => [n.id]),
+    };
+}
 /**
  * 全量整理四块门牌。由 runCognitiveDigestion 在消化尾声调用，
  * 也可从 UI 手动触发。一次 LLM 调用覆盖全部房间。
@@ -413,6 +432,7 @@ export async function consolidateAllPlates(
     llmConfig: LightLLMConfig,
     extraMaterial?: Partial<Record<PlateRoom, string[]>>,
     sinceTs: number = 0,
+    extraMaterialSourceIds?: Partial<Record<PlateRoom, string[][]>>,
 ): Promise<{ updated: PlateRoom[]; cloudPending?: boolean }> {
     const allNodes = await MemoryNodeDB.getByCharId(charId);
     const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
@@ -420,9 +440,15 @@ export async function consolidateAllPlates(
             .map(l => l.replace(/\s+/g, ' ').trim())
             .filter(Boolean)
             .map(l => l.slice(0, MATERIAL_LINE_MAX_CHARS * 2)); // 领悟全文可到 200 字，放宽截断
+        const picked = pickMaterialWithProvenance(allNodes, room, sinceTs);
+        const extraSources = extraMaterialSourceIds?.[room] || [];
         return {
             room,
-            lines: [...extra, ...pickMaterialLines(allNodes, room, sinceTs)],
+            lines: [...extra, ...picked.lines],
+            sourceMemoryIdsByLine: [
+                ...extra.map((_, index) => [...new Set(extraSources[index] || [])]),
+                ...(picked.sourceMemoryIdsByLine || []),
+            ],
         };
     });
     // extraMaterial 同时作为 prioritySubmissions 传入：LLM 整理失败时机械兜底并入，不许蒸发。
@@ -432,7 +458,7 @@ export async function consolidateAllPlates(
     // 一份整理在飞（见 roomPlateCloud 的在飞记号），两份结果先后落地就是拿两份旧快照
     // 互相盖。另外两个触发点留在本地——盒子压缩那个一轮里可能跑好几次、后一次要看到前
     // 一次的结果；手动回填有进度条，批次之间也是串行依赖的。
-    return consolidatePlates(charId, charName, userName || '用户', materials, llmConfig, extraMaterial, true);
+    return consolidatePlates(charId, charName, userName || '用户', materials, llmConfig, extraMaterial, true, undefined, extraMaterialSourceIds);
 }
 
 // ─── 历史回填（Bootstrap — 老用户的门牌不能从零开始） ──
@@ -453,7 +479,7 @@ export function collectBootstrapNodes(
     maxLines: number = BOOTSTRAP_MAX_LINES_PER_ROOM,
 ): { nodes: MemoryNode[]; dropped: number } {
     const candidates = nodes
-        .filter(n => n.room === room && !n.archived)
+        .filter(n => n.room === room && !n.archived && !n.supersededAt)
         .sort((a, b) => a.createdAt - b.createdAt);
     const dropped = Math.max(0, candidates.length - maxLines);
     return { nodes: dropped > 0 ? candidates.slice(dropped) : candidates, dropped };
@@ -528,10 +554,14 @@ export async function bootstrapPlatesFromHistory(
         const batchNodes = PLATE_ROOMS.flatMap(room =>
             byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH));
         if (batchNodes.length === 0) { nextBatch = i + 1; continue; }
-        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => ({
-            room,
-            lines: byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH).map(fmtLine),
-        }));
+        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
+            const selected = byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH);
+            return {
+                room,
+                lines: selected.map(fmtLine),
+                sourceMemoryIdsByLine: selected.map(node => [node.id]),
+            };
+        });
         // 进度在批次**开始**时上报：慢批次跑着的时候用户看到的是"正在第 N 批"，
         // 而不是上一批的旧数字挂着像死机（LLM 调用已有 120s/次硬超时兜底）
         options.onProgress?.(i + 1, neededBatches);

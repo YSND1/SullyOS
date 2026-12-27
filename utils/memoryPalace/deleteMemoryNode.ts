@@ -20,7 +20,7 @@ import {
     type LinkedArchiveDeletionDetail,
 } from './linkedArchiveDeletion';
 import { notifyMemoryNodesChanged } from './nodeChanges';
-import type { MemoryNode, RemoteVectorConfig } from './types';
+import type { MemoryNode, RemoteVectorConfig, RoomPlate } from './types';
 
 export interface DeleteMemoryNodeOptions {
     /**
@@ -45,7 +45,7 @@ export async function deleteMemoryNode(
     let archiveChanged = false;
 
     await runMemoryTransaction(
-        ['memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes', 'characters'],
+        ['memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes', 'characters', 'room_plates'],
         async tx => {
             const nodes = tx.objectStore('memory_nodes');
             const node = await txRequest<MemoryNode | undefined>(nodes.get(nodeId));
@@ -69,6 +69,17 @@ export async function deleteMemoryNode(
             for (const key of new Set([...asSource, ...asTarget])) links.delete(key);
 
             tx.objectStore('memory_vectors').delete(nodeId);
+            // A hard-deleted source must not remain as an always-on RoomPlate fact.
+            // Keep this in the same transaction as the node deletion.
+            const plates = tx.objectStore('room_plates');
+            const allPlates = await txRequest<RoomPlate[]>(plates.getAll());
+            for (const plate of allPlates) {
+                if (plate.charId !== node.charId) continue;
+                const entries = plate.entries.filter(entry => !entry.sourceMemoryIds?.includes(nodeId));
+                if (entries.length !== plate.entries.length) {
+                    plates.put({ ...plate, entries, updatedAt: Date.now(), version: plate.version + 1 });
+                }
+            }
             nodes.delete(nodeId);
             deleted = node;
         },

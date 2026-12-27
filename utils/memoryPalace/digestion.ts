@@ -506,7 +506,11 @@ async function executeActions(
         selfRoomNodes: MemoryNode[];
         recentEpisodes: MemoryNode[];
     },
-): Promise<{ result: DigestResult; plateSubmissions: Partial<Record<PlateRoom, string[]>> }> {
+): Promise<{
+    result: DigestResult;
+    plateSubmissions: Partial<Record<PlateRoom, string[]>>;
+    plateSubmissionSourceIds: Partial<Record<PlateRoom, string[][]>>;
+}> {
     const result: DigestResult = {
         resolved: [], deepened: [], faded: [],
         fulfilled: [], disappointed: [], internalized: [],
@@ -515,8 +519,10 @@ async function executeActions(
     };
     // 概括类产出的归宿：不落节点，作为蒸馏候选提交给门牌
     const plateSubmissions: Partial<Record<PlateRoom, string[]>> = {};
-    const submitToPlate = (room: PlateRoom, line: string) => {
+    const plateSubmissionSourceIds: Partial<Record<PlateRoom, string[][]>> = {};
+    const submitToPlate = (room: PlateRoom, line: string, sourceMemoryId: string) => {
         (plateSubmissions[room] ||= []).push(line);
+        (plateSubmissionSourceIds[room] ||= []).push([sourceMemoryId]);
     };
     // 回看产出的硬上限计数：prompt 的克制话术只是软约束，这里兜底
     let worryCount = 0, aspireCount = 0, distillCount = 0;
@@ -610,7 +616,7 @@ async function executeActions(
                         touch(node, { digestedAt: Date.now() });
                         after(node.id, () => {
                             result.internalized.push({ id: node.id, content: reflection });
-                            submitToPlate('self_room', reflection);
+                            submitToPlate('self_room', reflection, node.id);
                             console.log(`🪞 [Digest] Internalize → 门牌候选(self_room): "${reflection.slice(0, 30)}..."`);
                         });
                     }
@@ -627,7 +633,7 @@ async function executeActions(
                         const category = action.category || '综合';
                         after(node.id, () => {
                             result.synthesizedUser.push({ id: node.id, content: reflection, category });
-                            submitToPlate('user_room', `[${category}] ${reflection}`);
+                            submitToPlate('user_room', `[${category}] ${reflection}`, node.id);
                             console.log(`👤 [Digest] Synthesize user → 门牌候选(user_room) [${category}]: "${reflection.slice(0, 30)}..."`);
                         });
                     }
@@ -644,7 +650,7 @@ async function executeActions(
                         touch(node, { digestedAt: Date.now() });
                         after(node.id, () => {
                             result.selfInsights.push(insight);
-                            submitToPlate('self_room', insight);
+                            submitToPlate('self_room', insight, node.id);
                             console.log(`💡 [Digest] Self insight → 门牌候选(self_room): "${insight.slice(0, 40)}..."`);
                         });
                     }
@@ -767,7 +773,7 @@ async function executeActions(
                         distillCount++;
                         touch(episode, undefined, 'content');
                         after(episode.id, () => {
-                            submitToPlate(room as PlateRoom, reflection);
+                            submitToPlate(room as PlateRoom, reflection, episode.id);
                             result.distilled.push({ id: episode.id, content: reflection, category: room });
                             console.log(`🚪 [Digest] Distill → 门牌候选(${room}): "${reflection.slice(0, 30)}..."`);
                         });
@@ -806,7 +812,7 @@ async function executeActions(
         }
     }
 
-    return { result, plateSubmissions };
+    return { result, plateSubmissions, plateSubmissionSourceIds };
 }
 
 // ─── 主入口 ──────────────────────────────────────────
@@ -973,7 +979,7 @@ export async function runCognitiveDigestion(
     }
 
     // 执行动作：状态机改现有节点；概括类产出汇集为门牌蒸馏候选
-    const { result, plateSubmissions } = await executeActions(actions, charId, material);
+    const { result, plateSubmissions, plateSubmissionSourceIds } = await executeActions(actions, charId, material);
 
     // 向量化本次新建的节点 + 任何历史遗留的孤儿节点
     if (embeddingConfig) await vectorizeOrphanedNodes(charId, embeddingConfig);
@@ -989,7 +995,7 @@ export async function runCognitiveDigestion(
         onProgress?.('正在整理门牌…');
         const { consolidateAllPlates } = await import('./roomPlates');
         // sinceTs = 上次消化时间：门牌原料以"这段时间的新增"优先，老节点只留少量高分锚点
-        const consolidated = await consolidateAllPlates(charId, charName, userName, llmConfig, plateSubmissions, getLastDigestTs(charId));
+        const consolidated = await consolidateAllPlates(charId, charName, userName, llmConfig, plateSubmissions, getLastDigestTs(charId), plateSubmissionSourceIds);
         platesCloudPending = consolidated.cloudPending === true;
         for (const r of consolidated.updated) if (!plateUpdated.includes(r)) plateUpdated.push(r);
         if (plateUpdated.length > 0) {

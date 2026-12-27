@@ -6,6 +6,7 @@ import {
     pickMaterialLines,
     parseSubmissionLine,
     collectBootstrapLines,
+    collectBootstrapNodes,
     BOOTSTRAP_MAX_LINES_PER_ROOM,
 } from './roomPlates';
 import type { MemoryNode, PlateEntry, RoomPlate } from './types';
@@ -152,6 +153,14 @@ describe('pickMaterialLines — 门牌原料挑选（recency 窗口 + 锚点）'
         expect(lines[0]).toBe('内容-n_0'); // 最新的在前
     });
 
+    it('superseded 节点不会再次进入门牌整理原料', () => {
+        const nodes = [
+            node('active'),
+            node('superseded', { supersededAt: SINCE + 10 }),
+        ];
+        expect(pickMaterialLines(nodes, 'bedroom', 0)).toEqual(['内容-active']);
+    });
+
     it('archived 与其他房间的节点被排除，总量 cap 15', () => {
         const nodes = [
             node('archived', { archived: true }),
@@ -194,6 +203,14 @@ describe('collectBootstrapLines — 历史回填原料（老用户补课）', ()
         expect(lines).toHaveLength(BOOTSTRAP_MAX_LINES_PER_ROOM);
         expect(dropped).toBe(10);
         expect(lines[0]).toBe('内容-n_10'); // 最旧的 10 条被丢
+    });
+
+    it('superseded 历史节点不会进入 bootstrap', () => {
+        const nodes = [
+            node('active'),
+            node('superseded', { supersededAt: T0 + 10 }),
+        ];
+        expect(collectBootstrapNodes(nodes, 'user_room').nodes.map(item => item.id)).toEqual(['active']);
     });
 
     it('archived 与其他房间排除', () => {

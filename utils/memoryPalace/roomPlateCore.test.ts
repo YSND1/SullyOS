@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 
-import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels } from './roomPlateCore';
+import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels, parsePlateLlmReply, mergeSubmissionsIntoEntries } from './roomPlateCore';
 import { PLATE_ENTRY_CAPS } from './types';
 import type { PlateEntry } from './types';
 
@@ -17,6 +17,65 @@ const entry = (id: string, text: string, extra: Partial<PlateEntry> = {}): Plate
   updatedAt: 1_000,
   sourceCount: 1,
   ...extra,
+});
+
+describe('RoomPlate provenance', () => {
+  it('includes exact material IDs in the shared prompt and rejects model-invented IDs', () => {
+    const prompt = buildPlateConsolidationPrompt({
+      charName: '小满',
+      userName: '小明',
+      identityContext: '',
+      plates: [{ room: 'user_room', entries: [] }],
+      materials: [{
+        room: 'user_room',
+        lines: ['父母离异，由外婆和母亲带大'],
+        sourceMemoryIdsByLine: [['memory-real-1']],
+      }],
+    });
+    expect(prompt).toContain('[sourceMemoryIds: memory-real-1]');
+    const parsed = parsePlateLlmReply(JSON.stringify([
+      { room: 'user_room', text: '家庭事实', sourceMemoryIds: ['memory-real-1', 'model-invented-id'] },
+      { room: 'self_room', text: '角色事实', sourceMemoryIds: ['memory-real-1'] },
+    ]), { user_room: ['memory-real-1'], self_room: [] });
+    expect(parsed[0].sourceMemoryIds).toEqual(['memory-real-1']);
+    expect(parsed[1].sourceMemoryIds).toEqual([]);
+  });
+
+  it('basedOn and same-text merges preserve existing sources and add only whitelisted new sources', () => {
+    const existing = [entry('pe_source', '稳定事实', { sourceMemoryIds: ['memory-old'] })];
+    const based = mergePlateEntries('user_room', existing, [
+      { text: '稳定事实有新证据', basedOn: 'U0', sourceMemoryIds: ['memory-new'] },
+    ], 20_000);
+    expect(based[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
+
+    const sameText = mergePlateEntries('user_room', existing, [
+      { text: '稳定事实', sourceMemoryIds: ['memory-new'] },
+    ], 20_000);
+    expect(sameText[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
+  });
+
+  it('duplicate fallback submissions add their source to the existing fact', () => {
+    const existing = [entry('pe_existing', '事实甲', { sourceMemoryIds: ['source-old'] })];
+    const merged = mergeSubmissionsIntoEntries(
+      'user_room',
+      existing,
+      ['事实甲'],
+      20_000,
+      [['source-new']],
+    );
+    expect(merged?.[0].sourceMemoryIds).toEqual(['source-old', 'source-new']);
+  });
+
+  it('fallback submissions bind source IDs by the matching line index', () => {
+    const merged = mergeSubmissionsIntoEntries(
+      'user_room',
+      [],
+      ['[家庭] 事实甲', '[居住] 事实乙'],
+      20_000,
+      [['source-a'], ['source-b']],
+    );
+    expect(merged?.map(item => item.sourceMemoryIds)).toEqual([['source-a'], ['source-b']]);
+  });
 });
 
 describe('Memory Organizer 规则接入门牌整理', () => {

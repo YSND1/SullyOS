@@ -28,6 +28,33 @@ describe('门牌快照时间随任务和结果往返', () => {
     expect(parsePlateConsolidateResult(result())).toEqual(result());
   });
 
+  it('round-trips per-line source IDs and strips cloud result IDs outside the submitted whitelist', () => {
+    const job = buildPlateJobInput({
+      ...input(),
+      materials: [{
+        room: 'user_room',
+        lines: ['新事实'],
+        sourceMemoryIdsByLine: [['memory-real-1']],
+      }],
+    });
+    const restored = parsePlateJobInput(JSON.parse(JSON.stringify(job)))!;
+    expect(restored.materials[0].sourceMemoryIdsByLine).toEqual([['memory-real-1']]);
+
+    const payload = buildPlateConsolidateResult({
+      jobId: 'j-provenance',
+      charId: 'c1',
+      rooms: job.rooms,
+      items: [{
+        room: 'user_room',
+        text: '新事实',
+        sourceMemoryIds: ['memory-real-1', 'invented-by-model'],
+      }],
+      allowedSourceIdsByRoom: { user_room: ['memory-real-1'] },
+    });
+    const parsed = parsePlateConsolidateResult(JSON.parse(JSON.stringify(payload)))!;
+    expect(parsed.items[0].sourceMemoryIds).toEqual(['memory-real-1']);
+  });
+
   it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
     const organizerRules = '本次整理先核对用户确认过的世代，不得把来源不明的记忆自动归类。';
     const job = buildPlateJobInput({ ...input(), organizerRules });

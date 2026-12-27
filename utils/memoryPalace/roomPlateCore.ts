@@ -63,12 +63,16 @@ export interface PlateLLMItem {
     basedOn?: string | null;
     /** 2-4 字分类标签（家庭/居住/重要他人/工作/雷区/习惯…） */
     tag?: string | null;
+    /** Exact MemoryNode IDs selected from the supplied material whitelist. */
+    sourceMemoryIds?: string[];
 }
 
 export interface PlateMaterial {
     room: PlateRoom;
     /** 蒸馏原料：盒子 summary 或高价值记忆节点的内容 */
     lines: string[];
+    /** Per-line source IDs; index-aligned with lines. IDs must come from real MemoryNodes. */
+    sourceMemoryIdsByLine?: string[][];
 }
 
 /**
@@ -109,7 +113,7 @@ export function violatesBedroomRule(text: string): boolean {
 export function mergePlateEntries(
     room: PlateRoom,
     existing: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    items: PlateLLMItem[],
     now: number,
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
@@ -141,13 +145,23 @@ export function mergePlateEntries(
                 tag: tag ?? base.tag,
                 updatedAt: changed ? now : base.updatedAt,
                 sourceCount: base.sourceCount + 1,
+                ...(item.sourceMemoryIds?.length
+                    ? { sourceMemoryIds: [...new Set([...(base.sourceMemoryIds || []), ...item.sourceMemoryIds])] }
+                    : base.sourceMemoryIds ? { sourceMemoryIds: [...base.sourceMemoryIds] } : {}),
             });
         } else {
             // 同文本条目已存在但 LLM 忘了标 basedOn → 按原样保留而不是当新条目重开
             const sameText = existing.find(e => e.text === text && !usedIds.has(e.id));
             if (sameText) {
                 usedIds.add(sameText.id);
-                merged.push({ ...sameText, tag: tag ?? sameText.tag, sourceCount: sameText.sourceCount + 1 });
+                merged.push({
+                    ...sameText,
+                    tag: tag ?? sameText.tag,
+                    sourceCount: sameText.sourceCount + 1,
+                    ...(item.sourceMemoryIds?.length
+                        ? { sourceMemoryIds: [...new Set([...(sameText.sourceMemoryIds || []), ...item.sourceMemoryIds])] }
+                        : sameText.sourceMemoryIds ? { sourceMemoryIds: [...sameText.sourceMemoryIds] } : {}),
+                });
             } else {
                 merged.push({
                     id: generateEntryId(),
@@ -156,6 +170,7 @@ export function mergePlateEntries(
                     firstLearnedAt: now,
                     updatedAt: now,
                     sourceCount: 1,
+                    ...(item.sourceMemoryIds?.length ? { sourceMemoryIds: [...new Set(item.sourceMemoryIds)] } : {}),
                 });
             }
         }
@@ -332,15 +347,29 @@ export function mergeSubmissionsIntoEntries(
     existing: PlateEntry[],
     lines: string[],
     now: number,
+    sourceMemoryIdsByLine?: string[][],
 ): PlateEntry[] | null {
     const entries = [...existing];
     const seen = new Set(entries.map(e => e.text));
     let added = 0;
-    for (const line of lines) {
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+        const line = lines[lineIndex];
         if (entries.length >= PLATE_ENTRY_CAPS[room]) break;
         const { text: rawText, tag } = parseSubmissionLine(line);
         const text = rawText.replace(/\s+/g, ' ').trim().slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
-        if (!text || seen.has(text)) continue;
+        if (!text) continue;
+        const sourceIds = [...new Set(sourceMemoryIdsByLine?.[lineIndex] || [])];
+        if (seen.has(text)) {
+            const existingIndex = entries.findIndex(entry => entry.text === text);
+            if (existingIndex >= 0 && sourceIds.length) {
+                const current = entries[existingIndex];
+                entries[existingIndex] = {
+                    ...current,
+                    sourceMemoryIds: [...new Set([...(current.sourceMemoryIds || []), ...sourceIds])],
+                };
+            }
+            continue;
+        }
         if (room === 'bedroom' && violatesBedroomRule(text)) continue;
         seen.add(text);
         entries.push({
@@ -350,6 +379,7 @@ export function mergeSubmissionsIntoEntries(
             firstLearnedAt: now,
             updatedAt: now,
             sourceCount: 1,
+            ...(sourceIds.length ? { sourceMemoryIds: sourceIds } : {}),
         });
         added++;
     }
@@ -390,7 +420,7 @@ export function buildPlateConsolidationPrompt(args: {
     organizerRules?: string;
 }): string {
     const { charName, userName, identityContext, plates, materials, organizerRules } = args;
-    const materialByRoom = new Map(materials.map(m => [m.room, m.lines]));
+    const materialByRoom = new Map<PlateRoom, PlateMaterial>(materials.map(m => [m.room, m]));
 
     const roomBlocks = plates.map(plate => {
         const prefix = ROOM_LABEL_PREFIX[plate.room];
@@ -398,9 +428,14 @@ export function buildPlateConsolidationPrompt(args: {
         const existingBlock = plate.entries.length > 0
             ? plate.entries.map((text, i) => `[${prefix}${i}] ${text}`).join('\n')
             : '（还没有条目）';
-        const lines = materialByRoom.get(plate.room) || [];
+        const material = materialByRoom.get(plate.room);
+        const lines = material?.lines || [];
         const materialBlock = lines.length > 0
-            ? lines.map(l => `- ${l}`).join('\n')
+            ? lines.map((line, index) => {
+                const sourceIds = [...new Set(material?.sourceMemoryIdsByLine?.[index] || [])];
+                const provenance = sourceIds.length ? ` [sourceMemoryIds: ${sourceIds.join(', ')}]` : ' [sourceMemoryIds: unknown]';
+                return `- ${line}${provenance}`;
+            }).join('\n')
             : '（本轮没有新材料，仅整理现有条目）';
         return `## 门牌「${title}」(room: ${plate.room}，上限 ${PLATE_ENTRY_CAPS[plate.room]} 条)
 收录范围：${ROOM_RULES[plate.room]}
@@ -432,8 +467,10 @@ ${materialBlock}`;
 
 ${roomBlocks}
 
+来源规则：每条新认知必须填写 sourceMemoryIds，只能从支持它的「新材料」sourceMemoryIds 中选择；不得编造、猜测或改写 ID。basedOn 继承的旧条目如果没有新证据，可以保留其已有来源；无法确认来源时省略 sourceMemoryIds，不得伪造。
+
 严格输出 JSON 数组（没有变化的门牌也要完整输出其保留条目）：
-[{"room": "user_room", "text": "……", "basedOn": "U0", "tag": "家庭"}, {"room": "bedroom", "text": "……", "basedOn": null, "tag": "默契"}]`;
+[{"room": "user_room", "text": "……", "basedOn": "U0", "tag": "家庭", "sourceMemoryIds": ["真实来源ID"]}, {"room": "bedroom", "text": "……", "basedOn": null, "tag": "默契", "sourceMemoryIds": []}]`;
 }
 
 /** 整理请求的 user 那一句（两条路共用，别各写各的） */
@@ -443,7 +480,27 @@ export const PLATE_USER_TURN = '请开始整理。';
  * 从 LLM 回复里读出条目。四层容错的 JSON 解析（能从被 max_tokens 截断的响应里
  * 逐对象抢救），再滤掉 text 非字符串 / room 不是合法房间的项。
  */
-export function parsePlateLlmReply(reply: string): PlateLLMItem[] {
-    return safeParseJsonArray(reply || '')
-        .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room)) as PlateLLMItem[];
+export function parsePlateLlmReply(
+    reply: string,
+    allowedSourceIds?: Iterable<string> | Partial<Record<PlateRoom, string[]>>,
+): PlateLLMItem[] {
+    const isRoomMap = !!allowedSourceIds
+        && typeof allowedSourceIds === 'object'
+        && !(Symbol.iterator in (allowedSourceIds as object));
+    const globalAllowed = isRoomMap ? new Set<string>() : new Set<string>(allowedSourceIds as Iterable<string> || []);
+    const rows = safeParseJsonArray(reply || '') as Array<Record<string, unknown>>;
+    return rows
+        .filter((item): item is Record<string, unknown> & { room: PlateRoom; text: string } =>
+            !!item && typeof item.text === 'string' && typeof item.room === 'string' && isPlateRoom(item.room),
+        )
+        .map(item => {
+            const room = item.room;
+            const roomMap = allowedSourceIds as Partial<Record<PlateRoom, string[]>> | undefined;
+            const roomAllowed = isRoomMap ? new Set<string>(roomMap?.[room] || []) : globalAllowed;
+            const candidateIds: unknown[] = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
+            const sourceMemoryIds = [...new Set(candidateIds.filter((id): id is string =>
+                typeof id === 'string' && id.length > 0 && roomAllowed.has(id),
+            ))];
+            return { ...item, room, text: item.text, sourceMemoryIds } as PlateLLMItem;
+        });
 }

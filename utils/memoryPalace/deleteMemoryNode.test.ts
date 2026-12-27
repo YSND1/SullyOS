@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DB } from '../db';
 import type { CharacterProfile, MemoryFragment } from '../../types';
-import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, runMemoryTransaction } from './db';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB, runMemoryTransaction } from './db';
 import { deleteMemoryNode } from './deleteMemoryNode';
 import { LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
@@ -104,6 +104,30 @@ describe('deleteMemoryNode', () => {
         const saved = (await DB.getCharacter(charId))!.memories!;
         expect(saved[0]).toEqual({ id: 'linked', date: '2026-12-07', summary: '最初的快照', mood: 'palace' });
         expect(await MemoryNodeDB.getById(ids.target)).toBeUndefined();
+    });
+
+    it('removes RoomPlate facts supported by a hard-deleted source in the same transaction', async () => {
+        const charId = 'delete-plate-provenance-char';
+        const source = makeNode('delete-plate-source', charId);
+        const safe = makeNode('delete-plate-safe-source', charId);
+        await MemoryNodeDB.saveMany([source, safe]);
+        await RoomPlateDB.save({
+            id: `${charId}:user_room`,
+            charId,
+            room: 'user_room',
+            entries: [
+                { id: 'delete-plate-dependent', text: '依赖被删来源的事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [source.id] },
+                { id: 'delete-plate-safe', text: '仍然有效的事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [safe.id] },
+                { id: 'delete-plate-legacy', text: '来源未知的旧事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+            ],
+            updatedAt: 1,
+            version: 2,
+        });
+
+        await deleteMemoryNode(source.id);
+        const plate = await RoomPlateDB.get(charId, 'user_room');
+        expect(plate?.entries.map(entry => entry.id)).toEqual(['delete-plate-safe', 'delete-plate-legacy']);
+        expect(plate?.version).toBe(3);
     });
 
     it('deletes the box when the last member leaves', async () => {

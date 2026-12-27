@@ -513,7 +513,7 @@ async function compressEventBox(
         if (!llmConfig.deferPlateMaintenance && isPlateRoom(summaryNode.room)) {
             await updatePlateFromBoxSummary(
                 box.charId, summaryNode.room, summaryNode.content,
-                llmConfig, charName, userName,
+                llmConfig, charName, userName, summaryNode.id,
             );
         }
     } catch (e: any) {
@@ -705,6 +705,7 @@ async function regenerateEventBoxSummaryUnlocked(
                 llmConfig,
                 charName,
                 userName,
+                summaryNode.id,
             );
         }
     } catch (e: any) {
