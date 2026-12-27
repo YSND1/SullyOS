@@ -49,7 +49,7 @@ describe('门牌快照时间随任务和结果往返', () => {
         text: '新事实',
         sourceMemoryIds: ['memory-real-1', 'invented-by-model'],
       }],
-      allowedSourceIds: ['memory-real-1'],
+      allowedSourceIdsByRoom: { user_room: ['memory-real-1'] },
     });
     const parsed = parsePlateConsolidateResult(JSON.parse(JSON.stringify(payload)))!;
     expect(parsed.items[0].sourceMemoryIds).toEqual(['memory-real-1']);
