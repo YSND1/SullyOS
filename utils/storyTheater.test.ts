@@ -48,6 +48,8 @@ import {
     resolveStoryTheaterMask,
     selectStoryArchiveBatch,
     resolveStoryTheaterKnowledgeStamp,
+    selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterPublicMessages,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
     formatStoryTheaterExport,
@@ -105,6 +107,20 @@ describe('Story Theater 人物知情镜像边界', () => {
             theaterKnowledgeAudience: 'public_story',
             theaterKnowledgeAcquisition: 'heard',
         })?.recipientCharacterIds).toEqual(['actor-a', 'actor-b', 'mask-char']);
+    });
+
+    it('角色历史和导演历史只读取明确授权的消息级知情范围', () => {
+        const rows = [
+            { id: 1, role: 'user', content: '用户侧推进', timestamp: 1 },
+            { id: 2, role: 'assistant', content: '公开事件', timestamp: 2, metadata: { theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen' } },
+            { id: 3, role: 'assistant', content: '只告知 A', timestamp: 3, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'reported', theaterKnowledgeTellerCharacterId: 'actor-b', theaterKnowledgeRecipientCharacterIds: ['actor-a'] } },
+            { id: 4, role: 'assistant', content: '只告知 B', timestamp: 4, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'heard', theaterKnowledgeRecipientCharacterIds: ['actor-b'] } },
+            { id: 5, role: 'assistant', content: '受众未知', timestamp: 5, metadata: { theaterKnowledgeAudience: 'unknown' } },
+            { id: 6, role: 'assistant', content: '仅被提及', timestamp: 6, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'mentioned', theaterKnowledgeRecipientCharacterIds: ['actor-a'] } },
+        ] as Message[];
+        expect(selectStoryTheaterMessagesVisibleToCharacter(entry, rows, 'actor-a').map(row => row.id)).toEqual([1, 2, 3]);
+        expect(selectStoryTheaterMessagesVisibleToCharacter(entry, rows, 'actor-b').map(row => row.id)).toEqual([1, 2, 4]);
+        expect(selectStoryTheaterPublicMessages(entry, rows).map(row => row.id)).toEqual([1, 2]);
     });
 
     it('只有明确 recipients 才镜像给被点名的角色，不把整份 cast 自动扩展为收件人', () => {
