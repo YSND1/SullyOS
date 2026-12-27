@@ -1628,7 +1628,7 @@ export const EventBoxDB = {
                     memory.archived = audit.sourceCollection === 'archived'
                         ? (audit.previousArchived ?? true)
                         : (audit.previousArchived ?? false);
-                    nodes.put(memory);
+                    nodes.put(withMemorySourceDependencyKeys(memory));
                     changedMemoryId = memory.id;
                     result.undone = true;
                 } catch (error) { failure = error; tx.abort(); }
