@@ -848,10 +848,19 @@ describe('剧情沙盒辅助逻辑', () => {
         const entry = {
             id: 's', title: 't', premise: '', mask: { type: 'character' as const, id: 'a' }, characterIds: ['b'],
             writesToCharacterMemory: true, characterMemoryDates: {}, carryCharacterMemory: true,
-            characterContextLimits: {}, archiveAfter: 40, archiveStrategy: 'summary' as const, archives: [],
+            characterContextLimits: {}, archiveAfter: 40, archiveStrategy: 'summary' as const,
+            archives: [{
+                id: 'archive-parent', strategy: 'summary' as const, fromMessageId: 1, toMessageId: 2,
+                messageCount: 2, createdAt: 1,
+                memoryConversions: { 'archive-recipient': { date: '2026-01-01', convertedAt: 1, destination: 'palace' as const, memoryIds: [], skipped: 0 } },
+                reviewItems: [{
+                    id: 'reviewed-event', content: '独立事件。',
+                    memoryConversions: { 'review-recipient': { date: '2026-01-01', convertedAt: 1, destination: 'neural' as const, memoryIds: [], skipped: 0 } },
+                }],
+            }],
             selectedWorldbookIds: [], createdAt: 1, updatedAt: 1,
         };
-        expect(storyTheaterMemoryRecipientIds(entry)).toEqual(['b', 'a']);
+        expect(storyTheaterMemoryRecipientIds(entry)).toEqual(['b', 'a', 'archive-recipient', 'review-recipient']);
         const mask = resolveStoryTheaterMask(entry.mask, { name: '用户' } as UserProfile, [{ id: 'a', name: '林星', systemPrompt: '冷静', worldview: '雨城' } as CharacterProfile], []);
         expect(mask).toMatchObject({ name: '林星', characterId: 'a', coreInstruction: '冷静', worldview: '雨城' });
     });
