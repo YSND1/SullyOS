@@ -1,4 +1,6 @@
-> **当前交接基准：** 请先阅读 [docs/DEVELOPMENT-HANDOFF.md](DEVELOPMENT-HANDOFF.md) 最新版本。本文保留完整模块需求与历史记录；当前完成状态、待办顺序和 CI 以交接总册为准。
+> **本文即 SullyOS 项目的唯一长期交接总册与实施路线图。** 每轮开发完成后直接更新本文版本、当前状态、未完成任务和开发时间线；新窗口以本文最新版本为准，不另建一份压缩版交接文档。
+
+> **交接总册版本：v1.0.1｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
 
 # SullyOS Story Archive 1.0 — 记忆、世界线与人物关系系统路线图
 
@@ -922,3 +924,57 @@
 - [ ] H5：在独立 Epistemic contract / 隐私测试通过后接入单独审核入口。
 
 - 历史记忆关联必须先于 Extras runtime；不能为了快速建立世界线索引而猜测旧记忆归属。
+
+
+---
+
+## 当前交接状态｜v1.0.1（2026-12-27）
+
+> 本节是滚动状态快照；上方 1.0.1–1.0.13 是完整产品需求与技术约束，下方开发时间线保留历史变更。每次开发批次都要更新本节与版本号，不得用本节替代或删减原有详细规格。
+
+### 仓库与 PR
+- 仓库：`YSND1/SullyOS`；开发分支：`feat/memory-organizer`；目标分支：`master`。
+- PR：[#1 Draft: SullyOS Story Archive 1.0](https://github.com/YSND1/SullyOS/pull/1)，当前 Draft / Open / 未合并。功能开发和最终实机验收完成前不要合并。
+- 本轮文档同步后的 HEAD：`f5c1313af1307282c87dd523cdeb2a127480ea74`。
+- 本轮 PR 文件数：106；PR 累计提交数：640（以本次 GitHub API 返回值为准）。
+- 当前 HEAD CI Run #530：类型检查 in progress；PR 自动打标签 in progress。不要将其报告为通过。
+- 前一完整基线 Run #527：类型检查成功（含 workflow 指定测试和生产构建）；自动打标签成功。
+- 浏览器 / Android 实机验收按用户要求暂缓，等功能整体完成后统一进行。
+
+### 本轮代码复核修正
+- Memory Organizer 独立整理规范面板、默认规则和提取 / digestion / EventBox compression 的 prompt 注入已有代码；仍需逐入口审计覆盖率、故事专属规则隔离，以及不得进入普通聊天 / Story Theater。
+- Generation registry 别称解析、sourceRefs 识别、EventBox 全成员范围一致性函数已有代码；但存在自动写入旧节点 / EventBox 的函数，必须审计调用点，确保历史旧记忆不会绕过用户确认。
+- 覆盖导入模式、范围选择、差异计划、备份和事务执行已有代码；仍需完成完整备份恢复、旧格式、大档案、异常回滚和苏予副本专项验收。
+- StoryPersonGraph、Epistemic 访问 gate、Story Canon 独立向量候选检索均已有部分实现；AI 候选审核、完整角色知情 UI、Canon Prompt 接入和跨模块数据生命周期仍未完成。
+- 统一 Review Inbox、EventBox 审核工作流、历史记忆关联 UI / transaction、Extras workspace 均仍是设计或未完成的运行时模块。
+
+### 接下来必须按此顺序推进
+1. **P0 安全基础**：fork-floor / ancestor cutoff、消息 revision 与派生数据撤销、逐角色私有上下文、写入时 witness / audience、IndexedDB / backup / restore / UserSpace / deletion lifecycle audit。
+2. **P1 统一 Review Inbox**：所有提取入口 pending 化；内容、来源、scope、EventBox membership、summary/archive 分开审核；处理与隐藏水位线分离。
+3. **P2 EventBox 提案审核**：dry-run、成员 diff、摘要覆盖、stale fingerprint、用户批准、事务、审计与撤销。
+4. **P3 历史记忆关联**：先 H0 审计现有 API 与自动写回路径；H1 纯校验 / 来源 resolver；H2 单条确认与事务；H3 安全批量；H4 EventBox 全成员一致性预览；H5 独立 Epistemic 审核。
+5. **P4 Extras**：独立 extra_only workspace，不等同普通 Branch / IF，不自动进入 Canon。
+6. **P5 Canon 整合**：原文证据、人物 / 实体稳定 ID、混合检索基准、视角与 token budget、审核后 Prompt 集成。
+
+### 历史记忆关联的不可突破条件
+- 用户从真实 Story registry 选择 Story / Generation / Branch；AI 只能给候选，不可自动写入 storyScope。
+- 用户确认完整 tuple 后才写 scope；再单独尝试从真实 Story Theater floor 定位来源。
+- 找不到可验证原文时保留已确认 scope，sourceRefs 缺省并明确显示无可验证原文来源；不得伪造引用。
+- EventBox 只有所有成员完整 scope tuple 一致且已验证才可继承；不能根据摘要、盒名、多数成员推断。
+- scope 关联绝不推断 epistemic；角色是否知道、目击、听说、相信、记得或被告知必须单独审核。
+- 关联只改 scope / verified source / audit metadata；正文、时间、标签、向量、EventBox membership、摘要和归档状态保持不变。
+- stale fingerprint、注册表变动、来源楼层删除或 branch remap 变化时拒绝提交。
+
+### 交接与版本维护规则
+- 本文件是唯一长期交接文档，不再创建另一份平行的“handoff summary”。
+- 每次开发批次完成后更新版本号、PR HEAD、CI、已完成内容、未完成任务、风险和下一步，并在文末开发时间线追加 Git commit SHA。
+- 新窗口只需先读本文件最新版本，再核对 PR 和 CI 实时状态；不要要求用户重复提供旧交接。
+- 详细模块需求、第三方审计记录、用户长期要求和历史时间线必须保留；状态快照只能补充，不能压缩或替换它们。
+
+### v1.0.1 变更记录（2026-12-27）
+- 恢复以本文件作为原有完整交接总册 / 路线图的约定；撤销另建压缩版交接文档的做法。
+- 增加滚动版本号、当前 PR / CI 状态快照和固定交接维护规则。
+- 统一 P3 历史记忆关联、P4 Extras、P5 Canon 纳入的实施顺序。
+- 修正整理规范 Prompt、Generation recognition、Overwrite import 的代码状态描述：已有部分代码，但安全审查和完整验收未结束。
+- 本次文档同步相关提交：交接文档误建初始提交 `104792ee53b35053123a00dfec1f231582181882`；路线图阶段同步 `263af5a59210236f2b639eb05a91e364b1b59121`；本次恢复原有交接载体的提交以 GitHub 当前 PR HEAD 为准。
+- 本次没有新增功能代码。
