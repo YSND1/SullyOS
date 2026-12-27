@@ -1,10 +1,11 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { CharacterProfile, Message } from '../types';
+import type { CharacterProfile, MemoryFragment, Message, StoryTheaterEntry } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
 import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft } from './storyTheater';
-import { loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
+import { invalidateStoryTheaterSource, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
 
 describe('剧情重写上下文和保存', () => {
     it('本剧情的用户/助手镜像都不回流，仍保留其他来源和剧情的可见原文', async () => {
@@ -184,4 +185,50 @@ describe('剧情重写上下文和保存', () => {
         expect((await DB.getMessagesByCharId(old.charId, true))[0].content).toBe('旧回复');
         expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('手动编辑');
     });
+    it.each([
+        ['keep', 'keep'],
+        ['delete', 'delete'],
+        ['cancel', null],
+    ] as const)('source invalidation honors the Daily Archive %s choice', async (_label, choice) => {
+        const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: `archive-choice-${_label}` };
+        const centralId = await DB.saveMessage({
+            charId: entry.id, role: 'assistant', type: 'text', content: '被修改的原始楼层',
+            timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
+        });
+        const charId = `archive-choice-character-${_label}`;
+        const nodeId = `archive-choice-node-${_label}`;
+        const sourceRef = {
+            kind: 'story_theater' as const, storyId: entry.id, branchId: entry.id,
+            messageId: centralId, originMessageId: centralId,
+            originConfidence: 'stable' as const, sourceRevision: 1, recordedAt: 100,
+        };
+        const node: MemoryNode = {
+            id: nodeId, charId, content: '旧楼层派生记忆', room: 'living_room',
+            tags: [], importance: 5, mood: 'neutral', embedded: false,
+            createdAt: 100, lastAccessedAt: 100, accessCount: 0, sourceRefs: [sourceRef],
+        };
+        const memories: MemoryFragment[] = [{
+            id: 'linked-snapshot', date: '2026-12-27', summary: '原始日度快照', mood: 'palace',
+            palaceMemoryId: nodeId,
+        }];
+        await MemoryNodeDB.save(node);
+        await DB.saveCharacter({ id: charId, name: '测试角色', memories } as CharacterProfile);
+
+        await invalidateStoryTheaterSource(
+            (await DB.getMessagesByCharId(entry.id, true))[0],
+            entry,
+            async () => choice,
+        );
+
+        expect((await MemoryNodeDB.getById(nodeId))?.supersededAt).toBeGreaterThan(0);
+        const saved = (await DB.getCharacter(charId))!.memories!;
+        if (choice === 'keep') {
+            expect(saved).toEqual([{ id: 'linked-snapshot', date: '2026-12-27', summary: '原始日度快照', mood: 'palace' }]);
+        } else if (choice === 'delete') {
+            expect(saved).toEqual([]);
+        } else {
+            expect(saved).toEqual(memories);
+        }
+    });
+
 });
