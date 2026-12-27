@@ -1509,7 +1509,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             { role: 'system' as const, content: identityGuard },
                             ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
                         ];
-                        const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
+                        const assembled = appendStoryUserTurn(payloadBeforeTurn, promptModelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
                         const pendingIndex = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? assembled.length - 2 : assembled.length - 1;
                         assembled[pendingIndex] = pendingTurn;
                         return assembled;
