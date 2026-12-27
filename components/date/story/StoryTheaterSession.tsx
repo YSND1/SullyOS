@@ -1507,7 +1507,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         return { actorId: actor.id, name: actor.name, content: actorContent.trim(), skipped: !actorContent.trim() };
                     },
                     onDraftError: (actor, error) => {
-                        noteFailure(actor.name, error, actor.name + ' 独立草稿');
+                        console.warn('[StoryTheater] actor draft failed', { actorId: actor.id, error });
+                        addToast(actor.name + ' 独立草稿失败：' + (error instanceof Error ? error.message : String(error)), 'error');
                         return { actorId: actor.id, name: actor.name, content: '', skipped: true };
                     },
                     fallbackTimeline: drafts => drafts.filter(draft => !draft.skipped)
@@ -1551,7 +1552,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         return { timeline: finalContent.trim(), callbacks: [] };
                     },
                     onOrchestrationError: (error, _drafts, fallback) => {
-                        noteFailure('剧情导演', error, '多角色剧情编排');
+                        console.warn('[StoryTheater] multi-actor orchestration failed', error);
+                        addToast('多角色剧情编排失败，已改为按角色草稿顺序拼接。', 'error');
                         return { timeline: fallback, callbacks: [] };
                     },
                     signal: generation.signal,
