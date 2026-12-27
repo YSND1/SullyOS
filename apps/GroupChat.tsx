@@ -1855,7 +1855,7 @@ const GroupChat: React.FC = () => {
                     }));
                     const lastMsg = currentMsgs[currentMsgs.length - 1];
                     const stream = !!(mainApi.stream ?? apiConfig.stream ?? false);
-                    const data = await safeFetchJson(`${mainApi.baseUrl.replace(/\\/+$/, '')}/chat/completions`, {
+                    const data = await safeFetchJson(`${mainApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${mainApi.apiKey || 'sk-none'}` },
                         body: JSON.stringify({
