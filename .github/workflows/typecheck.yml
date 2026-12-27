@@ -60,6 +60,7 @@ jobs:
           utils/storyTheater.test.ts
           utils/storyTheaterReply.test.ts
           utils/memoryPalace/storyProvenance.test.ts \
+          utils/memoryPalace/sourceDependency.test.ts \
           utils/memoryPalace/formatter.test.ts \
           utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventGraph.test.ts
