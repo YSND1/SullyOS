@@ -5,6 +5,7 @@ import { DB, openDB } from './db';
 import { encodeVectorsForBackup, EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
 import type { MemoryNode } from './memoryPalace/types';
+import { memorySourceDependencyKey } from './memoryPalace/sourceDependency';
 import { createStoryTheaterDraft, storyTheaterThreadId } from './storyTheater';
 import { saveStoryTheaterPreservingArchives } from './storyTheaterArchive';
 import { forkStoryBranch, getStoryBranchFamily } from './storyTheaterBranches';
@@ -77,6 +78,42 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
         expect((await floors(fork)).length).toBe(5);
         expect((await MemoryNodeDB.getById(nodes[0].id))?.content).toBe('shared');
+    });
+
+    it('rebases source dependency keys when copying a parent memory into a fork snapshot', async () => {
+        const { entry, ids } = await seed();
+        const parentThread = storyTheaterThreadId(entry.id);
+        const parentNode = (await MemoryNodeDB.getByCharId(parentThread)).find(node => node.content === 'shared')!;
+        await MemoryNodeDB.save({
+            ...parentNode,
+            storyScope: { storyId: entry.id, generationId: 'generation-a', branchId: entry.id, confidence: 'user_confirmed' },
+            sourceRefs: [{
+                kind: 'story_theater', storyId: entry.id, generationId: 'generation-a',
+                branchId: entry.id, messageId: ids[2], originMessageId: ids[2],
+                originBranchId: entry.id, originConfidence: 'stable', sourceRevision: 1, recordedAt: 1000,
+            }],
+        });
+
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '来源索引快照' });
+        const childRows = await floors(fork);
+        const childNode = (await MemoryNodeDB.getByCharId(storyTheaterThreadId(fork.id))).find(node => node.content === 'shared')!;
+        const childRef = childNode.sourceRefs![0];
+        expect(childRef).toMatchObject({
+            storyId: entry.id, generationId: 'generation-a', branchId: fork.id, messageId: childRows[2].id,
+        });
+        expect(childNode.sourceDependencyKeys).toContain(memorySourceDependencyKey(childRef));
+
+        const parentMatches = await MemoryNodeDB.getBySourceRef({
+            kind: 'story_theater', storyId: entry.id, generationId: 'generation-a',
+            branchId: entry.id, messageId: ids[2],
+        });
+        const childMatches = await MemoryNodeDB.getBySourceRef({
+            kind: 'story_theater', storyId: entry.id, generationId: 'generation-a',
+            branchId: fork.id, messageId: childRows[2].id,
+        });
+        expect(parentMatches.map(node => node.charId)).toContain(parentThread);
+        expect(parentMatches.map(node => node.charId)).not.toContain(storyTheaterThreadId(fork.id));
+        expect(childMatches.map(node => node.id)).toEqual([childNode.id]);
     });
 
     it('captures root Canon versions at fork and does not copy root-owned archives onto the child', async () => {
