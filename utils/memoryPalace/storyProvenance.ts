@@ -44,6 +44,8 @@ export function buildStoryMemorySourceRefs(
             ...(originBranchId ? { originBranchId } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             ...(sourceBatchId ? { sourceBatchId } : {}),
+            ...(Number.isSafeInteger(message.metadata?.theaterRevision) && Number(message.metadata?.theaterRevision) > 0
+                ? { sourceRevision: Number(message.metadata?.theaterRevision) } : {}),
             recordedAt: message.timestamp,
             ...(storyTime ? {
                 storyTime: {
@@ -96,6 +98,8 @@ export function buildStoryMirrorMemorySourceRefs(
             originMessageId,
             originBranchId,
             originConfidence: metadata?.theaterOriginConfidence === 'legacy_fallback' ? 'legacy_fallback' : 'stable',
+            ...(Number.isSafeInteger(metadata?.theaterRevision) && Number(metadata?.theaterRevision) > 0
+                ? { sourceRevision: Number(metadata?.theaterRevision) } : {}),
             recordedAt: message.timestamp,
             ...(storyTime ? {
                 storyTime: {
