@@ -1553,7 +1553,7 @@ export const extractStoryTheaterPublicDraft = (content: string): string => {
         .filter(block => block.kind === 'story' || block.kind === 'scene')
         .map(block => block.text.trim())
         .filter(Boolean)
-        .join('\\n\\n')
+        .join('\n\n')
         .trim();
 };
 export const formatActorRecentMessages = (
