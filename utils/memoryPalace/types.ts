@@ -152,6 +152,8 @@ export interface MemoryNode {
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
     sourceRefs?: MemorySourceRef[];
+    /** Derived multiEntry index keys for precise source-floor invalidation; rebuilt on every write. */
+    sourceDependencyKeys?: string[];
     /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
     storyScope?: MemoryStoryScope;
     /** Explicit holder-scoped knowledge evidence; absent legacy nodes fail closed when Epistemic recall is enabled. */
