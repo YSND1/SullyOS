@@ -900,7 +900,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const recent = actors.length > 1 ? [] : await loadStoryActorContext(actor, entry.id, limit);
             const epistemicAccess = actors.length > 1
                 ? sharedSceneEpistemicAccess
-                : buildStoryEpistemicRecallContextForCharacter(storyPersonRootEntry.personGraph, actor.id, storyPersonScope);
+                : buildStoryEpistemicRecallContextForCharacter(
+                    storyPersonRootEntry.personGraph,
+                    actor.id,
+                    storyPersonScope,
+                    storyRecallScope?.allowedBranchIds || [],
+                    storyRecallScope?.ancestorOriginKeys || [],
+                );
             let recalled = '';
             const embedding = memoryPalaceConfig.embedding;
             if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
