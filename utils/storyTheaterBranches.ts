@@ -103,7 +103,8 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
 /** Clone only provenance-checked leaves. If a box includes material after the
  * fork, its shared leaves return to independent recall, without its later synopsis. */
 async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThread: string,
-    archives: StoryTheaterArchive[], atTip: boolean, messages: Map<number, number>, progress: ForkProgress) {
+    archives: StoryTheaterArchive[], atTip: boolean, messages: Map<number, number>,
+    sourceStoryId: string, sourceGenerationId: string | undefined, progress: ForkProgress) {
     const vectorArchives = archives.filter(archive => archive.strategy === 'vector');
     const nodeIds = new Map<string, string>();
     if (!vectorArchives.length) return nodeIds;
@@ -119,8 +120,19 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
                 .then(matches => matches.filter((node): node is MemoryNode => node?.charId === sourceThread)),
         atTip ? read(boxes.index('charId').getAll(sourceThread)) : [],
     ]);
-    const byId = new Map(sourceNodes.map(node => [node.id, node]));
-    const selected = sourceNodes.filter(node => !node.isBoxSummary && (legacyTip || sharedIds.has(node.id)));
+    const sourceBranchId = sourceThread.startsWith('story-theater:')
+        ? sourceThread.slice('story-theater:'.length) : sourceThread;
+    const safeSourceNodes = sourceNodes.filter(node => {
+        if (node.storyScope && (node.storyScope.storyId !== sourceStoryId || node.storyScope.branchId !== sourceBranchId
+            || (sourceGenerationId ? Boolean(node.storyScope.generationId && node.storyScope.generationId !== sourceGenerationId) : Boolean(node.storyScope.generationId)))) return false;
+        if (!node.sourceRefs?.length) return atTip;
+        return node.sourceRefs.every(source => source.kind === 'story_theater'
+            && source.storyId === sourceStoryId && source.branchId === sourceBranchId
+            && messages.has(source.messageId)
+            && (sourceGenerationId ? (!source.generationId || source.generationId === sourceGenerationId) : !source.generationId));
+    });
+    const byId = new Map(safeSourceNodes.map(node => [node.id, node]));
+    const selected = safeSourceNodes.filter(node => !node.isBoxSummary && (legacyTip || sharedIds.has(node.id)));
     for (const node of selected) nodeIds.set(node.id, makeStoryTheaterId());
     const boxIds = new Map<string, string>();
     // Historical boxes can acquire later edits, tags and compressed summaries.
@@ -152,12 +164,9 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
         const hasVector = !!vector && (!vector.charId || vector.charId === sourceThread);
         const boxId = boxIds.get(node.eventBoxId || '') || null;
         const anchor = node.relativeTimeAnchor;
-        const sourceRefs = node.sourceRefs?.flatMap(source => {
-            const messageId = messages.get(source.messageId);
-            // Only retain references whose source floor is part of the copied prefix.
-            if (!messageId) return [];
-            return [{ ...source, branchId: targetBranchId, messageId }];
-        });
+        const sourceRefs = node.sourceRefs?.map(source => ({
+            ...source, branchId: targetBranchId, messageId: messages.get(source.messageId)!,
+        }));
         const next: MemoryNode = { ...node, id, charId: targetThread, embedded: hasVector,
             sourceId: nodeIds.get(node.sourceId || '') || null, eventBoxId: boxId,
             ...(node.storyScope ? { storyScope: { ...node.storyScope, branchId: targetBranchId } } : {}),
@@ -218,7 +227,10 @@ export async function forkStoryBranch(options: {
         const shared = sharedArchives(parent, prefix, atTip);
         const floors = await copyFloors(tx, prefix, parent, id, shared[shared.length - 1]?.toMessageId ?? 0, progress);
         const messages = floors.mapping;
-        const nodeIds = await copyMemories(tx, sourceThread, storyTheaterThreadId(id), shared, atTip, messages, progress);
+        const sourceStoryId = parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
+        const sourceGenerationId = parent.memoryIdentity?.generationId || rootEntry.memoryIdentity?.generationId;
+        const nodeIds = await copyMemories(tx, sourceThread, storyTheaterThreadId(id), shared, atTip, messages,
+            sourceStoryId, sourceGenerationId, progress);
         const now = Date.now();
         const storyDate = options.storyDate?.trim() || floors.storyDate;
         const openingDate = currentStoryAnchor(parent, []);
