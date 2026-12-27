@@ -137,7 +137,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     };
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
-    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.id;
+    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
     const visiblePeople = useMemo(
         () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId),
         [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId],
