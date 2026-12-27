@@ -149,3 +149,63 @@ This document is a design and implementation contract only. At the time of writi
 - existing StoryPersonGraph, StoryCanon, native message/search/IndexedDB infrastructure.
 
 The unified review inbox, review persistence, pre-archive approval gate, Extras runtime, and Extras UI are not yet implemented. Do not mark these complete until code, tests, backup lifecycle, and CI prove them.
+
+## Historical Memory Association Workflow (priority before Extras implementation)
+
+### Purpose
+Gradually associate legacy MemoryNode records that predate confirmed Story / Generation / Branch metadata. This is a metadata-linking workflow, not memory rewriting, event reconstruction, or epistemic extraction.
+
+### User-controlled association
+- Provide a dedicated queue/filter for memories with absent or unverified storyScope (and optionally missing sourceRefs).
+- Let the user select an existing Story, then an existing Generation within that Story, then an existing Branch within that Story/Generation. Do not create new registry entries from free-text guesses.
+- Show the candidate memory content and current metadata read-only alongside the proposed scope. User must explicitly confirm the complete Story + Generation + Branch tuple before storyScope is written.
+- AI may rank likely destinations or explain evidence, but its output is only a suggestion. No automatic scope writes, bulk inference, or silent correction of user-confirmed scope.
+- Keep a stable review audit with previous scope, new scope, user confirmation, timestamp, source evidence, and operation ID.
+
+### Source-floor resolution
+- After scope confirmation, attempt to locate actual source floors in the authoritative Story Theater records using existing stable message IDs, origin message IDs, source batch IDs, and verified branch ancestry mappings.
+- A sourceRefs entry may be created only when the actual message exists and its Story / Generation / Branch identity and recordedAt can be verified from stored data.
+- Preserve original message ID, origin message ID, origin branch ID, source batch identity, and immutable Recorded Time exactly as established by the source record. Do not manufacture IDs or timestamps.
+- If no exact source floor can be located, retain the confirmed storyScope but leave sourceRefs absent and display an explicit status such as '已确认世界线归属 / 无可验证原文来源'. Never create a placeholder or synthetic source reference.
+- Scope confirmation and source resolution are separate outcomes. A failed source lookup must not roll back a valid user-confirmed scope, and a found source must not silently change the selected scope.
+
+### EventBox inheritance rules
+- An EventBox may inherit a Story / Generation / Branch scope only if every relevant member has a verified, identical complete scope tuple.
+- If any member is unclassified, unresolved, conflicting, or belongs to another scope, the EventBox remains unscoped / mixed and must be shown as such. Do not infer scope from its summary, name, majority membership, newest member, or oldest member.
+- Do not automatically split, merge, move, rewrite, or archive EventBox members as a side effect of associating legacy memories.
+- If the user wants to repair a mixed EventBox, route that as a separate EventBox dry-run proposal with complete membership diff and explicit approval; preserve existing summary coverage and audit history.
+- A member's newly confirmed scope must not automatically rewrite the EventBox's scope. Recompute eligibility, then require explicit review before any box-level scope metadata is persisted.
+
+### Epistemic isolation
+- storyScope association does not create, infer, copy, or upgrade epistemic records.
+- epistemic is reviewed independently per memory and per knowledge holder, with explicit evidence type (presence / witness / heard / told / inference / belief / uncertainty / unknown), audience, source visibility, and review state.
+- A user-confirmed Generation assignment is not evidence that a character personally experienced, witnessed, heard, remembers, believes, or knows the memory.
+- No epistemic record may be auto-generated from roster membership, same location, same branch, same generation, relationship links, or shared-worldline recall.
+- Until separately reviewed, legacy memories without epistemic evidence must remain unavailable to character-private knowledge recall under fail-closed policy; public narrative facts follow their own explicit visibility policy.
+
+### Non-destructive commit and concurrency
+- The workflow may update only association metadata and audit records. It must not change MemoryNode.content, room, tags, importance, mood, createdAt, vector, eventBoxId, archived state, summary, or existing membership.
+- Read candidate snapshot → user chooses scope → optionally resolve source outside transaction → user confirms → short IndexedDB transaction rereads MemoryNode, Story/Generation/Branch registries, and source floor → validates fingerprints and scope consistency → writes only storyScope / verified sourceRefs / audit fields.
+- If content, source identity, selected scope registry, or branch ancestry changed since preview, reject the stale commit and ask for review again.
+- Existing user-confirmed scope is immutable to AI. Re-association requires an explicit user correction flow with before/after audit; do not overwrite it in bulk.
+- Include association metadata and audit records in backup/restore, UserSpace isolation, and character/story deletion lifecycle. Do not add a parallel memory store without full lifecycle coverage.
+
+### Minimum acceptance tests
+- Legacy memory with no scope remains untouched until user confirmation.
+- User selection must resolve to an existing valid Story / Generation / Branch tuple; cross-story or cross-generation branch selection is rejected.
+- Confirmed scope is written without changing memory content, EventBox membership, vectors, timestamps, or archive state.
+- Exact source floor creates a sourceRefs entry with real message ID and immutable Recorded Time.
+- Missing/deleted/unverifiable source floor leaves sourceRefs absent and preserves an explicit no-source status.
+- EventBox with all members sharing the exact same verified scope may be offered for scope inheritance; one unscoped or conflicting member blocks inheritance.
+- Box summary text or majority of members cannot override the all-members rule.
+- Association never creates or modifies epistemic; character-private recall remains fail-closed until separate epistemic review.
+- Concurrent source deletion, branch remapping, or user edit invalidates the stale association preview.
+- Backup/restore, UserSpace isolation, and deletion cascades preserve the association audit correctly.
+
+### Implementation order
+- H0: audit existing legacy-node queries, Story Theater source lookup APIs, branch-copy origin mapping, and EventBox membership/summary coverage semantics.
+- H1: pure validation/resolution helpers and tests; no writes.
+- H2: single-memory association UI and transaction; keep sourceRefs optional when unresolved.
+- H3: safe batch association for identical explicit user-selected scope only; each record gets its own audit entry.
+- H4: EventBox all-members scope eligibility preview; no automatic member changes.
+- H5: independent epistemic review integration only after its own data contract and privacy tests are complete.
