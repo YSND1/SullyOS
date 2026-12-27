@@ -466,11 +466,15 @@ describe('unpacking latest story archive and rewinding floors', () => {
    records: [],
    updatedAt: 9_999,
   } as any;
-  await DB.saveStoryTheater({ ...(await fresh()), storyCanon: canon });
+  const pendingSourceArchiveChoices = [{
+   charId: 'pending-char', sourceKeys: ['source-key'], nodeIds: ['node-1'], choice: 'delete' as const, createdAt: 1,
+  }];
+  await DB.saveStoryTheater({ ...(await fresh()), storyCanon: canon, pendingSourceArchiveChoices });
   const staleSettings = { ...entry, premise: '新的前提' };
   const merged = await saveStoryTheaterPreservingArchives(staleSettings);
   expect(merged.premise).toBe('新的前提');
   expect(merged.storyCanon).toEqual(canon);
+  expect(merged.pendingSourceArchiveChoices).toEqual(pendingSourceArchiveChoices);
  });
 
  it('leaves the database in a clean unpacked state if DB.deleteMessages fails during archive-tail truncation', async () => {
