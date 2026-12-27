@@ -378,16 +378,19 @@ describe('记忆宫殿导出 / 导入', () => {
         const srcPlate: RoomPlate = {
             id: plateId(src, 'user_room'), charId: src, room: 'user_room',
             entries: [
-                { id: 'pe_a', text: '父母离异，和男友同居', tag: '家庭', firstLearnedAt: 500, updatedAt: 900, sourceCount: 3 },
-                { id: 'pe_b', text: '做设计相关的工作', tag: '工作', firstLearnedAt: 600, updatedAt: 900, sourceCount: 1 },
+                { id: 'pe_a', text: '父母离异，和男友同居', tag: '家庭', firstLearnedAt: 500, updatedAt: 900, sourceCount: 3, sourceMemoryIds: ['n1'] },
+                { id: 'pe_b', text: '做设计相关的工作', tag: '工作', firstLearnedAt: 600, updatedAt: 900, sourceCount: 1, sourceMemoryIds: ['n2'] },
+                { id: 'pe_c', text: '来源缺失时不得导入的事实', tag: '其他', firstLearnedAt: 700, updatedAt: 900, sourceCount: 1, sourceMemoryIds: ['n1'] },
             ],
             updatedAt: 900, version: 2,
         };
         await RoomPlateDB.save(srcPlate);
 
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
-        expect(file.characters[0].counts.roomPlateEntries).toBe(2);
+        expect(file.characters[0].counts.roomPlateEntries).toBe(3);
         expect(file.characters[0].roomPlates).toHaveLength(1);
+        // Simulate a damaged export whose tracked source is absent from this character snapshot.
+        file.characters[0].roomPlates![0].entries[2].sourceMemoryIds = ['missing-source'];
 
         // 目标角色已有一块门牌：一条与导入重复、一条独有
         const dst = 'char_dst_plate';
@@ -402,6 +405,8 @@ describe('记忆宫殿导出 / 导入', () => {
 
         const result = await importMemoryPalace(file, dst);
         expect(result.roomPlateEntries).toBe(1); // 只有"工作"那条是新的
+        expect(result.skippedRoomPlateEntries).toBe(1);
+        expect(result.roomPlateSourcesAdded).toBe(1);
 
         const merged = (await RoomPlateDB.get(dst, 'user_room'))!;
         expect(merged.entries).toHaveLength(3);
@@ -410,11 +415,17 @@ describe('记忆宫殿导出 / 导入', () => {
         const dup = merged.entries.find(e => e.text === '父母离异，和男友同居')!;
         expect(dup.id).toBe('pe_x');
         expect(dup.sourceCount).toBe(5);
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        expect(dup.sourceMemoryIds).toHaveLength(1);
+        expect(importedNodes.some(node => node.id === dup.sourceMemoryIds![0])).toBe(true);
         // 新并入的条目重生成了 ID，但 firstLearnedAt/sourceCount/tag 原样带过来
         const added = merged.entries.find(e => e.text === '做设计相关的工作')!;
         expect(added.id).not.toBe('pe_b');
         expect(added.firstLearnedAt).toBe(600);
         expect(added.tag).toBe('工作');
+        expect(added.sourceMemoryIds).toHaveLength(1);
+        expect(importedNodes.some(node => node.id === added.sourceMemoryIds![0])).toBe(true);
+        expect(merged.entries.some(item => item.text === '来源缺失时不得导入的事实')).toBe(false);
     });
 
     it('旧版导出文件（无 roomPlates 字段）导入不报错', async () => {

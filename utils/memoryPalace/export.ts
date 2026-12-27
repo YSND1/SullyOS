@@ -171,8 +171,12 @@ export interface ImportResult {
     skippedVectors: number;
     anticipations: number;
     vectors: number;
-    /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
+    /** 并入目标角色门牌的新条目数（受各门牌容量上限约束，同文本去重） */
     roomPlateEntries: number;
+    /** 因来源 ID 缺失或不属于导出角色而拒绝的门牌条目数。 */
+    skippedRoomPlateEntries: number;
+    /** 合并到目标侧同文本条目的新增来源数量。 */
+    roomPlateSourcesAdded: number;
     /** 文件里带了向量但本次因模型不符等原因未启用语义检索时的提示（保留字段，当前恒空） */
     warning?: string;
 }
@@ -457,10 +461,14 @@ export async function importMemoryPalace(
     if (linksToSave.length) await MemoryLinkDB.saveMany(linksToSave);
     for (const a of antsToSave) await AnticipationDB.save(a);
 
-    // 房间门牌：并入目标角色对应房间的门牌（合并语义——同文本去重、
-    // 尊重各门牌容量上限、条目重新生成 ID；firstLearnedAt/sourceCount 原样保留）
+    // RoomPlates are imported only after the corresponding nodes have been saved.
+    // Remap tracked provenance per source character; never turn missing/empty provenance into
+    // legacy-unknown by dropping IDs.
     let plateEntriesImported = 0;
+    let skippedRoomPlateEntries = 0;
+    let roomPlateSourcesAdded = 0;
     for (const c of file.characters) {
+        const sourceNodeIds = new Set((c.nodes || []).map(node => node.id));
         for (const p of c.roomPlates || []) {
             if (!(PLATE_ROOMS as string[]).includes(p.room)) continue;
             const room = p.room as PlateRoom;
@@ -472,22 +480,46 @@ export async function importMemoryPalace(
                 updatedAt: Date.now(),
                 version: 0,
             };
-            const seenTexts = new Set(target.entries.map(e => e.text));
             const cap = PLATE_ENTRY_CAPS[room];
             let added = 0;
+            let provenanceChanged = false;
             for (const entry of p.entries || []) {
-                if (target.entries.length >= cap) break;
                 const text = (entry.text || '').trim();
-                if (!text || seenTexts.has(text)) continue;
-                seenTexts.add(text);
+                if (!text) continue;
+                let remappedSources: string[] | undefined;
+                if (Array.isArray(entry.sourceMemoryIds)) {
+                    if (entry.sourceMemoryIds.length === 0
+                        || !entry.sourceMemoryIds.every(id => sourceNodeIds.has(id) && nodeIdMap.has(id))) {
+                        skippedRoomPlateEntries++;
+                        continue;
+                    }
+                    remappedSources = [...new Set(entry.sourceMemoryIds.map(id => nodeIdMap.get(id)!))];
+                }
+                const existingIndex = target.entries.findIndex(item => item.text === text);
+                if (existingIndex >= 0) {
+                    if (remappedSources?.length) {
+                        const current = target.entries[existingIndex];
+                        const currentSources = current.sourceMemoryIds || [];
+                        const sources = [...new Set([...currentSources, ...remappedSources])];
+                        const sourceDelta = sources.length - currentSources.length;
+                        if (sourceDelta > 0) {
+                            target.entries[existingIndex] = { ...current, sourceMemoryIds: sources };
+                            roomPlateSourcesAdded += sourceDelta;
+                            provenanceChanged = true;
+                        }
+                    }
+                    continue;
+                }
+                if (target.entries.length >= cap) continue;
                 target.entries.push({
                     ...entry,
                     text,
                     id: `pe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                    ...(remappedSources ? { sourceMemoryIds: remappedSources } : {}),
                 });
                 added++;
             }
-            if (added > 0) {
+            if (added > 0 || provenanceChanged) {
                 target.updatedAt = Date.now();
                 target.version += 1;
                 await RoomPlateDB.save(target);
@@ -513,5 +545,7 @@ export async function importMemoryPalace(
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
+        skippedRoomPlateEntries,
+        roomPlateSourcesAdded,
     };
 }
