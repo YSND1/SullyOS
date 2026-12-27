@@ -979,3 +979,12 @@
 - 修正整理规范 Prompt、Generation recognition、Overwrite import 的代码状态描述：已有部分代码，但安全审查和完整验收未结束。
 - 本次文档同步相关提交：交接文档误建初始提交 `104792ee53b35053123a00dfec1f231582181882`；路线图阶段同步 `263af5a59210236f2b639eb05a91e364b1b59121`；本次恢复原有交接载体的提交以 GitHub 当前 PR HEAD 为准。
 - 本次没有新增功能代码。
+
+
+## 2026-12-27 — Ancestor fork-prefix regression correction
+
+- Latest CI on the ancestor-prefix implementation exposed one regression: an unmarked legacy child-branch floor was being promoted to `stable` solely because it appeared in a child thread. That is unsafe because the row may be inherited history whose original identity is unknown.
+- Corrected `getStoryFloorOrigin()`: an unmarked floor may be inferred as stable only in a root thread. A child-branch floor is stable only when the explicit origin metadata written at floor creation is present; copied inherited rows retain their explicit markers or remain legacy.
+- This preserves the native child-floor case: `StoryTheaterSession` stamps newly created floors with `theaterOriginMessageId`, `theaterOriginBranchId`, and `theaterOriginConfidence: stable`. It does not infer identity from branch membership.
+- Regression test: `utils/memoryPalace/storyProvenance.test.ts` — legacy child without markers remains `legacy_fallback`. Existing native child / nested-fork integration tests remain the positive counterpart.
+- Fix commit: `e647f4dfb9b15ef2f93c7a8310531969121f613c`. CI for this new SHA must be checked independently; prior run `52067877049` failed only at the above test (275 passed, 1 failed; typecheck and upstream-script syntax passed; build skipped).
