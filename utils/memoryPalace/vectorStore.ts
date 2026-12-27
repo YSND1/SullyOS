@@ -146,6 +146,7 @@ export async function updateStoredMemoryNode(
 ): Promise<UpdateStoredMemoryNodeResult> {
     const existing = await MemoryNodeDB.getById(nodeId);
     if (!existing) throw new Error('这条记忆已经不存在了');
+    if (existing.supersededAt) throw new Error('这条记忆的来源已失效，不能继续编辑；请先从有效来源重新构建');
 
     const updated: MemoryNode = { ...existing, ...updates, id: existing.id, charId: existing.charId };
     if (!updated.content.trim()) throw new Error('记忆内容不能为空');
