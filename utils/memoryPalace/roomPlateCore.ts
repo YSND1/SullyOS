@@ -352,7 +352,8 @@ export function mergeSubmissionsIntoEntries(
     const entries = [...existing];
     const seen = new Set(entries.map(e => e.text));
     let added = 0;
-    for (const line of lines) {
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+        const line = lines[lineIndex];
         if (entries.length >= PLATE_ENTRY_CAPS[room]) break;
         const { text: rawText, tag } = parseSubmissionLine(line);
         const text = rawText.replace(/\s+/g, ' ').trim().slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
@@ -366,8 +367,8 @@ export function mergeSubmissionsIntoEntries(
             firstLearnedAt: now,
             updatedAt: now,
             sourceCount: 1,
-            ...(sourceMemoryIdsByLine?.[lines.indexOf(line)]?.length
-                ? { sourceMemoryIds: [...new Set(sourceMemoryIdsByLine[lines.indexOf(line)])] }
+            ...(sourceMemoryIdsByLine?.[lineIndex]?.length
+                ? { sourceMemoryIds: [...new Set(sourceMemoryIdsByLine[lineIndex])] }
                 : {}),
         });
         added++;
