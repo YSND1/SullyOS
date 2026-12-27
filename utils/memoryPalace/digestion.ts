@@ -28,6 +28,7 @@ import type { MemoryNode, Anticipation, PersonalityStyle, EmbeddingConfig, Remot
 import { PLATE_TITLES } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB, AnticipationDB, DigestReportDB, type GuardedMemoryEdit, type GuardedDerivedNode } from './db';
+import { inheritMemorySourceLineage } from './sourceDependency';
 import { PLATE_ROOMS } from './types';
 import { fulfillAnticipation, disappointAnticipation, createAnticipation } from './anticipation';
 import { vectorizeAndStore } from './vectorStore';
@@ -679,8 +680,13 @@ async function executeActions(
                             sourceId: node.id,
                             origin: 'digestion',
                         };
-                        derived.push({ sourceIds: [node.id], node: confuseMemory });
-                        existingNodes.push(confuseMemory);
+                        const lineageMemory = inheritMemorySourceLineage(confuseMemory, node);
+                        if (!lineageMemory) {
+                            console.warn('[Digest] Skipped a derived memory with conflicting story scope', node.id);
+                            break;
+                        }
+                        derived.push({ sourceIds: [node.id], node: lineageMemory });
+                        existingNodes.push(lineageMemory);
                         after(node.id, () => {
                             result.selfConfused.push({ id: confuseMemory.id, content: confuseMemory.content });
                             console.log(`🌀 [Digest] Self confused → attic: "${confuseMemory.content.slice(0, 30)}..."`);
@@ -717,8 +723,13 @@ async function executeActions(
                         // 回看的源只核对正文：room / eventBoxId 后台自己也会改（升卧室、绑事件盒），
                         // 按全部可改字段核对会把结果作废，而回看窗口已经往前推、这条不会再被选中
                         touch(episode, undefined, 'content');
-                        derived.push({ sourceIds: [episode.id], node: worryMemory });
-                        existingNodes.push(worryMemory);
+                        const lineageMemory = inheritMemorySourceLineage(worryMemory, episode);
+                        if (!lineageMemory) {
+                            console.warn('[Digest] Skipped a derived memory with conflicting story scope', episode.id);
+                            break;
+                        }
+                        derived.push({ sourceIds: [episode.id], node: lineageMemory });
+                        existingNodes.push(lineageMemory);
                         after(episode.id, () => {
                             result.worries.push({ id: worryMemory.id, content: worryMemory.content });
                             console.log(`😟 [Digest] Worry → attic: "${worryMemory.content.slice(0, 30)}..."`);
