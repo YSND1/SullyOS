@@ -1119,3 +1119,36 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 - runner 在 context prepare 后检查 AbortSignal；取消期间不发起新的 actor request，abort 后不执行 orchestration / callbacks / dispatch。
 - 这些改动是对 SullyOS 原生 Story Theater / GroupChat 的安全适配，不引入第三方 scheduler、memory engine 或 Worldbook store。回归测试加入 utils/storyTheater.test.ts 与 utils/groupChat/roundRobinRunner.test.ts。
 - CI 失败记录：Run #690 / SHA 832cd1e... 与 Run #695 / SHA ac4daa2... 暴露 extractor 插入代码的截断语法错误，已重写为完整 balanced-tag sanitizer；当前最新 HEAD 的 CI 必须重新验证，不得以旧 run 结果代替。
+
+
+## 2026-12-27：Round-Robin runner 与 Story Theater 知情隔离接入
+
+### SullyOS 原生 GroupChat Round-Robin → shared runner
+
+- 已将可复用调度壳抽取到 `utils/groupChat/roundRobinRunner.ts`。
+- GroupChat 和 Story Theater 共用相同的成员准备、并行 draft、orchestrator、callback 和 abort 生命周期。
+- Runner 内部持有 context map，但不把 map 暴露给 orchestrator、dispatch 或最终 result；callback 只收到其 speaker 的 context。
+- GroupChat 继续使用原生 `buildOrchestratorSystemPrompt` / `assembleTimeline` / `buildCallbackView` / `applyCallbackOps` / `dispatchMemberActions`，没有复制 persistence 逻辑。
+- Story Theater 多角色模式独立生成每个角色的 draft，再由 director 根据公开 transcript / 公共设定 / drafts 编排最终正文；central save / mirror 保持 Story Theater 原生实现。
+
+### Story Theater knowledge boundary
+
+- actor private memory / recent history / actor-specific worldbook / affinity input 按 actor 独立构造。
+- actor history 只读取有效 stamp 且 recipient 包含该 actor 的 assistant messages；director history 只读取 public_story。
+- User-side prompt messages保留为生成指令，但不自动成为角色知情证据。
+- 每轮 audience 与 acquisition 可由用户显式选择；默认 unknown，避免把“在场、被提及、旁听、亲历、听闻”混为一谈。
+- reported acquisition 必须有 cast 内 teller；unknown / invalid recipients / invalid teller 不得产生可用 knowledge stamp。
+- 当前是 message-level audience；未来需要事件级分段，不能让一条混合回复的单一受众覆盖所有子事件。
+
+### Fork snapshot manual-record gate
+
+- PersonGraph / StoryCanon snapshot builders 新增 `includeUnreferencedManualRecords`，由 `forkStoryBranch.atTip` 传入。
+- Source-backed 记录继续由 verified origin key prefix 决定。
+- 无来源人工记录仅在 fork floor 等于父分支 tip 时纳入；历史楼层 fork 不推测其故事时间。
+- Nested branch 继承父快照已冻结的人工记录，但不把父分支在 fork 后新增的无来源记录带入历史 child floor。
+- PersonGraph snapshot 在 root archive 删除后仍能作为角色 recall base。
+
+### 验证状态
+
+- 新增 `roundRobinRunner.test.ts`、Story Theater transcript selector 测试、historical-floor manual record 排除测试、root-deletion PersonGraph recall 测试。
+- 最新 PR HEAD 与 CI 结果以 GitHub Actions 为准；Run #705 对 17a915e... 仍处于 in_progress，之后代码 / 文档提交触发的 run 必须重新核验。
