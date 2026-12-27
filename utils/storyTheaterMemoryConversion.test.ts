@@ -143,6 +143,24 @@ describe('story box → character memory',()=>{
   });
   const result=await call();expect(result.entry.archives).toHaveLength(2);expect((await DB.getCharacter(char.id))!.name).toBe('新的名字');
  });
+ it('rejects an archive conversion if a source floor revision changes while embedding is in flight',async()=>{
+  const thread=storyTheaterThreadId(entry.id);
+  const floor=await DB.saveMessage({
+   charId:thread,role:'assistant',type:'text',content:'原始楼层',timestamp:1_710_000_000_000,
+   metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1},
+  });
+  entry={...entry,archives:[{...entry.archives[0],fromMessageId:floor,toMessageId:floor,messageCount:1}]};
+  await DB.saveStoryTheater(entry);
+  vi.mocked(getEmbeddings).mockImplementationOnce(async()=>{
+   await DB.updateMessageMetadata(floor,previous=>({...previous,theaterRevision:2}));
+   return [new Float32Array([1,0])];
+  });
+  await expect(call()).rejects.toThrow('剧情来源楼层已修改');
+  expect(await MemoryNodeDB.getById(node().id)).toBeUndefined();
+  expect(await MemoryVectorDB.getByMemoryId(node().id)).toBeUndefined();
+  expect((await DB.getCharacter(char.id))!.memories).toHaveLength(1);
+  expect((await DB.getStoryTheaters()).find(item=>item.id===entry.id)!.archives[0].memoryConversions).toBeUndefined();
+ });
  it('rolls back the whole local write if saving the vector fails',async()=>{
   const original=IDBObjectStore.prototype.put;
   const spy=vi.spyOn(IDBObjectStore.prototype,'put').mockImplementation(function(this:IDBObjectStore,...args:Parameters<IDBObjectStore['put']>){if(this.name==='memory_vectors')throw new Error('disk full');return original.apply(this,args);});
