@@ -98,7 +98,7 @@ function completion(content: string) {
 afterEach(() => vi.restoreAllMocks());
 beforeEach(async () => {
     await EventBoxDB.delete('box-1');
-    for (const id of ['summary-1', 'archived-1', 'live-1']) {
+    for (const id of ['summary-1', 'archived-1', 'live-1', 'summary-supersession-race']) {
         await MemoryNodeDB.delete(id);
         await MemoryVectorDB.delete(id);
     }
