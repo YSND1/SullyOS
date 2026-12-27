@@ -15,6 +15,7 @@
 import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
 import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
 import { buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import { getMemoryNodeStoryScopes, memoryNodeMatchesStoryScopes } from './sourceDependency';
 import { DB } from '../db';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
@@ -128,6 +129,7 @@ export async function expandAndFormat(
     const orphanedLineageCandidates = new Set<string>();
     for (const candidate of candidateNodes) {
         const seen = new Set<string>([candidate.id]);
+        const candidateStoryScopes = getMemoryNodeStoryScopes(candidate);
         let parentId = candidate.sourceId || undefined;
         while (parentId) {
             if (seen.has(parentId)) {
@@ -140,6 +142,7 @@ export async function expandAndFormat(
                 orphanedLineageCandidates.add(candidate.id);
                 break;
             }
+            if (candidateStoryScopes.length && !memoryNodeMatchesStoryScopes(parent, candidateStoryScopes)) break;
             lineageAncestors.set(parent.id, parent);
             if (parent.supersededAt) {
                 orphanedLineageCandidates.add(candidate.id);
