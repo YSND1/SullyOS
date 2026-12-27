@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { MemoryNodeDB, MemoryVectorDB, EventBoxDB, AnticipationDB, RoomPlateDB, plateId } from './db';
+import { MemoryNodeDB, MemoryVectorDB, MemoryLinkDB, EventBoxDB, AnticipationDB, RoomPlateDB, plateId } from './db';
 import { exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile } from './export';
 import type { MemoryNode, EventBox, Anticipation, MemoryVector, RoomPlate } from './types';
 import { PLATE_ENTRY_CAPS } from './types';
+import { MEMORY_NODES_CHANGED } from './nodeChanges';
 
 // fake-indexeddb 已通过 test-setup.ts 注入。
 // 这组用例锁住记忆宫殿「导出 → 导入」往返：内容、向量、以及事件盒↔节点的内部引用
@@ -26,7 +27,7 @@ function makeNode(id: string, charId: string, over: Partial<MemoryNode> = {}): M
 
 async function seedChar(charId: string) {
     // 两条节点 + 一个把它们装在一起的事件盒（n1 是 summary，n2 是 live 成员）
-    const n1 = makeNode('n1', charId, { embedded: true, content: '整合回忆', isBoxSummary: true });
+    const n1 = makeNode('n1', charId, { embedded: true, content: '整合回忆', isBoxSummary: true, eventBoxId: 'box1' });
     const n2 = makeNode('n2', charId, { eventBoxId: 'box1', sourceId: 'n1' });
     await MemoryNodeDB.saveMany([n1, n2]);
 
@@ -41,9 +42,13 @@ async function seedChar(charId: string) {
     const box: EventBox = {
         id: 'box1', charId, name: '一次出游', tags: ['trip'],
         summaryNodeId: 'n1', liveMemoryIds: ['n2'], archivedMemoryIds: [],
+        summaryCoveredMemoryIds: ['n2'], // revived live member may remain represented by the summary
         compressionCount: 1, createdAt: 1000, updatedAt: 2000, lastCompressedAt: 2000,
     };
     await EventBoxDB.save(box);
+    await MemoryLinkDB.save({
+        id: 'link1', sourceId: 'n1', targetId: 'n2', type: 'temporal', strength: 0.8,
+    });
 
     const ant: Anticipation = {
         id: 'ant1', charId, content: '想再去一次', status: 'active',
@@ -60,13 +65,39 @@ describe('记忆宫殿导出 / 导入', () => {
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: true });
         expect(isMemoryPalaceExportFile(file)).toBe(true);
         expect(file.includeVectors).toBe(true);
-        expect(file.characters[0].counts).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
+        expect(file.characters[0].counts).toMatchObject({ nodes: 2, eventBoxes: 1, links: 1, anticipations: 1, vectors: 1 });
+        expect(file.characters[0].links).toHaveLength(1);
         // 导出节点带人类可读房间名
         expect((file.characters[0].nodes[0] as any).roomLabel).toBeTruthy();
 
         const dst = 'char_dst_1';
-        const result = await importMemoryPalace(file, dst);
-        expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, anticipations: 1, vectors: 1 });
+        const refreshEvents: string[] = [];
+        const onNodesChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ charId?: string }>).detail;
+            if (detail?.charId) refreshEvents.push(detail.charId);
+        };
+        // Vitest uses Node, not jsdom. Provide the smallest browser event surface
+        // needed to verify the organizer invalidation emitted by a completed import.
+        const previousWindow = (globalThis as { window?: Window }).window;
+        const testWindow = new EventTarget();
+        Object.defineProperty(globalThis, 'window', {
+            configurable: true,
+            value: testWindow,
+        });
+        testWindow.addEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+        let result: Awaited<ReturnType<typeof importMemoryPalace>>;
+        try {
+            result = await importMemoryPalace(file, dst, { expectedEmbeddingModel: 'test-embed' });
+        } finally {
+            testWindow.removeEventListener(MEMORY_NODES_CHANGED, onNodesChanged);
+            if (previousWindow) {
+                Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow });
+            } else {
+                delete (globalThis as { window?: Window }).window;
+            }
+        }
+        expect(refreshEvents.filter(charId => charId === dst).length).toBeGreaterThanOrEqual(2);
+        expect(result).toMatchObject({ nodes: 2, eventBoxes: 1, links: 1, skippedLinks: 0, anticipations: 1, vectors: 1 });
 
         const nodes = await MemoryNodeDB.getByCharId(dst);
         expect(nodes).toHaveLength(2);
@@ -83,10 +114,12 @@ describe('记忆宫殿导出 / 导入', () => {
         const ids = new Set(nodes.map(n => n.id));
         expect(box.summaryNodeId && ids.has(box.summaryNodeId)).toBe(true);
         expect(box.liveMemoryIds.every(id => ids.has(id))).toBe(true);
+        expect(box.summaryCoveredMemoryIds?.every(id => ids.has(id))).toBe(true);
         // 节点反向指回新盒
         const summaryNode = nodes.find(n => n.id === box.summaryNodeId)!;
         const liveNode = nodes.find(n => n.id === box.liveMemoryIds[0])!;
         expect(liveNode.eventBoxId).toBe(box.id);
+        expect(summaryNode.eventBoxId).toBe(box.id);
         // sourceId 也按映射重写到 summary 节点
         expect(liveNode.sourceId).toBe(summaryNode.id);
 
@@ -100,6 +133,154 @@ describe('记忆宫殿导出 / 导入', () => {
         // 带向量的节点 embedded=true，另一条未带向量的 embedded=false
         expect(summaryNode.embedded).toBe(true);
         expect(liveNode.embedded).toBe(false);
+
+        const importedLinks = await MemoryLinkDB.getByNodeIds(nodes.map(node => node.id));
+        expect(importedLinks).toHaveLength(1);
+        expect(importedLinks[0]).toMatchObject({
+            sourceId: summaryNode.id,
+            targetId: liveNode.id,
+            type: 'temporal',
+            strength: 0.8,
+        });
+        expect(importedLinks[0].id).not.toBe('link1');
+    });
+
+    it('导出导入会保留世代隔离字段、事件盒范围和原始来源时间', async () => {
+        const src = 'char_src_worldline';
+        await seedChar(src);
+        const scope = {
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            generationLabel: '第二世',
+            confidence: 'user_confirmed' as const,
+        };
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            messageId: 28,
+            originMessageId: 12,
+            originBranchId: 'mainline',
+            originConfidence: 'stable' as const,
+            recordedAt: 1_790_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' as const },
+        };
+        const originalNodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(originalNodes.map(node => ({
+            ...node,
+            storyScope: scope,
+            sourceRefs: [sourceRef],
+        })));
+        const [originalBox] = await EventBoxDB.getByCharId(src);
+        await EventBoxDB.save({ ...originalBox, storyScope: scope });
+
+        const file = await exportMemoryPalace([{ id: src, name: '苏予' }], { includeVectors: true });
+        const dst = 'char_dst_worldline';
+        await importMemoryPalace(file, dst);
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        expect(importedNodes).toHaveLength(2);
+        expect(importedNodes.every(node => node.storyScope?.generationId === 'second-life')).toBe(true);
+        expect(importedNodes[0].sourceRefs?.[0]).toMatchObject({
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            originMessageId: 12,
+            recordedAt: 1_790_000_000_000,
+            storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
+        });
+        const [importedBox] = await EventBoxDB.getByCharId(dst);
+        expect(importedBox.storyScope).toEqual(scope);
+    });
+
+    it('后继事件盒的 summaryCovered 可引用前序盒节点，但不夺走其 eventBoxId', async () => {
+        const src = 'char_src_inherited_summary_coverage';
+        await seedChar(src);
+
+        await MemoryNodeDB.save(makeNode('n3', src, {
+            content: '前序事件盒中的原始事实',
+            eventBoxId: 'box2',
+            isBoxSummary: true,
+        }));
+        await EventBoxDB.save({
+            id: 'box2', charId: src, name: '前序事件盒', tags: [],
+            summaryNodeId: 'n3', liveMemoryIds: [], archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2'],
+            predecessorBoxId: 'box1',
+            compressionCount: 1, createdAt: 2000, updatedAt: 2000, lastCompressedAt: 2000,
+        });
+        await MemoryNodeDB.save(makeNode('n4', src, {
+            content: '后续摘要节点',
+            eventBoxId: 'box3',
+            isBoxSummary: true,
+        }));
+        await EventBoxDB.save({
+            id: 'box3', charId: src, name: '后续事件盒', tags: [],
+            summaryNodeId: 'n4', liveMemoryIds: [], archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2', 'n3'],
+            predecessorBoxId: 'box2',
+            compressionCount: 1, createdAt: 3000, updatedAt: 3000, lastCompressedAt: 3000,
+        });
+
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_inherited_summary_coverage';
+        await importMemoryPalace(file, dst);
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedBoxes = await EventBoxDB.getByCharId(dst);
+        const firstBox = importedBoxes.find(box => box.name === '一次出游')!;
+        const previousBox = importedBoxes.find(box => box.name === '前序事件盒')!;
+        const successorBox = importedBoxes.find(box => box.name === '后续事件盒')!;
+        const inheritedNode = importedNodes.find(node => node.content === '前序事件盒中的原始事实')!;
+        const successorSummary = importedNodes.find(node => node.content === '后续摘要节点')!;
+        const originalLiveNode = importedNodes.find(node => node.content === '记忆 n2')!;
+
+        expect(importedBoxes).toHaveLength(3);
+        expect(originalLiveNode.eventBoxId).toBe(firstBox.id);
+        expect(inheritedNode.eventBoxId).toBe(previousBox.id);
+        expect(successorSummary.eventBoxId).toBe(successorBox.id);
+        expect(previousBox.predecessorBoxId).toBe(firstBox.id);
+        expect(successorBox.predecessorBoxId).toBe(previousBox.id);
+        expect(successorBox.summaryCoveredMemoryIds).toEqual(
+            expect.arrayContaining([originalLiveNode.id, inheritedNode.id]),
+        );
+    });
+
+    it('旧事件盒成员清单唯一归属时，可补齐缺失的节点反向 eventBoxId', async () => {
+        const src = 'char_src_legacy_event_backref';
+        await seedChar(src);
+        const sourceNodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(sourceNodes.map(node =>
+            node.id === 'n1' ? { ...node, eventBoxId: undefined } : node,
+        ));
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_legacy_event_backref';
+
+        await importMemoryPalace(file, dst);
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedBox = (await EventBoxDB.getByCharId(dst))[0];
+        const summary = importedNodes.find(node => node.id === importedBox.summaryNodeId);
+
+        expect(summary?.eventBoxId).toBe(importedBox.id);
+    });
+
+    it('目标 Embedding 模型不匹配时保留正文，但不复用来源向量', async () => {
+        const src = 'char_src_vector_mismatch';
+        await seedChar(src);
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: true });
+
+        const result = await importMemoryPalace(file, 'char_dst_vector_mismatch', {
+            expectedEmbeddingModel: 'different-embed',
+        });
+        expect(result.nodes).toBe(2);
+        expect(result.vectors).toBe(0);
+        expect(result.skippedVectors).toBe(1);
+
+        const importedNodes = await MemoryNodeDB.getByCharId('char_dst_vector_mismatch');
+        expect(importedNodes.every(node => !node.embedded)).toBe(true);
+        expect(await MemoryVectorDB.getAllByCharId('char_dst_vector_mismatch')).toHaveLength(0);
     });
 
     it('不带向量导出：vectors 字段省略，导入后节点 embedded=false', async () => {
@@ -134,11 +315,61 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(nodes).toHaveLength(4);
         const boxes = await EventBoxDB.getByCharId(dst);
         expect(boxes).toHaveLength(2);
+        const nodesForLinks = await MemoryNodeDB.getByCharId(dst);
+        const importedLinks = await MemoryLinkDB.getByNodeIds(nodesForLinks.map(node => node.id));
+        expect(importedLinks).toHaveLength(2);
         // 两个盒子的成员集合互不相交（各自指向自己那批新节点）
         const [b0, b1] = boxes;
         const members = (b: typeof b0) => [b.summaryNodeId, ...b.liveMemoryIds].filter(Boolean) as string[];
         const overlap = members(b0).filter(id => members(b1).includes(id));
         expect(overlap).toHaveLength(0);
+    });
+
+    it('导入同一文件两次时，每份副本都拥有独立重映射的关系边', async () => {
+        const src = 'char_src_relationship_copies';
+        await seedChar(src);
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        const dst = 'char_dst_relationship_copies';
+
+        await importMemoryPalace(file, dst);
+        await importMemoryPalace(file, dst);
+
+        const nodes = await MemoryNodeDB.getByCharId(dst);
+        const links = await MemoryLinkDB.getByNodeIds(nodes.map(node => node.id));
+        expect(nodes).toHaveLength(4);
+        expect(links).toHaveLength(2);
+        expect(new Set(links.map(link => link.id)).size).toBe(2);
+        for (const link of links) {
+            expect(nodes.some(node => node.id === link.sourceId)).toBe(true);
+            expect(nodes.some(node => node.id === link.targetId)).toBe(true);
+        }
+        expect(links[0].sourceId).not.toBe(links[1].sourceId);
+        expect(links[0].targetId).not.toBe(links[1].targetId);
+    });
+
+    it('关系边不能通过合并导入跨越不同 Story / Generation / Branch', async () => {
+        const src = 'char_src_cross_scope_link';
+        await seedChar(src);
+        const nodes = await MemoryNodeDB.getByCharId(src);
+        await MemoryNodeDB.saveMany(nodes.map((node, index) => ({
+            ...node,
+            storyScope: {
+                storyId: 'story-a',
+                generationId: index === 0 ? 'generation-a' : 'generation-b',
+                branchId: index === 0 ? 'branch-a' : 'branch-b',
+                confidence: 'user_confirmed' as const,
+            },
+        })));
+        const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
+        expect(file.characters[0].links).toHaveLength(1);
+
+        const result = await importMemoryPalace(file, 'char_dst_cross_scope_link');
+        expect(result.links).toBe(0);
+        expect(result.skippedLinks).toBe(1);
+        expect(result.eventBoxes).toBe(0);
+        expect(result.skippedEventBoxes).toBe(1);
+        const importedNodes = await MemoryNodeDB.getByCharId('char_dst_cross_scope_link');
+        expect(importedNodes.every(node => !node.eventBoxId)).toBe(true);
     });
 
     it('房间门牌随导出走、导入按合并语义并入目标角色（去重 + 容量上限 + 重生成条目 ID）', async () => {
@@ -190,9 +421,12 @@ describe('记忆宫殿导出 / 导入', () => {
         const src = 'char_src_legacy';
         await seedChar(src);
         const file = await exportMemoryPalace([{ id: src, name: '糯米机' }], { includeVectors: false });
-        delete (file.characters[0] as any).roomPlates; // 模拟旧文件
+        delete (file.characters[0] as any).roomPlates; // 模拟旧文件没有门牌字段
+        delete (file.characters[0] as any).links; // 更早版本也没有关系边字段
         const result = await importMemoryPalace(file, 'char_dst_legacy');
         expect(result.roomPlateEntries).toBe(0);
+        expect(result.links).toBe(0);
+        expect(result.skippedLinks).toBe(0);
         expect(result.nodes).toBe(2);
     });
 

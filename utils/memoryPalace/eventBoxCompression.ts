@@ -31,6 +31,7 @@ import { safeFetchJson, extractContent, extractJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import {
     computeBoxArchivedDateRange,
@@ -68,6 +69,37 @@ async function withEventBoxCompressionLock<T>(boxId: string, work: () => Promise
 
 function generateNodeId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Carry the complete source-revision set into a derived EventBox summary.
+ * Conflicting revisions are deliberately retained so the recall gate rejects
+ * a blended/stale summary rather than silently choosing one version.
+ */
+function mergeSummarySourceRefs(
+    sourceNodes: MemoryNode[],
+    requireCompleteProvenance = false,
+): NonNullable<MemoryNode['sourceRefs']> {
+    // A summary must not gain a partial allow-list: one untracked member could
+    // contain facts whose source revision cannot be checked at recall time.
+    if (requireCompleteProvenance && sourceNodes.some(node =>
+        !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0,
+    )) return [];
+    const refs = new Map<string, NonNullable<MemoryNode['sourceRefs']>[number]>();
+    for (const node of sourceNodes) {
+        for (const ref of node.sourceRefs || []) {
+            const key = JSON.stringify([
+                ref.kind, ref.storyId, ref.generationId || '', ref.originBranchId || '',
+                ref.originMessageId, ref.sourceRevision ?? null,
+            ]);
+            if (!refs.has(key)) refs.set(key, { ...ref });
+        }
+    }
+    return [...refs.values()].sort((a, b) =>
+        a.recordedAt - b.recordedAt
+        || a.originMessageId - b.originMessageId
+        || (a.sourceRevision || 0) - (b.sourceRevision || 0),
+    );
 }
 
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
@@ -186,7 +218,8 @@ async function callCompressionLLM(
         : `\n## 关于这件事的零散记忆碎片：\n`;
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(`${oldSummaryContent || ''}\n${livesText}`);
 
-    const systemPrompt = `你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
 请把它们整合成一段连贯的、第一人称（「我」）的回忆。
 
 **要求（严格遵守）**：
@@ -363,13 +396,14 @@ async function compressEventBox(
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = await MemoryNodeDB.getById(id);
-        if (n && !n.archived) liveNodes.push(n);
+        if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     if (liveNodes.length === 0) return false;
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
     // 2. 加载旧 summary（如有）。它也是这次整合的原料，提交时要核对它没被改
-    const previousSummary = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
+    const previousSummaryRow = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
+    const previousSummary = previousSummaryRow && !previousSummaryRow.supersededAt ? previousSummaryRow : undefined;
     const oldSummaryContent = previousSummary?.content ?? null;
 
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
@@ -388,7 +422,7 @@ async function compressEventBox(
     const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
     const archivedNodeMap = new Map<string, MemoryNode>();
     for (const node of archivedNodeList) {
-        if (node) archivedNodeMap.set(node.id, node);
+        if (node && !node.supersededAt) archivedNodeMap.set(node.id, node);
     }
     const postArchiveMap = new Map(archivedNodeMap);
     for (const node of liveNodes) postArchiveMap.set(node.id, node);
@@ -408,6 +442,11 @@ async function compressEventBox(
         const combinedRange = mergeDateRanges(oldRange, liveRange);
         summaryNode = {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(
+                [...archivedNodeMap.values(), ...liveNodes, ...(previousSummary ? [previousSummary] : [])],
+                Boolean(box.storyScope),
+            ),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -429,6 +468,10 @@ async function compressEventBox(
     } else {
         // 没有旧总结，或 summaryNodeId 指向的节点丢失：新建
         summaryNode = createSummaryNode(box, result, now);
+        summaryNode.sourceRefs = mergeSummarySourceRefs(
+            [...archivedNodeMap.values(), ...liveNodes],
+            Boolean(box.storyScope),
+        );
         if (!liveRange || !isSameDateRange(liveRange, dynamicAfterRange)) {
             summaryNode.summaryDateRange = liveRange;
         }
@@ -447,6 +490,7 @@ async function compressEventBox(
             committed = await EventBoxDB.commitRegeneration(
                 box, liveNodes, entries[0], result.name, now, previousSummary,
                 box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !archivedNodeMap.has(id)),
             );
         },
     });
@@ -493,6 +537,7 @@ function createSummaryNode(box: EventBox, result: CompressionLLMResult, now: num
         lastAccessedAt: now,
         accessCount: 0,
         eventBoxId: box.id,
+        ...(box.storyScope ? { storyScope: { ...box.storyScope } } : {}),
         isBoxSummary: true,
         archived: false,
         origin: 'system',
@@ -549,7 +594,8 @@ async function regenerateEventBoxSummaryUnlocked(
             && node.charId === box.charId
             && (!node.eventBoxId || node.eventBoxId === box.id)
             && node.id !== box.summaryNodeId
-            && !node.isBoxSummary,
+            && !node.isBoxSummary
+            && !node.supersededAt,
         ))
         .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
     if (sourceNodes.length === 0) throw new Error('盒内没有可用于重新整合的原始记忆');
@@ -588,12 +634,17 @@ async function regenerateEventBoxSummaryUnlocked(
         : hasDanglingArchived
             ? sourceRange
             : undefined;
-    const existing = box.summaryNodeId
+    const existingRow = box.summaryNodeId
         ? await MemoryNodeDB.getById(box.summaryNodeId)
         : undefined;
+    // A superseded summary is audit history, not a reusable summary identity.
+    // Build a fresh node from the surviving source members instead of carrying its marker forward.
+    const existing = existingRow && !existingRow.supersededAt ? existingRow : undefined;
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -609,6 +660,7 @@ async function regenerateEventBoxSummaryUnlocked(
         }
         : {
             ...createSummaryNode(box, result, now),
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
     if (summaryNode.summaryDateRange === undefined) {
@@ -630,6 +682,7 @@ async function regenerateEventBoxSummaryUnlocked(
             committed = await EventBoxDB.commitRegeneration(
                 box, sourceNodes, entries[0], result.name, now, undefined,
                 box.liveMemoryIds.filter(id => !sourceIdSet.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !sourceIdSet.has(id)),
             );
         } },
     );

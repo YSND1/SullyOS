@@ -1,8 +1,12 @@
-import type { Message, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { Message, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { runMemoryTransaction, txRequest as read } from './memoryPalace/db';
 import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
+import { withMemorySourceDependencyKeys } from './memoryPalace/sourceDependency';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
 import { currentStoryAnchor } from './storyChronology';
+import { findVerifiedStoryCommonPrefix } from './memoryPalace/storyLineage';
+import { createStoryCanonForkSnapshot, normalizeStoryCanonForkSnapshot } from './storyCanon';
+import { createStoryPersonGraphForkSnapshot } from './storyPersonGraph';
 import { makeStoryTheaterId, storyTheaterThreadId } from './storyTheater';
 import { startStepTrace, type StepTraceWriter } from './taskTrace';
 
@@ -51,6 +55,19 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
             theaterFollowingAnchor: metadata?.theaterFollowingAnchor,
         } });
         const nextMetadata = { ...metadata, theaterId: entryId, theaterInheritedFloor: true };
+        // Keep the first-ever message identity through every later fork. The local
+        // message id changes in a child thread, but the original source id does not.
+        const hasOriginMarker = Number.isSafeInteger(metadata?.theaterOriginMessageId) && metadata.theaterOriginMessageId > 0;
+        const originMessageId = hasOriginMarker ? metadata.theaterOriginMessageId : id;
+        const isNewBranchFloor = !metadata?.theaterInheritedFloor;
+        const originConfidence = metadata?.theaterOriginConfidence === 'legacy_fallback'
+            ? 'legacy_fallback' : hasOriginMarker || isNewBranchFloor || !parent.branch ? 'stable' : 'legacy_fallback';
+        const originBranchId = typeof metadata?.theaterOriginBranchId === 'string'
+            ? metadata.theaterOriginBranchId : isNewBranchFloor || !parent.branch ? parent.id : undefined;
+        nextMetadata.theaterOriginMessageId = originMessageId;
+        nextMetadata.theaterOriginConfidence = originConfidence;
+        if (originBranchId) nextMetadata.theaterOriginBranchId = originBranchId;
+        else delete nextMetadata.theaterOriginBranchId;
         if (parent.branch?.storyDate && index + 1 === parent.branch.forkFloor && metadata?.theaterInheritedFloor) {
             nextMetadata.theaterFollowingAnchor = parent.branch.storyDate;
         }
@@ -86,11 +103,14 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
 /** Clone only provenance-checked leaves. If a box includes material after the
  * fork, its shared leaves return to independent recall, without its later synopsis. */
 async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThread: string,
-    archives: StoryTheaterArchive[], atTip: boolean, messages: Map<number, number>, progress: ForkProgress) {
+    archives: StoryTheaterArchive[], atTip: boolean, messages: Map<number, number>,
+    sourceStoryId: string, sourceGenerationId: string | undefined, progress: ForkProgress) {
     const vectorArchives = archives.filter(archive => archive.strategy === 'vector');
     const nodeIds = new Map<string, string>();
     if (!vectorArchives.length) return nodeIds;
     const nodes = tx.objectStore('memory_nodes'), vectors = tx.objectStore('memory_vectors');
+    const targetBranchId = targetThread.startsWith('story-theater:')
+        ? targetThread.slice('story-theater:'.length) : targetThread;
     const boxes = tx.objectStore('event_boxes'), links = tx.objectStore('memory_links');
     const legacyTip = atTip && vectorArchives.some(archive => !archive.memoryNodeIds);
     const sharedIds = new Set(vectorArchives.flatMap(archive => archive.memoryNodeIds ?? []));
@@ -100,8 +120,20 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
                 .then(matches => matches.filter((node): node is MemoryNode => node?.charId === sourceThread)),
         atTip ? read(boxes.index('charId').getAll(sourceThread)) : [],
     ]);
-    const byId = new Map(sourceNodes.map(node => [node.id, node]));
-    const selected = sourceNodes.filter(node => !node.isBoxSummary && (legacyTip || sharedIds.has(node.id)));
+    const sourceBranchId = sourceThread.startsWith('story-theater:')
+        ? sourceThread.slice('story-theater:'.length) : sourceThread;
+    const safeSourceNodes = sourceNodes.filter(node => {
+        const nodeGenerationId = node.storyScope?.generationId || node.sourceRefs?.find(source => source.generationId)?.generationId;
+        if (node.storyScope && (node.storyScope.storyId !== sourceStoryId || node.storyScope.branchId !== sourceBranchId)) return false;
+        if (sourceGenerationId && nodeGenerationId && nodeGenerationId !== sourceGenerationId) return false;
+        if (!node.sourceRefs?.length) return atTip;
+        return node.sourceRefs.every(source => source.kind === 'story_theater'
+            && source.storyId === sourceStoryId && source.branchId === sourceBranchId
+            && messages.has(source.messageId)
+            && (nodeGenerationId ? (!source.generationId || source.generationId === nodeGenerationId) : !source.generationId));
+    });
+    const byId = new Map(safeSourceNodes.map(node => [node.id, node]));
+    const selected = safeSourceNodes.filter(node => !node.isBoxSummary && (legacyTip || sharedIds.has(node.id)));
     for (const node of selected) nodeIds.set(node.id, makeStoryTheaterId());
     const boxIds = new Map<string, string>();
     // Historical boxes can acquire later edits, tags and compressed summaries.
@@ -119,7 +151,9 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
     for (const box of sourceBoxes) {
         const id = boxIds.get(box.id);
         if (!id) continue;
-        boxes.add({ ...box, id, charId: targetThread, predecessorBoxId: boxIds.get(box.predecessorBoxId || '') || null,
+        boxes.add({ ...box, id, charId: targetThread,
+            ...(box.storyScope ? { storyScope: { ...box.storyScope, branchId: targetBranchId } } : {}),
+            predecessorBoxId: boxIds.get(box.predecessorBoxId || '') || null,
             summaryNodeId: nodeIds.get(box.summaryNodeId || '') || null,
             liveMemoryIds: box.liveMemoryIds.map(member => nodeIds.get(member)!),
             archivedMemoryIds: box.archivedMemoryIds.map(member => nodeIds.get(member)!),
@@ -131,12 +165,17 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
         const hasVector = !!vector && (!vector.charId || vector.charId === sourceThread);
         const boxId = boxIds.get(node.eventBoxId || '') || null;
         const anchor = node.relativeTimeAnchor;
+        const sourceRefs = node.sourceRefs?.map(source => ({
+            ...source, branchId: targetBranchId, messageId: messages.get(source.messageId)!,
+        }));
         const next: MemoryNode = { ...node, id, charId: targetThread, embedded: hasVector,
             sourceId: nodeIds.get(node.sourceId || '') || null, eventBoxId: boxId,
+            ...(node.storyScope ? { storyScope: { ...node.storyScope, branchId: targetBranchId } } : {}),
             archived: !!boxId && !!node.archived, isBoxSummary: !!boxId && !!node.isBoxSummary,
             relativeTimeAnchor: anchor && { ...anchor, messageId: messages.get(anchor.messageId ?? 0) },
+            ...(sourceRefs ? { sourceRefs } : {}),
         };
-        nodes.add(next);
+        nodes.add(withMemorySourceDependencyKeys(next));
         if (hasVector) vectors.add({ ...vector, charId: targetThread, memoryId: id });
         const outgoing: MemoryLink[] = await read(links.index('sourceId').getAll(node.id));
         for (const link of outgoing) {
@@ -155,6 +194,7 @@ export async function forkStoryBranch(options: {
     afterMessageId: number | null;
     name: string;
     storyDate?: string;
+    world?: StoryBranchWorldConfig;
 }): Promise<StoryTheaterEntry> {
     const name = options.name.trim();
     if (!name) throw new Error('请填写分支名称');
@@ -170,6 +210,12 @@ export async function forkStoryBranch(options: {
         const stories = tx.objectStore('story_theaters');
         const parent: StoryTheaterEntry | undefined = await read(stories.get(options.entryId));
         if (!parent || parent.writesToCharacterMemory) throw new Error('只能从已有的虚构剧情创建分支');
+        const rootEntry: StoryTheaterEntry | undefined = parent.branch
+            ? await read(stories.get(parent.branch.rootId))
+            : parent;
+        if (!rootEntry || rootEntry.branch || rootEntry.id !== familyId(parent)) {
+            throw new Error('找不到分支所属的故事主线，无法安全捕获 fork 快照');
+        }
         const sourceThread = storyTheaterThreadId(parent.id);
         const keys = await read(tx.objectStore('messages').index('charId_source').getAllKeys([sourceThread, 'story_theater']));
         const story = keys.map(Number);
@@ -182,14 +228,22 @@ export async function forkStoryBranch(options: {
         const shared = sharedArchives(parent, prefix, atTip);
         const floors = await copyFloors(tx, prefix, parent, id, shared[shared.length - 1]?.toMessageId ?? 0, progress);
         const messages = floors.mapping;
-        const nodeIds = await copyMemories(tx, sourceThread, storyTheaterThreadId(id), shared, atTip, messages, progress);
+        const sourceStoryId = parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
+        const sourceGenerationId = parent.memoryIdentity?.generationId || rootEntry.memoryIdentity?.generationId;
+        const nodeIds = await copyMemories(tx, sourceThread, storyTheaterThreadId(id), shared, atTip, messages,
+            sourceStoryId, sourceGenerationId, progress);
         const now = Date.now();
         const storyDate = options.storyDate?.trim() || floors.storyDate;
         const openingDate = currentStoryAnchor(parent, []);
         child = {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
+            openingMode: options.world ? 'assistant' : parent.openingMode,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
-                ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}) },
+                forkOriginKeys: [],
+                ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
+                ...(options.world ? { world: options.world } : {}),
+            },
+            branchWorldStatusTags: [],
             archives: shared.map(archive => ({
                 ...archive, id: makeStoryTheaterId(), fromMessageId: messages.get(archive.fromMessageId)!,
                 toMessageId: messages.get(archive.toMessageId)!,
@@ -197,6 +251,40 @@ export async function forkStoryBranch(options: {
             })),
         };
         delete child.pendingArchiveReview;
+        // Verify the actual copied parent/child prefix with the existing lineage
+        // verifier. Similar prose or legacy IDs never grant inherited recall.
+        const prefixRows: Message[] = await Promise.all(prefix.map(messageId =>
+            read(tx.objectStore('messages').get(messageId))));
+        const childRows: Message[] = await Promise.all(prefix.map(messageId =>
+            read(tx.objectStore('messages').get(messages.get(messageId)!))));
+        const verifiedPrefix = findVerifiedStoryCommonPrefix(parent, child, prefixRows, childRows);
+        child.branch!.forkOriginKeys = verifiedPrefix.verified ? verifiedPrefix.originKeys : [];
+        const inheritedSnapshot = normalizeStoryCanonForkSnapshot(parent.branch?.forkSnapshot);
+        child.branch!.forkSnapshot = createStoryCanonForkSnapshot(rootEntry.storyCanon, {
+            parentBranchId: parent.id,
+            rootBranchId: rootEntry.id,
+            inheritedRecordVersions: parent.branch && verifiedPrefix.verified
+                ? inheritedSnapshot?.canonRecordVersions
+                : undefined,
+            inheritedRecords: parent.branch && verifiedPrefix.verified ? inheritedSnapshot?.canonRecords : undefined,
+            verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
+            originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
+            parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+            includeUnreferencedManualRecords: atTip,
+        });
+        child.branch!.personGraphSnapshot = createStoryPersonGraphForkSnapshot(rootEntry.personGraph, {
+            parentBranchId: parent.id,
+            rootBranchId: rootEntry.id,
+            inheritedSnapshot: parent.branch?.personGraphSnapshot,
+            verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
+            originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
+            parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+            includeUnreferencedManualRecords: atTip,
+        });
+        // These archives are root-owned. The branch keeps only its explicit fork snapshot,
+        // never a stale duplicate copied through the parent spread above.
+        delete child.personGraph;
+        delete child.storyCanon;
         stories.add(child);
     }).finally(() => trace?.clear());
     // New partition: its text index is built lazily on first recall from durable nodes.

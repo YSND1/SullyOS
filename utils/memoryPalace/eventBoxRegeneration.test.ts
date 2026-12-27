@@ -11,6 +11,7 @@ vi.mock('./embedding', () => ({ getEmbeddings: mocks.getEmbeddings, cosineSimila
 
 vi.mock('./supabaseVector', () => ({
     bulkSetArchived: vi.fn(async () => true),
+    syncLatestLocalVectors: vi.fn(async () => true),
     upsertVector: vi.fn(async () => true),
 }));
 
@@ -34,6 +35,7 @@ import {
 } from './eventBoxCompression';
 import { EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './db';
 import { bulkSetArchived } from './supabaseVector';
+import { canRecallMemoryStoryScope } from './storyScope';
 
 const llmConfig = { baseUrl: 'https://llm.example/v1', apiKey: 'key', model: 'flash' };
 const embeddingConfig = {
@@ -95,6 +97,11 @@ function completion(content: string) {
 
 afterEach(() => vi.restoreAllMocks());
 beforeEach(async () => {
+    await EventBoxDB.delete('box-1');
+    for (const id of ['summary-1', 'archived-1', 'live-1', 'summary-supersession-race']) {
+        await MemoryNodeDB.delete(id);
+        await MemoryVectorDB.delete(id);
+    }
     mocks.responses.length = 0;
     mocks.safeFetchJson.mockReset();
     mocks.safeFetchJson.mockImplementation(async () => mocks.responses.shift());
@@ -122,6 +129,119 @@ describe('hasSummaryReasoningLeak', () => {
 });
 
 describe('regenerateEventBoxSummary', () => {
+    it('将所有来源 revision 传递到 summary，过期来源使摘要整体失去召回资格', async () => {
+        const scope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+            activeSourceRevisions: {
+                [JSON.stringify(['main', 101])]: 1,
+                [JSON.stringify(['main', 102])]: 3,
+            },
+        };
+        const sourceRef = (messageId: number, sourceRevision: number) => ({
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
+            branchId: 'main', messageId, originMessageId: messageId,
+            originBranchId: 'main', originConfidence: 'stable' as const,
+            sourceRevision, recordedAt: messageId,
+        });
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        await EventBoxDB.save({ ...box(), storyScope });
+        await MemoryNodeDB.save(memory('archived-1', '原文 A', { sourceRefs: [sourceRef(101, 1)] }));
+        await MemoryNodeDB.save(memory('live-1', '原文 B', { archived: false, sourceRefs: [sourceRef(102, 3)] }));
+        mocks.responses.push(completion('同时覆盖 A 与 B 的摘要。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.sourceRefs).toHaveLength(2);
+        expect(canRecallMemoryStoryScope(scope, result.summary.storyScope, result.summary.sourceRefs)).toBe(true);
+
+        const staleScope = {
+            ...scope,
+            activeSourceRevisions: {
+                [JSON.stringify(['main', 101])]: 2,
+                [JSON.stringify(['main', 102])]: 3,
+            },
+        };
+        expect(canRecallMemoryStoryScope(staleScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+
+        const { expandAndFormat } = await import('./formatter');
+        const recalled = await expandAndFormat(
+            [{ node: result.summary, finalScore: 1 } as any],
+            'char-1', [], undefined, 15, { storyScope: staleScope },
+        );
+        expect(recalled).not.toContain('同时覆盖 A 与 B 的摘要');
+    });
+
+    it('从剩余有效成员局部重建过期摘要，并从盒子覆盖范围移除失效成员', async () => {
+        const staleRef = {
+            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
+            messageId: 201, originMessageId: 201, originConfidence: 'stable' as const,
+            sourceRevision: 1, recordedAt: 201,
+        };
+        const validRef = {
+            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
+            messageId: 202, originMessageId: 202, originConfidence: 'stable' as const,
+            sourceRevision: 2, recordedAt: 202,
+        };
+        await EventBoxDB.save({
+            ...box(),
+            archivedMemoryIds: ['archived-1'],
+            liveMemoryIds: ['live-1'],
+        });
+        await MemoryNodeDB.save(memory('archived-1', '来源已修订的旧原文', {
+            sourceRefs: [staleRef], supersededAt: 300,
+        }));
+        await MemoryNodeDB.save(memory('live-1', '仍然有效的原文', {
+            archived: false, sourceRefs: [validRef],
+        }));
+        await MemoryNodeDB.save(memory('summary-1', '包含旧来源的过期摘要', {
+            isBoxSummary: true, archived: false, supersededAt: 301,
+            sourceRefs: [staleRef, validRef],
+        }));
+        mocks.responses.push(completion('只根据仍有效的原文重新整合。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        const freshBox = await EventBoxDB.getById('box-1');
+
+        expect(result.summary.id).not.toBe('summary-1');
+        expect(result.summary.supersededAt).toBeUndefined();
+        expect(result.summary.sourceRefs?.map(ref => ref.messageId)).toEqual([202]);
+        expect((await MemoryNodeDB.getById('summary-1'))?.supersededAt).toBe(301);
+        expect(freshBox?.archivedMemoryIds).toEqual(['live-1']);
+        expect(freshBox?.liveMemoryIds).toEqual([]);
+        expect(freshBox?.summaryCoveredMemoryIds).not.toContain('archived-1');
+    });
+
+    it('有任一故事成员缺少来源 refs 时，summary 不得生成部分 allow-list', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const activeScope = {
+            ...storyScope,
+            activeSourceRevisions: { [JSON.stringify(['main', 101])]: 1 },
+        };
+        await EventBoxDB.save({ ...box(), storyScope });
+        await MemoryNodeDB.save(memory('archived-1', '有来源的原文', {
+            sourceRefs: [{
+                kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
+                branchId: 'main', messageId: 101, originMessageId: 101,
+                originBranchId: 'main', originConfidence: 'stable',
+                sourceRevision: 1, recordedAt: 101,
+            }],
+        }));
+        // live-1 deliberately has no sourceRefs: a partial provenance allow-list
+        // would otherwise make the blended summary appear current.
+        await MemoryNodeDB.save(memory('live-1', '缺少来源版本的原文', { archived: false }));
+        mocks.responses.push(completion('混合来源摘要。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.sourceRefs).toEqual([]);
+        expect(canRecallMemoryStoryScope(activeScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+    });
+
     it('精简后仍超目标时完整保存、向量化，召回也包含末尾事实', async () => {
         const longSummary = '压缩后仍然超长'.repeat(150) + '末尾事实：我把钥匙交给了小林。';
         mocks.responses.push(completion('完整记忆'.repeat(400)), {
@@ -187,6 +307,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(savedBox.compressionCount).toBe(4);
         expect(savedBox.liveMemoryIds).toEqual([]);
         expect(savedBox.archivedMemoryIds).toEqual(['archived-1', 'live-1']);
+        expect(savedBox.summaryCoveredMemoryIds).toEqual(['archived-1', 'live-1']);
         expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(true);
         expect(savedBox.name).toBe('干净盒名');
         expect(savedBox.tags).toEqual(['人物甲', '地点乙']);
@@ -232,6 +353,7 @@ describe('regenerateEventBoxSummary', () => {
         expect(first.sourceCount).toBe(12);
         expect(first.box).toMatchObject({ liveMemoryIds: [], sealed: true, compressionCount: 2 });
         expect(first.box.archivedMemoryIds).toHaveLength(12);
+        expect(first.box.summaryCoveredMemoryIds).toHaveLength(12);
         expect((await Promise.all(sources.map(n => MemoryNodeDB.getById(n.id)))).every(n => n?.archived)).toBe(true);
         expect(bulkSetArchived).toHaveBeenCalledWith(remote, expect.arrayContaining(sources.map(n => n.id)), true);
         const second = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色');
@@ -328,6 +450,47 @@ describe('regenerateEventBoxSummary', () => {
     });
 });
 
+describe('supersession during EventBox regeneration', () => {
+    it('rejects a summary commit when a source member was superseded during the LLM request', async () => {
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: 'story-eventbox',
+            generationId: 'generation-a',
+            branchId: 'branch-eventbox',
+            messageId: 601,
+            originMessageId: 601,
+            originConfidence: 'stable' as const,
+            sourceRevision: 1,
+            recordedAt: 601,
+        };
+        const live = (await MemoryNodeDB.getById('live-1'))!;
+        const sourceSnapshot = { ...live, sourceRefs: [sourceRef] };
+        await MemoryNodeDB.save(sourceSnapshot);
+        await MemoryNodeDB.supersedeBySourceRefs([sourceRef]);
+
+        const freshBox = (await EventBoxDB.getById('box-1'))!;
+        const previousSummary = (await MemoryNodeDB.getById('summary-1'))!;
+        const nextSummary = memory('summary-supersession-race', '不应提交的旧来源摘要', {
+            isBoxSummary: true,
+            sourceRefs: [sourceRef],
+        });
+        const vector = {
+            memoryId: nextSummary.id,
+            charId: nextSummary.charId,
+            vector: new Float32Array([1, 0, 0]),
+            dimensions: 3,
+            model: 'embed',
+        };
+
+        await expect(EventBoxDB.commitRegeneration(
+            freshBox, [sourceSnapshot], { node: nextSummary, vector },
+            '不应提交', Date.now(), previousSummary,
+        )).rejects.toThrow('原始记忆已被修改');
+        expect(await MemoryNodeDB.getById(nextSummary.id)).toBeUndefined();
+        expect((await EventBoxDB.getById('box-1'))?.summaryNodeId).toBe('summary-1');
+    });
+});
+
 describe('automatic compression rate-limit safety', () => {
     it('embedding failure leaves summary, vectors and live nodes unchanged', async () => {
         const current = box(); current.liveMemoryIds = ['live-1', 'live-2', 'live-3', 'live-4']; current.sealed = false;
@@ -401,6 +564,7 @@ describe('automatic compression vs. edits made while the LLM was running', () =>
         expect(saved.liveMemoryIds).toEqual([]);
         expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'archived-stale']));
         expect(saved.archivedMemoryIds).not.toContain('gone-1');
+        expect(saved.summaryCoveredMemoryIds).toContain('archived-stale');
         expect(await MemoryNodeDB.getById('gone-1')).toBeUndefined();
     });
 

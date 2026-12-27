@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../types';
+import type { StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset, StoryCanonVector } from '../types';
 import { DB } from './db';
 
 describe('剧情剧场数据与糯米机原生预设备份', () => {
@@ -32,6 +32,7 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
             presetId: 'story-backup-preset',
             createdAt: 10,
             updatedAt: 20,
+            storyCanon: { schema: 'sullyos.story-canon', version: 1, storyId: 'story-backup-entry', records: [], updatedAt: 20 },
         };
         const preset: StoryTheaterPreset = {
             id: 'story-backup-preset',
@@ -50,6 +51,20 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
         const mask: StoryTheaterMask = { id: 'story-mask', name: '夜航员', description: '来自另一条时间线', coreInstruction: '谨慎行动', worldview: '雨城', createdAt: 10, updatedAt: 20 };
 
         await DB.saveStoryTheater(entry);
+        const canonVector: StoryCanonVector = {
+            id: 'story-backup-entry:canon-rule-1:v1:c0',
+            storyId: entry.id,
+            recordId: 'canon-rule-1',
+            recordVersion: 1,
+            chunkIndex: 0,
+            chunkCount: 1,
+            contentHash: 'canon-fingerprint-1',
+            model: 'test-embedding',
+            dimensions: 2,
+            vector: [0.1, 0.2],
+            createdAt: 18,
+        };
+        await DB.replaceStoryCanonVectors(entry.id, canonVector.recordId, [canonVector]);
         await DB.saveStoryTheaterPreset(preset);
         await DB.saveStoryTheaterMask(mask);
         const messageId = await DB.saveMessage({
@@ -66,6 +81,7 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
         });
         const exported = JSON.parse(JSON.stringify(await DB.exportFullData()));
         expect(exported.storyTheaters).toContainEqual(entry);
+        expect(exported.storyCanonVectors).toContainEqual(canonVector);
         expect(exported.storyTheaterPresets).toContainEqual(preset);
         expect(exported.storyTheaterMasks).toContainEqual(mask);
         expect(exported.messages).toContainEqual(expect.objectContaining({ id: messageId, charId: `story-theater:${entry.id}`, content: 'The restored story floor' }));
@@ -77,10 +93,15 @@ describe('剧情剧场数据与糯米机原生预设备份', () => {
         await DB.importFullData(exported as any);
 
         expect(await DB.getStoryTheaters()).toContainEqual(entry);
+        expect(await DB.getStoryCanonVectors(entry.id)).toContainEqual(canonVector);
         expect(await DB.getStoryTheaterPresets()).toContainEqual(preset);
         expect(await DB.getStoryTheaterMasks()).toContainEqual(mask);
         const restoredMessages = await DB.getMessagesByCharId(`story-theater:${entry.id}`, true);
         const restoredFloor = restoredMessages.find(message => message.id === messageId);
         expect(restoredFloor?.metadata?.theaterAffinityInputs).toEqual([{ charId: 'char-a', delta: 2, reason: 'noticed change', awareness: 'noticed' }]);
+        const legacyBackup = JSON.parse(JSON.stringify(await DB.exportFullData()));
+        delete legacyBackup.storyCanonVectors;
+        await DB.importFullData(legacyBackup);
+        expect(await DB.getStoryCanonVectors(entry.id)).toEqual([]);
     });
 });

@@ -24,7 +24,9 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  */
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
-import type { EmbeddingConfig, EventBox, MemoryNode, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
+import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -83,6 +85,10 @@ import { canSearchRemote } from './vectorSearch';
 import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
+import {
+    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+} from './storyProvenance';
+import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -239,20 +245,41 @@ async function loadMemoriesByDateRanges(
  * 返回 null：memories 为空（没有新记忆，不需要归档动作）。
  */
 export function buildAutoArchiveFragments(
-    memories: { id: string; content: string; createdAt: number }[],
+    memories: { id: string; content: string; createdAt: number; sourceRefs?: MemorySourceRef[] }[],
     hideBeforeMessageId: number,
     linkToPalace = false,
 ): NonNullable<PipelineResult['autoArchive']> | null {
     if (memories.length === 0) return null;
+    const collectStorySourceRefs = (items: typeof memories) => {
+        const refs = new Map<string, { storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>();
+        for (const memory of items) {
+            for (const ref of memory.sourceRefs || []) {
+                if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId || !Number.isSafeInteger(ref.messageId)) continue;
+                const key = JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
+                refs.set(key, {
+                    storyId: ref.storyId,
+                    ...(ref.generationId ? { generationId: ref.generationId } : {}),
+                    branchId: ref.branchId,
+                    messageId: ref.messageId,
+                    ...(Number.isSafeInteger(ref.sourceRevision) ? { sourceRevision: ref.sourceRevision } : {}),
+                });
+            }
+        }
+        return [...refs.values()];
+    };
     if (linkToPalace) return {
         hideBeforeMessageId,
-        fragments: memories.map(memory => ({
-            id: `mp_link_${memory.id}`,
-            date: getLocalDateKey(new Date(memory.createdAt)),
-            summary: memory.content,
-            mood: 'palace',
-            palaceMemoryId: memory.id,
-        })),
+        fragments: memories.map(memory => {
+            const storySourceRefs = collectStorySourceRefs([memory]);
+            return {
+                id: `mp_link_${memory.id}`,
+                date: getLocalDateKey(new Date(memory.createdAt)),
+                summary: memory.content,
+                mood: 'palace',
+                palaceMemoryId: memory.id,
+                ...(storySourceRefs.length ? { storySourceRefs, storySourceGroupId: memory.id } : {}),
+            };
+        }),
     };
 
     const fmtDate = (ts: number): string => {
@@ -260,21 +287,30 @@ export function buildAutoArchiveFragments(
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
 
-    // 按日期 group；同一天内按 createdAt 升序
-    // 零 LLM 调用：palace extraction 那 1 次已经按"基础规则 + 用户追加风格"产出了
-    // 第一人称、控制字数的 content（见 extraction.ts 的 buildRulesBlock + 追加风格），
-    // 这里直接拼 bullets 就行。想要自定义风格 → 在"记忆归档设置"里选模板即可，
-    // extraction 阶段就会把用户模板作为额外风格偏好塞进 palace LLM 系统提示词。
+    const storyBackedFragments = memories.flatMap(memory => {
+        const storySourceRefs = collectStorySourceRefs([memory]);
+        if (!storySourceRefs.length) return [];
+        return [{
+            id: `mp_story_${memory.id}`,
+            date: fmtDate(memory.createdAt),
+            summary: `- ${memory.content.replace(/\n/g, ' ').trim()}`,
+            mood: 'palace',
+            storySourceRefs,
+            storySourceGroupId: memory.id,
+        }];
+    });
     const byDate = new Map<string, string[]>();
-    const sortedMems = [...memories].sort((a, b) => a.createdAt - b.createdAt);
-    for (const m of sortedMems) {
-        const date = fmtDate(m.createdAt);
-        const arr = byDate.get(date) || [];
-        arr.push(`- ${m.content.replace(/\n/g, ' ').trim()}`);
-        byDate.set(date, arr);
+    const sortedNonStoryMems = [...memories]
+        .filter(memory => collectStorySourceRefs([memory]).length === 0)
+        .sort((a, b) => a.createdAt - b.createdAt);
+    for (const memory of sortedNonStoryMems) {
+        const date = fmtDate(memory.createdAt);
+        const bullets = byDate.get(date) || [];
+        bullets.push(`- ${memory.content.replace(/\n/g, ' ').trim()}`);
+        byDate.set(date, bullets);
     }
 
-    const fragments: { id: string; date: string; summary: string; mood: string }[] = [];
+    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }> = [...storyBackedFragments];
     for (const [date, bullets] of byDate) {
         fragments.push({
             id: `mp_auto_${date}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -288,7 +324,6 @@ export function buildAutoArchiveFragments(
     return { fragments, hideBeforeMessageId };
 }
 
-
 /**
  * 把新产出的 palace MemoryFragment 合并进已有 char.memories。
  *
@@ -301,7 +336,7 @@ export function buildAutoArchiveFragments(
  */
 export function mergePalaceFragmentsIntoMemories(
     existing: import('../../types').MemoryFragment[],
-    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string }[],
+    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[],
 ): import('../../types').MemoryFragment[] {
     if (incoming.length === 0) return existing;
 
@@ -310,14 +345,31 @@ export function mergePalaceFragmentsIntoMemories(
     const result = existing.slice();
     for (let i = 0; i < result.length; i++) {
         const m = result[i];
-        if (m.mood === 'palace' && !m.palaceMemoryId) palaceByDate.set(m.date, i);
+        if (m.mood === 'palace' && !m.palaceMemoryId && !m.storySourceRefs?.length) palaceByDate.set(m.date, i);
     }
 
     for (const frag of incoming) {
         if (result.some(memory => memory.id === frag.id)) continue;
         if (frag.palaceMemoryId) {
             // Never merge a new link into a pre-upgrade daily snapshot, even on the same date.
-            if (!result.some(memory => memory.palaceMemoryId === frag.palaceMemoryId)) result.push(frag);
+            const existingLinkIndex = result.findIndex(memory => memory.palaceMemoryId === frag.palaceMemoryId);
+            if (existingLinkIndex < 0) result.push(frag);
+            else if (frag.storySourceRefs?.length) {
+                const old = result[existingLinkIndex];
+                const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
+                for (const ref of [...(old.storySourceRefs || []), ...frag.storySourceRefs]) {
+                    refs.set(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]), ref);
+                }
+                result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()], storySourceGroupId: old.storySourceGroupId || frag.storySourceGroupId };
+            }
+            continue;
+        }
+        if (frag.storySourceRefs?.length) {
+            // Keep source-backed story memories as individually addressable snapshots;
+            // one source edit must not delete unrelated same-day archive bullets.
+            const existingSourceIndex = result.findIndex(memory => memory.id === frag.id);
+            if (existingSourceIndex < 0) result.push(frag);
+            else result[existingSourceIndex] = frag;
             continue;
         }
         const existingIdx = frag.mood === 'palace' ? palaceByDate.get(frag.date) : undefined;
@@ -328,9 +380,14 @@ export function mergePalaceFragmentsIntoMemories(
             const old = result[existingIdx];
             const existingBullets = old.summary.split('\n').map(s => s.trim()).filter(Boolean);
             const newBullets = frag.summary.split('\n').map(s => s.trim()).filter(Boolean);
+            const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
+            for (const ref of [...(old.storySourceRefs || []), ...(frag.storySourceRefs || [])]) {
+                refs.set(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]), ref);
+            }
             result[existingIdx] = {
                 ...old,
                 summary: [...existingBullets, ...newBullets].join('\n'),
+                ...(refs.size ? { storySourceRefs: [...refs.values()] } : {}),
             };
         } else {
             result.push(frag);
@@ -418,6 +475,11 @@ export interface RecallRetrievalOptions {
     formatterMaxOutputItems?: number;
     /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
     omitDates?: boolean;
+    /** Hard filter for a user-confirmed story/generation/branch; absent preserves legacy global recall. */
+    storyScope?: MemoryStoryRecallScope;
+    /** Optional per-holder gate; missing epistemic metadata fails closed when enabled. */
+    epistemicAccess?: StoryEpistemicRecallContext;
+    sourceRevisionSnapshot?: StorySourceRevisionSnapshot;
 }
 
 export async function retrieveMemories(
@@ -434,6 +496,9 @@ export async function retrieveMemories(
     onTelemetry?: (telemetry: RecallRetrievalTelemetry) => void,
     recallOptions?: RecallRetrievalOptions,
 ): Promise<string> {
+    // Internal revision snapshots are added during retrieval; keep a mutable options object
+    // even for legacy callers that omit the optional options argument.
+    recallOptions ??= {};
     // ── 分段计时：定位 memoryPalace 到底是网络慢还是计算慢 ──
     // tag: NET = 远端 API RTT；IDB = IndexedDB 读写；CPU = 纯本地计算
     const perfRetrieveT0 = performance.now();
@@ -445,6 +510,12 @@ export async function retrieveMemories(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !recallOptions?.epistemicAccess
+        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
+            node.epistemic,
+            recallOptions.epistemicAccess.requester,
+            recallOptions.epistemicAccess.identityLinks || [],
+        ).allowed);
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -681,25 +752,93 @@ export async function retrieveMemories(
                 ...(contextQueryTrimmed ? [contextQuery] : []),
                 ...(doRerank ? [joinedUserQuery] : []),
             ];
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
-            const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
+            // Remote match_vectors currently filters by charId and applies match_count
+            // before returning. It cannot enforce Story / Generation / Branch scope.
+            // Use one local role-wide vector snapshot for scoped recall so the whitelist
+            // is applied before cosine ranking and Top-K.
+            let useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+                ? false
+                : await canSearchRemote(remoteVectorConfig, charId);
+            const [queryVectors, rawNodes, rawVectors, allEventBoxes] = await Promise.all([
                 tRetrieve(`getEmbeddings(${queriesToEmbed.length})`, 'NET', getEmbeddings(queriesToEmbed, embeddingConfig)),
                 tRetrieve('MemoryNodeDB.getByCharId', 'IDB', MemoryNodeDB.getByCharId(charId)),
                 useRemoteVector
                     ? Promise.resolve(undefined)
                     : tRetrieve('MemoryVectorDB.getAllByCharId', 'IDB', MemoryVectorDB.getAllByCharId(charId)),
-                recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0
+                !recallOptions?.epistemicAccess && (recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0)
                     ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
                     : Promise.resolve(undefined),
             ]);
-            explicitNodesSnapshot = allNodes;
-            explicitEventBoxesSnapshot = allEventBoxes;
+            // Validate story-derived memories against the authoritative central message rows.
+            // If the source row is missing, unversioned, or has been rerolled, the node fails closed.
+            let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            let allNodes = rawNodes.filter(node => !node.supersededAt);
+            let allVectors = rawVectors;
+            if (allNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+                try {
+                    const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                    const centralMessages = await tRetrieve(
+                        'DB.getMessagesByIds(story provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
+                    );
+                    sourceRevisionSnapshot = buildStorySourceRevisionSnapshot(allNodes, centralMessages);
+                } catch (error) {
+                    console.warn('[MemoryPalace] source revision snapshot unavailable; story memories fail closed', error);
+                    sourceRevisionSnapshot = new Map();
+                }
+                // Remote vector RPC cannot enforce the local revision whitelist before Top-K.
+                if (useRemoteVector || !rawVectors) {
+                    useRemoteVector = false;
+                    allVectors = await tRetrieve(
+                        'MemoryVectorDB.getAllByCharId(story provenance)', 'IDB',
+                        MemoryVectorDB.getAllByCharId(charId),
+                    );
+                }
+                recallOptions.sourceRevisionSnapshot = sourceRevisionSnapshot;
+            }
+            // Even if the best-effort physical invalidation was interrupted, a stale
+            // source node and every sourceId descendant are excluded before entity
+            // routing, BM25/vector ranking and context expansion.
+            const staleStoryRootIds = sourceRevisionSnapshot
+                ? allNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+                    && !isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!)).map(node => node.id)
+                : [];
+            const invalidRoots = [...new Set(staleStoryRootIds)];
+            const invalidDescendants = invalidRoots.length
+                ? await tRetrieve('MemoryNodeDB.getDescendantsBySourceIds(stale lineage)', 'IDB',
+                    MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId))
+                : [];
+            const blockedIds = new Set([...invalidRoots, ...invalidDescendants.map(node => node.id)]);
+            allNodes = allNodes.filter(node => !blockedIds.has(node.id)
+                && (!sourceRevisionSnapshot || isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot)));
+            if (invalidRoots.length && allVectors) {
+                const allowedIds = new Set(allNodes.map(node => node.id));
+                allVectors = allVectors.filter(vector => allowedIds.has(vector.memoryId));
+            }
+
+            // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
+            // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
+            const storyScopedNodes = recallOptions?.storyScope
+                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope, node.sourceRefs))
+                : allNodes;
+            const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
+            // EventBox summaries do not yet carry holder-level epistemic provenance.
+            // They are intentionally omitted whenever a holder gate is active.
+            const scopedEventBoxes = recallOptions?.epistemicAccess
+                ? []
+                : recallOptions?.storyScope
+                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryContainerScope(recallOptions.storyScope, box.storyScope))
+                    : allEventBoxes;
+            explicitNodesSnapshot = scopedNodes;
+            explicitEventBoxesSnapshot = scopedEventBoxes;
 
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 }).then(pathResults => path.scope === 'event_box'
                     ? pathResults.filter(result => Boolean(result.node.eventBoxId || result.node.isBoxSummary))
                     : pathResults)
@@ -709,6 +848,9 @@ export async function retrieveMemories(
                     queryVector: queryVectors[searchPaths.length],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 })
                 : Promise.resolve([] as ScoredMemory[]);
 
@@ -728,6 +870,9 @@ export async function retrieveMemories(
                     queryVector: queryVectors[queriesToEmbed.length - 1],
                     allNodes,
                     allVectors,
+                    storyScope: recallOptions?.storyScope,
+                    epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 }).catch(e => {
                     console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
                     return [] as ScoredMemory[];
@@ -849,14 +994,44 @@ export async function retrieveMemories(
             console.log(`🏰 [Retrieve] 多路检索汇总：${effectiveSpikes.length} 个原始 spike + ${routerSpikes.length} 个 Resolver 补救 query + ${contextResults.length > 0 ? 'context' : '无 context'} → 合并 top ${results.length}`);
         } else {
             // 冷启动兜底：仅用 fallback 单 query
-            const useRemoteVector = await canSearchRemote(remoteVectorConfig, charId);
+            // 用来记录本路使用的后端；hybridSearch 内部同样会在有 storyScope 时强制走本地预过滤。
+            let useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+                ? false
+                : await canSearchRemote(remoteVectorConfig, charId);
+            let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            try {
+                const fallbackNodes = (await tRetrieve(
+                    'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
+                )).filter(node => !node.supersededAt);
+                if (fallbackNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+                    const sourceIds = fallbackNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                    const centralMessages = await tRetrieve(
+                        'DB.getMessagesByIds(fallback provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
+                    );
+                    fallbackSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(fallbackNodes, centralMessages);
+                    useRemoteVector = false;
+                }
+            } catch (error) {
+                console.warn('[MemoryPalace] fallback source revision snapshot unavailable; story memories fail closed', error);
+                fallbackSourceRevisionSnapshot = new Map();
+                useRemoteVector = false;
+            }
+            recallOptions.sourceRevisionSnapshot = fallbackSourceRevisionSnapshot;
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
-            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig);
+            const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
+                storyScope: recallOptions?.storyScope,
+                epistemicAccess: recallOptions?.epistemicAccess,
+                sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
+            });
             if (doRerank) {
                 rerankApiPromise = (async (): Promise<RerankApiResult | null> => {
                     const rrT0 = performance.now();
                     try {
-                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, undefined);
+                        const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
+                            storyScope: recallOptions?.storyScope,
+                            epistemicAccess: recallOptions?.epistemicAccess,
+                            sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
+                        });
                         if (pool.length === 0) {
                             console.log(`🎯 [Rerank] 独立检索候选池为空，跳过 rerank`);
                             retrieveTimings.push({ label: 'rerankDocuments(skip)', kind: 'NET', ms: Math.round(performance.now() - rrT0) });
@@ -891,7 +1066,7 @@ export async function retrieveMemories(
 
         // 2.4 EventBox 本地轻索引：Resolver 的 event_box query 已经走完上面的旧 hybrid recall，
         //     这里再补查 box.name/tags/summary/live metadata。两路合流，不替换旧结果、不额外调 API。
-        if (eventBoxRouterSpikes.length > 0) {
+        if (eventBoxRouterSpikes.length > 0 && !recallOptions?.epistemicAccess) {
             const eventBoxT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -938,7 +1113,7 @@ export async function retrieveMemories(
         // 2.5 明确实体路径：精确查找独立于 vector/BM25 分数，命中项保底进入 formatter。
         //     旧节点没有 entities 时，lookup 会回退到 tags/content；EventBox 同时查 name/tags。
         const explicitAnalysis = recallOptions?.explicitEntityAnalysis;
-        if (explicitAnalysis?.hasSignals) {
+        if (explicitAnalysis?.hasSignals && !recallOptions?.epistemicAccess) {
             const explicitT0 = performance.now();
             try {
                 if (!explicitNodesSnapshot || !explicitEventBoxesSnapshot) {
@@ -1020,6 +1195,13 @@ export async function retrieveMemories(
         }
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
+
         if (results.length === 0) {
             console.log(`🏰 [Retrieve] 混合搜索 + 日期路径均无结果，跳过记忆注入`);
             onTelemetry?.({
@@ -1033,7 +1215,13 @@ export async function retrieveMemories(
 
         // 3. 扩散激活
         const beforeActivation = results.length;
-        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle));
+        results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
         }
@@ -1063,7 +1251,12 @@ export async function retrieveMemories(
 
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
-        if (ruminatedNode) {
+        if (ruminatedNode
+            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope, ruminatedNode.sourceRefs))
+            && isEpistemicallyEligibleNode(ruminatedNode)
+            && (!ruminatedNode.storyScope && !ruminatedNode.sourceRefs?.length
+                || Boolean(recallOptions?.sourceRevisionSnapshot
+                    && isMemoryNodeSourceRevisionCurrent(ruminatedNode, recallOptions.sourceRevisionSnapshot)))) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;
@@ -1134,19 +1327,34 @@ export async function retrieveMemories(
                 // 不改 finalScore：保留 rerank pick 自己 hybridSearch 里的原始分，
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
-                    results = [...results, ...rerankPicks.map(p => p.sm)];
-                    formatterCap = Math.max(formatterCap, 15 + rerankPicks.length);
+                    const safeRerankPicks = rerankPicks.filter(p =>
+                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope, p.sm.node.sourceRefs))
+                        && isEpistemicallyEligibleNode(p.sm.node)
+                    );
+                    results = [...results, ...safeRerankPicks.map(p => p.sm)];
+                    formatterCap = Math.max(formatterCap, 15 + safeRerankPicks.length);
                 }
             }
             // rerank_tail = 等 rerankApiPromise 落地 + dedup + touch，理想值接近 0
             retrieveTimings.push({ label: 'rerank_tail', kind: 'NET', ms: Math.round(performance.now() - rerankTailT0) });
         }
 
-        // 9. 获取期盼
-        const anticipations = await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
+        // Final hard boundary: every search path (main, fallback, date, entity and rerank)
+        // must remain within the selected story generation.
+        if (recallOptions?.storyScope) {
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
+        }
+        if (recallOptions?.epistemicAccess) {
+            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
+        }
+
+        // 9. 获取期盼。Anticipation 尚无 holder-level provenance；启用 Epistemic gate 时 fail closed。
+        const anticipations = recallOptions?.epistemicAccess
+            ? []
+            : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
 
         // 10. 格式化
-        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt }));
+        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess, storyScope: recallOptions?.storyScope, sourceRevisionSnapshot: recallOptions?.sourceRevisionSnapshot }));
 
         // ── 汇总打印 ──
         const perfTotal = Math.round(performance.now() - perfRetrieveT0);
@@ -1189,7 +1397,7 @@ export async function retrieveMemories(
  *                  传了就直接用这个检索，不走 getLastTurnMessages。
  */
 export async function injectMemoryPalace(
-    char: { memoryPalaceEnabled?: boolean; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
+    char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryRecallScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
     recentMessages?: Message[],
     queryHint?: string,
     userName?: string,
@@ -1202,10 +1410,13 @@ export async function injectMemoryPalace(
         analysisMessages?: Message[];
         /** 决策模型共享输入里每条消息的说话人标注；不传时标「用户 / 角色」。 */
         speakerLabel?: (message: Message) => string;
+        storyScope?: MemoryStoryRecallScope;
+        epistemicAccess?: StoryEpistemicRecallContext;
     },
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
     const hadPreviousRoomPlates = Boolean(char.roomPlatesInjection);
+    const activeStoryScope = traceContext?.storyScope || char.memoryPalaceRecallScope;
     const trace = createRecallTrace({
         charId: char.id,
         entryPoint: traceContext?.entryPoint,
@@ -1447,12 +1658,19 @@ export async function injectMemoryPalace(
         // 无条件赋值（包括 ''）—— 门牌被清空/删除后，persist 过的旧注入必须被冲掉。
         const roomPlatesStartedAt = performance.now();
         let roomPlateOutcome: RecallTraceStage['outcome'] = 'ok';
-        try {
-            const { buildRoomPlatesInjection } = await import('./roomPlates');
-            char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
-        } catch {
+        if (activeStoryScope) {
+            // Room plates do not yet carry generation scope. Suppress this global semantic
+            // layer while a life/branch is selected so it cannot reintroduce cross-life facts.
             char.roomPlatesInjection = '';
-            roomPlateOutcome = 'error';
+            roomPlateOutcome = 'skipped';
+        } else {
+            try {
+                const { buildRoomPlatesInjection } = await import('./roomPlates');
+                char.roomPlatesInjection = await buildRoomPlatesInjection(char.id, resolvedUserName);
+            } catch {
+                char.roomPlatesInjection = '';
+                roomPlateOutcome = 'error';
+            }
         }
         trace.injection.roomPlateChars = char.roomPlatesInjection.length;
         trace.stages.push({
@@ -1487,7 +1705,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope, epistemicAccess: traceContext?.epistemicAccess },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
@@ -1790,7 +2008,7 @@ export interface PipelineResult {
      */
     autoArchive?: {
         /** 按日期切好的新 MemoryFragment 列表，id 已生成，mood='palace' */
-        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string }[];
+        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[];
         /** 这一批 buffer 处理完后的水位线（= 最后一条被处理 Message.id），应设到 char.hideBeforeMessageId */
         hideBeforeMessageId: number;
     } | null;
@@ -2139,11 +2357,17 @@ async function applyMemorySideEffects(
                     }
                     const noteText = notes.map(n => n.trim()).filter(Boolean).join('；');
                     if (!noteText) continue;
-                    node.content = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
-                    node.embedded = false; // 触发重新向量化
-                    node.lastAccessedAt = Date.now();
-                    await MemoryNodeDB.save(node);
-                    toRevectorize.push(node);
+                    const nextContent = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
+                    const { written } = await MemoryNodeDB.commitGuarded([{
+                        snapshot: node,
+                        patch: { content: nextContent, embedded: false, lastAccessedAt: Date.now() },
+                    }]);
+                    const corrected = written[0];
+                    if (!corrected) {
+                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 在处理期间已被修改，跳过过期写回`);
+                        continue;
+                    }
+                    toRevectorize.push(corrected);
                     console.log(`✏️ [Pipeline] 纠正应用 ${targetId}: "${noteText.slice(0, 40)}…"`);
                 }
 

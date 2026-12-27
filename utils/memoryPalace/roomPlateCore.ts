@@ -386,8 +386,10 @@ export function buildPlateConsolidationPrompt(args: {
     identityContext: string;
     plates: PlateSnapshot[];
     materials: PlateMaterial[];
+    /** Memory Organizer instructions passed in by the browser; kept as data so this leaf remains worker-safe. */
+    organizerRules?: string;
 }): string {
-    const { charName, userName, identityContext, plates, materials } = args;
+    const { charName, userName, identityContext, plates, materials, organizerRules } = args;
     const materialByRoom = new Map(materials.map(m => [m.room, m.lines]));
 
     const roomBlocks = plates.map(plate => {
@@ -410,7 +412,7 @@ ${existingBlock}
 ${materialBlock}`;
     }).join('\n\n');
 
-    return `${identityContext ? `${identityContext}
+    return `${organizerRules?.trim() ? `${organizerRules.trim()}\n---\n\n` : ''}${identityContext ? `${identityContext}
 ---
 
 ` : ''}你是 ${charName}，${userName} 是与你朝夕相处的人。下面的材料全部来自你们相处的记忆。

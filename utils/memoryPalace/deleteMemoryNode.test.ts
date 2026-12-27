@@ -88,6 +88,7 @@ describe('deleteMemoryNode', () => {
         expect((await MemoryLinkDB.getByNodeId(ids.other)).map(link => link.id)).toEqual(['full-unrelated']);
 
         const box = (await EventBoxDB.getById(ids.box))!;
+        expect(box.membershipHistory).toBeUndefined(); // Permanent deletion must not leave a ghost undo action.
         expect(box.archivedMemoryIds).toEqual([ids.sibling]);
         expect(box.summaryNodeId).toBe(ids.summary);
         // 摘要在成员离盒前固化了原本覆盖的事件日期（7 日到 9 日），不随成员减少漂移

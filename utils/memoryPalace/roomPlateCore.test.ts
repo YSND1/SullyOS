@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 
-import { mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels } from './roomPlateCore';
+import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels } from './roomPlateCore';
 import { PLATE_ENTRY_CAPS } from './types';
 import type { PlateEntry } from './types';
 
@@ -17,6 +17,21 @@ const entry = (id: string, text: string, extra: Partial<PlateEntry> = {}): Plate
   updatedAt: 1_000,
   sourceCount: 1,
   ...extra,
+});
+
+describe('Memory Organizer 规则接入门牌整理', () => {
+  it('将用户设置的整理规范加入本地门牌 system prompt', () => {
+    const prompt = buildPlateConsolidationPrompt({
+      charName: '小满',
+      userName: '小明',
+      identityContext: '',
+      plates: [{ room: 'user_room', entries: [] }],
+      materials: [{ room: 'user_room', lines: ['新的经历'] }],
+      organizerRules: '世代不明确时保持待确认。',
+    });
+    expect(prompt).toContain('世代不明确时保持待确认。');
+    expect(prompt).toContain('门牌「小明的事」');
+  });
 });
 
 describe('remapBasedOnLabels — 把 basedOn 从「提交时的标签」改写成「现在的标签」', () => {

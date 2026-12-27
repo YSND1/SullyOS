@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildPlateJobInput, parsePlateJobInput,
+  buildPlateJobInput, parsePlateJobInput, buildPlateJobMessages,
   buildPlateConsolidateResult, parsePlateConsolidateResult,
 } from './amsgPlateJob';
 
@@ -26,6 +26,14 @@ describe('门牌快照时间随任务和结果往返', () => {
   it('兼容没有快照时间的旧输入与旧结果', () => {
     expect(parsePlateJobInput(input())).toEqual(input());
     expect(parsePlateConsolidateResult(result())).toEqual(result());
+  });
+
+  it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
+    const organizerRules = '本次整理先核对用户确认过的世代，不得把来源不明的记忆自动归类。';
+    const job = buildPlateJobInput({ ...input(), organizerRules });
+    const restored = parsePlateJobInput(JSON.parse(JSON.stringify(job)));
+    expect(restored?.organizerRules).toBe(organizerRules);
+    expect(buildPlateJobMessages(restored!)[0].content).toContain(organizerRules);
   });
 
   it.each([0, -1, NaN, Infinity, '1800000000000', null, 1.5])(

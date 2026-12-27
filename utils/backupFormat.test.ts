@@ -60,6 +60,7 @@ const sampleBackup = () => ({
     // 非数组字段 → metadata.json
     timestamp: 123,
     version: 3,
+    memoryPalaceConfig: { organizerPrompt: '整理时先核对来源；不确定世代时保持待确认。' },
     theme: { name: 'dark', wallpaper: 'assets/asset_1.png' },
     userProfile: { name: '小明', avatar: 'assets/asset_2.png' },
     lifeSimState: null,                 // 单例空 → null，仍要原样带回（v1 语义：清目标）
@@ -91,6 +92,7 @@ describe('backupFormat v2 往返', () => {
         expect(data.messages).toEqual(src.messages);
         expect(data.galleryImages).toEqual([]);              // 空数组拼回 []，不是 undefined
         expect(data.memoryNodes).toEqual(src.memoryNodes);
+        expect(data.memoryPalaceConfig).toEqual(src.memoryPalaceConfig); // 自定义记忆整理规范随记忆宫殿配置备份 / 恢复
         expect(data.theme).toEqual(src.theme);
         expect(data.userProfile).toEqual(src.userProfile);
         expect(data.lifeSimState).toBe(null);                // null 原样带回

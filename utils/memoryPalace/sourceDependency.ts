@@ -1,0 +1,142 @@
+import type { MemoryNode, MemorySourceRef } from './types';
+
+/**
+ * IndexedDB multiEntry lookup key for a source floor.
+ *
+ * Revision is intentionally excluded: when a floor is edited or rerolled,
+ * invalidation must find memories derived from every prior revision.
+ */
+export function memorySourceDependencyKey(
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>,
+): string | null {
+    if (!ref || typeof ref !== 'object' || ref.kind !== 'story_theater'
+        || typeof ref.storyId !== 'string' || !ref.storyId
+        || typeof ref.branchId !== 'string' || !ref.branchId
+        || !Number.isSafeInteger(ref.messageId) || ref.messageId <= 0) return null;
+    return JSON.stringify([ref.kind, ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
+}
+
+/**
+ * Older provenance rows may predate generationId. When a caller knows the
+ * generation, also query the legacy empty-generation key; this is deliberately
+ * conservative because an old row cannot prove which generation it belonged to.
+ */
+export function memorySourceDependencyWildcardKey(
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'branchId' | 'messageId'>,
+): string | null {
+    if (!ref || typeof ref !== 'object' || ref.kind !== 'story_theater'
+        || typeof ref.storyId !== 'string' || !ref.storyId
+        || typeof ref.branchId !== 'string' || !ref.branchId
+        || !Number.isSafeInteger(ref.messageId) || ref.messageId <= 0) return null;
+    return JSON.stringify([ref.kind, ref.storyId, '*', ref.branchId, ref.messageId]);
+}
+
+export function memorySourceDependencyLookupKeys(
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>,
+): string[] {
+    const exact = memorySourceDependencyKey(ref);
+    if (!exact) return [];
+    if (!ref.generationId) {
+        return [memorySourceDependencyWildcardKey(ref)!, exact];
+    }
+    return [
+        exact,
+        JSON.stringify([ref.kind, ref.storyId, '', ref.branchId, ref.messageId]),
+    ];
+}
+
+/** Canonicalize the derived index field on every MemoryNode write path. */
+export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourceRefs'>>(
+    node: T,
+): T & { sourceDependencyKeys: string[] } {
+    const keys = [...new Set((Array.isArray(node.sourceRefs) ? node.sourceRefs : [])
+        .filter((ref): ref is MemorySourceRef => Boolean(ref && typeof ref === 'object'))
+        .flatMap(ref => [
+            memorySourceDependencyKey(ref),
+            memorySourceDependencyWildcardKey(ref),
+        ])
+        .filter((key): key is string => Boolean(key)))].sort();
+    return { ...node, sourceDependencyKeys: keys };
+}
+
+export interface MemoryStorySourceScope {
+    storyId: string;
+    branchId: string;
+    generationId?: string;
+}
+
+/** Copy a parent's Story provenance to a newly derived MemoryNode without crossing scopes. */
+export function inheritMemorySourceLineage<T extends Pick<MemoryNode, 'sourceRefs' | 'storyScope'>>(
+    child: T,
+    parent: Pick<MemoryNode, 'sourceRefs' | 'storyScope'>,
+): T | null {
+    const parentScopes = getMemoryNodeStoryScopes(parent);
+    const childScopes = getMemoryNodeStoryScopes(child);
+    if (parentScopes.length && childScopes.length && !memoryNodeMatchesStoryScopes(child, parentScopes)) return null;
+
+    const refs = new Map<string, MemorySourceRef>();
+    for (const ref of [...(parent.sourceRefs || []), ...(child.sourceRefs || [])]) {
+        if (!ref || typeof ref !== 'object') continue;
+        const key = JSON.stringify([ref.kind, ref.storyId, ref.branchId, ref.messageId, ref.sourceRevision ?? null]);
+        refs.set(key, ref);
+    }
+    const storyScope = child.storyScope || parent.storyScope;
+    return {
+        ...child,
+        ...(storyScope ? { storyScope } : {}),
+        ...(refs.size ? { sourceRefs: [...refs.values()] } : {}),
+    };
+}
+
+/** Read explicit Story/Generation/Branch provenance from a node and its source refs. */
+export function getMemoryNodeStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'> | null | undefined,
+): MemoryStorySourceScope[] {
+    if (!node) return [];
+    const scopes = new Map<string, MemoryStorySourceScope>();
+    const add = (scope: MemoryStorySourceScope) => {
+        if (!scope.storyId || !scope.branchId) return;
+        const key = JSON.stringify([scope.storyId, scope.branchId, scope.generationId || '']);
+        scopes.set(key, scope);
+    };
+    if (node.storyScope) {
+        add({
+            storyId: node.storyScope.storyId,
+            branchId: node.storyScope.branchId,
+            generationId: node.storyScope.generationId,
+        });
+    }
+    for (const ref of Array.isArray(node.sourceRefs) ? node.sourceRefs : []) {
+        if (!ref || ref.kind !== 'story_theater') continue;
+        add({ storyId: ref.storyId, branchId: ref.branchId, generationId: ref.generationId });
+    }
+    return [...scopes.values()];
+}
+
+/**
+ * Keep sourceId traversal inside the same story/generation/branch lineage.
+ * Legacy descendants without explicit scope remain traversable; a node with
+ * an explicit sibling scope is never swept into another branch's invalidation.
+ */
+export function intersectMemoryNodeStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+    inheritedScopes: readonly MemoryStorySourceScope[],
+): MemoryStorySourceScope[] | null {
+    const nodeScopes = getMemoryNodeStoryScopes(node);
+    if (!inheritedScopes.length) return nodeScopes;
+    // Legacy descendants without explicit scope inherit the lineage boundary.
+    if (!nodeScopes.length) return [...inheritedScopes];
+    const matching = nodeScopes.filter(nodeScope => inheritedScopes.some(scope =>
+        nodeScope.storyId === scope.storyId
+        && nodeScope.branchId === scope.branchId
+        && (!nodeScope.generationId || !scope.generationId || nodeScope.generationId === scope.generationId),
+    ));
+    return matching.length ? matching : null;
+}
+
+export function memoryNodeMatchesStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+    scopes: readonly MemoryStorySourceScope[],
+): boolean {
+    return intersectMemoryNodeStoryScopes(node, scopes) !== null;
+}

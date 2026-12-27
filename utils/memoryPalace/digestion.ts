@@ -28,12 +28,14 @@ import type { MemoryNode, Anticipation, PersonalityStyle, EmbeddingConfig, Remot
 import { PLATE_TITLES } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB, AnticipationDB, DigestReportDB, type GuardedMemoryEdit, type GuardedDerivedNode } from './db';
+import { inheritMemorySourceLineage } from './sourceDependency';
 import { PLATE_ROOMS } from './types';
 import { fulfillAnticipation, disappointAnticipation, createAnticipation } from './anticipation';
 import { vectorizeAndStore } from './vectorStore';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
 import { safeParseJsonArray } from './jsonUtils';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 /** 从 localStorage 读取远程向量配置（与 pipeline.ts 同一份来源） */
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
@@ -178,7 +180,7 @@ async function gatherDigestMaterial(charId: string): Promise<{
     /** 回看窗口：上次消化以来的客厅+卧室经历——消化的对象，不只是背景板 */
     recentEpisodes: MemoryNode[];
 }> {
-    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(node => !node.supersededAt);
 
     // 已经被消化过一次的源节点不再进入候选池，否则同一源会被反复
     // synthesize/insight 出近似条目。两代标记并用：
@@ -281,7 +283,8 @@ async function callDigestLLM(
         return `${d.getMonth() + 1}/${d.getDate()}`;
     };
 
-    const systemPrompt = `你是 ${charName}。以下是你的核心人设：
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。以下是你的核心人设：
 ${charPersona.slice(0, 800)}
 
 你现在正在独处，安静地回想最近的事情。你需要对内心里那些"还没消化完"的东西做一次整理，同时梳理你对${userLabel}的了解，以及审视你自己。
@@ -677,8 +680,13 @@ async function executeActions(
                             sourceId: node.id,
                             origin: 'digestion',
                         };
-                        derived.push({ sourceIds: [node.id], node: confuseMemory });
-                        existingNodes.push(confuseMemory);
+                        const lineageMemory = inheritMemorySourceLineage(confuseMemory, node);
+                        if (!lineageMemory) {
+                            console.warn('[Digest] Skipped a derived memory with conflicting story scope', node.id);
+                            break;
+                        }
+                        derived.push({ sourceIds: [node.id], node: lineageMemory });
+                        existingNodes.push(lineageMemory);
                         after(node.id, () => {
                             result.selfConfused.push({ id: confuseMemory.id, content: confuseMemory.content });
                             console.log(`🌀 [Digest] Self confused → attic: "${confuseMemory.content.slice(0, 30)}..."`);
@@ -715,8 +723,13 @@ async function executeActions(
                         // 回看的源只核对正文：room / eventBoxId 后台自己也会改（升卧室、绑事件盒），
                         // 按全部可改字段核对会把结果作废，而回看窗口已经往前推、这条不会再被选中
                         touch(episode, undefined, 'content');
-                        derived.push({ sourceIds: [episode.id], node: worryMemory });
-                        existingNodes.push(worryMemory);
+                        const lineageMemory = inheritMemorySourceLineage(worryMemory, episode);
+                        if (!lineageMemory) {
+                            console.warn('[Digest] Skipped a derived memory with conflicting story scope', episode.id);
+                            break;
+                        }
+                        derived.push({ sourceIds: [episode.id], node: lineageMemory });
+                        existingNodes.push(lineageMemory);
                         after(episode.id, () => {
                             result.worries.push({ id: worryMemory.id, content: worryMemory.content });
                             console.log(`😟 [Digest] Worry → attic: "${worryMemory.content.slice(0, 30)}..."`);
