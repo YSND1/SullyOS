@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
+import { createStoryTheaterDraft } from './storyTheater';
 import { loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
 
 describe('剧情重写上下文和保存', () => {
@@ -28,6 +29,43 @@ describe('剧情重写上下文和保存', () => {
         expect(rows[0]).toMatchObject({ id: old.id, content: '新回复', metadata: { theaterPromptTokens: 123 } });
         expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('新回复');
     });
+    it('reroll audience changes atomically remove old recipient mirrors and add only newly approved recipients', async () => {
+        const entry = {
+            ...createStoryTheaterDraft(100),
+            id: 'reroll-audience',
+            writesToCharacterMemory: true,
+            characterIds: ['actor-a', 'actor-b'],
+        };
+        const centralId = await DB.saveMessage({
+            charId: entry.id, role: 'assistant', type: 'text', content: '旧回复',
+            metadata: { theaterId: entry.id, theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'participant', theaterKnowledgeRecipientCharacterIds: ['actor-a'], theaterMirrorIds: {} },
+        });
+        const oldMirrorId = await DB.saveMessage({
+            charId: 'actor-a', role: 'assistant', type: 'text', content: '旧回复',
+            metadata: { source: 'story_theater_memory', theaterId: entry.id, theaterCentralId: centralId, theaterKnowledgeHolderCharacterId: 'actor-a' },
+        });
+        await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-a': oldMirrorId } }));
+        const original = (await DB.getMessagesByCharId(entry.id, true))[0];
+
+        await replaceStoryTheaterReply(original, '新回复只告知 B', {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+            theaterKnowledgeTellerCharacterId: 'actor-a',
+        }, entry);
+
+        expect(await DB.getMessagesByCharId('actor-a', true)).toHaveLength(0);
+        const actorBMessages = await DB.getMessagesByCharId('actor-b', true);
+        expect(actorBMessages).toHaveLength(1);
+        expect(actorBMessages[0]).toMatchObject({ content: '新回复只告知 B', metadata: {
+            theaterKnowledgeHolderCharacterId: 'actor-b',
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+        } });
+        const central = (await DB.getMessagesByCharId(entry.id, true))[0];
+        expect(central.metadata?.theaterMirrorIds).toEqual({ 'actor-b': actorBMessages[0].id });
+    });
+
     it('任意镜像在请求期间被编辑，整个事务回滚保留用户修改和原正文', async () => {
         const old = await seed('reroll-conflict');
         const mirrorId = Number((old.metadata?.theaterMirrorIds as Record<string, number>).actor);
