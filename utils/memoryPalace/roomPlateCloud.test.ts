@@ -140,6 +140,10 @@ const twoRoomResult = (jobId: string) => ({
     { room: 'user_room', text: '小明搬去和同学合租了', sourceMemoryIds: ['source-user'] },
     { room: 'study', text: '在学做菜', sourceMemoryIds: ['source-study'] },
   ],
+  allowedSourceIdsByRoom: {
+    user_room: ['source-user'],
+    study: ['source-study'],
+  },
   rooms: [
     { room: 'user_room', entryIds: [] },
     { room: 'study', entryIds: [] },
