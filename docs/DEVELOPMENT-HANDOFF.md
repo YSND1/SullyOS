@@ -32,24 +32,12 @@ draft=true
 merged=false
 
 最新已知 HEAD：
-e34c019033a034c8daa56986485b8f1c8abbfd35
+8129bf150f0c44f136aa6a619a267492b0db4dde
 
 最新已知 CI：
-Run ID：51979590924
-Run number：522
-工作流：类型检查
+最新代码提交 98949f2c1da79419fd4e7f5c28cab832a2f15af6 当前查询未返回对应 Actions run；因此最新代码尚未获得 CI 验证。修改前基线 ce13eb5692297a2033ab6dd88c4254bac3bfa906 的类型检查工作流 Run 51948025091 完整成功（类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建），但不能替代新提交验证。
 
-最后一次查询时：
-- GitHub Actions 已成功检出代码；
-- pnpm 安装成功；
-- Node 安装成功；
-- 依赖安装成功；
-- TypeScript 类型检查仍在运行；
-- 上游同步脚本语法检查尚未开始；
-- 剧情分支和记忆来源回归测试尚未开始；
-- 生产构建尚未开始。
-
-PR 自动贴标签工作流 Run 51979591006 已成功。
+PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
 
 注意：
 最新 SHA 不能被描述为已通过完整 CI。
@@ -853,3 +841,31 @@ E. 版本变更记录
 先读取本文件全部内容。不要只读本节摘要。随后立即查询 YSND1/SullyOS PR #1、feat/memory-organizer 最新 HEAD 和该 SHA 的 GitHub Actions。确认 CI 结果后，继续 P0 fork-floor / ancestor cutoff 的真实源码审计和实现。不要合并 PR，不要结束 Draft，不要把文档工作说成功能工作。所有原有用户要求、技术边界、历史事实、测试清单和苏予 / 谢寻记忆约束均继续有效。
 
 ```
+==============================
+本轮交接更新｜2026-12-27
+==============================
+
+### 本轮实际远端核对
+- PR #1：Open / Draft / 未合并；feat/memory-organizer → master。
+- 本轮开始时 PR HEAD：ce13eb5692297a2033ab6dd88c4254bac3bfa906。
+- 该基线完整 CI：Run 51948025091 成功，包含类型检查、上游脚本语法、剧情分支与记忆来源回归测试、生产构建。
+- 本轮修改后代码：44431928712713ddc7d57156796160349a564946（Epistemic 访问记录运行时 fail-closed 校验）；98949f2c1da79419fd4e7f5c28cab832a2f15af6（新增畸形持久化记录与 requester cutoff 回归测试）。
+- 98949f 查询时没有对应 Actions run，最新改动尚未 CI 验证。
+
+### 本轮实现
+- 对 StoryEpistemicRecord 的 kind / acquisition / audience / reviewStatus / status 使用封闭枚举运行时验证。
+- 校验 recipientPersonIds 必须为稳定 ID 数组。
+- 校验 createdAt / updatedAt 为有限非负时间戳。
+- 校验 sourceFloor 为非负安全整数。
+- 校验 requester perspective、完整 Story / Generation / Branch 和 ancestor cutoff。
+- 对畸形持久化 / 导入数据统一 fail closed，避免 TypeScript 类型声明被误当作运行时数据可信保证。
+- 更新 docs/memory-worldline-roadmap.md 至 v1.0.2，记录真实基线 CI、提交 SHA、验证状态和下一步。
+
+### 下一步执行
+1. 独立确认最新 SHA 的 GitHub Actions；若没有触发，检查工作流事件和授权的触发手段。
+2. 对 StoryPersonGraph、StoryCanon、MemoryNode 三种数据源补真实集成测试，确认每条数据的 holder / audience / identity / fork cutoff 不被遗漏。
+3. 为 PersonGraph / Canon 加入已验证的祖先 fork-prefix 来源过滤，不能只凭 ancestor branch ID 读取父分支未来事实。
+4. 将 SullyOS GroupChat 原生 Round-Robin / public-only orchestration 适配 Story Theater；逐角色私有上下文不能合并进一个共享 Prompt。
+5. 继续审查消息编辑、重生成、删除对派生记忆、EventBox、Canon、PersonGraph、向量、索引和高水位的 revision 级失效。禁止粗暴回退角色级 HWM 或删除混合来源事实。
+6. 保持 PR Open / Draft；不做浏览器 / Android 实机验收，直到核心功能和统一测试集准备好。
+7. 每轮直接更新本文件与唯一长期路线图，不创建平行交接文档。
