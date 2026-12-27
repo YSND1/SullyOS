@@ -55,7 +55,7 @@ export async function invalidateStoryTheaterSources(
             const rows = await Promise.all([...idsByCharacter.keys()].map(charId =>
                 txRequest<CharacterProfile | undefined>(store.get(charId)),
             ));
-            rows.forEach((profile, index) => {
+            rows.forEach(profile => {
                 if (!profile?.memories?.length) return;
                 const charId = profile.id;
                 const nodeIds = idsByCharacter.get(charId) || [];
