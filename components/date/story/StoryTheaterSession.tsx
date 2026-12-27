@@ -403,6 +403,24 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     }, [entry.id, entry.memoryIdentity, entry.memoryRecallMode, entry.branch?.rootId, familyEntries]);
 
     const [messages, setMessages] = useState<Message[]>([]);
+    const activeStorySourceRevisions = useMemo(() => {
+        const revisions: Record<string, number> = {};
+        for (const message of messages) {
+            const revision = message.metadata?.theaterRevision;
+            if (!Number.isSafeInteger(revision) || Number(revision) < 1) continue;
+            const originBranchId = typeof message.metadata?.theaterOriginBranchId === 'string'
+                ? message.metadata.theaterOriginBranchId : entry.id;
+            const originMessageId = Number.isSafeInteger(message.metadata?.theaterOriginMessageId)
+                ? Number(message.metadata?.theaterOriginMessageId) : message.id;
+            if (!originBranchId || !Number.isSafeInteger(originMessageId) || originMessageId <= 0) continue;
+            revisions[JSON.stringify([originBranchId, originMessageId])] = Number(revision);
+        }
+        return revisions;
+    }, [messages, entry.id]);
+    const activeStoryRecallScope = useMemo<MemoryStoryRecallScope | undefined>(() => storyRecallScope
+        ? { ...storyRecallScope, activeSourceRevisions: activeStorySourceRevisions }
+        : undefined,
+    [storyRecallScope, activeStorySourceRevisions]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState(() => entry.branch?.world && !entry.branch.world.entryRequestSent ? entry.branch.world.entryRequest : '');
     const [selectedImages, setSelectedImages] = useState<Array<{ file: File; original: boolean }>>([]);
@@ -931,7 +949,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
-            const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false, storyScope: storyRecallScope || actor.memoryPalaceRecallScope, epistemicAccess });
+            const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false, storyScope: activeStoryRecallScope || actor.memoryPalaceRecallScope, epistemicAccess });
             recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
         }
         const theaterActor = {
@@ -945,7 +963,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             headerOverride: `[剧情角色：${actor.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return [core, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)].filter(Boolean).join('\n\n').trim();
-    }, [actors, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, entry.writesToCharacterMemory, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, storyPersonScope, storyPersonRootEntry.personGraph]);
+    }, [actors, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, entry.writesToCharacterMemory, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, activeStoryRecallScope, storyPersonScope, storyPersonRootEntry.personGraph]);
 
     const buildActorContexts = useCallback(async (query: string): Promise<string> => {
         const blocks = await Promise.all(actors.map(actor => buildActorContext(actor, query)));
@@ -974,7 +992,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (maskCharacter.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
-            const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, { omitDates: !entry.writesToCharacterMemory || maskCharacter.timeAwarenessEnabled === false, storyScope: storyRecallScope || maskCharacter.memoryPalaceRecallScope, epistemicAccess });
+            const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, { omitDates: !entry.writesToCharacterMemory || maskCharacter.timeAwarenessEnabled === false, storyScope: activeStoryRecallScope || maskCharacter.memoryPalaceRecallScope, epistemicAccess });
             recalled = buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
         }
         const skipWorldbookIds = new Set([
@@ -991,7 +1009,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return [core, actors.length > 1 ? '' : buildStoryCharacterTagsContext(maskCharacter), actors.length > 1 ? '' : formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)].filter(Boolean).join('\n\n').trim();
-    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, storyPersonRootEntry.personGraph]);
+    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, activeStoryRecallScope, sharedSceneEpistemicAccess, storyPersonScope, storyPersonRootEntry.personGraph]);
 
     const independentRecall = useCallback(async (query: string, recent: Message[], activeEntry: StoryTheaterEntry = entry): Promise<string> => {
         if (activeEntry.writesToCharacterMemory || !activeEntry.archives.some(archive => archive.strategy === 'vector')) return '';
@@ -999,10 +1017,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         if (!embedding?.baseUrl || !embedding?.apiKey) return '（本剧情存在向量归档，但当前没有可用的向量记忆配置。）';
         return retrieveMemories(recent, threadId, embedding, undefined, 'emotional', 0.3, query, mask.name, remoteVectorConfig, activeEntry.title, undefined, {
             omitDates: true,
-            storyScope: storyRecallScope,
+            storyScope: activeStoryRecallScope,
             epistemicAccess: sharedSceneEpistemicAccess,
         });
-    }, [entry, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId, storyRecallScope, sharedSceneEpistemicAccess]);
+    }, [entry, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId, activeStoryRecallScope, sharedSceneEpistemicAccess]);
 
     const applyActorMemoryPipeline = useCallback(async () => {
         if (!entry.writesToCharacterMemory || memoryPipelineLock.current) return;
