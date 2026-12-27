@@ -54,22 +54,22 @@ jobs:
       # Round-Robin abort / speaker-scope regressions, nested forks, and legacy fail-closed cases.
       - name: 剧情分支与记忆来源回归测试
         run: >-
-          pnpm test:run
+          pnpm test:run utils/memoryPalace
           utils/storyBranchWorld.test.ts
           utils/storyTheaterBranches.test.ts
           utils/storyTheater.test.ts
-          utils/storyTheaterReply.test.ts \
-          utils/meetingGeneration.test.ts \
-          utils/storyTheaterArchive.test.ts \
+          utils/storyTheaterReply.test.ts 
+          utils/meetingGeneration.test.ts 
+          utils/storyTheaterArchive.test.ts 
           utils/storyTheaterDeletion.test.ts
-          utils/memoryPalace/storyProvenance.test.ts \
-          utils/memoryPalace/sourceDependency.test.ts \
-          utils/memoryPalace/sourceDependencyDb.test.ts \
-          utils/memoryPalace/formatter.test.ts \
+          utils/memoryPalace/storyProvenance.test.ts 
+          utils/memoryPalace/sourceDependency.test.ts 
+          utils/memoryPalace/sourceDependencyDb.test.ts 
+          utils/memoryPalace/formatter.test.ts 
           utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventGraph.test.ts
-          utils/memoryPalace/deleteMemoryNode.test.ts \
-          utils/memoryPalace/linkedArchiveDeletion.test.ts \
+          utils/memoryPalace/deleteMemoryNode.test.ts 
+          utils/memoryPalace/linkedArchiveDeletion.test.ts 
           utils/memoryPalace/autoArchive.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/export.test.ts
