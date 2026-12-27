@@ -9,6 +9,8 @@ const nodeId = 'formatter-stale-source-node';
 const supersededNodeId = 'formatter-superseded-node';
 const staleAncestorId = 'formatter-stale-ancestor';
 const staleDescendantId = 'formatter-stale-descendant';
+const supersededAncestorId = 'formatter-superseded-ancestor';
+const supersededDescendantId = 'formatter-superseded-descendant';
 let centralMessageId = 0;
 
 const scope: MemoryStoryRecallScope = {
@@ -50,6 +52,8 @@ afterEach(async () => {
     await MemoryNodeDB.delete(supersededNodeId);
     await MemoryNodeDB.delete(staleAncestorId);
     await MemoryNodeDB.delete(staleDescendantId);
+    await MemoryNodeDB.delete(supersededAncestorId);
+    await MemoryNodeDB.delete(supersededDescendantId);
     if (centralMessageId) await DB.deleteMessages([centralMessageId]);
     centralMessageId = 0;
 });
@@ -150,5 +154,32 @@ describe('final prompt formatter source revision gate', () => {
         }], charId);
         expect(formatted).toBe('');
         expect(formatted).not.toContain('后代');
+    });
+
+    it('blocks a child whose sourceId ancestor is already superseded', async () => {
+        const ancestor: MemoryNode = {
+            ...makeNode(centralMessageId),
+            id: supersededAncestorId,
+            content: '已作废的祖先记忆',
+            supersededAt: 200,
+            sourceRefs: [],
+            storyScope: undefined,
+        };
+        const descendant: MemoryNode = {
+            ...ancestor,
+            id: supersededDescendantId,
+            content: '祖先作废后仍残留的派生记忆',
+            supersededAt: undefined,
+            sourceId: supersededAncestorId,
+        };
+        await MemoryNodeDB.saveMany([ancestor, descendant]);
+        const formatted = await expandAndFormat([{
+            node: descendant,
+            finalScore: 1,
+            similarity: 1,
+            bm25Score: 0,
+            roomScore: 1,
+        }], charId);
+        expect(formatted).toBe('');
     });
 });
