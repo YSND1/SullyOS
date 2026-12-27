@@ -7,6 +7,8 @@ import { expandAndFormat } from './formatter';
 const charId = 'formatter-source-revision-test';
 const nodeId = 'formatter-stale-source-node';
 const supersededNodeId = 'formatter-superseded-node';
+const staleAncestorId = 'formatter-stale-ancestor';
+const staleDescendantId = 'formatter-stale-descendant';
 let centralMessageId = 0;
 
 const scope: MemoryStoryRecallScope = {
@@ -46,6 +48,8 @@ const makeNode = (messageId: number): MemoryNode => ({
 afterEach(async () => {
     await MemoryNodeDB.delete(nodeId);
     await MemoryNodeDB.delete(supersededNodeId);
+    await MemoryNodeDB.delete(staleAncestorId);
+    await MemoryNodeDB.delete(staleDescendantId);
     if (centralMessageId) await DB.deleteMessages([centralMessageId]);
     centralMessageId = 0;
 });
@@ -113,5 +117,38 @@ describe('final prompt formatter source revision gate', () => {
         }], charId);
         expect(formatted).toBe('');
         expect(formatted).not.toContain('上游来源变更作废');
+    });
+
+    it('blocks a sourceId descendant when its stale story ancestor is no longer a direct hit', async () => {
+        centralMessageId = await DB.saveMessage({
+            charId: 'story-theater:branch-a',
+            role: 'assistant',
+            type: 'text',
+            content: '当前版本的剧情正文。',
+            metadata: { source: 'story_theater', theaterId: 'branch-a', theaterRevision: 2 },
+        });
+        const ancestor = {
+            ...makeNode(centralMessageId),
+            id: staleAncestorId,
+            content: '旧版本剧情的直接记忆。',
+        };
+        const descendant: MemoryNode = {
+            ...ancestor,
+            id: staleDescendantId,
+            content: '由旧版本直接记忆再次消化产生的后代。',
+            sourceRefs: [],
+            sourceId: staleAncestorId,
+            storyScope: undefined,
+        };
+        await MemoryNodeDB.saveMany([ancestor, descendant]);
+        const formatted = await expandAndFormat([{
+            node: descendant,
+            finalScore: 1,
+            similarity: 1,
+            bm25Score: 0,
+            roomScore: 1,
+        }], charId);
+        expect(formatted).toBe('');
+        expect(formatted).not.toContain('后代');
     });
 });
