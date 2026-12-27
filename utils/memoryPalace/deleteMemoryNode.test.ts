@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DB } from '../db';
 import type { CharacterProfile, MemoryFragment } from '../../types';
-import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB, runMemoryTransaction } from './db';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB, ROOM_PLATES_UPDATED_EVENT, runMemoryTransaction } from './db';
 import { deleteMemoryNode } from './deleteMemoryNode';
 import { LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
@@ -106,7 +106,7 @@ describe('deleteMemoryNode', () => {
         expect(await MemoryNodeDB.getById(ids.target)).toBeUndefined();
     });
 
-    it('removes RoomPlate facts supported by a hard-deleted source in the same transaction', async () => {
+    it('prunes only the deleted source from multi-source RoomPlate facts in the same transaction', async () => {
         const charId = 'delete-plate-provenance-char';
         const source = makeNode('delete-plate-source', charId);
         const safe = makeNode('delete-plate-safe-source', charId);
@@ -117,6 +117,7 @@ describe('deleteMemoryNode', () => {
             room: 'user_room',
             entries: [
                 { id: 'delete-plate-dependent', text: '依赖被删来源的事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [source.id] },
+                { id: 'delete-plate-mixed', text: '还有另一个有效来源的事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 2, sourceMemoryIds: [source.id, safe.id] },
                 { id: 'delete-plate-safe', text: '仍然有效的事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [safe.id] },
                 { id: 'delete-plate-legacy', text: '来源未知的旧事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
             ],
@@ -124,10 +125,21 @@ describe('deleteMemoryNode', () => {
             version: 2,
         });
 
-        await deleteMemoryNode(source.id);
+        const updates: Array<{ charId: string; rooms: string[] }> = [];
+        const onUpdate = (event: Event) => updates.push((event as CustomEvent).detail);
+        window.addEventListener(ROOM_PLATES_UPDATED_EVENT, onUpdate);
+        try {
+            await deleteMemoryNode(source.id);
+        } finally {
+            window.removeEventListener(ROOM_PLATES_UPDATED_EVENT, onUpdate);
+        }
         const plate = await RoomPlateDB.get(charId, 'user_room');
-        expect(plate?.entries.map(entry => entry.id)).toEqual(['delete-plate-safe', 'delete-plate-legacy']);
+        expect(plate?.entries.map(entry => entry.id)).toEqual([
+            'delete-plate-mixed', 'delete-plate-safe', 'delete-plate-legacy',
+        ]);
+        expect(plate?.entries.find(entry => entry.id === 'delete-plate-mixed')?.sourceMemoryIds).toEqual([safe.id]);
         expect(plate?.version).toBe(3);
+        expect(updates).toEqual([{ charId, rooms: ['user_room'] }]);
     });
 
     it('deletes the box when the last member leaves', async () => {
