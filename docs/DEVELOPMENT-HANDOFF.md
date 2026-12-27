@@ -1460,3 +1460,10 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - The choice is applied to freshly re-read CharacterProfile rows in one `characters` readwrite transaction, then emits the existing linked-archive change event for affected node/character pairs. No linked archive means no prompt.
 - Story tail deletion batches all affected central floors into one invalidation call and therefore one archive-choice prompt, rather than prompting once per floor.
 - Regression tests cover all three archive choices; Story Theater manual edit, reroll and deletion paths use the same helper. If the browser UI is unavailable or archive-choice handling fails, the original snapshots are preserved rather than silently deleted.
+
+
+### Daily Archive prompt clarity and CI coverage
+
+- The source-edit archive prompt now uses context-specific labels: delete invalidated backup, unlink and preserve original snapshot, or leave unchanged. The existing single-node delete flow retains its original labels.
+- The batch invalidation helper accepts an injected choice callback for deterministic tests while production defaults to the shared dialog.
+- Added the linkedArchiveDeletion UI test to the CI regression command, covering custom labels and cancel semantics. StoryTheaterReply integration tests cover delete / keep / cancel effects on actual CharacterProfile memory fragments.
