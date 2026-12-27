@@ -111,12 +111,19 @@ P2 — EventBox proposal and summary review:
 - Draft compression without archiving.
 - Approval transaction and undo/audit.
 
-P3 — Extras data + UI:
+P3 — Historical memory association (priority before Extras):
+- Audit legacy-node selectors, Story Theater source lookup, branch-origin mapping, and EventBox member / summary coverage semantics.
+- Build pure scope validation and source resolution helpers with tests.
+- Add user-confirmed single-memory association; sourceRefs are added only from real verified Story Theater floors.
+- Add safe batch association for one explicitly selected scope and EventBox all-members eligibility preview.
+- Keep epistemic review separate and fail-closed.
+
+P4 — Extras data + UI:
 - Add schema with full backup/restore/deletion/UserSpace lifecycle.
 - Add isolated Extras workspace and native search.
 - Add links to people/events without canon side effects.
 
-P4 — Canon promotion and full integration:
+P5 — Canon promotion and full integration:
 - Selective promotion preview, conflict resolution, branch creation reuse.
 - Prompt-safe inclusion policy and narrator/character perspective checks.
 - Automated tests, typecheck, production build, then consolidated browser/Android acceptance.
