@@ -65,6 +65,33 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
     });
 
+    it('rejects superseded source revisions while preserving the revision frozen in a child fork', () => {
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            allowedBranchIds: ['mainline'],
+            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 1 },
+        };
+        const ancestor = { ...secondLife, branchId: 'mainline' };
+        const source = {
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        };
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, sourceRevision: 1 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, sourceRevision: 2 }])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, ancestor, [source])).toBe(false);
+
+        // The child branch's copied floor still advertises revision 1 even if
+        // the parent branch later rerolls its own floor to revision 2.
+        const childSnapshotScope = {
+            ...current,
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 1 },
+        };
+        expect(canRecallMemoryStoryScope(childSnapshotScope, ancestor, [{ ...source, sourceRevision: 1 }])).toBe(true);
+    });
+
     it('does not let shared-story mode bypass a verified ancestor fork cutoff', () => {
         const current = {
             ...secondLife,
