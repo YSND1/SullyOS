@@ -152,6 +152,9 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         || family.find(entry => entry.id === initialBranchId)
         || rootEntry;
     const generationId = activeBranch.memoryIdentity?.generationId;
+    const isReadOnlyInheritedRecord = (record: StoryCanonRecord) => Boolean(activeBranch.branch
+        && record.createdInBranchId !== activeBranch.id
+        && !(record.scope.level === 'branch' && record.scope.branchId === activeBranch.id));
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
     const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
@@ -305,9 +308,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         try {
             const records = [...archive.records];
             const index = records.findIndex(record => record.id === selectedId);
-            if (index >= 0 && activeBranch.branch
-                && records[index].createdInBranchId !== activeBranch.id
-                && !(records[index].scope.level === 'branch' && records[index].scope.branchId === activeBranch.id)) {
+            if (index >= 0 && isReadOnlyInheritedRecord(records[index])) {
                 setFeedback('祖先分支快照中的设定为只读。请新建一条当前分支设定作为本分支版本。');
                 return;
             }
@@ -360,6 +361,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     };
 
     const setReviewStatus = async (record: StoryCanonRecord, reviewStatus: StoryCanonReviewStatus) => {
+        if (isReadOnlyInheritedRecord(record)) {
+            setFeedback('祖先分支快照中的设定为只读。请新建一条当前分支设定作为本分支版本。');
+            return;
+        }
         const now = Date.now();
         const nextRecords = archive.records.map(item => item.id === record.id
             ? reviseStoryCanonRecord(item, { reviewStatus }, now)
@@ -383,6 +388,10 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     };
 
     const setActive = async (record: StoryCanonRecord, active: boolean) => {
+        if (isReadOnlyInheritedRecord(record)) {
+            setFeedback('祖先分支快照中的设定为只读。请新建一条当前分支设定作为本分支版本。');
+            return;
+        }
         const now = Date.now();
         const nextRecords = archive.records.map(item => item.id === record.id
             ? reviseStoryCanonRecord(item, { active }, now)
