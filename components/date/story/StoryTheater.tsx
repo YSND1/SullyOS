@@ -4,7 +4,7 @@ import { storyArchiveRecipientIds } from '../../../utils/storySummaryBoxes';
 import { Archive, ArrowLeft, BookOpen, Compass, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
-import type { StoryBranchTriggerConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import {
     BUILTIN_NIGHT_SCREENING_PRESET,
@@ -109,11 +109,31 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
 
     const persistEntryInSession = useCallback(async (next: StoryTheaterEntry) => {
         const normalized = normalizeStoryTheater(next);
-        const saved = await saveStoryTheaterPreservingArchives(normalized);
+        const currentEntry = entries.find(item => item.id === normalized.id)
+            || (activeEntry?.id === normalized.id ? activeEntry : undefined);
+        const currentWorld = currentEntry?.branch?.world;
+        const nextWorld = normalized.branch?.world;
+        const savedBase = await saveStoryTheaterPreservingArchives(normalized);
+        let saved = savedBase;
+
+        // The generic saver protects immutable fork identity. Apply only fields changed
+        // by this session against the latest DB record, so a stale world-editor draft
+        // cannot overwrite unrelated concurrent category/tag/status changes.
+        if (nextWorld) {
+            const worldPatch = Object.fromEntries(
+                Object.entries(nextWorld).filter(([key, value]) =>
+                    JSON.stringify(value) !== JSON.stringify(currentWorld?.[key as keyof StoryBranchWorldConfig]),
+                ),
+            ) as Partial<StoryBranchWorldConfig>;
+            if (Object.keys(worldPatch).length) {
+                saved = await patchStoryTheaterBranchWorld(savedBase.id, worldPatch, currentWorld ? undefined : nextWorld);
+            }
+        }
+
         // 归档可能在用户已经返回列表或进入另一场剧情后才结束。
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
-    }, []);
+    }, [activeEntry, entries]);
 
     const savePersonGraph = useCallback(async (rootId: string, graph: StoryPersonGraph) => {
         // Always re-read the root record before saving so concurrent branch/session updates are preserved.
