@@ -57,7 +57,7 @@ describe('fictional story branches', () => {
         const { entry, ids } = await seed();
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '梦境' });
         const rows = await floors(fork);
-        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节' });
+        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节', forkOriginLimits: [{ originBranchId: entry.id, maxOriginMessageId: ids[4] }] });
         expect(rows.map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(rows.every(row => row.metadata.theaterId === fork.id && row.metadata.theaterInheritedFloor)).toBe(true);
         expect(rows[2].metadata).toMatchObject({
@@ -75,6 +75,23 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
         expect((await floors(fork)).length).toBe(5);
         expect((await MemoryNodeDB.getById(nodes[0].id))?.content).toBe('shared');
+    });
+
+    it('carries verified original-floor cutoffs through nested forks', async () => {
+        const { entry, ids } = await seed();
+        const child = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '第一层分支' });
+        const childRows = await floors(child);
+        const grandchild = await forkStoryBranch({
+            entryId: child.id,
+            afterMessageId: childRows.at(-1)!.id,
+            name: '第二层分支',
+        });
+        expect(grandchild.branch?.forkOriginLimits).toEqual([
+            { originBranchId: entry.id, maxOriginMessageId: ids[4] },
+        ]);
+        await deleteStoryTheaterData(grandchild);
+        await deleteStoryTheaterData(child);
+        await deleteStoryTheaterData(entry);
     });
 
     it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
