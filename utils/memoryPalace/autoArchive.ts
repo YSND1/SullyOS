@@ -51,6 +51,7 @@ function sameMemories(a: MemoryFragment[] | undefined, b: MemoryFragment[]): boo
         && item.summary === b[index].summary
         && item.palaceMemoryId === b[index].palaceMemoryId
         && JSON.stringify(item.storySourceRefs || []) === JSON.stringify(b[index].storySourceRefs || [])
+        && item.storySourceGroupId === b[index].storySourceGroupId
     ));
 }
 
