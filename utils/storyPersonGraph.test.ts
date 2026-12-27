@@ -124,8 +124,8 @@ describe('story person graph foundations', () => {
             version: 1,
             storyId: 'story-1',
             people: [
-                person('confirmed-person', 'main'),
-                { ...person('confirmed-peer', 'main'), sourceRefs: [], firstSeenRefs: [] },
+                { ...person('confirmed-person', 'main'), sourceRefs: [stableSource('main')], firstSeenRefs: [stableSource('main')] },
+                { ...person('confirmed-peer', 'main'), sourceRefs: [stableSource('main')], firstSeenRefs: [stableSource('main')] },
                 { ...person('inferred-person', 'main'), reviewStatus: 'ai_inferred' },
                 { ...person('unproven-person', 'main'), reviewStatus: 'source_verified', sourceRefs: [], firstSeenRefs: [] },
             ],
@@ -136,7 +136,7 @@ describe('story person graph foundations', () => {
             ],
         }, 'story-1', 20);
         expect(graph.people.find(item => item.id === 'unproven-person')?.reviewStatus).toBe('pending_review');
-        expect(selectConfirmedStoryPeople(graph, { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }).map(item => item.id)).toEqual(['confirmed-person']);
+        expect(selectConfirmedStoryPeople(graph, { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }).map(item => item.id)).toEqual(['confirmed-person', 'confirmed-peer']);
         expect(selectConfirmedStoryRelationships(graph, { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }).map(item => item.id)).toEqual(['confirmed-edge']);
     });
 
@@ -181,7 +181,7 @@ describe('story person graph foundations', () => {
             version: 1,
             storyId: 'story-1',
             people: [
-                person('root-person', 'main'),
+                { ...person('root-person', 'main'), sourceRefs: [stableSource('main')], firstSeenRefs: [stableSource('main')] },
                 { ...person('late-parent-person', 'main'), sourceRefs: [stableSource('main', 99)], firstSeenRefs: [stableSource('main', 99)] },
                 { ...person('unproven-parent-person', 'main'), sourceRefs: [], firstSeenRefs: [] },
                 person('branch-a-person', 'branch-a'),
@@ -240,7 +240,7 @@ describe('story person graph foundations', () => {
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-parent', target, ['main'], [])).toBeUndefined();
         const futureGraph = normalizeStoryPersonGraph({
             schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
-            people: [{ ...inherited, sourceRefs: [source('main', 9)], firstSeenRefs: [source('main', 9)] }],
+            people: [{ ...inherited, sourceRefs: [stableSource('main', 9)], firstSeenRefs: [stableSource('main', 9)] }],
         }, 'story-1', 20);
         expect(selectUserConfirmedPersonForCharacter(futureGraph, 'char-parent', target, ['main'], keys)).toBeUndefined();
     });
