@@ -1168,6 +1168,21 @@ export const appendStoryUserTurn = (
  * A speaker-specific prompt receives that speaker's own mounted books, including
  * private books that must never be merged into another actor or the director.
  */
+/** A worldbook is shared only when every active actor has the same ID and exact content. */
+export const selectSharedStoryTheaterWorldbooks = (
+    actors: CharacterProfile[],
+    selectedWorldbookIds: string[],
+): MountedWorldbook[] => {
+    if (actors.length === 0) return [];
+    const selected = new Set(selectedWorldbookIds);
+    return (actors[0].mountedWorldbooks || []).filter(book =>
+        selected.has(book.id)
+        && actors.every(actor => (actor.mountedWorldbooks || []).some(candidate =>
+            candidate.id === book.id && candidate.title === book.title && candidate.content === book.content,
+        )),
+    );
+};
+
 export const selectStoryTheaterWorldbooksForPrompt = (
     actors: CharacterProfile[],
     sharedBooks: MountedWorldbook[],
