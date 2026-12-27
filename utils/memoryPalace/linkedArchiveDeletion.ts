@@ -4,6 +4,27 @@ export type LinkedArchiveDeletionChoice = 'delete' | 'keep';
 export const LINKED_ARCHIVE_DELETED = 'sully:linked-archive-deleted';
 export interface LinkedArchiveDeletionDetail { charId: string; nodeId: string; choice: LinkedArchiveDeletionChoice }
 
+export const STORY_SOURCE_ARCHIVE_UPDATED = 'sully:story-source-archive-updated';
+export interface StorySourceArchiveUpdatedDetail { charId: string; sourceKeys: string[]; choice: LinkedArchiveDeletionChoice }
+
+export function applyStorySourceArchiveChoice(
+    memories: MemoryFragment[],
+    sourceKeys: string[],
+    choice: LinkedArchiveDeletionChoice,
+): MemoryFragment[] {
+    if (!sourceKeys.length) return memories;
+    const keys = new Set(sourceKeys);
+    const isLinked = (memory: MemoryFragment) => (memory.storySourceRefs || []).some(ref =>
+        keys.has(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+    );
+    if (choice === 'delete') return memories.filter(memory => !isLinked(memory));
+    return memories.map(memory => {
+        if (!isLinked(memory)) return memory;
+        const { storySourceRefs: _sourceRefs, ...snapshot } = memory;
+        return snapshot;
+    });
+}
+
 export function applyLinkedArchiveDeletion(memories: MemoryFragment[], nodeId: string, choice: LinkedArchiveDeletionChoice): MemoryFragment[] {
     if (choice === 'delete') return memories.filter(memory => memory.palaceMemoryId !== nodeId);
     return memories.map(memory => {
