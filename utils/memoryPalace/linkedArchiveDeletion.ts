@@ -24,9 +24,8 @@ export function applyStorySourceArchiveChoice(
     choice: LinkedArchiveDeletionChoice,
 ): MemoryFragment[] {
     if (!sourceKeys.length) return memories;
-    const keys = new Set(sourceKeys);
     const matchingRefs = (memory: MemoryFragment) => (memory.storySourceRefs || []).filter(ref =>
-        keys.has(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId])),
+        storyArchiveSourceRefMatches(ref, sourceKeys),
     );
     if (choice === 'delete') return memories.filter(memory => {
         const matched = matchingRefs(memory);
@@ -36,7 +35,7 @@ export function applyStorySourceArchiveChoice(
         // deleted safely. Legacy mixed-date snapshots are preserved rather than
         // deleting unrelated facts that cannot be split at bullet level.
         return !(memory.storySourceGroupId || (refs.length > 0 && refs.every(ref =>
-            storyArchiveSourceRefMatches(ref, [...keys]),
+            storyArchiveSourceRefMatches(ref, sourceKeys),
         )));
     });
     return memories.map(memory => {
