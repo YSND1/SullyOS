@@ -309,7 +309,7 @@ export function buildAutoArchiveFragments(
         byDate.set(date, bullets);
     }
 
-    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }> = [...storyBackedFragments];
+    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }> = [...storyBackedFragments];
     for (const [date, bullets] of byDate) {
         fragments.push({
             id: `mp_auto_${date}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -2005,7 +2005,7 @@ export interface PipelineResult {
      */
     autoArchive?: {
         /** 按日期切好的新 MemoryFragment 列表，id 已生成，mood='palace' */
-        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string }[];
+        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[];
         /** 这一批 buffer 处理完后的水位线（= 最后一条被处理 Message.id），应设到 char.hideBeforeMessageId */
         hideBeforeMessageId: number;
     } | null;
