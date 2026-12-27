@@ -301,3 +301,30 @@ A branch integration test exposed that UI-only origin stamping leaves other legi
 实施方向（先写测试，再落代码）：在现有 branch metadata 中增加显式、不可由时间推断的 fork snapshot；Canon 使用 fork 时捕获的 record ID → version 映射并从 record.revisions 还原历史版本；PersonGraph 因没有 revisions，需要捕获经过父分支可见性过滤的 immutable graph projection，或先为 graph 增加完整 revision ledger。嵌套 fork 必须从 parent branch 的有效 snapshot + parent-local facts 构造，不得读取 root 当前全量数据后误把 fork 后的 global facts带入。snapshot 必须在同一 IndexedDB fork transaction 中捕获；旧 branch 缺 snapshot 时对无来源记录 fail closed，不按 timestamp 补造。
 
 分支局部 Canon 仍遵循 inheritToDescendants；即使记录存在于 root archive，也不能因 snapshot 自动越过该显式继承开关。带来源记录仍须通过 exact forkOriginKeys；snapshot 只补足无来源手工事实的“存在性证明”，不能放宽 source-prefix。
+
+
+## 2026-12-27: Shared Round-Robin and speaker-private context
+
+- The shared runner owns only scheduling and context routing. It does not own persistence.
+- Orchestrators receive drafts only, never the context map.
+- A callback receives only the private context of the speaker it is addressing.
+- Dispatch receives timeline / drafts only; each app retains its own native write path.
+- Story Theater multi-actor generation uses one private prompt per actor plus a director prompt. The director receives public transcript, public scene context and actor drafts, not actor memory blocks or raw affinity inputs.
+
+## 2026-12-27: Explicit message-level knowledge audience
+
+- Assistant-authored transcript history is not automatically public to every character.
+- A character sees only assistant messages with a valid knowledge stamp whose recipient list includes that character.
+- The director sees only messages stamped `public_story`.
+- User-side instructions remain visible as generation instructions but are explicitly not treated as evidence of character knowledge.
+- Knowledge acquisition types remain distinct: participant, seen, heard, overheard, reported, inferred. Reported knowledge requires a valid teller in the current story recipient set.
+- The default audience is unknown / fail-closed. A compact per-turn UI lets the user explicitly choose public_story or recipients and acquisition mode.
+- Current scope is message-level; mixed-event replies need event-level audience segments before the model can safely represent different knowledge scopes within one reply.
+
+## 2026-12-27: Manual facts and historical fork floors
+
+- Source-backed PersonGraph / StoryCanon records must match the verified origin-key prefix.
+- Source-less manual records have no message chronology evidence. Include them in a new fork snapshot only when the selected fork floor is the parent branch tip.
+- A historical floor fork excludes source-less manual records; never use wall-clock createdAt to infer their story-time position.
+- A nested fork inherits the parent's already-frozen snapshot, but does not pull parent-local source-less records created after the parent's fork into an earlier child floor.
+- This is a conservative interim boundary. Arbitrary historical placement of manual facts requires explicit revisions / per-branch baseVersion, not a timestamp heuristic.
