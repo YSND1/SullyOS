@@ -254,3 +254,13 @@ The user's new requirements add three distinct capabilities to the existing Memo
 - RoomPlate currently has character / room scope rather than Story / Generation / Branch scope. Scoped overwrite must preserve RoomPlate; only full-character overwrite may replace it, with the effect shown in the diff.
 - Test on a disposable copy before using any unique user memory archive.
 
+
+## 2026-12-27 — Legacy memory association is user-confirmed metadata, not reconstruction
+
+- Legacy memories without verified storyScope enter a dedicated pending-association workflow. The user selects an existing Story, Generation, and Branch; only explicit confirmation writes the complete scope tuple.
+- Scope association and source provenance are independent. Resolve sourceRefs only from actual Story Theater records and verified branch-origin mappings. If no exact source floor is found, keep sourceRefs absent and expose a no-verifiable-source status; never synthesize a floor ID or timestamp.
+- EventBox scope inheritance requires every relevant member to have the exact same verified Story / Generation / Branch tuple. A missing, ambiguous, or conflicting member blocks inheritance. Summary text, box name, majority vote, and recency are not evidence.
+- Associating a legacy memory must not rewrite its content, tags, room, importance, mood, timestamp, vector, EventBox membership, summary, or archive state.
+- storyScope does not imply epistemic knowledge. No presence, witness, hearsay, belief, memory, or audience record is inferred from Generation assignment, branch membership, cast roster, location, or relationship links. Epistemic review is separate and fail-closed.
+- Association commits reread authoritative memory, registry, branch ancestry, and source records in a short IndexedDB transaction; stale fingerprints fail closed. All changes retain before/after audit and backup lifecycle coverage.
+- Historical association is scheduled before Extras runtime so old records can be safely indexed without corrupting canon or existing EventBox structures.
