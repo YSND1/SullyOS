@@ -257,3 +257,8 @@ The user's new requirements add three distinct capabilities to the existing Memo
 - storyScope does not imply epistemic knowledge. No presence, witness, hearsay, belief, memory, or audience record is inferred from Generation assignment, branch membership, cast roster, location, or relationship links. Epistemic review is separate and fail-closed.
 - Association commits reread authoritative memory, registry, branch ancestry, and source records in a short IndexedDB transaction; stale fingerprints fail closed. All changes retain before/after audit and backup lifecycle coverage.
 - Historical association is scheduled before Extras runtime so old records can be safely indexed without corrupting canon or existing EventBox structures.
+
+
+## 2026-12-27 — Child-floor provenance must be explicit
+
+An unmarked message in a child branch cannot be treated as a native child floor: legacy rows may be inherited copies. Only root-thread unmarked rows can use the root fallback. New child-local floors are already stamped by StoryTheaterSession with stable origin message / branch metadata; copied rows preserve verified markers, and uncertain legacy rows remain fail-closed. This avoids manufacturing a stable identity from branch membership alone.
