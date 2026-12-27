@@ -129,7 +129,7 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
 
         await seedLegacyBox('legacy-orig');
         const exported = await exportMemoryPalace([{ id: 'legacy-orig', name: '小林' }], { includeVectors: true });
-        await importMemoryPalace(JSON.parse(JSON.stringify(exported)), 'legacy-imported');
+        await importMemoryPalace(JSON.parse(JSON.stringify(exported)), 'legacy-imported', { expectedEmbeddingModel: 'fixture' });
         const importedBox = (await EventBoxDB.getByCharId('legacy-imported'))[0];
         expect(importedBox.archivedMemoryIds).toHaveLength(2);
         expect(importedBox.lastCompressedAt).toBe(day(10));
