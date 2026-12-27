@@ -448,7 +448,7 @@ export const MemoryNodeDB = {
                         const root = request.result as MemoryNode | undefined;
                         // Missing roots are not traversed: without their scope there is
                         // no safe boundary for descendants that may share sourceId values.
-                        if (root) queue.push({ id, scopes: getMemoryNodeStoryScopes(root) });
+                        if (root && (!charId || root.charId === charId)) queue.push({ id, scopes: getMemoryNodeStoryScopes(root) });
                         pendingRoots -= 1;
                         if (pendingRoots === 0) drain();
                     };
