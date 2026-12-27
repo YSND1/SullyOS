@@ -118,11 +118,21 @@ describe('story box → character memory',()=>{
    .toHaveLength(1);
  });
 
- it('writes neural-only memories without embedding and does not merge or duplicate them on runtime sync',async()=>{
+ it('writes neural-only memories with source provenance and does not merge or duplicate them on runtime sync',async()=>{
   char.memoryPalaceEnabled=false;await DB.saveCharacter(char);
+  const floor=await DB.saveMessage({
+   charId:storyTheaterThreadId(entry.id),role:'assistant',type:'text',content:'神经链接关闭时的来源楼层',
+   timestamp:1_710_000_000_000,metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1},
+  });
+  entry={...entry,archives:[{...entry.archives[0],fromMessageId:floor,toMessageId:floor,messageCount:1}]};
+  await DB.saveStoryTheater(entry);
   await call();const saved=await DB.getCharacter(char.id);
   expect(getEmbeddings).not.toHaveBeenCalled();expect(await MemoryNodeDB.getById(node().id)).toBeUndefined();
-  expect(saved!.memories[1]).toMatchObject({mood:'story',date:'2025-02-03'});expect(saved!.memories[1].palaceMemoryId).toBeUndefined();
+  expect(saved!.memories[1]).toMatchObject({
+   mood:'story',date:'2025-02-03',storySourceGroupId:node().id,
+   storySourceRefs:[{storyId:entry.id,branchId:entry.id,messageId:floor,sourceRevision:1}],
+  });
+  expect(saved!.memories[1].palaceMemoryId).toBeUndefined();
   expect(mergePalaceFragmentsIntoMemories(saved!.memories,[saved!.memories[1]])).toEqual(saved!.memories);
  });
  it('keeps inputs retryable on empty extraction or embedding failure',async()=>{
