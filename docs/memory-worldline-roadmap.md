@@ -1316,3 +1316,12 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Daily Archive / CharacterProfile memories are deliberately untouched by this primitive. This avoids silently applying an archive delete choice; archiveChoice-aware handling is still required before lifecycle wiring.
 - The primitive is implemented and covered by the IndexedDB regression test; it is not yet called automatically by story edit/reroll/delete flows. Those lifecycle hooks and EventBox mixed-source policy remain next.
 - Run #803 (SHA `7663fb49fb13baad9a7ca8e1de747c5690b362a0`) is running for the current code at the time of this note. Do not claim green until it completes.
+
+
+### Supersession recall-boundary hardening
+
+- Hybrid search now always whitelists vector hits against locally active, embedded, non-archived nodes, even when remote vector search is enabled. A stale remote vector cannot resurrect a locally superseded or deleted node.
+- Final formatter rejects superseded standalone hits, pinned notes, EventBox summaries and EventBox members. EventBox compression and explicit summary regeneration use only active source members.
+- Digestion candidate gathering, unembedded-vector queues, vectorization, vector rebuild and remote metadata publishing skip superseded nodes. Existing superseded rows remain available for audit but cannot be re-embedded or re-digested.
+- Formatter regression test verifies a superseded node with no story provenance fields is still blocked at the final prompt boundary. IndexedDB sourceDependencyDb regression verifies the source-ref invalidation transaction marks direct + transitive nodes, removes local vectors and all touching links, and leaves unrelated nodes/links intact.
+- The invalidation primitive still needs automatic wiring to story edit/reroll/delete transactions and an archiveChoice-aware EventBox/Daily Archive policy before production lifecycle activation.
