@@ -366,7 +366,9 @@ export function mergePalaceFragmentsIntoMemories(
         if (frag.storySourceRefs?.length) {
             // Keep source-backed story memories as individually addressable snapshots;
             // one source edit must not delete unrelated same-day archive bullets.
-            result.push(frag);
+            const existingSourceIndex = result.findIndex(memory => memory.id === frag.id);
+            if (existingSourceIndex < 0) result.push(frag);
+            else result[existingSourceIndex] = frag;
             continue;
         }
         const existingIdx = frag.mood === 'palace' ? palaceByDate.get(frag.date) : undefined;
