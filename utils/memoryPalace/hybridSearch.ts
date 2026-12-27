@@ -176,6 +176,7 @@ export async function hybridSearch(
     // 3b. 本地节点索引：用于将云端返回的轻量 node 补全为完整 node
     //     （allNodes 已在内存中，零额外开销）
     const localNodeMap = new Map(scopedNodes.map(n => [n.id, n]));
+    const searchableNodeIds = new Set(searchableNodes.map(node => node.id));
 
     // 4. 融合：构建 nodeId → scores 映射
     const scoreMap = new Map<string, {
@@ -188,6 +189,9 @@ export async function hybridSearch(
     const maxBm25 = bm25Results.length > 0 ? bm25Results[0].score : 1;
 
     for (const vr of vectorResults) {
+        // Remote results are never authoritative for local lifecycle state. In particular,
+        // a stale remote vector must not resurrect a locally superseded/deleted node.
+        if (!searchableNodeIds.has(vr.node.id)) continue;
         // 优先使用本地完整 node（含 eventBoxId / archived 等最新状态）
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
         // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
