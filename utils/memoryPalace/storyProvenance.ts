@@ -46,7 +46,8 @@ export function isMemoryNodeSourceRevisionCurrent(
             || !Number.isSafeInteger(ref.sourceRevision)
             || Number(ref.sourceRevision) < 1
             || !Number.isSafeInteger(ref.messageId)
-            || !ref.storyId || !ref.generationId || !ref.branchId) return false;
+            || !ref.storyId || !ref.branchId
+            || (node.storyScope && !ref.generationId)) return false;
         if (node.storyScope && (ref.storyId !== node.storyScope.storyId
             || ref.generationId !== node.storyScope.generationId
             || ref.branchId !== node.storyScope.branchId)) return false;
