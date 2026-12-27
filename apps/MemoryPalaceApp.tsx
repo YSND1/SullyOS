@@ -2757,11 +2757,18 @@ export default function MemoryPalaceApp() {
                 const skippedVectorPart = result.skippedVectors > 0
                     ? `；另有 ${result.skippedVectors} 条向量因模型不匹配或数值无效而未复用`
                     : '';
+                const skippedPlatePart = result.skippedRoomPlateEntries > 0
+                    ? `；另有 ${result.skippedRoomPlateEntries} 条门牌认知因来源缺失 / 不属于导出角色而跳过`
+                    : '';
+                const plateSourcePart = result.roomPlateSourcesAdded > 0
+                    ? `，并为已有门牌认知补充了 ${result.roomPlateSourcesAdded} 个来源`
+                    : '';
                 setImportResult(
-                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}`
+                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}${plateSourcePart}`
                     + skippedBoxPart
                     + skippedLinkPart
                     + skippedVectorPart
+                    + skippedPlatePart
                     + (hadVectors && result.skippedVectors === 0 ? '' : '（部分或全部记忆可能需要在目标模型下重新向量化）')
                 );
                 await loadStats();
@@ -2793,7 +2800,7 @@ export default function MemoryPalaceApp() {
                 `将导入：${plan.counts.importNodes} 条记忆、${plan.counts.importVectors} 条向量、${plan.counts.importEventBoxes} 个事件盒、${plan.counts.importLinks} 条关系边。`,
                 scope.mode === 'character'
                     ? `全角色门牌替换 ${plan.counts.replaceRoomPlates} 块、期盼替换 ${plan.counts.replaceAnticipations} 条。`
-                    : '局部覆盖会保留所有 RoomPlate 和期盼（它们没有世代 / 分支范围字段）。',
+                    : `局部覆盖会保留角色级 RoomPlate 和期盼，但逐条清理被删除节点的门牌来源：预计更新 ${plan.counts.reconcileRoomPlates} 块门牌、剔除 ${plan.counts.prunedRoomPlateSources} 个失效来源、删除 ${plan.counts.removedRoomPlateEntries} 条失去全部来源的认知。`,
                 `受保护并保留：${plan.protectedNodes.length} 条记忆、${plan.protectedEventBoxes.length} 个事件盒。`,
                 `来源不完整 / 不匹配而跳过：${plan.skippedIncoming.length} 项。`,
                 '',
@@ -2848,7 +2855,7 @@ export default function MemoryPalaceApp() {
             });
             trackEvent('覆盖导入记忆宫殿备份');
             setImportResult(
-                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒和 ${result.deletedLinks} 条旧关系边；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedLinks} 条关系边、${result.importedVectors} 条向量。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
+                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒和 ${result.deletedLinks} 条旧关系边；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedLinks} 条关系边、${result.importedVectors} 条向量。门牌同步处理 ${result.reconciledRoomPlates} 块，剔除 ${result.prunedRoomPlateSources} 个失效来源，删除 ${result.removedRoomPlateEntries} 条失去全部来源的认知。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
             );
             await loadStats();
         } catch (err: any) {
