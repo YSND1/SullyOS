@@ -1073,3 +1073,16 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 本轮将 originKeyStoryId 作为显式参数贯穿 sourceRef gate、PersonGraph selectors / CharacterProfile mapping、StoryCanon archive / prompt selector 与 semantic search。sourceRefs 自身仍必须属于正确 root storyId；只有组成 forkOriginKey 时才使用 confirmed identity namespace。storyLineage、PersonGraph、Canon 均新增不同 ID namespace 的测试。
 
 这不是放宽访问控制：如果 confirmed identity namespace 缺失，则只回退到 root entry ID；来源键仍须精确存在于 forkOriginKeys。
+### 2026-12-27：SullyOS 原生 GroupChat Round-Robin 复用审计
+
+审计了当前分支中的以下文件：
+- apps/GroupChat.tsx（blob c2b9266519cadccc898d3e1cd53e8ab8fba3d268）：prepareMember / requestMember、并行成员草稿、编排、点名补话、按序落库。
+- utils/groupChat/orchestrate.ts（blob b5485058087542eeddc05bf18712b076a95b05fd）：parseMemberDraft、fallbackTimeline、buildOrchestratorSystemPrompt、assembleTimeline、回调视图与操作校验。
+- utils/groupChat/requestPipeline.ts（blob 770baf9da63e5eb93dde51ea3ad6aa6c38950318）：recallForGroupMember、buildGroupMemberStableBlock、buildGroupMemberVolatileSection、assembleGroupRequestMessages。
+- utils/groupChat/dispatch.ts（blob bb4b6d3e45b84d1a7ac767399a4b4801f9b0f6ce）：群聊成员输出分发。
+
+适配结论：Story Theater 的多角色安全路径应优先复用 SullyOS 原生 Round-Robin 的“每位演员独立准备上下文 → 并行生成私有草稿 → 编排器只引用草稿编号 → 点名补话时隐藏他人私密内容 → 按序落库”机制，而不是继续把多个演员私有上下文合并到一个 prompt。
+
+不能原样调用 GroupChat 的 recallForGroupMember：它固定使用 entryPoint='group_chat'，检索的是群聊历史与角色记忆回执；Story Theater 必须使用 retrieveMemories 的 Story / Generation / Branch scope 与 StoryEpistemic requester。正确复用边界是：复用 orchestrate.ts 的纯函数和时间线校验，复用 GroupChat request pipeline 的稳定/易变上下文分层与 API 请求模式；Story Theater 自己提供每个演员的 Epistemic 安全召回和 story-only history。
+
+目前只完成源码审计与适配边界确定，尚未把 Round-Robin 接入 Story Theater，也没有复制一套调度器。下一步应将 GroupChat 的共用 Round-Robin runner 抽成可注入 prepare/request/callback/dispatch 的共享函数，再由 GroupChat 与 Story Theater 共用，避免双份状态机。
