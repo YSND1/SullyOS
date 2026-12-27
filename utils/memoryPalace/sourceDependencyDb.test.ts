@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { MemoryNodeDB } from './db';
+import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './db';
 import type { MemoryNode, MemorySourceRef } from './types';
 
 const makeRef = (branchId: string, messageId: number, sourceRevision: number): MemorySourceRef => ({
@@ -73,5 +73,34 @@ describe('MemoryNodeDB source dependency index', () => {
             'lineage-grandchild',
             'lineage-great-grandchild',
         ]);
+    });
+
+    it('supersedes direct and transitive descendants while removing only their vectors and links', async () => {
+        const source = makeRef('branch-a', 401, 1);
+        const direct = makeNode('invalidate-direct', source);
+        const child = { ...makeNode('invalidate-child', makeRef('branch-a', 402, 1)), sourceId: direct.id };
+        const grandchild = { ...makeNode('invalidate-grandchild', makeRef('branch-a', 403, 1)), sourceId: child.id };
+        const unrelated = makeNode('invalidate-unrelated', makeRef('branch-b', 404, 1));
+        await MemoryNodeDB.saveMany([direct, child, grandchild, unrelated]);
+        for (const node of [direct, child, grandchild, unrelated]) {
+            await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
+        }
+        await MemoryLinkDB.saveMany([
+            { id: 'invalidate-edge-a', sourceId: child.id, targetId: unrelated.id, type: 'temporal', strength: 0.5 },
+            { id: 'invalidate-edge-b', sourceId: unrelated.id, targetId: grandchild.id, type: 'causal', strength: 0.5 },
+            { id: 'invalidate-edge-safe', sourceId: unrelated.id, targetId: 'unrelated-target', type: 'person', strength: 0.5 },
+        ]);
+
+        const at = 1_800_000_000_000;
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs([source, source], at);
+        expect(invalidated.sort()).toEqual([direct.id, child.id, grandchild.id].sort());
+        for (const id of invalidated) {
+            expect((await MemoryNodeDB.getById(id))?.supersededAt).toBe(at);
+            expect(await MemoryVectorDB.getByMemoryId(id)).toBeUndefined();
+        }
+        expect((await MemoryNodeDB.getById(unrelated.id))?.supersededAt).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(unrelated.id)).toBeDefined();
+        expect(await MemoryLinkDB.getByNodeIds([direct.id, child.id, grandchild.id])).toEqual([]);
+        expect((await MemoryLinkDB.getByNodeIds([unrelated.id])).map(link => link.id)).toEqual(['invalidate-edge-safe']);
     });
 });
