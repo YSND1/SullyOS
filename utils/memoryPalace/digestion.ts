@@ -179,7 +179,7 @@ async function gatherDigestMaterial(charId: string): Promise<{
     /** 回看窗口：上次消化以来的客厅+卧室经历——消化的对象，不只是背景板 */
     recentEpisodes: MemoryNode[];
 }> {
-    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(node => !node.supersededAt);
 
     // 已经被消化过一次的源节点不再进入候选池，否则同一源会被反复
     // synthesize/insight 出近似条目。两代标记并用：
