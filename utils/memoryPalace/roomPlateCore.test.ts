@@ -46,7 +46,14 @@ describe('RoomPlate provenance', () => {
     const based = mergePlateEntries('user_room', existing, [
       { text: '稳定事实有新证据', basedOn: 'U0', sourceMemoryIds: ['memory-new'] },
     ], 20_000);
-    expect(based[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
+    expect(based[0].text).toBe('稳定事实有新证据');
+    expect(based[0].sourceMemoryIds).toEqual(['memory-new']);
+
+    const unsupportedRewrite = mergePlateEntries('user_room', existing, [
+      { text: '稳定事实被扩写成更强的主张', basedOn: 'U0' },
+    ], 20_000);
+    expect(unsupportedRewrite[0].text).toBe('稳定事实');
+    expect(unsupportedRewrite[0].sourceMemoryIds).toEqual(['memory-old']);
 
     const sameText = mergePlateEntries('user_room', existing, [
       { text: '稳定事实', sourceMemoryIds: ['memory-new'] },
@@ -73,6 +80,19 @@ describe('RoomPlate provenance', () => {
       [['source-new']],
     );
     expect(merged?.[0].sourceMemoryIds).toEqual(['source-old', 'source-new']);
+    expect(merged).not.toBeNull();
+  });
+
+  it('updates duplicate provenance even when the plate is already at capacity', () => {
+    const existing = Array.from({ length: PLATE_ENTRY_CAPS.user_room }, (_, index) =>
+      entry(`pe_${index}`, `事实${index}`, { sourceMemoryIds: [`source-${index}`] }),
+    );
+    const merged = mergeSubmissionsIntoEntries(
+      'user_room', existing, ['事实0'], 30_000, [['source-new']],
+    );
+    expect(merged).not.toBeNull();
+    expect(merged?.[0].sourceMemoryIds).toEqual(['source-0', 'source-new']);
+    expect(merged).toHaveLength(PLATE_ENTRY_CAPS.user_room);
   });
 
   it('fallback submissions bind source IDs by the matching line index', () => {

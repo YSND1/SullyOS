@@ -141,15 +141,22 @@ export function mergePlateEntries(
         if (base && !usedIds.has(base.id)) {
             usedIds.add(base.id);
             const changed = base.text !== text;
+            const newSources = [...new Set(item.sourceMemoryIds || [])];
+            // A source that supported the old wording does not automatically support
+            // a rewritten claim. If the model supplies no fresh, whitelisted support,
+            // keep the old claim intact rather than silently broadening it.
+            const keepOriginalClaim = changed && newSources.length === 0;
+            const nextText = keepOriginalClaim ? base.text : text;
+            const nextSources = changed
+                ? newSources
+                : [...new Set([...(base.sourceMemoryIds || []), ...newSources])];
             merged.push({
                 ...base,
-                text,
+                text: nextText,
                 tag: tag ?? base.tag,
-                updatedAt: changed ? now : base.updatedAt,
-                sourceCount: base.sourceCount + 1,
-                ...(item.sourceMemoryIds?.length
-                    ? { sourceMemoryIds: [...new Set([...(base.sourceMemoryIds || []), ...item.sourceMemoryIds])] }
-                    : base.sourceMemoryIds ? { sourceMemoryIds: [...base.sourceMemoryIds] } : {}),
+                updatedAt: changed && !keepOriginalClaim ? now : base.updatedAt,
+                sourceCount: changed && !keepOriginalClaim ? base.sourceCount + 1 : base.sourceCount,
+                ...(nextSources.length ? { sourceMemoryIds: nextSources } : {}),
             });
         } else {
             // 同文本条目已存在但 LLM 忘了标 basedOn → 按原样保留而不是当新条目重开
@@ -359,9 +366,9 @@ export function mergeSubmissionsIntoEntries(
     const entries = [...existing];
     const seen = new Set(entries.map(e => e.text));
     let added = 0;
+    let provenanceChanged = false;
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
         const line = lines[lineIndex];
-        if (entries.length >= PLATE_ENTRY_CAPS[room]) break;
         const { text: rawText, tag } = parseSubmissionLine(line);
         const text = rawText.replace(/\s+/g, ' ').trim().slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
         if (!text) continue;
@@ -370,15 +377,16 @@ export function mergeSubmissionsIntoEntries(
             const existingIndex = entries.findIndex(entry => entry.text === text);
             if (existingIndex >= 0 && sourceIds.length) {
                 const current = entries[existingIndex];
-                entries[existingIndex] = {
-                    ...current,
-                    sourceMemoryIds: [...new Set([...(current.sourceMemoryIds || []), ...sourceIds])],
-                };
+                const mergedSources = [...new Set([...(current.sourceMemoryIds || []), ...sourceIds])];
+                if (mergedSources.length !== (current.sourceMemoryIds || []).length) {
+                    entries[existingIndex] = { ...current, sourceMemoryIds: mergedSources };
+                    provenanceChanged = true;
+                }
             }
             continue;
         }
         if (room === 'bedroom' && violatesBedroomRule(text)) continue;
-        if (!sourceIds.length) continue;
+        if (!sourceIds.length || entries.length >= PLATE_ENTRY_CAPS[room]) continue;
         seen.add(text);
         entries.push({
             id: generateEntryId(),
@@ -391,7 +399,7 @@ export function mergeSubmissionsIntoEntries(
         });
         added++;
     }
-    return added > 0 ? entries : null;
+    return added > 0 || provenanceChanged ? entries : null;
 }
 
 // ─── 提示词 ───────────────────────────────────────────
