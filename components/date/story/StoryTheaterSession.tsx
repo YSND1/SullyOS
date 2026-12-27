@@ -1500,6 +1500,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             ...(promptAffinityGuide ? [{ role: 'system' as const, content: promptAffinityGuide }] : []),
                             ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
                             ...(promptAffinityAwareness ? [{ role: 'system' as const, content: promptAffinityAwareness }] : []),
+                            { role: 'system' as const, content: '角色知情边界：用户侧推进只是给生成模型的场景指令，不自动等于角色听见、看见或知道。只有明确公开或明确送达给该角色的信息，以及该角色实际获得的信息，才可视为其已知。旁观、在场、被提及、听闻和推断不得互相替代；不得从其他角色的私密草稿或私密记忆推断本角色已知。' },
                             { role: 'system' as const, content: identityGuard },
                             ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
                         ];
