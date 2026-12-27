@@ -515,6 +515,25 @@ describe('automatic compression vs. edits made while the LLM was running', () =>
         return current;
     }
 
+    it('includes surviving archived members when the previous summary was superseded', async () => {
+        const current = await seedFourLive();
+        await MemoryNodeDB.save(memory('summary-1', '已失效的旧总结', {
+            isBoxSummary: true,
+            archived: false,
+            supersededAt: 999,
+        }));
+        let requestPayload = '';
+        mocks.safeFetchJson.mockImplementationOnce(async (...args: any[]) => {
+            requestPayload = JSON.stringify(args);
+            return completion('从有效归档成员和活跃成员重新构建的摘要。');
+        });
+
+        const result = await maybeCompressEventBoxes([current.id], llmConfig, embeddingConfig, '角色甲', '用户乙');
+        expect(result.compressed).toBe(1);
+        expect(requestPayload).toContain('第一条归档原始记忆');
+        expect(requestPayload).toContain('待压缩的原始记忆 live-1');
+    });
+
     it('members added to the box during compression stay live instead of being dropped', async () => {
         const current = await seedFourLive();
         mocks.safeFetchJson.mockImplementationOnce(async () => {
