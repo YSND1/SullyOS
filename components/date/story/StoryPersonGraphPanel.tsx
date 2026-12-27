@@ -136,13 +136,14 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         ...(generationId ? { generationId } : {}),
     };
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
+    const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
     const visiblePeople = useMemo(
-        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds],
+        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys],
     );
     const visibleRelationships = useMemo(
-        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds],
+        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds, ancestorOriginKeys),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys],
     );
     const needle = query.trim().toLocaleLowerCase();
     const filteredPeople = useMemo(() => !needle ? visiblePeople : visiblePeople.filter(person =>
