@@ -1415,16 +1415,31 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const affinityAwarenessReminder = affinityInputs.map(item => buildStoryAffinityAwarenessReminder(item, item.characterName || '当前角色')).filter(Boolean).join('\n\n');
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
-            const historyMessages = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory).map(message => {
-                const prefix = '[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n';
-                return { ...message, content: Array.isArray(message.content)
-                    ? [{ type: 'text', text: prefix }, ...message.content]
-                    : prefix + message.content };
-            });
-            const worldbookHistory = historyMessages.map(message => ({ ...message, content: storyApiContentText(message.content) }));
             const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(modelInput, imageRefs) };
             const worldbookPendingTurn = { role: 'user' as const, content: modelInput };
-            const compilePayload = (actorContext: string, characterNames: string[]) => {
+            const compilePayload = (
+                actorContext: string,
+                characterNames: string[],
+                historyRecipientId?: string,
+                publicHistoryOnly = false,
+            ) => {
+                const historyRows = visibleHistory.filter(message => {
+                    if (message.role !== 'assistant') return true;
+                    const stamp = resolveStoryTheaterKnowledgeStamp(entry, message.metadata);
+                    if (!stamp) return !historyRecipientId && !publicHistoryOnly;
+                    if (publicHistoryOnly) return stamp.audience === 'public_story';
+                    if (historyRecipientId) return stamp.recipientCharacterIds.includes(historyRecipientId);
+                    return true;
+                });
+                const historyMessages = buildStoryHistory(historyRows, !promptEntry.writesToCharacterMemory).map(message => {
+                    const prefix = '[' + (message.role === 'user'
+                        ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
+                        : historyRecipientId ? '已明确送达当前角色的剧情正文' : '公开或已有剧场正文') + ']\n';
+                    return { ...message, content: Array.isArray(message.content)
+                        ? [{ type: 'text', text: prefix }, ...message.content]
+                        : prefix + message.content };
+                });
+                const worldbookHistory = historyMessages.map(message => ({ ...message, content: storyApiContentText(message.content) }));
                 let compiled!: ReturnType<typeof compileStoryPreset>;
                 const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
                     scene: 'apps.storyTheater',
@@ -1488,7 +1503,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 const round = await generation.wait(runRoundRobinPipeline({
                     members: actors,
                     getMemberId: actor => actor.id,
-                    prepareMember: async (actor, index) => compilePayload(actorContextBlocks[index] || '', [actor.name]),
+                    prepareMember: async (actor, index) => compilePayload(actorContextBlocks[index] || '', [actor.name], actor.id),
                     requestDraft: async (actor, prepared) => {
                         const estimated = estimateStoryTokens(prepared.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
                         if (!promptTokenCountExact) {
@@ -1516,7 +1531,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     orchestrate: async drafts => {
                         const usableDrafts = drafts.filter(draft => !draft.skipped);
                         if (!usableDrafts.length) return { timeline: '', callbacks: [] };
-                        const director = compilePayload(directorSlot, actors.map(actor => actor.name));
+                        const director = compilePayload(directorSlot, actors.map(actor => actor.name), undefined, true);
                         const directorMessages = [...director.payload];
                         const lastUserIndex = directorMessages.map(message => message.role).lastIndexOf('user');
                         const draftBlock = '\n\n### 各角色独立草稿（仅导演可见）\n'
@@ -1562,7 +1577,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 generated = round.timeline;
                 if (!generated.trim()) throw new Error('本轮所有角色的独立草稿均未能生成，请检查角色模型配置后重试。');
             } else {
-                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name));
+                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), actors.length === 1 ? actors[0].id : undefined);
                 promptTokenCount = estimateStoryTokens(single.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
                 setContextTokens(promptTokenCount);
                 setContextTokensExact(false);
