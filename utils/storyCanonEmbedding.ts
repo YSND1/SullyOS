@@ -4,6 +4,7 @@ import { DB } from './db';
 import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings } from './memoryPalace/embedding';
 import {
     normalizeStoryCanonArchive,
+    storyCanonRecordAtVersion,
     selectPromptEligibleStoryCanonRecords,
     type StoryCanonRecallScope,
 } from './storyCanon';
@@ -237,6 +238,7 @@ export async function searchStoryCanonRecords(
         ancestorOriginKeys?: string[];
         originKeyStoryId?: string;
         forkSnapshotRecordVersions?: Record<string, number>;
+        forkSnapshotRecords?: StoryCanonRecord[];
         topK?: number;
         threshold?: number;
     } = {},
@@ -248,12 +250,23 @@ export async function searchStoryCanonRecords(
 
     if (archive.storyId !== requestedScope.storyId) return [];
     const latestRoot = (await DB.getStoryTheaters()).find(entry => entry.id === archive.storyId && !entry.branch);
-    const latestArchive: StoryCanonArchive | undefined = latestRoot?.storyCanon
+    const rootArchive = latestRoot?.storyCanon
         ? normalizeStoryCanonArchive(latestRoot.storyCanon, archive.storyId)
-        : undefined;
-    // The persisted story root is the authority. Do not fall back to a stale UI
-    // snapshot if the archive was deleted or the root disappeared in another tab.
-    if (!latestRoot || !latestArchive) return [];
+        : options.forkSnapshotRecords?.length
+            ? normalizeStoryCanonArchive(archive, archive.storyId)
+            : undefined;
+    // The persisted root remains authoritative. The only fallback is a self-contained
+    // immutable fork snapshot carried by the branch itself.
+    if (!rootArchive) return [];
+    const recordsById = new Map(rootArchive.records.map(record => [record.id, record]));
+    for (const snapshotRecord of options.forkSnapshotRecords || []) {
+        const current = recordsById.get(snapshotRecord.id);
+        const version = options.forkSnapshotRecordVersions?.[snapshotRecord.id];
+        if (!current || (version !== undefined && !storyCanonRecordAtVersion(current, version))) {
+            recordsById.set(snapshotRecord.id, snapshotRecord);
+        }
+    }
+    const latestArchive: StoryCanonArchive = { ...rootArchive, records: [...recordsById.values()] };
     const visible = selectPromptEligibleStoryCanonRecords(
         latestArchive,
         requestedScope,
