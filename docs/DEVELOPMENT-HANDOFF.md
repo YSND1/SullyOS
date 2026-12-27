@@ -1451,3 +1451,12 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Final formatter blocks a candidate if any sourceId ancestor is already marked superseded, even when that ancestor's central story revision would otherwise still look current. This also handles legacy partial closures without rewalking all already-superseded roots on every prompt.
 - Stale source revision roots still trigger indexed descendant traversal at the pipeline/hybrid/final boundaries; already-atomically-superseded closures are filtered directly by marker for normal recall efficiency.
 - Added formatter coverage for descendants whose ancestor is superseded but has no story provenance fields.
+
+
+### Daily Archive choice for Story Theater supersession
+
+- Source invalidation now checks all affected characters for Daily Archive fragments linked through `palaceMemoryId`. If any exist, it asks once for the whole affected source batch, using the existing delete / keep-unlink / cancel choice semantics.
+- `delete` removes only explicitly linked Daily Archive fragments; `keep` unlinks the palace node while preserving the original archived snapshot; `cancel` leaves all archive fragments unchanged. The superseded MemoryNodes remain retained for audit in every case.
+- The choice is applied to freshly re-read CharacterProfile rows in one `characters` readwrite transaction, then emits the existing linked-archive change event for affected node/character pairs. No linked archive means no prompt.
+- Story tail deletion batches all affected central floors into one invalidation call and therefore one archive-choice prompt, rather than prompting once per floor.
+- Regression tests cover all three archive choices; Story Theater manual edit, reroll and deletion paths use the same helper. If the browser UI is unavailable or archive-choice handling fails, the original snapshots are preserved rather than silently deleted.
