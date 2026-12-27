@@ -146,7 +146,7 @@ export function findVerifiedStoryCommonPrefix(
  */
 export function buildStorySourceBatchId(entry: StoryTheaterEntry, messages: Message[]): string | undefined {
     if (!Array.isArray(messages) || messages.length === 0) return undefined;
-    const storyId = familyId(entry);
+    const storyId = entry.memoryIdentity?.storyId || familyId(entry);
     const rows: string[] = [];
     for (const message of [...messages].sort((a, b) => a.id - b.id)) {
         if (message.groupId || message.metadata?.source !== 'story_theater'
