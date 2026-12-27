@@ -131,6 +131,25 @@ describe('MemoryNodeDB source dependency index', () => {
         expect((await MemoryNodeDB.getById(child.id))?.supersededAt).toBe(at);
     });
 
+    it('rejects a guarded extraction mutation when the target story scope changes', async () => {
+        const original = makeNode('scope-guarded-mutation', makeRef('branch-a', 501, 1));
+        original.storyScope = { storyId: 'story-a', generationId: 'generation-a', branchId: 'branch-a', confidence: 'user_confirmed' };
+        await MemoryNodeDB.save(original);
+        const moved = {
+            ...original,
+            storyScope: { storyId: 'story-a', generationId: 'generation-a', branchId: 'branch-b', confidence: 'user_confirmed' as const },
+        };
+        await MemoryNodeDB.save(moved);
+
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot: original,
+            patch: { pinnedUntil: null },
+            check: 'scope',
+        }]);
+        expect(result.written).toEqual([]);
+        expect((await MemoryNodeDB.getById(original.id))?.storyScope?.branchId).toBe('branch-b');
+    });
+
     it('rejects an in-flight digestion commit whose source was superseded after the snapshot', async () => {
         const sourceRef = makeRef('branch-a', 501, 1);
         const source = makeNode('inflight-digest-source', sourceRef);
