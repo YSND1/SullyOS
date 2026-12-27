@@ -22,6 +22,7 @@ import {
     reviseStoryCanonRecord,
     selectPromptEligibleStoryCanonRecords,
     selectVisibleStoryCanonRecords,
+    storyCanonRecordAtVersion,
 } from '../../../utils/storyCanon';
 
 interface Props {
@@ -161,16 +162,28 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const forkSnapshotRecordVersions = activeBranch.branch
         ? activeBranch.branch.forkSnapshot?.canonRecordVersions || {}
         : undefined;
-    const visibleRecords = useMemo(() => selectVisibleStoryCanonRecords(archive, {
+    const forkSnapshotRecords = activeBranch.branch?.forkSnapshot?.canonRecords || [];
+    const effectiveArchive = useMemo(() => {
+        const records = new Map(archive.records.map(record => [record.id, record]));
+        for (const snapshotRecord of forkSnapshotRecords) {
+            const current = records.get(snapshotRecord.id);
+            const version = forkSnapshotRecordVersions?.[snapshotRecord.id];
+            if (!current || (version !== undefined && !storyCanonRecordAtVersion(current, version))) {
+                records.set(snapshotRecord.id, snapshotRecord);
+            }
+        }
+        return { ...archive, records: [...records.values()] };
+    }, [archive, forkSnapshotRecords, forkSnapshotRecordVersions]);
+    const visibleRecords = useMemo(() => selectVisibleStoryCanonRecords(effectiveArchive, {
         storyId: rootEntry.id,
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
-    }, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
-    const promptEligibleIds = useMemo(() => new Set(selectPromptEligibleStoryCanonRecords(archive, {
+    }, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions), [effectiveArchive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
+    const promptEligibleIds = useMemo(() => new Set(selectPromptEligibleStoryCanonRecords(effectiveArchive, {
         storyId: rootEntry.id,
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
-    }, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions).map(record => record.id)), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
+    }, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions).map(record => record.id)), [effectiveArchive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
     const filteredRecords = useMemo(() => visibleRecords.filter(record => {
         if (!matchesAllSearchTerms([record.title, record.category, record.content, ...record.tags].join('\n'), query)) return false;
         if (filter === 'prompt') return promptEligibleIds.has(record.id);
@@ -202,11 +215,11 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         setSemanticLoading(true);
         setFeedback('');
         try {
-            const results = await searchStoryCanonRecords(query, archive, {
+            const results = await searchStoryCanonRecords(query, effectiveArchive, {
                 storyId: rootEntry.id,
                 branchId: activeBranch.id,
                 ...(generationId ? { generationId } : {}),
-            }, { ancestorBranchIds: ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions, topK: 8 });
+            }, { ancestorBranchIds: ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions, forkSnapshotRecords, topK: 8 });
             setSemanticResults(results);
             setFeedback(results.length
                 ? `语义检索返回 ${results.length} 条候选。相似度只是排序信号，请点开核实；结果不会自动注入角色回复。`
