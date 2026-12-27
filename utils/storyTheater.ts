@@ -22,6 +22,7 @@ import { hasReliableMessageTimestamp } from './storyTheaterTimeline';
 import { storyFloorDate } from './storyChronology';
 import { isImageValue } from './blobRef';
 import { normalizeStoryCanonForkSnapshot } from './storyCanon';
+import { normalizeStoryPersonGraph } from './storyPersonGraph';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
@@ -217,7 +218,13 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
     const archiveKeepRecent = Math.round(clampNumber(entry.archiveKeepRecent, 1, Math.max(1, archiveAfter - 1), Math.min(5, archiveAfter - 1)));
     return {
         ...entry,
-        ...(entry.branch ? { branch: { ...entry.branch, forkSnapshot: normalizeStoryCanonForkSnapshot(entry.branch.forkSnapshot) } } : {}),
+        ...(entry.branch ? { branch: {
+            ...entry.branch,
+            forkSnapshot: normalizeStoryCanonForkSnapshot(entry.branch.forkSnapshot),
+            ...(entry.branch.personGraphSnapshot
+                ? { personGraphSnapshot: normalizeStoryPersonGraph(entry.branch.personGraphSnapshot, entry.branch.rootId) }
+                : {}),
+        } } : {}),
         title: String(entry.title || '未命名剧情'),
         premise: String(entry.premise || ''),
         openingMode: entry.openingMode === 'assistant' ? 'assistant' : 'user',
