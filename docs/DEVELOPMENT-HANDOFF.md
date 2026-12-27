@@ -1214,3 +1214,30 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - 该修复后的代码 SHA be8f5e6... 对应 Run #710（52076725826），目前正在类型检查；需要等待完整步骤结论。
 - 当前 PR HEAD 后续增加了交接 / 路线图 / 复用矩阵文档提交，最新 PR HEAD 请重新查询；文档-only HEAD 可引用 Run #710 对应的代码 SHA，但不得声称新 HEAD 有新的代码 CI。
 - Run #710 应覆盖本轮的 balanced private-tag scanner、同名嵌套 tag 测试、私有 Worldbook exact-content gate、public draft filtering、runner prepare-abort tests。若失败读取 logs，修复首个失败点后重新验证。
+
+
+==============================
+2026-12-27 最新补充：reroll revision 与镜像重新生成
+==============================
+
+### 已落地的 reroll 版本化
+- Story Theater central message 初次保存时写入 theaterRevision=1；每次成功 reroll 读取数据库当前版本并递增，不以 UI 旧对象覆盖新版本。
+- createStoryTheaterMirrorMessage 将同一 revision 复制到每个 holder mirror；buildStoryMemorySourceRefs / buildStoryMirrorMemorySourceRefs 将它记录为 MemorySourceRef.sourceRevision。
+- 带 entry 的 replaceStoryTheaterReply 不再原位复用旧 mirror ID：先 CAS 验证 central content / theaterRevision / mirror map 与所有旧 mirror 的 central ID / holder / revision，再在同一 IndexedDB transaction 中删除旧 mirror 并为新获准 recipients 创建新 mirror ID。新 mirror ID 可被每个 holder 的高水位管线看见。
+- 中央消息的 theaterMirrorIds 只在所有新 mirror ID 已生成后更新；任何 add 失败都会 abort 整个事务。旧 recipients 不再保留旧镜像；新 recipients 只获得新版本。
+- 带 entry 的 reroll CAS 检查 source revision 和 mirror mapping，避免同内容但 metadata 已变化的并发操作覆盖对方。
+- 新增 storyTheaterReply.test.ts：recipient A → B 时删除 A 并创建 B；同一 recipient reroll 也创建新 ID 且 revision 从 1 增到 2；并发修改仍整笔回滚。新增 storyProvenance.test.ts 断言 sourceRevision 从 central / mirror message 传入 MemorySourceRef。
+- utils/storyTheaterReply.test.ts 已加入 .github/workflows/typecheck.yml 的回归测试命令。
+
+### CI
+- Run #724（52077432344）验证 SHA 56755c1...：TypeScript、上游脚本语法、剧情 / 记忆回归测试、生产构建全部 success。该 run 包含最初的 reroll recipient mirror reconciliation，但不包含随后新增的 sourceRevision / fresh mirror ID / CAS 扩展。
+- Run #734（52077751482）验证 SHA 611322c...：TypeScript、上游脚本语法、剧情 / 记忆回归测试均 success；生产构建仍在执行（以最新查询为准）。
+- 当前最新 PR HEAD 9c261430da01b3acb7908de04d645dd6e9d63b8b 对应 Run #737（52077976502）正在执行；该 run 才包含 sourceRevision、初始镜像 revision 传播、fresh mirror ID 和 revision CAS 的最新修正。必须等 #737 完整结论。
+
+### 明确未完成的生命周期边界
+- sourceRevision 目前已进入 Message metadata 与 MemorySourceRef，但旧 MemoryNode / EventBox summary / daily archive / vector / link 的 supersession / re-extraction 仍未实现。
+- 新 mirror ID 让最新版本进入每个 holder 的后续高水位处理；旧版本已生成的 MemoryNode 仍可能保留旧 sourceRevision，不能仅凭消息替换就声称旧记忆已撤销。
+- 下一阶段必须使用 sourceRevision + sourceRefs 找到受影响 MemoryNode / EventBox / vector / links，并在不回退全角色 high-water mark 的情况下执行 supersede / rebuild。涉及已链接日度档案时必须遵循 deleteMemoryNode 的 archiveChoice 保护，不能静默删除用户档案备份。
+- EventBox summary 可能包含多个 source message；只要一个来源 revision 过期，必须重建或安全停用 summary，不能把整盒其它有效事实一起误删，也不能继续召回含旧版本的 summary。
+- 旧 sourceRefs 没有 sourceRevision 的记录应 fail closed / 进入待审核，不得推断为最新版本。
+
