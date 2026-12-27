@@ -411,6 +411,74 @@ export const MemoryNodeDB = {
         });
     },
 
+    /**
+     * Fail-closed local invalidation for changed story floors. The original
+     * nodes and their provenance remain stored for audit; vectors and graph
+     * edges are removed in the same transaction and BM25 is evicted afterwards.
+     * Character daily archives are deliberately untouched.
+     */
+    supersedeBySourceRefs: async (refs: MemorySourceRef[], supersededAt = Date.now()): Promise<string[]> => {
+        const uniqueRefs = [...new Map(refs.map(ref => {
+            const key = memorySourceDependencyKey(ref);
+            return [key, key ? ref : null] as const;
+        }).filter((entry): entry is readonly [string, MemorySourceRef] => Boolean(entry[0] && entry[1]))]
+            .values()];
+        if (uniqueRefs.length === 0) return [];
+        const directNodes = (await Promise.all(uniqueRefs.map(ref => MemoryNodeDB.getBySourceRef(ref)))).flat();
+        const directIds = [...new Set(directNodes.map(node => node.id))];
+        if (directIds.length === 0) return [];
+        const descendants = await MemoryNodeDB.getDescendantsBySourceIds(directIds);
+        const ids = [...new Set([...directIds, ...descendants.map(node => node.id)])];
+        const db = await openDB();
+        const changedCharacters = new Set<string>();
+        const updatedIds = new Set<string>();
+        await new Promise<void>((resolve, reject) => {
+            let tx: IDBTransaction;
+            try {
+                tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_MEMORY_LINKS], 'readwrite');
+                const nodes = tx.objectStore(STORE_MEMORY_NODES);
+                const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
+                const links = tx.objectStore(STORE_MEMORY_LINKS);
+                const sourceIndex = links.index('sourceId');
+                const targetIndex = links.index('targetId');
+                const linkIds = new Set<string>();
+                let pending = ids.length * 2;
+                const deleteLinksIfReady = () => {
+                    if (pending !== 0) return;
+                    for (const id of linkIds) links.delete(id);
+                };
+                for (const id of ids) {
+                    const nodeRequest = nodes.get(id);
+                    nodeRequest.onsuccess = () => {
+                        const current = nodeRequest.result as MemoryNode | undefined;
+                        if (current && !current.supersededAt) {
+                            nodes.put({ ...current, supersededAt });
+                            changedCharacters.add(current.charId);
+                        }
+                        if (current) updatedIds.add(id);
+                    };
+                    nodeRequest.onerror = () => { try { tx.abort(); } catch {} };
+                    vectors.delete(id);
+                    for (const index of [sourceIndex, targetIndex]) {
+                        const request = index.getAll(IDBKeyRange.only(id));
+                        request.onsuccess = () => {
+                            for (const link of request.result as MemoryLink[]) linkIds.add(link.id);
+                            pending--;
+                            deleteLinksIfReady();
+                        };
+                        request.onerror = () => { try { tx.abort(); } catch {} };
+                    }
+                }
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('失效记忆依赖时事务失败'));
+                tx.onabort = () => reject(tx.error || new Error('失效记忆依赖已回滚'));
+            } catch (error) { reject(error); }
+        });
+        for (const id of updatedIds) bm25Index.onNodeDeleted(id);
+        for (const charId of changedCharacters) notifyMemoryNodesChanged(charId);
+        return ids;
+    },
+
     /** 批量保存 */
     saveMany: async (nodes: MemoryNode[]): Promise<void> => {
         const normalizedNodes = nodes.map(withMemorySourceDependencyKeys);
