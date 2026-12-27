@@ -81,9 +81,13 @@ describe('fictional story branches', () => {
 
     it('captures root Canon versions at fork and does not copy root-owned archives onto the child', async () => {
         const { entry, ids } = await seed();
+        const sourceRef = {
+            kind: 'story_theater' as const, storyId: entry.id, branchId: entry.id, messageId: ids[2],
+            originMessageId: ids[2], originBranchId: entry.id, recordedAt: 1000 + ids[2],
+        };
         const record = createStoryCanonRecord({
-            id: 'manual-global', title: 'Global rule', category: 'world_rule', content: 'Rule at fork time.',
-            tags: [], scope: { storyId: entry.id, level: 'story' }, reviewStatus: 'user_confirmed', sourceRefs: [],
+            id: 'root-backed-global', title: 'Global rule', category: 'world_rule', content: 'Rule at fork time.',
+            tags: [], scope: { storyId: entry.id, level: 'story' }, reviewStatus: 'user_confirmed', sourceRefs: [sourceRef],
             createdInBranchId: entry.id,
         }, 10);
         entry.storyCanon = { ...createEmptyStoryCanonArchive(entry.id, 10), records: [record] };
@@ -94,7 +98,7 @@ describe('fictional story branches', () => {
         await DB.saveStoryTheater(entry);
 
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[3], name: '快照分支' });
-        expect(fork.branch?.forkSnapshot?.canonRecordVersions).toEqual({ 'manual-global': 1 });
+        expect(fork.branch?.forkSnapshot?.canonRecordVersions).toEqual({ 'root-backed-global': 1 });
         expect(fork.storyCanon).toBeUndefined();
         expect(fork.personGraph).toBeUndefined();
 
@@ -132,14 +136,39 @@ describe('fictional story branches', () => {
         await DB.saveStoryTheater(entry);
 
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[3], name: '人物快照分支' });
-        expect(fork.branch?.personGraphSnapshot?.people.map(item => item.id).sort()).toEqual(['before-person', 'manual-person']);
+        expect(fork.branch?.personGraphSnapshot?.people.map(item => item.id).sort()).toEqual(['before-person']);
         expect(fork.personGraph).toBeUndefined();
 
         const latestRoot = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
-        const latestGraph = { ...latestRoot.personGraph!, people: latestRoot.personGraph!.people.map(item => item.id === manual.id ? { ...item, name: 'Changed later' } : item) };
+        const latestGraph = { ...latestRoot.personGraph!, people: latestRoot.personGraph!.people.map(item => item.id === 'before-person' ? { ...item, name: 'Changed later' } : item) };
         await DB.saveStoryTheater({ ...latestRoot, personGraph: latestGraph });
         const visible = selectVisibleStoryPeople(latestGraph, { storyId: entry.id, branchId: fork.id }, [entry.id], [], entry.id, fork.branch!.personGraphSnapshot);
-        expect(visible.find(item => item.id === 'manual-person')?.name).toBe('Manual at fork');
+        expect(visible.find(item => item.id === 'before-person')?.name).toBe('Before fork');
+        expect(visible.find(item => item.id === 'manual-person')).toBeUndefined();
+    });
+
+    it('includes source-less manual Canon and PersonGraph records only when forking at the parent tip', async () => {
+        const { entry, ids } = await seed();
+        const manualCanon = createStoryCanonRecord({
+            id: 'manual-at-tip', title: 'Manual rule', category: 'world_rule', content: 'Manual at current tip.',
+            tags: [], scope: { storyId: entry.id, level: 'story' }, reviewStatus: 'user_confirmed', sourceRefs: [],
+            createdInBranchId: entry.id,
+        }, 10);
+        const manualPerson = {
+            id: 'manual-at-tip-person', scope: { storyId: entry.id, branchId: entry.id }, name: 'Manual person at tip', aliases: [],
+            state: 'active' as const, firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const, createdAt: 1, updatedAt: 1,
+        };
+        entry.storyCanon = { ...createEmptyStoryCanonArchive(entry.id, 10), records: [manualCanon] };
+        entry.personGraph = { ...createEmptyStoryPersonGraph(entry.id, 10), people: [manualPerson] };
+        await DB.saveStoryTheater(entry);
+
+        const historical = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[3], name: '历史楼层' });
+        expect(historical.branch?.forkSnapshot?.canonRecords).toEqual([]);
+        expect(historical.branch?.personGraphSnapshot?.people).toEqual([]);
+
+        const atTip = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids.at(-1)!, name: '当前楼层' });
+        expect(atTip.branch?.forkSnapshot?.canonRecordVersions).toEqual({ 'manual-at-tip': 1 });
+        expect(atTip.branch?.personGraphSnapshot?.people.map(item => item.id)).toEqual(['manual-at-tip-person']);
     });
 
     it('carries verified original-floor cutoffs through nested forks', async () => {
@@ -200,7 +229,7 @@ describe('fictional story branches', () => {
         }, 10);
         entry.storyCanon = { ...createEmptyStoryCanonArchive(entry.id, 10), records: [record] };
         await DB.saveStoryTheater(entry);
-        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[2], name: '保留设定快照' });
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids.at(-1)!, name: '保留设定快照' });
         await deleteStoryTheaterData(entry);
         const surviving = (await DB.getStoryTheaters()).find(item => item.id === fork.id)!;
         expect(surviving.branch?.forkSnapshot?.canonRecords).toHaveLength(1);
