@@ -60,6 +60,21 @@ import {
     makeStoryTheaterFileName,
 } from './storyTheater';
 
+describe('Story Theater 知情标记历史序列化', () => {
+    it('adds message-level knowledge labels before serializing and preserves image payloads', () => {
+        const rows = [
+            { id: 1, role: 'assistant', content: '公开剧情', timestamp: 1, type: 'text' },
+            { id: 2, role: 'user', content: 'https://example.com/scene.png', timestamp: 2, type: 'image' },
+        ] as Message[];
+        const history = buildStoryHistory(rows, false, message => message.role === 'assistant' ? '[获取方式：亲眼看见]\\n' : '[用户侧指令]\\n');
+        expect(history[0].content).toBe('[获取方式：亲眼看见]\\n公开剧情');
+        expect(history[1].content).toEqual([
+            { type: 'text', text: '[用户侧指令]\\n[用户在剧情中发送了一张图片]' },
+            { type: 'image_url', image_url: { url: 'https://example.com/scene.png' } },
+        ]);
+    });
+});
+
 describe('Story Theater 多演员公开草稿过滤', () => {
     it('passes only observable scene and story blocks to the shared director', () => {
         const content = [
