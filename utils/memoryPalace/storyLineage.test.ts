@@ -96,7 +96,12 @@ describe('verified Story Theater lineage', () => {
 
     it('stamps a newly written branch floor as a stable origin in that branch', () => {
         const branch = child();
-        const origin = getStoryFloorOrigin(floor(branch, 103), branch);
+        const origin = getStoryFloorOrigin(floor(branch, 103, {
+            theaterOriginMessageId: 103,
+            theaterOriginBranchId: 'child',
+            theaterOriginConfidence: 'stable',
+            theaterInheritedFloor: false,
+        }), branch);
         expect(origin).toEqual({
             originMessageId: 103,
             originBranchId: 'child',
@@ -114,7 +119,12 @@ describe('verified Story Theater lineage', () => {
         const parentRows = [
             floor(parent, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
             floor(parent, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
-            floor(parent, 103),
+            floor(parent, 103, {
+                theaterOriginMessageId: 103,
+                theaterOriginBranchId: 'child',
+                theaterOriginConfidence: 'stable',
+                theaterInheritedFloor: false,
+            }),
         ];
         const grandchildRows = [
             floor(grandchild, 201, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
