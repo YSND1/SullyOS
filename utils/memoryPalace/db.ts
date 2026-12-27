@@ -363,6 +363,53 @@ export const MemoryNodeDB = {
         return key ? getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'sourceDependencyKeys', key) : Promise.resolve([]);
     },
 
+    /**
+     * Return all transitive digestion descendants of the supplied node IDs.
+     * Each generation is expanded through the IndexedDB sourceId index; no
+     * character-wide MemoryNode scan is performed. Roots are excluded.
+     */
+    getDescendantsBySourceIds: async (sourceIds: string[], charId?: string): Promise<MemoryNode[]> => {
+        const roots = [...new Set(sourceIds.filter(id => typeof id === 'string' && id.length > 0))];
+        if (roots.length === 0) return [];
+        const db = await openDB();
+        return new Promise<MemoryNode[]>((resolve, reject) => {
+            let tx: IDBTransaction;
+            try {
+                tx = db.transaction(STORE_MEMORY_NODES, 'readonly');
+                const store = tx.objectStore(STORE_MEMORY_NODES);
+                const sourceIndex = store.index('sourceId');
+                const scheduled = new Set(roots);
+                const descendants = new Map<string, MemoryNode>();
+                const queue = [...roots];
+                const drain = () => {
+                    while (queue.length > 0) {
+                        const sourceId = queue.shift()!;
+                        const request = sourceIndex.getAll(IDBKeyRange.only(sourceId));
+                        request.onsuccess = () => {
+                            for (const node of request.result as MemoryNode[]) {
+                                if (charId && node.charId !== charId) continue;
+                                if (descendants.has(node.id)) continue;
+                                descendants.set(node.id, node);
+                                if (!scheduled.has(node.id)) {
+                                    scheduled.add(node.id);
+                                    queue.push(node.id);
+                                }
+                            }
+                            drain();
+                        };
+                        request.onerror = () => {
+                            try { tx.abort(); } catch {}
+                        };
+                    }
+                };
+                tx.oncomplete = () => resolve([...descendants.values()]);
+                tx.onerror = () => reject(tx.error || new Error('读取记忆派生链失败'));
+                tx.onabort = () => reject(tx.error || new Error('读取记忆派生链已中止'));
+                drain();
+            } catch (error) { reject(error); }
+        });
+    },
+
     /** 批量保存 */
     saveMany: async (nodes: MemoryNode[]): Promise<void> => {
         const normalizedNodes = nodes.map(withMemorySourceDependencyKeys);
