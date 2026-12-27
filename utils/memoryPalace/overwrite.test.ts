@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExportedVector, MemoryPalaceExportFile } from './export';
 import type { Anticipation, EventBox, MemoryLink, MemoryNode, MemoryStoryScope, RoomPlate } from './types';
 import { fingerprintMemoryPalaceOverwriteSnapshot, planMemoryPalaceOverwrite, type MemoryPalaceOverwriteSnapshot } from './overwrite';
+import { memoryContentWithDates } from './relativeTime';
 
 const scopeA: MemoryStoryScope = {
     storyId: 'story-a', storyLabel: '故事 A',
@@ -137,6 +138,80 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(plan.deleteEventBoxIds).toEqual([]);
         expect(plan.protectedNodes.map(item => item.id).sort()).toEqual(['cross-edge', 'linked', 'ordinary']);
         expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-protected');
+    });
+
+    it('protects the selected source chain when a selected derived node is protected', () => {
+        const source = node('source-a', scopeA);
+        const derived = node('derived-a', scopeA, { sourceId: source.id });
+        const sibling = node('sibling-b', scopeB);
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('replacement', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, snapshot({
+            nodes: [source, derived, sibling],
+            links: [{ id: 'cross-edge', sourceId: derived.id, targetId: sibling.id, type: 'person', strength: 0.5 }],
+        }));
+        expect(plan.deleteNodeIds).toEqual([]);
+        expect(plan.protectedNodes.map(item => item.id).sort()).toEqual(['derived-a', 'source-a']);
+    });
+
+    it('restores verified relative-time text before reusing its matching vector', () => {
+        const originalContent = '明天和苏予见面';
+        const anchored = {
+            ...node('relative-time'),
+            relativeTimeAnchor: { messageId: 10, timestamp: 1_800_000_000_000, timeZone: 'Asia/Shanghai' },
+        } as MemoryNode;
+        const exportedContent = memoryContentWithDates({ ...anchored, content: originalContent }, true);
+        const incoming = {
+            ...anchored,
+            content: exportedContent,
+            relativeTimeExport: { version: 1, originalContent },
+        } as MemoryNode;
+        const plan = planMemoryPalaceOverwrite(sourceFile([incoming], [], {
+            vectors: [{ memoryId: incoming.id, model: 'embed-v1', dimensions: 2, vector: [0.1, 0.2] }],
+        }), 'target', { mode: 'character' }, snapshot(), { expectedEmbeddingModel: 'embed-v1' });
+        expect(plan.importNodes[0].content).toBe(originalContent);
+        expect(plan.importNodes[0].relativeTimeAnchor).toEqual(anchored.relativeTimeAnchor);
+        expect(plan.importNodes[0].embedded).toBe(true);
+        expect(plan.importVectors).toHaveLength(1);
+    });
+
+    it('preserves edited readable text but drops its stale anchor and vector', () => {
+        const originalContent = '明天和苏予见面';
+        const anchored = {
+            ...node('relative-time-edited'),
+            relativeTimeAnchor: { messageId: 10, timestamp: 1_800_000_000_000, timeZone: 'Asia/Shanghai' },
+        } as MemoryNode;
+        const exportedContent = memoryContentWithDates({ ...anchored, content: originalContent }, true);
+        const edited = {
+            ...anchored,
+            content: exportedContent + '，后来改为后天',
+            relativeTimeExport: { version: 1, originalContent },
+        } as MemoryNode;
+        const plan = planMemoryPalaceOverwrite(sourceFile([edited], [], {
+            vectors: [{ memoryId: edited.id, model: 'embed-v1', dimensions: 2, vector: [0.1, 0.2] }],
+        }), 'target', { mode: 'character' }, snapshot(), { expectedEmbeddingModel: 'embed-v1' });
+        expect(plan.importNodes[0].content).toBe(edited.content);
+        expect(plan.importNodes[0].relativeTimeAnchor).toBeUndefined();
+        expect(plan.importNodes[0].embedded).toBe(false);
+        expect(plan.importVectors).toHaveLength(0);
+    });
+
+    it('rejects unsupported relationship types and out-of-range strengths', () => {
+        const incoming = sourceFile([
+            node('a', scopeA),
+            node('b', scopeA),
+        ], [], {
+            links: [
+                { id: 'bad-type', sourceId: 'a', targetId: 'b', type: 'unknown' as any, strength: 0.5 },
+                { id: 'bad-strength', sourceId: 'a', targetId: 'b', type: 'person', strength: 100 },
+            ],
+        });
+        const plan = planMemoryPalaceOverwrite(incoming, 'target', { mode: 'character' }, snapshot(), {
+            expectedEmbeddingModel: 'embed-v1',
+        });
+        expect(plan.importLinks).toEqual([]);
+        expect(plan.skippedIncoming.map(item => item.id)).toEqual(['bad-type', 'bad-strength']);
     });
 
     it('protects a source node when an out-of-scope derived memory still depends on it', () => {
