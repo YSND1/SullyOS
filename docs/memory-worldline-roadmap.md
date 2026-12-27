@@ -891,3 +891,31 @@
 - [ ] P3：Extras 数据模型、持久化、搜索与独立 UI。
 - [ ] P4：选择性正史纳入、分支创建复用、Prompt 隔离和完整回归。
 - 用户明确要求：用户端浏览器 / Android 实机验收暂缓，待功能完成后统一开展；开发期间继续自动化测试、类型检查、构建和 CI。
+
+## 1.0.12 历史记忆关联工作流（2026-12-27）
+
+完整设计见 [docs/memory-review-and-extras-design.md](memory-review-and-extras-design.md) 的 Historical Memory Association Workflow。该模块优先于 Extras runtime 实施；本节是需求与验收契约，不代表功能已实现。
+
+- [ ] 在 Memory Palace 增加“待关联剧情来源的记忆”列表，筛选 storyScope 缺失 / 未验证的旧记忆。
+- [ ] 用户从现有 Story 注册表选择 Story，再选择该 Story 下有效 Generation 和 Branch；三者必须组成真实有效的范围组合。
+- [ ] 只有用户明确确认完整 Story / Generation / Branch 后才写入 storyScope；AI 只能给候选和证据说明，不得自动写入。
+- [ ] 确认范围后，尝试用真实 Story Theater 数据定位原始楼层；只在消息 ID、来源身份、分支映射和 Recorded Time 均可验证时创建 sourceRefs。
+- [ ] 找不到原始楼层时，保留已确认 storyScope，sourceRefs 继续缺省，并显示“已确认世界线归属 / 无可验证原文来源”；禁止伪造楼层 ID、时间戳或占位引用。
+- [ ] storyScope 关联与 sourceRefs 溯源是两个独立结果；原文定位失败不撤销用户确认的范围，定位成功也不允许擅自改写用户选择。
+- [ ] EventBox 只有在全部相关成员都具有完全相同且已验证的 Story / Generation / Branch scope 时，才可进入继承范围审核；任何未分类、缺失、冲突或异范围成员都会阻止继承。
+- [ ] 不得依据摘要、盒名、多数成员、最新成员或最早成员猜测 EventBox 范围；不得在关联旧记忆时自动拆盒、合盒、移动成员、重写摘要或归档。
+- [ ] epistemic 与 storyScope 完全分离；范围确认不生成角色知情、目击、听说、信念、记忆或 audience 信息。
+- [ ] epistemic 必须逐条、逐知情主体独立审核；审核前按 fail-closed 规则处理私人角色知识。
+- [ ] 关联操作只允许更新范围 / 可验证来源 / 审计元数据，不改变正文、标签、重要性、情绪、现实时间、向量、EventBox 成员关系和归档状态。
+- [ ] 写入前重读 MemoryNode、Story / Generation / Branch 注册表和来源楼层；指纹或范围变化时拒绝过期提交。
+- [ ] 支持单条关联与安全批量关联；批量仅限用户明确选定同一有效范围，且逐条保留审计记录。
+
+### 实施顺序
+- [ ] H0：审计旧记忆筛选、Story Theater 原文定位 API、分支复制 origin 映射、EventBox 成员和摘要覆盖语义。
+- [ ] H1：先实现纯校验 / 来源解析函数和测试，不写数据库。
+- [ ] H2：完成单条关联 UI 与事务写入。
+- [ ] H3：完成同一用户选定范围下的安全批量关联。
+- [ ] H4：完成 EventBox 全成员一致性审核预览，不自动修改成员。
+- [ ] H5：在独立 Epistemic contract / 隐私测试通过后接入单独审核入口。
+
+- 历史记忆关联必须先于 Extras runtime；不能为了快速建立世界线索引而猜测旧记忆归属。
