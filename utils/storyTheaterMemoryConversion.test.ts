@@ -45,6 +45,36 @@ describe('story box → character memory',()=>{
   expect((await convertBox(second.id)).alreadyConverted).toBe(false);
   expect(extractMemoriesFromBuffer).toHaveBeenCalledTimes(2);
  });
+ it('does not reuse converted memories across distinct reviewed events sharing the same source floors',async()=>{
+  const thread=storyTheaterThreadId(entry.id);
+  const floor=await DB.saveMessage({
+   charId:thread,role:'assistant',type:'text',content:'同一批原文楼层',timestamp:1_710_000_000_000,
+   metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1},
+  });
+  entry={...entry,archives:[{
+   ...entry.archives[0],
+   fromMessageId:floor,toMessageId:floor,messageCount:1,
+   reviewItems:[
+    {id:'review-a',content:'事件甲：在车站相遇。'},
+    {id:'review-b',content:'事件乙：在海岛分别。'},
+   ],
+  }]};
+  await DB.saveStoryTheater(entry);
+  const [first,second]=storySummaryBoxes(entry.archives);
+  const convertBox=(archiveId:string)=>convertStoryArchiveToMemory({
+   entryId:entry.id,archiveId,charId:char.id,date:'2025-02-03',identityName:'小雨',userName:'用户',llm,embedding,
+  });
+  const a=await convertBox(first.id);
+  const b=await convertBox(second.id);
+  expect(a.alreadyConverted).toBe(false);
+  expect(b.alreadyConverted).toBe(false);
+  expect(extractMemoriesFromBuffer).toHaveBeenCalledTimes(2);
+  const saved=await MemoryNodeDB.getByCharId(char.id);
+  expect(saved.filter(item=>!item.supersededAt)).toHaveLength(2);
+  const batchIds=saved.filter(item=>!item.supersededAt).map(item=>item.sourceRefs?.[0]?.sourceBatchId);
+  expect(new Set(batchIds).size).toBe(2);
+ });
+
  it('requires an explicit valid date and passes every character of a long summary to extraction',async()=>{
   for(const date of ['','2025-02-30','nonsense'])expect(()=>storyMemoryDate(date)).toThrow();
   const summary='开头'+ '甲😀'.repeat(1500)+'最后的承诺';
