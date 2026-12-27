@@ -1628,12 +1628,16 @@ export const storyApiContentText = (content: any): string => Array.isArray(conte
     ? content.filter(part => part?.type === 'text').map(part => String(part.text || '')).join('\n')
     : String(content ?? '');
 
-export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
+export const buildStoryHistory = (
+    messages: Message[],
+    includeStoryDates = false,
+    messagePrefix?: (message: Message) => string,
+): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && message.role !== 'system')
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(message => {
         const date = includeStoryDates && storyFloorDate(message);
-        const prefix = date ? '【剧情时间：' + date + '】\n' : '';
+        const prefix = (date ? '【剧情时间：' + date + '】\n' : '') + (messagePrefix?.(message) || '');
         if (message.type === 'image') {
             const image = String(message.content || '');
             const label = prefix + (isImageValue(image) ? '[用户在剧情中发送了一张图片]' : '[图片数据已不可用]');
