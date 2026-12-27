@@ -14,13 +14,23 @@ export function applyStorySourceArchiveChoice(
 ): MemoryFragment[] {
     if (!sourceKeys.length) return memories;
     const keys = new Set(sourceKeys);
-    const isLinked = (memory: MemoryFragment) => (memory.storySourceRefs || []).some(ref =>
+    const matchingRefs = (memory: MemoryFragment) => (memory.storySourceRefs || []).filter(ref =>
         keys.has(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
     );
-    if (choice === 'delete') return memories.filter(memory => !isLinked(memory));
+    if (choice === 'delete') return memories.filter(memory => {
+        const matched = matchingRefs(memory);
+        if (!matched.length) return true;
+        const refs = memory.storySourceRefs || [];
+        // A per-memory group or a fragment whose every source is invalid can be
+        // deleted safely. Legacy mixed-date snapshots are preserved rather than
+        // deleting unrelated facts that cannot be split at bullet level.
+        return !(memory.storySourceGroupId || (refs.length > 0 && refs.every(ref =>
+            keys.has(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+        )));
+    });
     return memories.map(memory => {
-        if (!isLinked(memory)) return memory;
-        const { storySourceRefs: _sourceRefs, ...snapshot } = memory;
+        if (!matchingRefs(memory).length) return memory;
+        const { storySourceRefs: _sourceRefs, storySourceGroupId: _sourceGroupId, palaceMemoryId: _palaceLink, ...snapshot } = memory;
         return snapshot;
     });
 }
