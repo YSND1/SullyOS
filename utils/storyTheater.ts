@@ -10,6 +10,7 @@ import type {
     StoryTheaterPresetPrompt,
     UserProfile,
 } from '../types';
+import { storyArchiveRecipientIds } from './storySummaryBoxes';
 import nightScreening from '../assets/presets/night-screening-v6.14.sully.json';
 import {
     type WorldbookScanMessage,
@@ -1369,6 +1370,11 @@ export const selectStoryTheaterPublicMessages = (
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
     if (entry.mask?.type === 'character') ids.add(entry.mask.id);
+    // Converted archives can outlive the original participant list, and reviewed
+    // event boxes keep their receipts on each review item rather than the parent.
+    for (const archive of entry.archives || []) {
+        for (const charId of storyArchiveRecipientIds(archive)) ids.add(charId);
+    }
     return [...ids];
 };
 
