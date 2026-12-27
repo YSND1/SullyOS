@@ -751,10 +751,7 @@ export async function retrieveMemories(
                 ? allNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
                     && !isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!)).map(node => node.id)
                 : [];
-            const invalidRoots = [...new Set([
-                ...rawNodes.filter(node => node.supersededAt).map(node => node.id),
-                ...staleStoryRootIds,
-            ])];
+            const invalidRoots = [...new Set(staleStoryRootIds)];
             const invalidDescendants = invalidRoots.length
                 ? await tRetrieve('MemoryNodeDB.getDescendantsBySourceIds(stale lineage)', 'IDB',
                     MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId))
