@@ -534,7 +534,7 @@ export const applyPlateConsolidateResult = async (
       }
       return {
         ...plate,
-        entries: mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt),
+        entries: mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt, true),
         updatedAt: now,
         version: plate.version + 1,
       };
