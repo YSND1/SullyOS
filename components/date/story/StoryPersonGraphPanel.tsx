@@ -138,13 +138,14 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
     const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
+    const forkSnapshotGraph = activeBranch.branch?.personGraphSnapshot;
     const visiblePeople = useMemo(
-        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId],
+        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotGraph),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotGraph],
     );
     const visibleRelationships = useMemo(
-        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId],
+        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotGraph),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotGraph],
     );
     const needle = query.trim().toLocaleLowerCase();
     const filteredPeople = useMemo(() => !needle ? visiblePeople : visiblePeople.filter(person =>
@@ -161,6 +162,8 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     );
     const selectedPerson = visiblePeople.find(person => person.id === selectedPersonId);
     const selectedRelationship = visibleRelationships.find(relationship => relationship.id === selectedRelationshipId);
+    const selectedPersonReadOnly = Boolean(selectedPerson && activeBranch.branch && selectedPerson.scope.branchId !== activeBranch.id);
+    const selectedRelationshipReadOnly = Boolean(selectedRelationship && activeBranch.branch && selectedRelationship.scope.branchId !== activeBranch.id);
     const visiblePersonById = useMemo(() => new Map(visiblePeople.map(person => [person.id, person])), [visiblePeople]);
 
     useEffect(() => {
@@ -367,6 +370,10 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     };
 
     const updateRelationship = async (relationship: StoryPersonRelationship, patch: Partial<StoryPersonRelationship>, message: string) => {
+        if (activeBranch.branch && relationship.scope.branchId !== activeBranch.id) {
+            setFeedback('祖先分支快照中的人物关系为只读。请在当前分支新建关系。');
+            return;
+        }
         const next = {
             ...graph,
             relationships: graph.relationships.map(item => item.id === relationship.id
@@ -377,6 +384,10 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     };
 
     const updatePerson = async (person: StoryPersonRecord, patch: Partial<StoryPersonRecord>, message: string) => {
+        if (activeBranch.branch && person.scope.branchId !== activeBranch.id) {
+            setFeedback('祖先分支快照中的人物档案为只读。请在当前分支新建人物档案。');
+            return;
+        }
         const next = {
             ...graph,
             people: graph.people.map(item => item.id === person.id
@@ -511,6 +522,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 {selectedPerson && <section className='rounded-2xl border border-violet-200 bg-white p-4 shadow-sm'>
                     <div className='flex items-start justify-between gap-3'><div className='min-w-0'><h2 className='text-base font-semibold'>{selectedPerson.name}</h2><p className='mt-1 text-[10px] text-slate-500'>{selectedPerson.role || '身份尚未记录'} · {STATE_LABELS[selectedPerson.state]}</p></div><span className='shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-[9px] font-semibold text-violet-700'>{REVIEW_LABELS[selectedPerson.reviewStatus]}</span></div>
                     {selectedPerson.aliases.length > 0 && <p className='mt-2 text-[10px] text-slate-500'>别名：{selectedPerson.aliases.join('、')}</p>}
+                    {selectedPersonReadOnly && <p className='mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[9px] leading-5 text-slate-500'>这是分叉时冻结的祖先人物档案。为保持时间边界，不能在此分支直接修改；请新建当前分支人物记录。</p>}
                     {selectedPerson.identitySummary && <p className='mt-2 whitespace-pre-wrap text-[10px] leading-5 text-slate-600'>{selectedPerson.identitySummary}</p>}
                     <div className='mt-3 rounded-xl border border-slate-100 bg-stone-50 p-3'>
                         <label className='block text-[9px] font-semibold text-slate-600'>对应 SullyOS 角色卡（必须人工确认）
@@ -521,6 +533,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                                     setProfileBindingDraftPersonId(selectedPerson.id);
                                 }}
                                 className={`${fieldClass} mt-1`}
+                                disabled={selectedPersonReadOnly}
                             >
                                 <option value=''>不绑定角色卡</option>
                                 {characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
@@ -535,14 +548,14 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                                     ? `已确认绑定：${characters.find(character => character.id === selectedPerson.characterProfileId)?.name || '角色卡已不存在'}`
                                     : selectedPerson.characterProfileId ? '绑定待确认' : '尚未绑定'}
                             </span>
-                            <button type='button' disabled={saving} onClick={() => void saveCharacterProfileBinding()} className={`${buttonClass} bg-violet-600 text-white`}>
+                            <button type='button' disabled={saving || selectedPersonReadOnly} onClick={() => void saveCharacterProfileBinding()} className={`${buttonClass} bg-violet-600 text-white`}>
                                 {selectedProfileBinding ? '确认角色绑定' : '解除绑定'}
                             </button>
                         </div>
                     </div>
                     <div className='mt-3 flex flex-wrap gap-2'>
-                        {selectedPerson.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'user_confirmed' }, '人物已标记为用户确认')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 确认人物</button>}
-                        {selectedPerson.reviewStatus !== 'rejected' && <button type='button' disabled={saving} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'rejected' }, '人物已标记为否定，历史记录仍保留')} className={`${buttonClass} bg-rose-50 text-rose-700`}><X size={13} /> 否定记录</button>}
+                        {selectedPerson.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving || selectedPersonReadOnly} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'user_confirmed' }, '人物已标记为用户确认')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 确认人物</button>}
+                        {selectedPerson.reviewStatus !== 'rejected' && <button type='button' disabled={saving || selectedPersonReadOnly} onClick={() => void updatePerson(selectedPerson, { reviewStatus: 'rejected' }, '人物已标记为否定，历史记录仍保留')} className={`${buttonClass} bg-rose-50 text-rose-700`}><X size={13} /> 否定记录</button>}
                     </div>
                     <div className='mt-3 border-t border-slate-100 pt-3'><div className='mb-2 text-[10px] font-semibold text-slate-600'>当前范围内的关系（{selectedPersonRelations.length}）</div>
                         {selectedPersonRelations.length === 0 ? <p className='text-[9px] text-slate-400'>尚无关系记录。</p> : selectedPersonRelations.map(relationship => {
@@ -560,9 +573,10 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                     <p className='mt-1 text-[9px] text-slate-500'>故事时间：{selectedRelationship.validFrom?.label || '起始时间未注明'} — {selectedRelationship.validTo?.label || '未注明结束时间'}</p>
                     <p className='mt-1 text-[9px] text-slate-500'>所属分支：{family.find(entry => entry.id === selectedRelationship.scope.branchId)?.branch?.name || '主线'} · {selectedRelationship.state === 'active' ? '进行中' : selectedRelationship.state === 'ended' ? '已结束' : '不确定'}</p>
                     <div className='mt-3 flex flex-wrap gap-2'>
-                        {selectedRelationship.state === 'active' && <button type='button' disabled={saving} onClick={() => void updateRelationship(selectedRelationship, { state: 'ended', validTo: selectedRelationship.validTo || { label: '结束时间未记录', confidence: 'unknown' } }, '关系已结束，历史记录保留')} className={`${buttonClass} bg-amber-50 text-amber-800`}><ClockCounterClockwise size={13} /> 标记关系结束</button>}
-                        {selectedRelationship.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving} onClick={() => void updateRelationship(selectedRelationship, { reviewStatus: 'user_confirmed' }, '关系已标记为用户确认')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 确认关系</button>}
-                        {selectedRelationship.reviewStatus !== 'rejected' && <button type='button' disabled={saving} onClick={() => void updateRelationship(selectedRelationship, { reviewStatus: 'rejected' }, '关系已标记为否定，历史记录仍保留')} className={`${buttonClass} bg-rose-50 text-rose-700`}><X size={13} /> 否定关系</button>}
+                        {selectedRelationshipReadOnly && <p className='mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-[9px] leading-5 text-slate-500'>这是分叉时冻结的祖先关系。请在当前分支新建关系，不要改写祖先记录。</p>}
+                         {selectedRelationship.state === 'active' && <button type='button' disabled={saving || selectedRelationshipReadOnly} onClick={() => void updateRelationship(selectedRelationship, { state: 'ended', validTo: selectedRelationship.validTo || { label: '结束时间未记录', confidence: 'unknown' } }, '关系已结束，历史记录保留')} className={`${buttonClass} bg-amber-50 text-amber-800`}><ClockCounterClockwise size={13} /> 标记关系结束</button>}
+                        {selectedRelationship.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving || selectedRelationshipReadOnly} onClick={() => void updateRelationship(selectedRelationship, { reviewStatus: 'user_confirmed' }, '关系已标记为用户确认')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 确认关系</button>}
+                        {selectedRelationship.reviewStatus !== 'rejected' && <button type='button' disabled={saving || selectedRelationshipReadOnly} onClick={() => void updateRelationship(selectedRelationship, { reviewStatus: 'rejected' }, '关系已标记为否定，历史记录仍保留')} className={`${buttonClass} bg-rose-50 text-rose-700`}><X size={13} /> 否定关系</button>}
                     </div>
                     <p className='mt-3 text-[9px] leading-5 text-slate-400'>来源证据选择、AI 关系候选审核、人物合并与跨世代身份映射界面尚待后续开发。</p>
                 </section>}
