@@ -3450,15 +3450,19 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         });
         setStorySyncBusy(true);
         try {
+            // The destination floor must sort at insertion time; the original chat time
+            // remains available in syncMetadata.sourceTimestamp for provenance.
+            const insertedAt = Date.now();
             const insertedId = await DB.saveMessageOnce(syncMetadata.deliveryId, {
                 charId: targetThreadId,
                 role: source.role,
                 type: source.type,
                 content: source.content,
-                timestamp: source.timestamp,
+                timestamp: insertedAt,
                 metadata: {
                     source: 'story_theater',
                     theaterId: target.id,
+                    theaterRevision: 1,
                     ...syncMetadata,
                 },
             });
