@@ -102,6 +102,12 @@ describe('MemoryNodeDB source dependency index', () => {
         expect(await MemoryVectorDB.getByMemoryId(unrelated.id)).toBeDefined();
         expect(await MemoryLinkDB.getByNodeIds([direct.id, child.id, grandchild.id])).toEqual([]);
         expect((await MemoryLinkDB.getByNodeIds([unrelated.id])).map(link => link.id)).toEqual(['invalidate-edge-safe']);
+
+        // Stale generic save snapshots cannot clear the invalidation marker.
+        await MemoryNodeDB.save({ ...direct, supersededAt: undefined });
+        await MemoryNodeDB.saveMany([{ ...child, supersededAt: undefined }]);
+        expect((await MemoryNodeDB.getById(direct.id))?.supersededAt).toBe(at);
+        expect((await MemoryNodeDB.getById(child.id))?.supersededAt).toBe(at);
     });
 
     it('rejects an in-flight digestion commit whose source was superseded after the snapshot', async () => {
