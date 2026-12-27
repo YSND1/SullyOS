@@ -113,7 +113,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v81：api_call_log 改成一次调用一行并加 usageDigest 索引；旧的整份记录 'log' 和 'usage-daily' 升级时直接删掉（见 docs/api-call-log.md「存储」）。
 // v82：新增独立 story_canon_vectors，用于剧情模式正式设定的派生向量索引；不复用普通 MemoryVector 生命周期。
 // v83：memory_nodes 增加 sourceDependencyKeys multiEntry 索引，并在升级事务中回填已有 sourceRefs。
-const DB_VERSION = 83;
+// v84：memory_nodes 增加 sourceId 索引，支持消化派生记忆的后代闭包查询。
+const DB_VERSION = 84;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
