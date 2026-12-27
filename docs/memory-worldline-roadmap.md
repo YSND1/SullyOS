@@ -1,6 +1,6 @@
 > **本文是 SullyOS 项目的长期实施路线图与架构规范。** 完整、可复制的新窗口交接命令以 `docs/DEVELOPMENT-HANDOFF.md` 为唯一载体；本路线图保留完整功能路线、架构边界和开发时间线，不替代完整交接命令。
 
-> **路线图版本：v1.0.3｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
+> **路线图版本：v1.0.4｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
 
 # SullyOS Story Archive 1.0 — 记忆、世界线与人物关系系统路线图
 
@@ -1103,3 +1103,15 @@
 2. PersonGraph / Canon 手工编辑记录的来源快照；无楼层来源时应通过分支创建时的快照/版本身份管理，不能用墙钟时间推断。
 3. 进一步为 mixed evidence、nested fork、child-of-child、ancestor chain 缺失、父分支在 fork 后编辑等场景补充端到端测试。
 4. 将同一 fork-prefix gate 扩展到任何尚未覆盖的来源型索引 / 搜索入口。
+## 2026-12-27：来源键命名空间兼容修正
+
+在 fork-prefix 过滤实现后继续核对 storyLineage.ts，发现 origin key 的第一段使用用户确认的 memoryIdentity.storyId，而 PersonGraph / StoryCanon archive 的存储 storyId 使用 root entry ID。两者可能不同。若直接比较，会造成安全但错误的全量拒绝。
+
+已将来源引用的存储 Story ID 与 origin-key namespace 分离：
+- sourceRefBelongsToOriginKeySet(source, allowedKeys, originKeyStoryId) 使用显式 originKeyStoryId 生成 key；sourceRefsBelongToOriginKeySet 仍先要求每条 evidence.storyId 精确等于 archive / graph 的 root storyId。
+- PersonGraph selectors、关系边、角色档案映射与 recall-context builder 增加 originKeyStoryId 参数；PersonGraph Panel 从 activeBranch.memoryIdentity.storyId 读取，缺失时回退 rootEntry.id。
+- StoryCanon selectors、prompt eligibility 与 semantic vector search 同样接受 originKeyStoryId；StoryCanon Panel 传入同一用户确认的 story identity。
+- StoryTheaterSession 单角色映射同时传入 root-scoped target 与 confirmed story identity namespace。
+- storyLineage.test.ts、storyPersonGraph.test.ts、storyCanon.test.ts 新增 root record ID 与 confirmed story identity 不同的回归测试。
+
+当前这项修正尚未 CI 验证。它避免因 ID 命名空间不同而误拒合法祖先来源；没有放宽 origin key membership，也没有将本地 messageId / Recorded Time 当作来源证明。
