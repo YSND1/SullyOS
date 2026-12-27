@@ -106,10 +106,17 @@ export function createStoryCanonForkSnapshot(
             const fromCurrent = current ? storyCanonRecordAtVersion(current, version) : undefined;
             const fromParentSnapshot = inheritedById.get(id);
             const inherited = fromCurrent || (fromParentSnapshot?.version === version ? fromParentSnapshot : undefined);
-            if (inherited) {
-                versions[id] = version;
-                snapshotRecords.set(id, { ...inherited, revisions: [] });
-            }
+            if (!inherited) continue;
+            // An inherited snapshot can contain evidence beyond this nested fork's
+            // shorter floor. Revalidate it against the newly verified origin prefix.
+            const evidenceAllowed = inherited.sourceRefs.length
+                ? sourceRefsBelongToOriginKeySet(
+                    inherited.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+                )
+                : options.includeUnreferencedManualRecords === true;
+            if (!evidenceAllowed) continue;
+            versions[id] = version;
+            snapshotRecords.set(id, { ...inherited, revisions: [] });
         }
         for (const record of archive.records) {
             const authoredHere = record.createdInBranchId === options.parentBranchId
