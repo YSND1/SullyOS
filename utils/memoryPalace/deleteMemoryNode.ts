@@ -10,8 +10,7 @@
  */
 
 import type { CharacterProfile } from '../../types';
-import { MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
-import { ROOM_PLATES_UPDATED_EVENT } from './db';
+import { MemoryNodeDB, runMemoryTransaction, txRequest, ROOM_PLATES_UPDATED_EVENT } from './db';
 import { reconcileRoomPlateProvenance } from './roomPlateProvenance';
 import { bm25Index } from './bm25Index';
 import { detachFromEventBoxInTx } from './eventBox';
