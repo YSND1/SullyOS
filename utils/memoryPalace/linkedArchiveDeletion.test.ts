@@ -68,15 +68,21 @@ describe('palace deletion archive choice', () => {
     it('deletes only individually addressable story snapshots and preserves mixed legacy snapshots', () => {
         const invalidated = { storyId: 'story-a', branchId: 'branch-a', messageId: 10, sourceRevision: 1 };
         const stillValid = { storyId: 'story-a', branchId: 'branch-a', messageId: 11, sourceRevision: 1 };
+        const otherGeneration = { storyId: 'story-a', generationId: 'generation-b', branchId: 'branch-a', messageId: 10, sourceRevision: 1 };
         const memories: MemoryFragment[] = [{
             id: 'single-source', date: '2026-12-27', summary: '单条来源记忆', mood: 'story',
             storySourceRefs: [invalidated], storySourceGroupId: 'memory-1',
+        }, {
+            id: 'other-generation', date: '2026-12-27', summary: '另一世次的故事快照', mood: 'story',
+            storySourceRefs: [otherGeneration], storySourceGroupId: 'memory-other-generation',
         }, {
             id: 'legacy-mixed', date: '2026-12-27', summary: '混合来源日度快照', mood: 'palace',
             storySourceRefs: [invalidated, stillValid],
         }];
         expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', 'generation-a', 'branch-a', 10]), JSON.stringify(['story-a', '*', 'branch-a', 10])], 'delete'))
-            .toEqual([memories[1]]);
+            .toEqual([memories[1], memories[2]]);
+        expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', '**', 'branch-a', 10])], 'delete'))
+            .toEqual([memories[2]]);
         expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', '*', 'branch-a', 10])], 'keep'))
             .toEqual([
                 { id: 'single-source', date: '2026-12-27', summary: '单条来源记忆', mood: 'story' },
