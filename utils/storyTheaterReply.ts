@@ -5,7 +5,11 @@ import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } fr
 import type { MemorySourceRef } from './memoryPalace/types';
 import { applyLinkedArchiveDeletion, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './memoryPalace/linkedArchiveDeletion';
 /** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
-export async function invalidateStoryTheaterSources(messages: Message[], entry: StoryTheaterEntry): Promise<void> {
+export async function invalidateStoryTheaterSources(
+    messages: Message[],
+    entry: StoryTheaterEntry,
+    chooseArchive = askLinkedArchiveDeletion,
+): Promise<void> {
     const sourceRefs: MemorySourceRef[] = messages
         .filter(message => message.metadata?.source === 'story_theater')
         .map(message => ({
@@ -40,7 +44,7 @@ export async function invalidateStoryTheaterSources(messages: Message[], entry: 
             return profile.memories.some(memory => Boolean(memory.palaceMemoryId && nodeIds.includes(memory.palaceMemoryId)));
         });
         if (!hasLinkedArchive) return;
-        const choice = await askLinkedArchiveDeletion(
+        const choice = await chooseArchive(
             '这次剧情修改影响了已关联到日度记忆的内容，是否同步处理这些备份？',
         );
         if (!choice) return;
@@ -78,8 +82,12 @@ export async function invalidateStoryTheaterSources(messages: Message[], entry: 
     }
 }
 
-export async function invalidateStoryTheaterSource(message: Message, entry: StoryTheaterEntry): Promise<void> {
-    return invalidateStoryTheaterSources([message], entry);
+export async function invalidateStoryTheaterSource(
+    message: Message,
+    entry: StoryTheaterEntry,
+    chooseArchive = askLinkedArchiveDeletion,
+): Promise<void> {
+    return invalidateStoryTheaterSources([message], entry, chooseArchive);
 }
 
 /** 本剧情原文已有独立历史槽位，角色镜像不得重复注入或带回待重写回复。 */
