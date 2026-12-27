@@ -276,7 +276,7 @@ export function buildAutoArchiveFragments(
                 summary: memory.content,
                 mood: 'palace',
                 palaceMemoryId: memory.id,
-                ...(storySourceRefs.length ? { storySourceRefs } : {}),
+                ...(storySourceRefs.length ? { storySourceRefs, storySourceGroupId: memory.id } : {}),
             };
         }),
     };
@@ -295,6 +295,7 @@ export function buildAutoArchiveFragments(
             summary: `- ${memory.content.replace(/\n/g, ' ').trim()}`,
             mood: 'palace',
             storySourceRefs,
+            storySourceGroupId: memory.id,
         }];
     });
     const byDate = new Map<string, string[]>();
@@ -334,7 +335,7 @@ export function buildAutoArchiveFragments(
  */
 export function mergePalaceFragmentsIntoMemories(
     existing: import('../../types').MemoryFragment[],
-    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }[],
+    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[],
 ): import('../../types').MemoryFragment[] {
     if (incoming.length === 0) return existing;
 
@@ -358,13 +359,13 @@ export function mergePalaceFragmentsIntoMemories(
                 for (const ref of [...(old.storySourceRefs || []), ...frag.storySourceRefs]) {
                     refs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
                 }
-                result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()] };
+                result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()], storySourceGroupId: old.storySourceGroupId || frag.storySourceGroupId };
             }
             continue;
         }
         if (frag.storySourceRefs?.length) {
-            // Keep source-backed story memories as separate snapshots so a later
-            // source edit can apply archiveChoice without deleting unrelated bullets.
+            // Keep source-backed story memories as individually addressable snapshots;
+            // one source edit must not delete unrelated same-day archive bullets.
             result.push(frag);
             continue;
         }
