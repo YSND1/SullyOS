@@ -955,7 +955,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const theaterActor = {
             ...actor,
             memoryPalaceInjection: recalled,
-            ...(actors.length > 1 ? { roomPlatesInjection: '' } : {}),
+            // RoomPlate entries have no source-floor revision or holder scope.
+            // Never inject this global derived layer into a worldline-scoped actor context.
+            roomPlatesInjection: '',
         };
         const core = (await ContextBuilder.buildCoreContext(theaterActor, userProfile, true, recalled, {
             skipUserProfile: true,
@@ -1002,7 +1004,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const core = (await ContextBuilder.buildCoreContext({
             ...maskCharacter,
             memoryPalaceInjection: recalled,
-            ...(actors.length > 1 ? { roomPlatesInjection: '' } : {}),
+            // RoomPlate entries have no source-floor revision or holder scope.
+            // Never inject this global derived layer into a worldline-scoped actor context.
+            roomPlatesInjection: '',
         }, userProfile, true, recalled, {
             skipUserProfile: true,
             skipWorldbookIds,
