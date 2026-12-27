@@ -60,6 +60,7 @@ import {
     prepareStoryGenerationSettings,
     reconcileStoryAffinityScores,
     dedupeTheaterWorldbooks,
+    extractStoryTheaterPublicDraft,
     describeEmptyStoryCompletion,
     describeStoryApiError,
     estimateStoryTokens,
@@ -130,6 +131,14 @@ interface Props {
 }
 
 const STORY_PAGE_SIZE = 10;
+
+const MULTI_ACTOR_PUBLIC_DRAFT_GUARD = [
+    '### 多角色独立草稿 · 只输出可被其他在场者观察到的公开内容',
+    '- 只写本角色在当前场景中实际说出口的话、可观察到的动作，以及明确发生在公共场景中的变化。',
+    '- 不输出内心独白、私密记忆、秘密缘由、幕后层、心象、未说出口的推测或只属于本角色的私人世界书内容。',
+    '- 私人记忆可以影响角色的选择，但除非角色在场景中明确说出或做出可观察行为，不得把记忆内容写进草稿。',
+    '- 这份草稿将交给总编排者整理公开剧情；不得把任何未披露的信息写成其他角色已经知道的事实。',
+].join('\\n');
 
 const StoryPagination: React.FC<{ page: number; pageCount: number; onChange: (page: number) => void; className?: string }> = ({ page, pageCount, onChange, className = '' }) => (
     <nav className={`${className} py-2 border-y border-slate-200 flex items-center justify-between`}>
@@ -1542,7 +1551,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 const round = await generation.wait(runRoundRobinPipeline({
                     members: actors,
                     getMemberId: actor => actor.id,
-                    prepareMember: async (actor, index) => compilePayload(actorContextBlocks[index] || '', [actor.name], actor.id),
+                    prepareMember: async (actor, index) => {
+                        const prepared = compilePayload(actorContextBlocks[index] || '', [actor.name], actor.id);
+                        const lastUserIndex = prepared.payload.map(message => message.role).lastIndexOf('user');
+                        prepared.payload.splice(lastUserIndex >= 0 ? lastUserIndex : prepared.payload.length, 0, {
+                            role: 'system', content: MULTI_ACTOR_PUBLIC_DRAFT_GUARD,
+                        });
+                        return prepared;
+                    },
                     requestDraft: async (actor, prepared) => {
                         const estimated = estimateStoryTokens(prepared.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
                         if (!promptTokenCountExact) {
@@ -1558,7 +1574,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         );
                         const prefill = prepared.compiled.assistantPrefill?.content || '';
                         const actorContent = prefill && !actorGenerated.startsWith(prefill) ? prefill + actorGenerated : actorGenerated;
-                        return { actorId: actor.id, name: actor.name, content: actorContent.trim(), skipped: !actorContent.trim() };
+                        const publicContent = extractStoryTheaterPublicDraft(actorContent);
+                        return { actorId: actor.id, name: actor.name, content: publicContent, skipped: !publicContent };
                     },
                     onDraftError: (actor, error) => {
                         console.warn('[StoryTheater] actor draft failed', { actorId: actor.id, error });
