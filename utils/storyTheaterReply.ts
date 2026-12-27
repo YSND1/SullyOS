@@ -61,36 +61,21 @@ export async function replaceStoryTheaterReply(
                 return;
             }
 
-            const centralMetadata = { ...current.metadata, ...metadata };
+            const previousRevision = Number.isSafeInteger(current.metadata?.theaterRevision)
+                ? Math.max(1, Number(current.metadata?.theaterRevision)) : 1;
+            const centralMetadata = { ...current.metadata, ...metadata, theaterRevision: previousRevision + 1 };
             const stamp = entry.writesToCharacterMemory
                 ? resolveStoryTheaterKnowledgeStamp(entry, centralMetadata)
                 : undefined;
             const recipients = stamp?.recipientCharacterIds || [];
-            const recipientSet = new Set(recipients);
             const nextMirrorIds: Record<string, number> = {};
 
-            // Existing recipients keep their message IDs. Removed recipients lose
-            // the mirror; newly approved recipients get a fresh mirror in this same
-            // transaction. The central mapping is committed only after all new IDs exist.
-            for (const mirror of mirrorRows) {
-                const row = rows.get(mirror.id)!;
-                if (!recipientSet.has(mirror.characterId)) {
-                    store.delete(mirror.id);
-                    continue;
-                }
-                const nextMirror = createStoryTheaterMirrorMessage(entry, mirror.characterId, {
-                    id: current.id,
-                    role: current.role,
-                    type: current.type,
-                    content,
-                    timestamp: current.timestamp,
-                    metadata: centralMetadata,
-                });
-                store.put({ ...nextMirror, id: mirror.id });
-                nextMirrorIds[mirror.characterId] = mirror.id;
-            }
-
-            const newRecipients = recipients.filter(characterId => !Object.prototype.hasOwnProperty.call(nextMirrorIds, characterId));
+            // A reroll is a new source revision. Replace every old mirror with a
+            // fresh message ID so per-holder high-water processing can see the new
+            // version; old derived nodes are separately revision-tagged for later
+            // invalidation and must never be mistaken for this revision.
+            for (const mirror of mirrorRows) store.delete(mirror.id);
+            const newRecipients = recipients;
             const saveCentral = () => {
                 const nextMetadata: Record<string, unknown> = { ...centralMetadata, theaterMirrorIds: nextMirrorIds };
                 if (!stamp) {
