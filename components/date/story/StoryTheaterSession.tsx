@@ -429,7 +429,25 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [memoryStatus, setMemoryStatus] = useState('');
     const [contextTokens, setContextTokens] = useState(0);
     const [contextTokensExact, setContextTokensExact] = useState(false);
+    const [showKnowledgeScope, setShowKnowledgeScope] = useState(false);
+    const [knowledgeAudience, setKnowledgeAudience] = useState<'unknown' | 'public_story' | 'recipients'>('unknown');
+    const [knowledgeAcquisition, setKnowledgeAcquisition] = useState<'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred'>('participant');
+    const [knowledgeRecipients, setKnowledgeRecipients] = useState<string[]>([]);
+    const [knowledgeTellerId, setKnowledgeTellerId] = useState('');
     const [showAffinityInput, setShowAffinityInput] = useState(false);
+    const knowledgeScopeMetadata = useMemo(() => {
+        if (knowledgeAudience === 'public_story') return {
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: knowledgeAcquisition,
+        };
+        if (knowledgeAudience === 'recipients') return {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: knowledgeAcquisition,
+            theaterKnowledgeRecipientCharacterIds: knowledgeRecipients.filter(id => memoryActors.some(actor => actor.id === id)),
+            ...(knowledgeAcquisition === 'reported' && knowledgeTellerId ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
+        };
+        return { theaterKnowledgeAudience: 'unknown' };
+    }, [knowledgeAudience, knowledgeAcquisition, knowledgeRecipients, knowledgeTellerId, memoryActors]);
     const [affinityDrafts, setAffinityDrafts] = useState<Record<string, AffinityDraft>>({});
     const [selectedAffinityActorId, setSelectedAffinityActorId] = useState('');
     const [messagePage, setMessagePage] = useState(0);
