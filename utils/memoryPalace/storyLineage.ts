@@ -118,7 +118,7 @@ export function findVerifiedStoryCommonPrefix(
     while (length < max) {
         const parentOrigin = getStoryFloorOrigin(parent[length], parentEntry);
         const childOrigin = getStoryFloorOrigin(child[length], childEntry);
-        const parentKey = storyFloorOriginKey(familyId(parentEntry), parentOrigin);
+        const parentKey = storyFloorOriginKey(parentEntry.memoryIdentity?.storyId || familyId(parentEntry), parentOrigin);
         const childKey = storyFloorOriginKey(familyId(childEntry), childOrigin);
         if (!parentKey || parentKey !== childKey) break;
         keys.push(parentKey);
