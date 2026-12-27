@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
-import { buildStorySourceBatchId, findVerifiedStoryCommonPrefix, getStoryFloorOrigin, sourceRefBelongsToVerifiedPrefix } from './storyLineage';
+import { buildStorySourceBatchId, findVerifiedStoryCommonPrefix, getStoryFloorOrigin, sourceRefBelongsToOriginKeySet, sourceRefsBelongToOriginKeySet, sourceRefBelongsToVerifiedPrefix } from './storyLineage';
 
 const root = (): StoryTheaterEntry => ({ ...createStoryTheaterDraft(1), id: 'root', title: '长篇主线' });
 const child = (parentId = 'root'): StoryTheaterEntry => ({
@@ -20,6 +20,24 @@ const floor = (entry: StoryTheaterEntry, id: number, metadata: Record<string, un
 });
 
 describe('verified Story Theater lineage', () => {
+    it('requires exact stable origin keys for persisted ancestor evidence', () => {
+        const allowed = [JSON.stringify(['root', 'root', 4])];
+        expect(sourceRefBelongsToOriginKeySet({
+            storyId: 'root', originBranchId: 'root', originMessageId: 4,
+        }, allowed)).toBe(true);
+        expect(sourceRefBelongsToOriginKeySet({
+            storyId: 'root', originBranchId: 'root', originMessageId: 5,
+        }, allowed)).toBe(false);
+        expect(sourceRefBelongsToOriginKeySet({
+            storyId: 'root', originMessageId: 4,
+        }, allowed)).toBe(false);
+        expect(sourceRefsBelongToOriginKeySet([
+            { storyId: 'root', originBranchId: 'root', originMessageId: 4 },
+            { storyId: 'root', originBranchId: 'root', originMessageId: 5 },
+        ], 'root', allowed)).toBe(false);
+        expect(sourceRefsBelongToOriginKeySet([], 'root', allowed)).toBe(false);
+    });
+
     it('recognizes only copied floors with the same stable original identity', () => {
         const parent = root();
         const fork = child();
