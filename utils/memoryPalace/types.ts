@@ -150,6 +150,8 @@ export interface MemoryNode {
     accessCount: number;
     pinnedUntil?: number | null; // 便利贴置顶截止时间（timestamp ms），null/undefined = 不置顶
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
+    /** Superseded by a changed upstream source; retained for audit but excluded from recall. */
+    supersededAt?: number | null;
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
     sourceRefs?: MemorySourceRef[];
     /** Derived multiEntry index keys for precise source-floor invalidation; rebuilt on every write. */
