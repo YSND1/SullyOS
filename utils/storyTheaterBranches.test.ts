@@ -12,6 +12,7 @@ import { deleteStoryTheaterData } from './storyTheaterDeletion';
 import { remapIndependentUser } from './independentUserImport';
 import { currentStoryAnchor } from './storyChronology';
 import { createEmptyStoryCanonArchive, createStoryCanonRecord, reviseStoryCanonRecord, selectVisibleStoryCanonRecords } from './storyCanon';
+import { createEmptyStoryPersonGraph, selectVisibleStoryPeople } from './storyPersonGraph';
 
 async function seed(legacy = false) {
     const entry = createStoryTheaterDraft();
@@ -105,6 +106,40 @@ describe('fictional story branches', () => {
             fork.branch!.forkSnapshot!.canonRecordVersions);
         expect(visible).toHaveLength(1);
         expect(visible[0].content).toBe('Rule at fork time.');
+    });
+
+    it('captures an immutable PersonGraph projection at fork and excludes post-fork root edits', async () => {
+        const { entry, ids } = await seed();
+        const stableRef = (messageId: number) => ({
+            kind: 'story_theater' as const, storyId: entry.id, branchId: entry.id, messageId,
+            originMessageId: messageId, originBranchId: entry.id, generationId: undefined, recordedAt: 1000 + messageId,
+        });
+        const manual = {
+            id: 'manual-person', scope: { storyId: entry.id, branchId: entry.id }, name: 'Manual at fork', aliases: [],
+            state: 'active' as const, firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const, createdAt: 1, updatedAt: 1,
+        };
+        const before = {
+            id: 'before-person', scope: { storyId: entry.id, branchId: entry.id }, name: 'Before fork', aliases: [],
+            state: 'active' as const, firstSeenRefs: [stableRef(ids[1])], sourceRefs: [stableRef(ids[1])],
+            reviewStatus: 'source_verified' as const, createdAt: 1, updatedAt: 1,
+        };
+        const future = {
+            id: 'future-person', scope: { storyId: entry.id, branchId: entry.id }, name: 'After fork', aliases: [],
+            state: 'active' as const, firstSeenRefs: [stableRef(ids[6])], sourceRefs: [stableRef(ids[6])],
+            reviewStatus: 'source_verified' as const, createdAt: 1, updatedAt: 1,
+        };
+        entry.personGraph = { ...createEmptyStoryPersonGraph(entry.id, 10), people: [manual, before, future] };
+        await DB.saveStoryTheater(entry);
+
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[3], name: '人物快照分支' });
+        expect(fork.branch?.personGraphSnapshot?.people.map(item => item.id).sort()).toEqual(['before-person', 'manual-person']);
+        expect(fork.personGraph).toBeUndefined();
+
+        const latestRoot = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
+        const latestGraph = { ...latestRoot.personGraph!, people: latestRoot.personGraph!.people.map(item => item.id === manual.id ? { ...item, name: 'Changed later' } : item) };
+        await DB.saveStoryTheater({ ...latestRoot, personGraph: latestGraph });
+        const visible = selectVisibleStoryPeople(latestGraph, { storyId: entry.id, branchId: fork.id }, [entry.id], [], entry.id, fork.branch!.personGraphSnapshot);
+        expect(visible.find(item => item.id === 'manual-person')?.name).toBe('Manual at fork');
     });
 
     it('carries verified original-floor cutoffs through nested forks', async () => {
