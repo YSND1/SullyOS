@@ -1000,3 +1000,21 @@ E. 版本变更记录
 - docs/memory-feature-reuse-matrix.md 记录源码级开源审计和适配决策。
 - docs/third-party-license-obligations.md 记录许可证义务。
 - PR #1 始终 Open / Draft / Unmerged；不做浏览器或 Android 实机验收，直到核心功能与统一测试集准备好。
+
+==============================
+本轮最新状态补记（2026-12-27）
+==============================
+
+本轮已重新核对 PR #1 与 GitHub Actions：
+- PR：Open / Draft / 未合并；分支 feat/memory-organizer → master。
+- 当前已核对 PR HEAD：0d45fbfe0a46e57c85cdf9ee7e6cb883a9985069。
+- 当前 HEAD 对应类型检查 workflow Run #594，run ID 52071366217，结论 success。
+- Job「产品代码类型检查」全部步骤 success：checkout、pnpm / Node 安装、依赖安装、TypeScript 检查、上游同步脚本语法检查、剧情分支与记忆来源回归测试、生产构建验证。自动贴标签 Run 52071366241 亦 success。
+- 因此，前文关于 Run #594 仍 in_progress 的记录已被本补记取代。该 SHA 的 CI 检查全绿；仍不等于浏览器 / Android 实机验收完成。
+- Run #594 实际验证 SHA：0d45fbfe0a46e57c85cdf9ee7e6cb883a9985069。不要将更早 SHA 的成功结果套用到后续提交；新提交会产生新的 CI。
+
+下一阶段的首要架构任务：Story-wide / Generation-wide Canon 以及 PersonGraph 手工无来源记录的 fork-time 可见性边界。当前代码已对 branch-scoped inherited Canon 和带来源的祖先 PersonGraph 使用 exact forkOriginKeys allow-list；但全局范围和无来源手工记录没有可靠的 fork-time existence proof。禁止用 createdAt / updatedAt / 现实聊天时间推断记录是否早于 fork。必须先检查 StoryTheaterEntry / root-only archive 的写入路径、所有 create/update/delete 入口、forkStoryBranch 的复制语义和备份迁移，再设计可持久化的 per-ancestor baseVersion / snapshot。StoryCanonArchive 当前有记录级 version/revisions 但 archive 缺少可供分支读取的稳定 revision checkpoint；PersonGraph 当前仅有 graph.updatedAt 与记录时间戳，不能把时间戳当版本边界。不要贸然把 root-only archives 改成 branch-local copies，也不要新增平行数据库。
+
+随后再推进 Story Theater 逐角色知情隔离与复用原生 GroupChat Round-Robin runner；不得把所有演员私有上下文合并进 narrator prompt，不得把 roster 当 witness，也不得直接复用 GroupChat 专属 recall 或 DB dispatch。
+
+本轮下一助手必须先重新获取 PR HEAD 和 Actions，不能假定以上 SHA 仍是最新。继续保持 PR Draft / 未合并，用户端实机验收仍暂缓。
