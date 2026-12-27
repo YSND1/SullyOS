@@ -1514,6 +1514,7 @@ export default function MemoryPalaceApp() {
             }
             loadStats();
         } catch (e: any) {
+            console.warn(`[MemoryPalace] 一键移出事件盒失败 (${box.id}):`, e);
             addToast(`移出失败：${e?.message || e}`, 'error');
         }
     };
