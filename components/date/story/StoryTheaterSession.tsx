@@ -1,6 +1,6 @@
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
+import { loadStoryActorContext, replaceStoryTheaterReply, retryPendingStoryTheaterArchiveChoices, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import {
     buildDeleteActiveTailConfirmMessage,
     buildDeleteArchiveTailConfirmMessage,
@@ -374,6 +374,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         void loadMessages().catch(error => console.warn('[StoryTheater] 楼层读取失败', error));
     }, [loadMessages]);
     useEffect(reloadHistory, [reloadHistory]);
+    useEffect(() => {
+        void retryPendingStoryTheaterArchiveChoices(entry.id).then(result => {
+            if (result.remaining > 0) {
+                console.warn('[StoryTheater] Daily Archive cleanup remains pending', { entryId: entry.id, ...result });
+            }
+        }).catch(error => {
+            console.warn('[StoryTheater] failed to retry pending Daily Archive cleanup', { entryId: entry.id, error });
+        });
+    }, [entry.id]);
     useEffect(() => {
         setContextTokens(0);
         setContextTokensExact(false);
