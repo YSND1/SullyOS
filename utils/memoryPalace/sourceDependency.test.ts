@@ -25,6 +25,7 @@ describe('memory source dependency keys', () => {
         const key = memorySourceDependencyKey(ref());
         expect(key).not.toBe(memorySourceDependencyKey(ref({ branchId: 'branch-b' })));
         expect(key).not.toBe(memorySourceDependencyKey(ref({ storyId: 'story-other' })));
+        expect(key).not.toBe(memorySourceDependencyKey(ref({ generationId: 'generation-b' })));
         expect(key).not.toBe(memorySourceDependencyKey(ref({ messageId: 43 })));
         expect(memorySourceDependencyKey(ref({ branchId: 'a:b', messageId: 4 })))
             .not.toBe(memorySourceDependencyKey(ref({ branchId: 'a', messageId: 4 })));
