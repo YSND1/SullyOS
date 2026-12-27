@@ -186,6 +186,7 @@ describe('story person graph foundations', () => {
             ],
             relationships: [
                 { id: 'r-main', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
+                { id: 'r-main-future', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'enemy', direction: 'mutual', state: 'active', sourceRefs: [source('main', 99)], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
                 { id: 'r-a', scope: { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-a-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
                 { id: 'r-b', scope: { storyId: 'story-1', branchId: 'branch-b', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-b-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
             ],
