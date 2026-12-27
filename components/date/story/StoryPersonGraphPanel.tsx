@@ -137,13 +137,14 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     };
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
+    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.id;
     const visiblePeople = useMemo(
-        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys],
+        () => selectVisibleStoryPeople(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId],
     );
     const visibleRelationships = useMemo(
-        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds, ancestorOriginKeys),
-        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys],
+        () => selectVisibleStoryRelationships(graph, targetScope, ancestorIds, ancestorOriginKeys, originKeyStoryId),
+        [graph, targetScope.storyId, targetScope.branchId, targetScope.generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId],
     );
     const needle = query.trim().toLocaleLowerCase();
     const filteredPeople = useMemo(() => !needle ? visiblePeople : visiblePeople.filter(person =>
