@@ -369,9 +369,18 @@ export function buildStoryEpistemicRecallContextForCharacter(
     const person = graph
         ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph)
         : undefined;
-    const visiblePersonIds = graph
-        ? new Set(selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph).map(item => item.id))
-        : new Set<string>();
+    const identityVisiblePersonIds = !graph ? new Set<string>() : forkSnapshotGraph
+        ? new Set([
+            ...forkSnapshotGraph.people.map(item => item.id),
+            ...graph.people.filter(item => item.scope.branchId === target.branchId).map(item => item.id),
+        ])
+        : visibleAncestorBranchIds.length
+            ? new Set(graph.people.filter(item => item.scope.branchId === target.branchId
+                || (visibleAncestorBranchIds.includes(item.scope.branchId)
+                    && sourceRefsBelongToOriginKeySet(item.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId)
+                    && (!item.firstSeenRefs.length || sourceRefsBelongToOriginKeySet(item.firstSeenRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))))
+                .map(item => item.id))
+            : new Set(graph.people.map(item => item.id));
     const candidateLinks = !graph ? [] : forkSnapshotGraph
         ? [...forkSnapshotGraph.identityLinks, ...graph.identityLinks.filter(link => link.createdInBranchId === target.branchId)]
         : visibleAncestorBranchIds.length
@@ -381,7 +390,7 @@ export function buildStoryEpistemicRecallContextForCharacter(
     const identityLinks: StoryEpistemicIdentityLink[] = person
         ? candidateLinks
             .filter(link => (link.fromPersonId === person.id || link.toPersonId === person.id)
-                && visiblePersonIds.has(link.fromPersonId) && visiblePersonIds.has(link.toPersonId))
+                && identityVisiblePersonIds.has(link.fromPersonId) && identityVisiblePersonIds.has(link.toPersonId))
             .map(link => ({
                 fromPersonId: link.fromPersonId,
                 toPersonId: link.toPersonId,
