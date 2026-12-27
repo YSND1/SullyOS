@@ -26,14 +26,26 @@ export interface StoryCanonRecallScope {
 export function normalizeStoryCanonForkSnapshot(value: unknown): import('../types').StoryCanonForkSnapshot | undefined {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
     const raw = value as Record<string, unknown>;
-    if (raw.schema !== 'sullyos.story-canon-fork-snapshot' || raw.version !== 1
+    const storyId = nonEmptyString(raw.storyId);
+    if (raw.schema !== 'sullyos.story-canon-fork-snapshot' || raw.version !== 1 || !storyId
         || !raw.canonRecordVersions || typeof raw.canonRecordVersions !== 'object' || Array.isArray(raw.canonRecordVersions)) return undefined;
+    const archive = normalizeStoryCanonArchive({
+        schema: 'sullyos.story-canon', version: 1, storyId,
+        records: Array.isArray(raw.canonRecords) ? raw.canonRecords : [],
+    }, storyId);
+    const recordsById = new Map(archive.records.map(record => [record.id, record]));
     const versions: Record<string, number> = {};
     for (const [id, version] of Object.entries(raw.canonRecordVersions as Record<string, unknown>).slice(0, 20000)) {
-        if (!id.trim() || !Number.isSafeInteger(version) || Number(version) < 1) continue;
-        versions[id.slice(0, 160)] = Number(version);
+        const record = recordsById.get(id);
+        if (!id.trim() || id.length > 160 || !Number.isSafeInteger(version) || Number(version) < 1
+            || !record || record.version !== Number(version)) continue;
+        versions[id] = Number(version);
     }
-    return { schema: 'sullyos.story-canon-fork-snapshot', version: 1, canonRecordVersions: versions };
+    return {
+        schema: 'sullyos.story-canon-fork-snapshot', version: 1, storyId,
+        canonRecordVersions: versions,
+        canonRecords: [...recordsById.values()].filter(record => versions[record.id] === record.version),
+    };
 }
 
 /** Resolve the exact immutable record revision captured by a branch snapshot. */
@@ -63,6 +75,7 @@ export function createStoryCanonForkSnapshot(
         parentBranchId: string;
         rootBranchId: string;
         inheritedRecordVersions?: Record<string, number>;
+        inheritedRecords?: StoryCanonRecord[];
         verifiedOriginKeys: readonly string[];
         originKeyStoryId: string;
         parentPrefixVerified: boolean;
@@ -70,7 +83,9 @@ export function createStoryCanonForkSnapshot(
 ): import('../types').StoryCanonForkSnapshot {
     const archive = archiveValue ? normalizeStoryCanonArchive(archiveValue, options.rootBranchId) : createEmptyStoryCanonArchive(options.rootBranchId);
     const versions: Record<string, number> = {};
+    const snapshotRecords = new Map<string, StoryCanonRecord>();
     const byId = new Map(archive.records.map(record => [record.id, record]));
+    const inheritedById = new Map((options.inheritedRecords || []).map(record => [record.id, record]));
     const isRootFork = options.parentBranchId === options.rootBranchId;
 
     if (isRootFork) {
@@ -81,11 +96,18 @@ export function createStoryCanonForkSnapshot(
                 record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
             )) continue;
             versions[record.id] = record.version;
+            snapshotRecords.set(record.id, record);
         }
     } else if (options.parentPrefixVerified) {
         for (const [id, version] of Object.entries(options.inheritedRecordVersions || {})) {
             const current = byId.get(id);
-            if (current && storyCanonRecordAtVersion(current, version)) versions[id] = version;
+            const fromCurrent = current ? storyCanonRecordAtVersion(current, version) : undefined;
+            const fromParentSnapshot = inheritedById.get(id);
+            const inherited = fromCurrent || (fromParentSnapshot?.version === version ? fromParentSnapshot : undefined);
+            if (inherited) {
+                versions[id] = version;
+                snapshotRecords.set(id, inherited);
+            }
         }
         for (const record of archive.records) {
             const authoredHere = record.createdInBranchId === options.parentBranchId
@@ -97,9 +119,13 @@ export function createStoryCanonForkSnapshot(
                 record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
             )) continue;
             versions[record.id] = record.version;
+            snapshotRecords.set(record.id, record);
         }
     }
-    return { schema: 'sullyos.story-canon-fork-snapshot', version: 1, canonRecordVersions: versions };
+    return {
+        schema: 'sullyos.story-canon-fork-snapshot', version: 1, storyId: options.rootBranchId,
+        canonRecordVersions: versions, canonRecords: [...snapshotRecords.values()],
+    };
 }
 
 export function createEmptyStoryCanonArchive(storyId: string, now: number = Date.now()): StoryCanonArchive {
