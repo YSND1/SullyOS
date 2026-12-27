@@ -1370,8 +1370,8 @@ export const EventBoxDB = {
                         sealed: fresh.sealed || archivedMemoryIds.length >= EVENT_BOX_SEAL_THRESHOLD,
                         updatedAt: now, lastCompressedAt: now,
                     };
-                    for (const node of archived) nodes.put(node);
-                    nodes.put(entry.node);
+                    for (const node of archived) nodes.put(withMemorySourceDependencyKeys(node));
+                    nodes.put(withMemorySourceDependencyKeys(entry.node));
                     tx.objectStore(STORE_MEMORY_VECTORS).put({ ...entry.vector, vector: vecForStorage(entry.vector.vector) });
                     boxes.put(box);
                     result = { box, archived };
@@ -1512,7 +1512,7 @@ export const EventBoxDB = {
                     boxes.put(source);
                     memory.eventBoxId = target?.id || null;
                     memory.archived = false;
-                    nodes.put(memory);
+                    nodes.put(withMemorySourceDependencyKeys(memory));
                     result = { changed: true, audit };
                 } catch (error) { failure = error; tx.abort(); }
             };
@@ -1773,7 +1773,7 @@ export const EventBoxDB = {
                                 });
                                 current.eventBoxId = null;
                                 current.archived = false;
-                                nodes.put(current);
+                                nodes.put(withMemorySourceDependencyKeys(current));
                             });
 
                             source.liveMemoryIds = remaining;
