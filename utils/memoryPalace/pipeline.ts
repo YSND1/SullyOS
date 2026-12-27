@@ -251,13 +251,14 @@ export function buildAutoArchiveFragments(
 ): NonNullable<PipelineResult['autoArchive']> | null {
     if (memories.length === 0) return null;
     const collectStorySourceRefs = (items: typeof memories) => {
-        const refs = new Map<string, { storyId: string; branchId: string; messageId: number; sourceRevision?: number }>();
+        const refs = new Map<string, { storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>();
         for (const memory of items) {
             for (const ref of memory.sourceRefs || []) {
                 if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId || !Number.isSafeInteger(ref.messageId)) continue;
-                const key = JSON.stringify([ref.storyId, ref.branchId, ref.messageId]);
+                const key = JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
                 refs.set(key, {
                     storyId: ref.storyId,
+                    ...(ref.generationId ? { generationId: ref.generationId } : {}),
                     branchId: ref.branchId,
                     messageId: ref.messageId,
                     ...(Number.isSafeInteger(ref.sourceRevision) ? { sourceRevision: ref.sourceRevision } : {}),
