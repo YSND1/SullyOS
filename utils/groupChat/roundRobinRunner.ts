@@ -52,7 +52,7 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
 
     const drafts = await Promise.all(options.members.map(async (member, index) => {
         try {
-            const id = options.getMemberId(member);
+            const id = options.getMemberId(member).trim();
             const context = await options.prepareMember(member, index);
             const draft = await options.requestDraft(member, context, index);
             contexts.set(id, context);
@@ -96,7 +96,7 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
     if (applyCallback && getCallbackMemberId && callbacks.length > 0) {
         for (const callback of callbacks) {
             if (options.signal?.aborted) break;
-            const context = contexts.get(getCallbackMemberId(callback));
+            const context = contexts.get(getCallbackMemberId(callback).trim());
             if (!context) continue;
             timeline = await applyCallback(timeline, callback, context);
         }
