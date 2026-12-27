@@ -32,6 +32,12 @@ async function seed(legacy = false) {
         id: entry.id + kind, charId: threadId, room: 'living_room', content: kind, importance: 5, tags: [],
         mood: 'neutral', embedded: true, createdAt: 100, lastAccessedAt: 100, accessCount: 0,
         eventBoxId: boxId, archived: index === 0,
+        storyScope: { storyId: entry.id, branchId: entry.id, confidence: 'user_confirmed' },
+        sourceRefs: [{
+            kind: 'story_theater', storyId: entry.id, branchId: entry.id,
+            messageId: ids[index === 0 ? 2 : 4], originMessageId: ids[index === 0 ? 2 : 4],
+            originBranchId: entry.id, originConfidence: 'stable', recordedAt: 100,
+        }],
     }));
     const vectors = memories.map(node => ({
         charId: threadId, memoryId: node.id, dimensions: 2, vector: new Float32Array([1, 2]), model: 'test',
