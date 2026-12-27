@@ -250,11 +250,12 @@ describe('Story Canon archive', () => {
     });
 
     it('keeps source-backed parent facts behind exact prefix proof even when a snapshot is being created', () => {
-        const before = canon('before', branchScope, 'user_confirmed', [source('mainline', 1)]);
-        const after = canon('after', branchScope, 'user_confirmed', [source('mainline', 9)]);
+        const rootScope: StoryCanonScope = { storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'story-1', inheritToDescendants: true };
+        const before = canon('before', rootScope, 'user_confirmed', [source('story-1', 1)]);
+        const after = canon('after', rootScope, 'user_confirmed', [source('story-1', 9)]);
         const archive = { ...createEmptyStoryCanonArchive('story-1', 60), records: [before, after] };
         const snapshot = createStoryCanonForkSnapshot(archive, {
-            parentBranchId: 'mainline', rootBranchId: 'mainline', verifiedOriginKeys: [JSON.stringify(['story-1', 'mainline', 1])],
+            parentBranchId: 'story-1', rootBranchId: 'story-1', verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
             originKeyStoryId: 'story-1', parentPrefixVerified: true,
         });
         expect(snapshot.canonRecordVersions).toEqual({ before: 1 });
