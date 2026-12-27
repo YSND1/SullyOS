@@ -153,9 +153,9 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         || family.find(entry => entry.id === initialBranchId)
         || rootEntry;
     const generationId = activeBranch.memoryIdentity?.generationId;
-    const isReadOnlyInheritedRecord = (record: StoryCanonRecord) => Boolean(activeBranch.branch
-        && record.createdInBranchId !== activeBranch.id
-        && !(record.scope.level === 'branch' && record.scope.branchId === activeBranch.id));
+    const isReadOnlyInheritedRecord = (record: StoryCanonRecord) => record.createdInBranchId
+        ? record.createdInBranchId !== activeBranch.id
+        : Boolean(activeBranch.branch && !(record.scope.level === 'branch' && record.scope.branchId === activeBranch.id));
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
     const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
