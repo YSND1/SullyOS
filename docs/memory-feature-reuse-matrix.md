@@ -1066,3 +1066,10 @@ F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compas
 
 ### 开源优先实施原则补充
 先核对 SullyOS 已有能力和可复用的成熟开源实现；有合适、可隔离且接口兼容的模块时优先复用。若整套 runtime 与 SullyOS 存储 / 生命周期不兼容，优先移植纯函数、数据契约、conformance cases 和测试思路；只有明确缺口才新写代码。AGPL 用户授权不等于许可证义务消失；本轮未从 Umwelt 或 Bragi 复制代码。
+### 2026-12-27 追加：origin-key namespace 与存储 Story ID 分离
+
+forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（缺失时回退 root family ID）；PersonGraph / StoryCanon 的存储与查库 scope 使用 root entry ID。两者不是同一字段，不能硬编码相等。
+
+本轮将 originKeyStoryId 作为显式参数贯穿 sourceRef gate、PersonGraph selectors / CharacterProfile mapping、StoryCanon archive / prompt selector 与 semantic search。sourceRefs 自身仍必须属于正确 root storyId；只有组成 forkOriginKey 时才使用 confirmed identity namespace。storyLineage、PersonGraph、Canon 均新增不同 ID namespace 的测试。
+
+这不是放宽访问控制：如果 confirmed identity namespace 缺失，则只回退到 root entry ID；来源键仍须精确存在于 forkOriginKeys。
