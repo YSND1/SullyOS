@@ -50,6 +50,7 @@ jobs:
       - name: 检查上游同步脚本语法
         run: node --check scripts/upstream-sync.mjs
 
+      # Includes fork-time Canon snapshots, nested forks, and legacy fail-closed regressions.
       - name: 剧情分支与记忆来源回归测试
         run: >-
           pnpm test:run
