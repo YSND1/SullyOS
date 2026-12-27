@@ -1561,3 +1561,11 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 
 - Run #983 passed TypeScript and upstream sync syntax but its regression suite caught one expected-count update missed in `storyTheaterMemoryConversion.test.ts`: each source ref now contributes both an exact generation key and a generation-agnostic alias, so two source refs correctly produce four dependency keys. Updated the assertion to expect four; no product-code failure was involved.
 - Run #989 (SHA `bc9017f`) verifies that corrected assertion and the latest source-key/Archive wildcard behavior. Wait for its complete regression + production build result.
+
+
+### Fork snapshot source-boundary enforcement
+
+- `copyMemories()` now requires every sourceRef on a copied memory to belong to the parent Story/Branch, match its own Generation scope, and point to a floor inside the verified copied prefix. If even one source is outside the prefix or belongs to another branch/generation, the entire derived node is excluded; it is never copied with only a partial source list and stale mixed content.
+- Historical forks exclude source-less MemoryNodes even when an old archive lists them. At-tip forks may retain explicitly selected source-less records. This matches the source-less snapshot boundary already used by Canon/PersonGraph fork snapshots.
+- When a safe node is copied, its sourceRefs and storyScope are rebased to the child branch and copied message IDs, its sourceId links are remapped, and `withMemorySourceDependencyKeys()` recomputes the child-branch dependency index instead of retaining the parent's keys.
+- Regression coverage verifies source-less historical exclusion / at-tip inclusion, copied-prefix provenance, child-vs-parent source index lookup, and that deleting the parent branch does not invalidate the child's independent snapshot.
