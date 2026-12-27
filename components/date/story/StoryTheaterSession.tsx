@@ -859,7 +859,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
     const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}, type: Message['type'] = 'text'): Promise<number> => {
         const now = Date.now();
-        const centralId = await DB.saveMessage({ charId: threadId, role, type, content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
+        const centralId = await DB.saveMessage({ charId: threadId, role, type, content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1, ...centralMetadata } });
         // Stamp every newly-created floor with its stable first-origin identity.
         // Forked inherited floors already carry their ancestor identity; new
         // branch-local floors use their own branch + id for future nested forks.
