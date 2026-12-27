@@ -61,6 +61,9 @@ describe('story box → character memory',()=>{
   }]};
   await DB.saveStoryTheater(entry);
   const [first,second]=storySummaryBoxes(entry.archives);
+  vi.mocked(extractMemoriesFromBuffer)
+   .mockImplementationOnce(async()=>({memories:[{...node(),id:`converted-${serial}-review-a`}],crossTimeLinks:[],eventBoxHints:[],unpinIds:[],corrections:[]}))
+   .mockImplementationOnce(async()=>({memories:[{...node(),id:`converted-${serial}-review-b`}],crossTimeLinks:[],eventBoxHints:[],unpinIds:[],corrections:[]}));
   const convertBox=(archiveId:string)=>convertStoryArchiveToMemory({
    entryId:entry.id,archiveId,charId:char.id,date:'2025-02-03',identityName:'小雨',userName:'用户',llm,embedding,
   });
