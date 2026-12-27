@@ -405,6 +405,16 @@ export interface PinnedMemoryRef {
     sourceRefs?: MemorySourceRef[];
 }
 
+/** Only supply context that belongs to this exact extraction scope (or verified readable ancestry). */
+export function filterExtractionContextForScope<T extends {
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
+}>(scope: MemoryStoryScope | undefined, refs: T[]): T[] {
+    return refs.filter(ref => scope
+        ? canRecallMemoryStoryScope(scope, ref.storyScope, ref.sourceRefs)
+        : !ref.storyScope);
+}
+
 /**
  * EventBox 创建/合并提示。
  * 当 LLM 把新记忆 N 标记为 relatedTo 旧记忆 O 时，附带的盒名/标签提示。
@@ -510,12 +520,8 @@ export async function extractMemoriesFromBuffer(
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const group of scopeGroups) {
             const groupScope = resolveMemoryStoryScopeFromMessages(group);
-            const groupRelated = (relatedMemories || []).filter(ref => groupScope
-                ? canRecallMemoryStoryScope(groupScope, ref.storyScope, ref.sourceRefs)
-                : !ref.storyScope);
-            const groupPinned = (pinnedMemories || []).filter(ref => groupScope
-                ? canRecallMemoryStoryScope(groupScope, ref.storyScope, ref.sourceRefs)
-                : !ref.storyScope);
+            const groupRelated = filterExtractionContextForScope(groupScope, relatedMemories || []);
+            const groupPinned = filterExtractionContextForScope(groupScope, pinnedMemories || []);
             const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, groupRelated, groupPinned, storyTimes);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
