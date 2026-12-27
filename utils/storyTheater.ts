@@ -220,7 +220,10 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         ...entry,
         ...(entry.branch ? { branch: {
             ...entry.branch,
-            forkSnapshot: normalizeStoryCanonForkSnapshot(entry.branch.forkSnapshot),
+            forkSnapshot: (() => {
+                const snapshot = normalizeStoryCanonForkSnapshot(entry.branch!.forkSnapshot);
+                return snapshot?.storyId === entry.branch!.rootId ? snapshot : undefined;
+            })(),
             ...(entry.branch.personGraphSnapshot
                 ? { personGraphSnapshot: normalizeStoryPersonGraph(entry.branch.personGraphSnapshot, entry.branch.rootId) }
                 : {}),
