@@ -560,6 +560,14 @@ export const MemoryNodeDB = {
         });
         for (const id of invalidatedIds) bm25Index.onNodeDeleted(id);
         for (const charId of changedCharacters) notifyMemoryNodesChanged(charId);
+        const remoteConfig = getRemoteVectorConfig();
+        if (remoteConfig?.enabled && remoteConfig.initialized && invalidatedIds.length) {
+            // Local invalidation is authoritative and already committed. Remote cleanup
+            // is best-effort; hybridSearch independently whitelists remote hits locally.
+            void import('./supabaseVector')
+                .then(({ deleteVector }) => Promise.all(invalidatedIds.map(id => deleteVector(remoteConfig, id))))
+                .catch(error => console.warn('[MemoryPalace] remote superseded-vector cleanup failed', error));
+        }
         return invalidatedIds;
     },
 
