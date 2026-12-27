@@ -208,6 +208,7 @@ export function selectVisibleStoryPeople(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryPersonRecord[] {
     if (graph.storyId !== target.storyId) return [];
     const ancestors = new Set(visibleAncestorBranchIds.map(safeId).filter(Boolean));
@@ -216,9 +217,9 @@ export function selectVisibleStoryPeople(
             || person.scope.generationId !== target.generationId) return false;
         if (person.scope.branchId === target.branchId) return true;
         if (!ancestors.has(person.scope.branchId)) return false;
-        return sourceRefsBelongToOriginKeySet(person.sourceRefs, target.storyId, verifiedAncestorOriginKeys)
+        return sourceRefsBelongToOriginKeySet(person.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId)
             && (!person.firstSeenRefs.length
-                || sourceRefsBelongToOriginKeySet(person.firstSeenRefs, target.storyId, verifiedAncestorOriginKeys));
+                || sourceRefsBelongToOriginKeySet(person.firstSeenRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId));
     });
 }
 
@@ -228,11 +229,12 @@ export function selectVisibleStoryRelationships(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryPersonRelationship[] {
     if (graph.storyId !== target.storyId) return [];
     const ancestors = new Set(visibleAncestorBranchIds.map(safeId).filter(Boolean));
     const visiblePersonIds = new Set(
-        selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys)
+        selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
             .map(person => person.id),
     );
     return graph.relationships.filter(relationship => {
@@ -242,7 +244,7 @@ export function selectVisibleStoryRelationships(
             || !visiblePersonIds.has(relationship.toPersonId)) return false;
         if (relationship.scope.branchId === target.branchId) return true;
         return ancestors.has(relationship.scope.branchId)
-            && sourceRefsBelongToOriginKeySet(relationship.sourceRefs, target.storyId, verifiedAncestorOriginKeys);
+            && sourceRefsBelongToOriginKeySet(relationship.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId);
     });
 }
 
@@ -269,9 +271,10 @@ export function buildStoryEpistemicRecallContextForCharacter(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryEpistemicRecallContext {
     const person = graph
-        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys)
+        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
         : undefined;
     const identityLinks: StoryEpistemicIdentityLink[] = person && graph
         ? graph.identityLinks
@@ -308,10 +311,11 @@ export function selectUserConfirmedPersonForCharacter(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryPersonRecord | undefined {
     const profileId = safeId(characterProfileId);
     if (!profileId || graph.storyId !== target.storyId || !target.generationId) return undefined;
-    const visiblePeople = selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys);
+    const visiblePeople = selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId);
     const matches = visiblePeople.filter(person =>
         person.characterProfileId === profileId
         && person.characterProfileLinkStatus === 'user_confirmed'
@@ -325,8 +329,9 @@ export function selectConfirmedStoryPeople(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryPersonRecord[] {
-    return selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys).filter(person =>
+    return selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).filter(person =>
         person.reviewStatus === 'user_confirmed' || person.reviewStatus === 'source_verified'
     );
 }
@@ -337,11 +342,12 @@ export function selectConfirmedStoryRelationships(
     target: StoryPersonScope,
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = target.storyId,
 ): StoryPersonRelationship[] {
     const confirmedPersonIds = new Set(
-        selectConfirmedStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys).map(person => person.id),
+        selectConfirmedStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).map(person => person.id),
     );
-    return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys).filter(relationship =>
+    return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).filter(relationship =>
         relationship.state === 'active'
         && (relationship.reviewStatus === 'user_confirmed' || relationship.reviewStatus === 'source_verified')
         && confirmedPersonIds.has(relationship.fromPersonId)
