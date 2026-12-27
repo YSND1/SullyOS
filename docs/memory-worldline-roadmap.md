@@ -1485,3 +1485,9 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Added tests for exact-generation vs generation-agnostic lookups, conservative supersession when generation is unknown, legacy-only vs all-generation archive wildcards, and preservation of unaffected provenance on keep.
 - Run #943 failed on an intermediate TypeScript root-read mapping; subsequent root-ID pairing fixed it. Runs #947/#953/#956 exposed generation-less legacy archive matching gaps, now addressed with v86 aliases and Daily Archive wildcard handling. Run #983 covers the current implementation; verify its full result before claiming green.
 - Ordinary-chat RoomPlate provenance remains intentionally unimplemented until entries can be mapped to exact source dependencies; binding an entire room plate to every input would over-invalidate unrelated facts.
+
+
+### v86 regression correction
+
+- Run #983 passed TypeScript and upstream sync syntax but its regression suite caught one expected-count update missed in `storyTheaterMemoryConversion.test.ts`: each source ref now contributes both an exact generation key and a generation-agnostic alias, so two source refs correctly produce four dependency keys. Updated the assertion to expect four; no product-code failure was involved.
+- Run #989 (SHA `bc9017f`) verifies that corrected assertion and the latest source-key/Archive wildcard behavior. Wait for its complete regression + production build result.
