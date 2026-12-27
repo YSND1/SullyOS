@@ -1395,3 +1395,13 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Digestion candidate gathering, unembedded-vector queues, vectorization, vector rebuild and remote metadata publishing skip superseded nodes. Existing superseded rows remain available for audit but cannot be re-embedded or re-digested.
 - Formatter regression test verifies a superseded node with no story provenance fields is still blocked at the final prompt boundary. IndexedDB sourceDependencyDb regression verifies the source-ref invalidation transaction marks direct + transitive nodes, removes local vectors and all touching links, and leaves unrelated nodes/links intact.
 - The invalidation primitive still needs automatic wiring to story edit/reroll/delete transactions and an archiveChoice-aware EventBox/Daily Archive policy before production lifecycle activation.
+
+
+## Story Theater lifecycle wiring for source invalidation
+
+- Added shared `invalidateStoryTheaterSource(message, entry)` helper. It constructs the same storyId/branchId/messageId dependency identity as `buildStoryMemorySourceRefs` and calls `MemoryNodeDB.supersedeBySourceRefs()`.
+- `replaceStoryTheaterReply()` now runs best-effort invalidation after the central edit/reroll transaction commits. A post-commit cache invalidation failure is logged and does not misreport the already-committed source edit as rolled back.
+- Story Theater floor deletion now calls the same helper after the central + mirror delete transaction commits.
+- Manual edit integration regression now seeds a directly source-referenced MemoryNode, a sourceId-derived child, vectors and a MemoryLink; it verifies both nodes are superseded and local vector/link dependencies are removed after the edit.
+- Recall remains fail-closed if physical invalidation is delayed or fails: pipeline prefilters stale source nodes and their indexed sourceId descendants before entity routing; hybridSearch independently blocks descendants of stale/superseded roots, and the final formatter blocks superseded nodes and EventBox members.
+- Remaining lifecycle cases include abort/retry/restore/undo and any non-StoryTheater source edit paths. EventBox mixed-source summary regeneration and Daily Archive archiveChoice remain separate safeguards.
