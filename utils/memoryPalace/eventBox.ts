@@ -342,9 +342,6 @@ export async function removeMemoryFromBox(memoryId: string): Promise<void> {
     await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
         const node = await txRequest<MemoryNode | undefined>(tx.objectStore('memory_nodes').get(memoryId));
         if (!node) return;
-        if (node.isBoxSummary) {
-            throw new Error('事件盒摘要不能直接解除关联；请先重新整合事件盒或删除整个事件盒。');
-        }
         // This user-facing unlink is reversible. Permanent deletion continues to use
         // detachFromEventBoxInTx(..., false) so it cannot leave an undo record for a dead node.
         detached = await detachFromEventBoxInTx(tx, node, true);
