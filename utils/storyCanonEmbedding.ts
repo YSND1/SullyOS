@@ -1,7 +1,7 @@
 import type { StoryCanonArchive, StoryCanonRecord, StoryCanonVector } from '../types';
 import type { EmbeddingConfig } from './memoryPalace/types';
 import { DB } from './db';
-import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings } from './memoryPalace/embedding';
+import { cosineSimilarity, getEmbedding, getEmbeddingConfig, getEmbeddings, modelSupportsDimensions } from './memoryPalace/embedding';
 import {
     normalizeStoryCanonArchive,
     storyCanonRecordAtVersion,
@@ -168,7 +168,7 @@ export async function indexStoryCanonRecord(
 ): Promise<StoryCanonVectorizeResult> {
     const latestRecord = await readLatestStoryCanonRecord(record);
     if (!isPromptApproved(latestRecord)) {
-        await DB.replaceStoryCanonVectors(record.scope.storyId, record.id, []);
+        await DB.replaceStoryCanonVectorVersion(record.scope.storyId, record.id, record.version, []);
         return { status: 'skipped-unapproved', chunks: 0 };
     }
     if (!config?.baseUrl || !config.apiKey || !config.model) {
@@ -180,10 +180,14 @@ export async function indexStoryCanonRecord(
     const contentHash = storyCanonContentHash(record);
     const existing = (await DB.getStoryCanonVectors(record.scope.storyId))
         .filter(row => row.recordId === record.id);
+    const requestedDimensions = modelSupportsDimensions(config.model) && config.dimensions
+        ? config.dimensions
+        : undefined;
     const unchanged = existing.length === chunks.length
         && existing.every(row => row.recordVersion === record.version
             && row.contentHash === contentHash
             && row.model === config.model
+            && (requestedDimensions === undefined || row.dimensions === requestedDimensions)
             && row.chunkCount === chunks.length
             && row.vector.length === row.dimensions
             && row.vector.every(Number.isFinite));
@@ -197,6 +201,9 @@ export async function indexStoryCanonRecord(
     const dimensions = embeddings[0].length;
     if (embeddings.some(vector => vector.length !== dimensions)) {
         throw new Error('Embedding 返回的 Canon 向量维度不一致，旧索引未被替换');
+    }
+    if (requestedDimensions !== undefined && dimensions !== requestedDimensions) {
+        throw new Error('Embedding 返回维度与配置的 dimensions 不一致，旧索引未被替换');
     }
 
     const rows: StoryCanonVector[] = chunks.map((chunk, index) => ({
@@ -215,7 +222,7 @@ export async function indexStoryCanonRecord(
     // The Embedding call may take seconds. Re-read the authoritative Canon record
     // before replacing the old index so an edit in another tab cannot publish stale chunks.
     await readLatestStoryCanonRecord(record);
-    await DB.replaceStoryCanonVectors(record.scope.storyId, record.id, rows);
+    await DB.replaceStoryCanonVectorVersion(record.scope.storyId, record.id, record.version, rows);
     return { status: 'indexed', chunks: rows.length, model: config.model };
 }
 
