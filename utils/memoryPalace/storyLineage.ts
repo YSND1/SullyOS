@@ -48,10 +48,10 @@ export function getStoryFloorOrigin(
         };
     }
 
-    // A floor authored in its current thread is its own stable origin,
-    // whether that thread is the root or a child branch. An inherited floor
-    // without copied origin markers remains ambiguous and must fail closed.
-    if (!explicitlyUncertain && !metadata?.theaterInheritedFloor && validOriginId(message.id)) {
+    // Root-thread floors are original by definition. Child-branch floors must
+    // carry the explicit stable marker written when they were created; legacy
+    // child rows without provenance metadata may be inherited and stay fail-closed.
+    if (!entry.branch && !explicitlyUncertain && !metadata?.theaterInheritedFloor && validOriginId(message.id)) {
         return { originMessageId: message.id, originBranchId: entry.id, confidence: 'stable' };
     }
 
