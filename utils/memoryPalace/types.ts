@@ -401,6 +401,8 @@ export interface PlateEntry {
     sourceCount: number;    // 被印证的次数（提过一次 vs 反复出现）
     /** 2-4 字分类标签（家庭/居住/重要他人/工作/雷区/习惯…），LLM 整理时给出，UI 渲染 chip 与图标 */
     tag?: string;
+    /** Exact MemoryNode IDs that support this entry. Missing means legacy/unknown provenance, never "verified". */
+    sourceMemoryIds?: string[];
 }
 
 export interface RoomPlate {
