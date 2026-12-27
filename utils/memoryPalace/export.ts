@@ -280,15 +280,17 @@ export async function importMemoryPalace(
         // Full backups can retain stale member IDs after a source node was deleted.
         // Prune only missing non-empty references; malformed lists, missing summaries,
         // cross-scope members and reverse-ownership conflicts still invalidate the box.
+        const prunedReferencesByBoxId = new Map<string, number>();
         const sourceBoxes = (c.eventBoxes || []).map(box => {
             if (hasMalformedEventBoxMembership(box)) return box;
             const liveMemoryIds = (box.liveMemoryIds || []).filter(id => sourceNodeById.has(id));
             const archivedMemoryIds = (box.archivedMemoryIds || []).filter(id => sourceNodeById.has(id));
             const summaryCoveredMemoryIds = box.summaryCoveredMemoryIds
                 ?.filter(id => sourceNodeById.has(id));
-            prunedEventBoxReferences += (box.liveMemoryIds || []).length - liveMemoryIds.length;
-            prunedEventBoxReferences += (box.archivedMemoryIds || []).length - archivedMemoryIds.length;
-            prunedEventBoxReferences += (box.summaryCoveredMemoryIds || []).length - (summaryCoveredMemoryIds || []).length;
+            const prunedCount = (box.liveMemoryIds || []).length - liveMemoryIds.length
+                + (box.archivedMemoryIds || []).length - archivedMemoryIds.length
+                + (box.summaryCoveredMemoryIds || []).length - (summaryCoveredMemoryIds || []).length;
+            if (prunedCount > 0) prunedReferencesByBoxId.set(box.id, prunedCount);
             return {
                 ...box,
                 liveMemoryIds,
@@ -359,6 +361,9 @@ export async function importMemoryPalace(
         const validBoxIds = new Set(sourceBoxes
             .filter(box => !invalidBoxIds.has(box.id))
             .map(box => box.id));
+        for (const boxId of validBoxIds) {
+            prunedEventBoxReferences += prunedReferencesByBoxId.get(boxId) || 0;
+        }
         skippedEventBoxes += invalidBoxIds.size;
 
         // Legacy exports may have complete EventBox member lists but missing node.eventBoxId.
