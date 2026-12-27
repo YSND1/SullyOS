@@ -30,7 +30,7 @@ import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import { processImageToBlob } from '../../../utils/file';
 import { putImageBlobDeduped } from '../../../utils/blobRef';
-import type { Character, CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { MemoryStoryRecallScope } from '../../../utils/memoryPalace/types';
 import { DB } from '../../../utils/db';
 import { buildStoryChatSyncMetadata, emitStoryChatSyncEvent, isStoryChatSyncSupported, STORY_THEATER_SYNC_EVENT, type StoryChatSyncEventDetail } from '../../../utils/storyTheaterSync';
@@ -884,7 +884,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return centralId;
     }, [entry, memoryActors, threadId, addToast]);
 
-    const buildActorContext = useCallback(async (actor: Character, query: string): Promise<string> => {
+    const buildActorContext = useCallback(async (actor: CharacterProfile, query: string): Promise<string> => {
         const allBookIds = new Set(actors.flatMap(item => (item.mountedWorldbooks || []).map(book => book.id)));
         const branchMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === actor.id)?.memoryMode;
         const carryActorMemory = branchMemoryMode ? branchMemoryMode === 'retain' : entry.carryCharacterMemory;
