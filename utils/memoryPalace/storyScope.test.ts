@@ -43,9 +43,23 @@ describe('story memory isolation scope', () => {
     });
 
     it('allows explicitly listed ancestors but rejects sibling branches in isolated recall mode', () => {
-        const current = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['white-tower', 'mainline'] };
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            allowedBranchIds: ['mainline'],
+            ancestorOriginLimits: [{ originBranchId: 'mainline', maxOriginMessageId: 100 }],
+        };
+        const ancestorSource = [{
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        }];
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
-        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' }, ancestorSource)).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' }, [
+            { ...ancestorSource[0], originMessageId: 101 },
+        ])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
@@ -70,6 +84,11 @@ describe('story memory isolation scope', () => {
             embedded: true,
             archived: false,
             storyScope: { ...secondLife, branchId: 'mainline' },
+            sourceRefs: [{
+                kind: 'story_theater', storyId: 'suyu-main', generationId: 'second-life',
+                branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+                originConfidence: 'stable', recordedAt: 1,
+            }],
         };
         const currentNode = {
             id: 'current-branch-hit',
@@ -82,7 +101,7 @@ describe('story memory isolation scope', () => {
             { memoryId: ancestorNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
             { memoryId: currentNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
         ];
-        const nodes = [...siblingNodes, ancestorNode, currentNode] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[];
+        const nodes = [...siblingNodes, ancestorNode, currentNode] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope' | 'sourceRefs'>[];
 
         const eligible = filterMemoryVectorsForStoryRecallScope(vectors, nodes, currentScope);
 
