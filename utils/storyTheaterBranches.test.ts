@@ -191,6 +191,27 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
     });
 
+    it('keeps the inherited Canon snapshot self-contained when the root archive is deleted', async () => {
+        const { entry, ids } = await seed();
+        const record = createStoryCanonRecord({
+            id: 'surviving-global', title: 'Surviving rule', category: 'world_rule', content: 'Frozen before root deletion.',
+            tags: [], scope: { storyId: entry.id, level: 'story' }, reviewStatus: 'user_confirmed', sourceRefs: [],
+            createdInBranchId: entry.id,
+        }, 10);
+        entry.storyCanon = { ...createEmptyStoryCanonArchive(entry.id, 10), records: [record] };
+        await DB.saveStoryTheater(entry);
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[2], name: '保留设定快照' });
+        await deleteStoryTheaterData(entry);
+        const surviving = (await DB.getStoryTheaters()).find(item => item.id === fork.id)!;
+        expect(surviving.branch?.forkSnapshot?.canonRecords).toHaveLength(1);
+        expect(surviving.branch?.forkSnapshot?.canonRecords[0].content).toBe('Frozen before root deletion.');
+        expect(selectVisibleStoryCanonRecords(
+            { ...createEmptyStoryCanonArchive(entry.id, 20), records: surviving.branch!.forkSnapshot!.canonRecords },
+            { storyId: entry.id, branchId: fork.id }, [entry.id], [], entry.id,
+            surviving.branch!.forkSnapshot!.canonRecordVersions,
+        ).map(item => item.id)).toEqual(['surviving-global']);
+    });
+
     it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
         const { entry, ids } = await seed();
         const removed = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '待删除分支' });
