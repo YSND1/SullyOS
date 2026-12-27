@@ -40,8 +40,17 @@ export function applyStorySourceArchiveChoice(
     });
     return memories.map(memory => {
         if (!matchingRefs(memory).length) return memory;
-        const { storySourceRefs: _sourceRefs, storySourceGroupId: _sourceGroupId, palaceMemoryId: _palaceLink, ...snapshot } = memory;
-        return snapshot;
+        const remainingRefs = (memory.storySourceRefs || []).filter(ref =>
+            !storyArchiveSourceRefMatches(ref, sourceKeys),
+        );
+        const { storySourceRefs: _oldRefs, storySourceGroupId: _oldGroupId, palaceMemoryId: _palaceLink, ...snapshot } = memory;
+        return {
+            ...snapshot,
+            ...(remainingRefs.length ? {
+                storySourceRefs: remainingRefs,
+                ...(memory.storySourceGroupId ? { storySourceGroupId: memory.storySourceGroupId } : {}),
+            } : {}),
+        };
     });
 }
 
