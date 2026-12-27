@@ -32,11 +32,16 @@ const branchScope: StoryCanonScope = {
     inheritToDescendants: true,
 };
 const branchRecall = { storyId: 'story-1', generationId: 'second-life', branchId: 'white-tower' };
+const source = (branchId: string, messageId = 1) => ({
+    kind: 'story_theater' as const, storyId: 'story-1', generationId: 'second-life',
+    branchId, messageId, originMessageId: messageId, originBranchId: branchId, recordedAt: 1000 + messageId,
+});
 
 function canon(
     id: string,
     scope: StoryCanonScope,
     reviewStatus: StoryCanonRecord['reviewStatus'] = 'user_confirmed',
+    sourceRefs: StoryCanonRecord['sourceRefs'] = [],
 ): StoryCanonRecord {
     return createStoryCanonRecord({
         id,
@@ -46,7 +51,7 @@ function canon(
         tags: [],
         scope,
         reviewStatus,
-        sourceRefs: [],
+        sourceRefs,
     }, 10);
 }
 
@@ -66,14 +71,17 @@ describe('Story Canon archive', () => {
             canon('story-wide', storyWide),
             canon('first-life', firstLife),
             canon('second-life', secondLife),
-            canon('mainline-inherited', branchScope),
+            canon('mainline-inherited', branchScope, 'user_confirmed', [source('mainline')]),
         ];
         const archive: StoryCanonArchive = {
             ...createEmptyStoryCanonArchive('story-1', 20),
             records,
         };
-        expect(selectVisibleStoryCanonRecords(archive, branchRecall, ['mainline']).map(row => row.id))
+        const forkKeys = [JSON.stringify(['story-1', 'mainline', 1])];
+        expect(selectVisibleStoryCanonRecords(archive, branchRecall, ['mainline'], forkKeys).map(row => row.id))
             .toEqual(['story-wide', 'second-life', 'mainline-inherited']);
+        expect(selectVisibleStoryCanonRecords(archive, branchRecall, ['mainline'], []).map(row => row.id))
+            .toEqual(['story-wide', 'second-life']);
         expect(selectVisibleStoryCanonRecords(archive, {
             storyId: 'story-1', generationId: 'first-life', branchId: 'mainline',
         }).map(row => row.id)).toEqual(['story-wide', 'first-life']);
@@ -81,17 +89,35 @@ describe('Story Canon archive', () => {
 
     it('does not let child-branch canon leak to siblings or unclassified generations', () => {
         const branch = canon('branch-only', { ...branchScope, branchId: 'white-tower' });
-        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, branchId: 'sibling' }, ['mainline'])).toBe(false);
-        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: undefined }, ['mainline'])).toBe(false);
-        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: 'first-life' }, ['mainline'])).toBe(false);
+        const forkKeys = [JSON.stringify(['story-1', 'mainline', 1])];
+        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, branchId: 'sibling' }, ['mainline'], forkKeys)).toBe(false);
+        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: undefined }, ['mainline'], forkKeys)).toBe(false);
+        expect(canSeeStoryCanonRecord(branch, { ...branchRecall, generationId: 'first-life' }, ['mainline'], forkKeys)).toBe(false);
     });
 
     it('requires explicit inheritance before a branch record is visible to descendants', () => {
         const nonInherited = canon('private-branch', {
             storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'mainline',
         });
-        expect(canSeeStoryCanonRecord(nonInherited, branchRecall, ['mainline'])).toBe(false);
+        const inherited = { ...nonInherited, scope: { ...nonInherited.scope, inheritToDescendants: true }, sourceRefs: [source('mainline')] };
+        const forkKeys = [JSON.stringify(['story-1', 'mainline', 1])];
+        expect(canSeeStoryCanonRecord(nonInherited, branchRecall, ['mainline'], forkKeys)).toBe(false);
+        expect(canSeeStoryCanonRecord(inherited, branchRecall, ['mainline'], [])).toBe(false);
+        expect(canSeeStoryCanonRecord(inherited, branchRecall, ['mainline'], forkKeys)).toBe(true);
         expect(canSeeStoryCanonRecord(nonInherited, { ...branchRecall, branchId: 'mainline' })).toBe(true);
+    });
+
+    it('rejects ancestor canon from after the fork and legacy evidence without origin identity', () => {
+        const future = canon('future-parent', branchScope, 'user_confirmed', [source('mainline', 9)]);
+        const legacy = canon('legacy-parent', branchScope, 'user_confirmed', [{
+            kind: 'story_theater', storyId: 'story-1', generationId: 'second-life',
+            branchId: 'mainline', messageId: 2, originMessageId: 2, recordedAt: 1002,
+        }]);
+        const allowed = canon('fork-prefix', branchScope, 'user_confirmed', [source('mainline', 1)]);
+        const archive = { ...createEmptyStoryCanonArchive('story-1', 20), records: [future, legacy, allowed] };
+        const keys = [JSON.stringify(['story-1', 'mainline', 1])];
+        expect(selectPromptEligibleStoryCanonRecords(archive, branchRecall, ['mainline'], keys).map(row => row.id))
+            .toEqual(['fork-prefix']);
     });
 
     it('drops malformed, duplicate and foreign-story records without guessing scope', () => {
