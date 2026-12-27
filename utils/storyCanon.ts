@@ -309,7 +309,7 @@ export function canSeeStoryCanonRecord(
         return Boolean(requested.generationId && scope.generationId === requested.generationId)
             && (forkSnapshotRecordVersions === undefined
                 || Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
-                || record.createdInBranchId === requested.branchId);
+                || effectiveRecord.createdInBranchId === requested.branchId);
     }
 
     const sameBranch = scope.branchId === requested.branchId;
@@ -339,8 +339,9 @@ export function selectVisibleStoryCanonRecords(
 ): StoryCanonRecord[] {
     if (archive.storyId !== requested.storyId) return [];
     return archive.records.flatMap(record => {
-        const isCurrentBranchRecord = record.createdInBranchId === requested.branchId
-            || (record.scope.level === 'branch' && record.scope.branchId === requested.branchId);
+        const isCurrentBranchRecord = record.createdInBranchId
+            ? record.createdInBranchId === requested.branchId
+            : record.scope.level === 'branch' && record.scope.branchId === requested.branchId;
         const snapshotVersion = !isCurrentBranchRecord ? forkSnapshotRecordVersions?.[record.id] : undefined;
         const visibleRecord = snapshotVersion === undefined ? record : storyCanonRecordAtVersion(record, snapshotVersion);
         if (!visibleRecord || !canSeeStoryCanonRecord(visibleRecord, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions)) return [];
