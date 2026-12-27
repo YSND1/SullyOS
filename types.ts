@@ -2948,7 +2948,10 @@ export interface StoryCanonArchive {
 export interface StoryCanonForkSnapshot {
     schema: 'sullyos.story-canon-fork-snapshot';
     version: 1;
+    storyId: string;
     canonRecordVersions: Record<string, number>;
+    /** Self-contained frozen records survive root archive deletion and pruned revision history. */
+    canonRecords: StoryCanonRecord[];
 }
 
 export interface StoryTheaterEntry {
