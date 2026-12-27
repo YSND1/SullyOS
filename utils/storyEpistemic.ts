@@ -125,6 +125,16 @@ export type StoryEpistemicAccess =
 const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length > 0;
 
+const EPISTEMIC_KINDS: StoryEpistemicKind[] = ['fact', 'observation', 'awareness', 'knowledge', 'belief', 'narrative_memory'];
+const ACQUISITIONS: StoryEpistemicAcquisition[] = ['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'];
+const AUDIENCES: StoryEpistemicAudience[] = ['public_story', 'holder_only', 'recipients', 'narrator_only', 'unknown'];
+const REVIEW_STATUSES: StoryEpistemicReviewStatus[] = ['user_confirmed', 'source_verified', 'ai_inferred', 'pending_review', 'rejected'];
+const RECORD_STATUSES: StoryEpistemicStatus[] = ['active', 'forgotten', 'revoked', 'superseded'];
+
+function isValidRequesterScope(value: StoryEpistemicScope | undefined): value is StoryEpistemicScope {
+    return !!value && nonEmpty(value.storyId) && nonEmpty(value.generationId) && nonEmpty(value.branchId);
+}
+
 function hasConfirmedIdentityLink(
     requesterPersonId: string,
     holderOrRecipientId: string,
@@ -166,6 +176,20 @@ export function evaluateStoryEpistemicAccess(
     if (!record || typeof record !== 'object' || !nonEmpty(record.id)) {
         return { allowed: false, reason: 'invalid_record' };
     }
+    // Persisted IndexedDB / imported records are runtime input, not trusted TypeScript values.
+    // Validate every enum and collection before evaluating access so malformed metadata
+    // cannot accidentally acquire a permissive default.
+    if (!EPISTEMIC_KINDS.includes(record.kind)
+        || !ACQUISITIONS.includes(record.acquisition)
+        || !AUDIENCES.includes(record.audience)
+        || !REVIEW_STATUSES.includes(record.reviewStatus)
+        || !RECORD_STATUSES.includes(record.status)
+        || !Array.isArray(record.recipientPersonIds)
+        || record.recipientPersonIds.some(id => !nonEmpty(id))
+        || !Number.isFinite(record.createdAt) || record.createdAt < 0
+        || !Number.isFinite(record.updatedAt) || record.updatedAt < 0) {
+        return { allowed: false, reason: 'invalid_record' };
+    }
     if (!nonEmpty(record.holderPersonId)) {
         return { allowed: false, reason: 'missing_holder' };
     }
@@ -176,7 +200,9 @@ export function evaluateStoryEpistemicAccess(
     if (!record.source || !nonEmpty(record.source.sourceId)
         || !nonEmpty(record.source.sourceBranchId)
         || !['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(record.source.kind)
-        || !['user', 'assistant', 'import'].includes(record.source.createdBy)) {
+        || !['user', 'assistant', 'import'].includes(record.source.createdBy)
+        || (record.source.sourceFloor !== undefined
+            && (!Number.isSafeInteger(record.source.sourceFloor) || record.source.sourceFloor < 0))) {
         return { allowed: false, reason: 'missing_source' };
     }
     if (record.source.createdBy === 'assistant' && !nonEmpty(record.source.generationRevisionId)) {
@@ -188,8 +214,15 @@ export function evaluateStoryEpistemicAccess(
     if (record.status !== 'active') {
         return { allowed: false, reason: 'inactive' };
     }
-    if (!requester?.scope || requester.scope.storyId !== record.scope.storyId) {
+    if (!requester || !['character', 'narrator', 'shared_scene'].includes(requester.perspective)
+        || !isValidRequesterScope(requester.scope)
+        || requester.scope.storyId !== record.scope.storyId) {
         return { allowed: false, reason: 'scope_mismatch' };
+    }
+    if (requester.ancestorCutoffs && Object.values(requester.ancestorCutoffs).some(floor =>
+        !Number.isSafeInteger(floor) || floor < 0
+    )) {
+        return { allowed: false, reason: 'branch_cutoff_missing' };
     }
 
     const sameGeneration = requester.scope.generationId === record.scope.generationId;
