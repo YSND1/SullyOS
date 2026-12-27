@@ -428,6 +428,55 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(merged.entries.some(item => item.text === '来源缺失时不得导入的事实')).toBe(false);
     });
 
+    it('imports legacy full-backup RoomPlate entries without sourceMemoryIds as unknown provenance', async () => {
+        const src = 'char_src_full_backup_legacy_plate';
+        const dst = 'char_dst_full_backup_legacy_plate';
+        await seedChar(src);
+
+        // Shape captured from the 2026-12-27 full-backup archive: legacy RoomPlate
+        // entries contain text/timestamps/sourceCount/tag but no sourceMemoryIds.
+        const legacyRooms = [
+            ['user_room', '用户空间中的旧版事实'],
+            ['self_room', '自我空间中的旧版事实'],
+            ['bedroom', '卧室空间中的旧版事实'],
+            ['study', '书房空间中的旧版事实'],
+        ] as const;
+        for (const [index, [room, text]] of legacyRooms.entries()) {
+            await RoomPlateDB.save({
+                id: plateId(src, room),
+                charId: src,
+                room,
+                entries: [{
+                    id: `legacy-${room}`,
+                    text,
+                    tag: '旧版',
+                    firstLearnedAt: 100 + index,
+                    updatedAt: 200 + index,
+                    sourceCount: 1,
+                }],
+                updatedAt: 300 + index,
+                version: 1,
+            });
+        }
+
+        const file = await exportMemoryPalace([{ id: src, name: 'legacy-backup-fixture' }]);
+        expect(file.characters[0].roomPlates).toHaveLength(4);
+        expect(file.characters[0].roomPlates!.every(plate =>
+            plate.entries.every(entry => !Array.isArray(entry.sourceMemoryIds)),
+        )).toBe(true);
+
+        const result = await importMemoryPalace(file, dst);
+        expect(result.roomPlateEntries).toBe(4);
+        expect(result.skippedRoomPlateEntries).toBe(0);
+
+        for (const [room, text] of legacyRooms) {
+            const imported = await RoomPlateDB.get(dst, room);
+            expect(imported?.entries).toHaveLength(1);
+            expect(imported?.entries[0].text).toBe(text);
+            expect(imported?.entries[0].sourceMemoryIds).toBeUndefined();
+        }
+    });
+
     it('旧版导出文件（无 roomPlates 字段）导入不报错', async () => {
         const src = 'char_src_legacy';
         await seedChar(src);
