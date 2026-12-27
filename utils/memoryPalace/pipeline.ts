@@ -2047,7 +2047,7 @@ interface ExtractCoreResult {
     batches: PipelineResult['batches'];
     crossTimeLinks: { newMemoryId: string; existingMemoryId: string }[];
     eventBoxHints: import('./extraction').EventBoxHint[];
-    corrections: { targetId: string; note: string }[];
+    corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[];
 }
 
 /**
@@ -2324,7 +2324,7 @@ async function applyMemorySideEffects(
     memories: import('./types').MemoryNode[],
     crossTimeLinks: { newMemoryId: string; existingMemoryId: string }[],
     eventBoxHints: import('./extraction').EventBoxHint[],
-    corrections: { targetId: string; note: string }[],
+    corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[],
     embeddingConfig: EmbeddingConfig,
     llmConfig: LightLLMConfig,
     userName: string,
@@ -2420,6 +2420,7 @@ async function applyMemorySideEffects(
                     const { written } = await MemoryNodeDB.commitGuarded([{
                         snapshot: node,
                         patch: { content: nextContent, embedded: false, lastAccessedAt: Date.now() },
+                        check: 'scope',
                     }]);
                     const corrected = written[0];
                     if (!corrected) {
