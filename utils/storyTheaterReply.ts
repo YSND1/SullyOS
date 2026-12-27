@@ -53,7 +53,12 @@ export async function invalidateStoryTheaterSources(
             ids.push(node.id);
             idsByCharacter.set(node.charId, ids);
         }
-        const sourceKeys = [...new Set(sourceRefs.map(ref => JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId])))];
+        const sourceKeys = [...new Set(sourceRefs.flatMap(ref => [
+            JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]),
+            // Legacy Daily Archive fragments may not carry generationId; include
+            // that ambiguous key conservatively so old snapshots are not missed.
+            ...(ref.generationId ? [JSON.stringify([ref.storyId, '', ref.branchId, ref.messageId])] : []),
+        ]))];
         const convertedCharacterIds = (entry.archives || []).flatMap(archive => Object.keys(archive.memoryConversions || {}));
         const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...convertedCharacterIds, ...idsByCharacter.keys()])];
         const profiles = await Promise.all(candidateCharacterIds.map(charId => DB.getCharacter(charId)));
