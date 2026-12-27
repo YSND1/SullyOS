@@ -404,7 +404,7 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         expect(afterCompRecall).not.toContain('2026年12月12日');
     });
 
-    it('复活归档成员、解绑摘要、手动改日期与系统备份/独立用户迁入都保持一致', async () => {
+    it('复活归档成员、拒绝解绑摘要、手动改日期与系统备份/独立用户迁入都保持一致', async () => {
         vi.spyOn(Date, 'now').mockReturnValue(day(10));
         const charId = 'lifecycle-char';
         const { boxId, summaryId, aId } = await seedLegacyBox(charId);
@@ -415,12 +415,14 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         const afterRevive = await recallBox(boxId);
         expect(afterRevive).toContain('- [2026年12月7日至9日（距今约1～3天）] 雨夜相识，后来一起归还了伞。');
 
-        // 2. 解除盒摘要绑定后仍保留真实事件区间；对降级旧摘要手动改日期后新日期生效
-        await removeMemoryFromBox(summaryId);
-        const unboundSum = (await MemoryNodeDB.getById(summaryId))!;
-        expect(unboundSum.isBoxSummary).toBe(false);
-        expect(unboundSum.summaryDateRange).toEqual({ start: day(7), end: day(9) });
-        const patched = applyPartialDatePatchToNode(unboundSum, { year: 2026, month: 12, day: 8 });
+        // 2. 盒摘要不可被单独解除关联，避免破坏事件盒的汇总边界。
+        await expect(removeMemoryFromBox(summaryId)).rejects.toThrow('事件盒摘要不能直接解除关联');
+        const stillSummary = (await MemoryNodeDB.getById(summaryId))!;
+        expect(stillSummary.isBoxSummary).toBe(true);
+        expect(stillSummary.summaryDateRange).toEqual({ start: day(7), end: day(9) });
+        // 独立旧记忆仍可按用户明确提供的日期修订。
+        const standalone = makeNode('manual-date-standalone', charId, '独立旧记忆', day(10), { summaryDateRange: { start: day(7), end: day(9) } });
+        const patched = applyPartialDatePatchToNode(standalone, { year: 2026, month: 12, day: 8 });
         expect(patched.summaryDateRange).toBeUndefined();
         expect(new Date(patched.createdAt).getDate()).toBe(8);
 
