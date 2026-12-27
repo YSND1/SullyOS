@@ -1305,3 +1305,14 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 
 - Final schema audit confirmed the `sourceId` index must be created independently of the `sourceDependencyKeys` index: both fresh-store creation and existing-store migration now create it unconditionally when absent. This matters for users whose database already has the v83 multiEntry index; the v84 migration must not accidentally nest the new index creation inside the v83 conditional.
 - The sourceId lineage integration test exercises the indexed lookup on a fresh test database. Run CI against the latest commit after this correction.
+
+
+## 2026-12-27 local supersession primitive
+
+- `MemoryNode` now has optional `supersededAt`. The node and its sourceRefs are retained for audit; the marker means it is no longer eligible for recall or digestion.
+- `MemoryNodeDB.supersedeBySourceRefs(refs, at?)` locates direct story-floor dependencies through `sourceDependencyKeys`, expands their transitive `sourceId` descendants through the v84 index, and marks the closure superseded in one IndexedDB transaction.
+- The same transaction removes local vectors and all MemoryLinks touching affected nodes. BM25 entries are evicted after commit; BM25 cold builds and saves skip superseded nodes.
+- Recall filters superseded nodes before hybrid ranking, whitelists remote vector hits against locally active searchable IDs, and checks the final prompt boundary. Digestion and EventBox compression/rebuild also exclude superseded source material.
+- Daily Archive / CharacterProfile memories are deliberately untouched by this primitive. This avoids silently applying an archive delete choice; archiveChoice-aware handling is still required before lifecycle wiring.
+- The primitive is implemented and covered by the IndexedDB regression test; it is not yet called automatically by story edit/reroll/delete flows. Those lifecycle hooks and EventBox mixed-source policy remain next.
+- Run #803 (SHA `7663fb49fb13baad9a7ca8e1de747c5690b362a0`) is running for the current code at the time of this note. Do not claim green until it completes.
