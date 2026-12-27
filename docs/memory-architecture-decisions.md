@@ -272,3 +272,15 @@ Replacing a Story Theater reply currently guards and atomically updates only the
 ## 2026-12-27 — Provenance stamping belongs at the persistence boundary
 
 A branch integration test exposed that UI-only origin stamping leaves other legitimate `DB.saveMessage()` callers without stable origin metadata. The safe correction is to stamp at the persistence boundary, but only for messages whose source is `story_theater`, whose `theaterId` is explicit, and whose `charId` exactly matches that theater thread. The generated IndexedDB message ID becomes the origin message ID and theaterId the origin branch ID in the same transaction. Do not weaken the lineage verifier: unmarked legacy child rows remain unverified.
+
+
+## 2026-12-27：fork-time revision 必须显式建模
+
+当前 ancestor allow-list 只足以证明“带稳定来源引用的记录是否落在某个祖先 fork prefix 内”。它不能证明无来源手工记录在 fork 时是否已存在，也不能自动为 Story-wide / Generation-wide 记录建立历史快照。
+
+决策约束：
+- 不使用 createdAt / updatedAt / recordedAt / wall-clock 或 scene_header 作为 fork-time 版本证明。
+- 不因 Story-wide / Generation-wide scope 就绕过 fork boundary；范围宽度和时间可见性是两个独立维度。
+- 需要显式、可持久化的 per-ancestor baseVersion / snapshot token，且必须在 fork 创建事务中捕获。
+- StoryCanonArchive 与 StoryPersonGraph 当前保存在 root entry；先审计 root-only archive 的所有写入和 fork 复制语义，再决定 checkpoint 放在 branch metadata 还是 archive revision ledger。不得直接把 root-only archive 拆成 branch-local copies。
+- 版本边界必须覆盖编辑、删除、撤销、fork、恢复备份和旧数据迁移；旧记录缺 checkpoint 时 fail closed 或要求用户显式确认，不能推测补齐。
