@@ -92,6 +92,33 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
     });
 
+    it('preserves stable provenance for new floors written inside a branch and its descendants', async () => {
+        const { entry, ids } = await seed();
+        const child = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[2], name: '第一层分支' });
+        const nativeFloorId = await DB.saveMessage({
+            role: 'assistant',
+            type: 'text',
+            charId: storyTheaterThreadId(child.id),
+            content: '分支内新发生的事件。',
+            metadata: { source: 'story_theater', theaterId: child.id },
+        });
+        const grandchild = await forkStoryBranch({
+            entryId: child.id,
+            afterMessageId: nativeFloorId,
+            name: '第二层分支',
+        });
+        expect(grandchild.branch?.forkOriginKeys).toContain(JSON.stringify([entry.id, child.id, nativeFloorId]));
+        const copied = await floors(grandchild);
+        expect(copied.at(-1)?.metadata).toMatchObject({
+            theaterOriginMessageId: nativeFloorId,
+            theaterOriginBranchId: child.id,
+            theaterOriginConfidence: 'stable',
+        });
+        await deleteStoryTheaterData(grandchild);
+        await deleteStoryTheaterData(child);
+        await deleteStoryTheaterData(entry);
+    });
+
     it('deleting one branch preserves its root, sibling branches and their private memories', async () => {
         const { entry, ids } = await seed();
         const removed = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '待删除分支' });
