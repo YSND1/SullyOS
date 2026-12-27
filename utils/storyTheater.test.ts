@@ -66,10 +66,10 @@ describe('Story Theater 知情标记历史序列化', () => {
             { id: 1, role: 'assistant', content: '公开剧情', timestamp: 1, type: 'text' },
             { id: 2, role: 'user', content: 'https://example.com/scene.png', timestamp: 2, type: 'image' },
         ] as Message[];
-        const history = buildStoryHistory(rows, false, message => message.role === 'assistant' ? '[获取方式：亲眼看见]\\n' : '[用户侧指令]\\n');
-        expect(history[0].content).toBe('[获取方式：亲眼看见]\\n公开剧情');
+        const history = buildStoryHistory(rows, false, message => message.role === 'assistant' ? '[获取方式：亲眼看见]\n' : '[用户侧指令]\n');
+        expect(history[0].content).toBe('[获取方式：亲眼看见]\n公开剧情');
         expect(history[1].content).toEqual([
-            { type: 'text', text: '[用户侧指令]\\n[用户在剧情中发送了一张图片]' },
+            { type: 'text', text: '[用户侧指令]\n[用户在剧情中发送了一张图片]' },
             { type: 'image_url', image_url: { url: 'https://example.com/scene.png' } },
         ]);
     });
