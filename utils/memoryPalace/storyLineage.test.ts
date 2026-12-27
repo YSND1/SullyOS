@@ -107,6 +107,7 @@ describe('verified Story Theater lineage', () => {
             originBranchId: 'child',
             confidence: 'stable',
         });
+        expect(getStoryFloorOrigin(floor(branch, 104), branch).confidence).toBe('legacy_fallback');
     });
 
     it('recognizes newly created floors in a branch as stable origins for a later fork', () => {
