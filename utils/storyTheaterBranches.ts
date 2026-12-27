@@ -56,10 +56,11 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
         // message id changes in a child thread, but the original source id does not.
         const hasOriginMarker = Number.isSafeInteger(metadata?.theaterOriginMessageId) && metadata.theaterOriginMessageId > 0;
         const originMessageId = hasOriginMarker ? metadata.theaterOriginMessageId : id;
+        const isNewBranchFloor = !metadata?.theaterInheritedFloor;
         const originConfidence = metadata?.theaterOriginConfidence === 'legacy_fallback'
-            ? 'legacy_fallback' : hasOriginMarker || !parent.branch ? 'stable' : 'legacy_fallback';
+            ? 'legacy_fallback' : hasOriginMarker || isNewBranchFloor || !parent.branch ? 'stable' : 'legacy_fallback';
         const originBranchId = typeof metadata?.theaterOriginBranchId === 'string'
-            ? metadata.theaterOriginBranchId : !parent.branch ? parent.id : undefined;
+            ? metadata.theaterOriginBranchId : isNewBranchFloor || !parent.branch ? parent.id : undefined;
         nextMetadata.theaterOriginMessageId = originMessageId;
         nextMetadata.theaterOriginConfidence = originConfidence;
         if (originBranchId) nextMetadata.theaterOriginBranchId = originBranchId;
