@@ -214,7 +214,7 @@ export async function forkStoryBranch(options: {
             const origin = getStoryFloorOrigin(row, parent);
             if (origin.confidence !== 'stable' || !origin.originBranchId
                 || !Number.isSafeInteger(origin.originMessageId) || origin.originMessageId <= 0) continue;
-            const key = storyFloorOriginKey(familyId(parent), origin);
+            const key = storyFloorOriginKey(parent.memoryIdentity?.storyId || familyId(parent), origin);
             if (key) forkOriginKeys.add(key);
         }
         const id = makeStoryTheaterId();
