@@ -174,6 +174,34 @@ describe('regenerateEventBoxSummary', () => {
         expect(recalled).not.toContain('同时覆盖 A 与 B 的摘要');
     });
 
+    it('有任一故事成员缺少来源 refs 时，summary 不得生成部分 allow-list', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const activeScope = {
+            ...storyScope,
+            activeSourceRevisions: { [JSON.stringify(['main', 101])]: 1 },
+        };
+        await EventBoxDB.save({ ...box(), storyScope });
+        await MemoryNodeDB.save(memory('archived-1', '有来源的原文', {
+            sourceRefs: [{
+                kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
+                branchId: 'main', messageId: 101, originMessageId: 101,
+                originBranchId: 'main', originConfidence: 'stable',
+                sourceRevision: 1, recordedAt: 101,
+            }],
+        }));
+        // live-1 deliberately has no sourceRefs: a partial provenance allow-list
+        // would otherwise make the blended summary appear current.
+        await MemoryNodeDB.save(memory('live-1', '缺少来源版本的原文', { archived: false }));
+        mocks.responses.push(completion('混合来源摘要。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.sourceRefs).toEqual([]);
+        expect(canRecallMemoryStoryScope(activeScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+    });
+
     it('精简后仍超目标时完整保存、向量化，召回也包含末尾事实', async () => {
         const longSummary = '压缩后仍然超长'.repeat(150) + '末尾事实：我把钥匙交给了小林。';
         mocks.responses.push(completion('完整记忆'.repeat(400)), {
