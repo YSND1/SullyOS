@@ -35,6 +35,7 @@ describe('story memory provenance', () => {
             theaterOriginMessageId: 42,
             theaterOriginBranchId: 'source-root',
             theaterStoryDate: '登基前夜',
+            theaterRevision: 2,
         });
 
         const [ref] = buildStoryMemorySourceRefs(entry, [message]);
@@ -47,6 +48,7 @@ describe('story memory provenance', () => {
             originMessageId: 42,
             originBranchId: 'source-root',
             originConfidence: 'stable',
+            sourceRevision: 2,
             recordedAt: message.timestamp,
             storyTime: { label: '登基前夜', confidence: 'explicit' },
         });
