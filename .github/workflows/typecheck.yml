@@ -59,6 +59,7 @@ jobs:
           utils/storyTheaterBranches.test.ts
           utils/storyTheater.test.ts
           utils/storyTheaterReply.test.ts \
+          utils/meetingGeneration.test.ts \
           utils/storyTheaterArchive.test.ts \
           utils/storyTheaterDeletion.test.ts
           utils/memoryPalace/storyProvenance.test.ts \
