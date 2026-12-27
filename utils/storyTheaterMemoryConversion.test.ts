@@ -64,6 +64,9 @@ describe('story box → character memory',()=>{
   vi.mocked(extractMemoriesFromBuffer)
    .mockImplementationOnce(async()=>({memories:[{...node(),id:`converted-${serial}-review-a`,content:'我和小雨在车站相遇。'}],crossTimeLinks:[],eventBoxHints:[],unpinIds:[],corrections:[]}))
    .mockImplementationOnce(async()=>({memories:[{...node(),id:`converted-${serial}-review-b`,content:'我和小雨在海岛分别。'}],crossTimeLinks:[],eventBoxHints:[],unpinIds:[],corrections:[]}));
+  vi.mocked(getEmbeddings).mockReset()
+   .mockResolvedValueOnce([new Float32Array([1,0])])
+   .mockResolvedValueOnce([new Float32Array([0,1])]);
   const convertBox=(archiveId:string)=>convertStoryArchiveToMemory({
    entryId:entry.id,archiveId,charId:char.id,date:'2025-02-03',identityName:'小雨',userName:'用户',llm,embedding,
   });
