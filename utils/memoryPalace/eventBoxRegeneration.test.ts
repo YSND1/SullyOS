@@ -410,6 +410,47 @@ describe('regenerateEventBoxSummary', () => {
     });
 });
 
+describe('supersession during EventBox regeneration', () => {
+    it('rejects a summary commit when a source member was superseded during the LLM request', async () => {
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: 'story-eventbox',
+            generationId: 'generation-a',
+            branchId: 'branch-eventbox',
+            messageId: 601,
+            originMessageId: 601,
+            originConfidence: 'stable' as const,
+            sourceRevision: 1,
+            recordedAt: 601,
+        };
+        const live = (await MemoryNodeDB.getById('live-1'))!;
+        const sourceSnapshot = { ...live, sourceRefs: [sourceRef] };
+        await MemoryNodeDB.save(sourceSnapshot);
+        await MemoryNodeDB.supersedeBySourceRefs([sourceRef]);
+
+        const freshBox = (await EventBoxDB.getById('box-1'))!;
+        const previousSummary = (await MemoryNodeDB.getById('summary-1'))!;
+        const nextSummary = memory('summary-supersession-race', '不应提交的旧来源摘要', {
+            isBoxSummary: true,
+            sourceRefs: [sourceRef],
+        });
+        const vector = {
+            memoryId: nextSummary.id,
+            charId: nextSummary.charId,
+            vector: new Float32Array([1, 0, 0]),
+            dimensions: 3,
+            model: 'embed',
+        };
+
+        await expect(EventBoxDB.commitRegeneration(
+            freshBox, [sourceSnapshot], { node: nextSummary, vector },
+            '不应提交', Date.now(), previousSummary,
+        )).rejects.toThrow('原始记忆已被修改');
+        expect(await MemoryNodeDB.getById(nextSummary.id)).toBeUndefined();
+        expect((await EventBoxDB.getById('box-1'))?.summaryNodeId).toBe('summary-1');
+    });
+});
+
 describe('automatic compression rate-limit safety', () => {
     it('embedding failure leaves summary, vectors and live nodes unchanged', async () => {
         const current = box(); current.liveMemoryIds = ['live-1', 'live-2', 'live-3', 'live-4']; current.sealed = false;
