@@ -588,7 +588,7 @@ export const MemoryNodeDB = {
                         directPending -= 1;
                         startTraversal();
                     };
-                    request.onerror = fail;
+                    request.onerror = () => fail(request);
                 }
             } catch (error) { reject(error); }
         });
