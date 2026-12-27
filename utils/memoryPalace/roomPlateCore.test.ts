@@ -54,6 +54,15 @@ describe('RoomPlate provenance', () => {
     expect(sameText[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
   });
 
+  it('rejects new unprovenanced facts while allowing basedOn and exact-text legacy preservation', () => {
+    expect(mergePlateEntries('user_room', [], [{ text: '没有来源的新事实' }], 20_000, true)).toEqual([]);
+    const legacy = [entry('legacy-unknown', '来源未知的旧事实')];
+    expect(mergePlateEntries('user_room', legacy, [
+      { text: '来源未知的旧事实' },
+      { text: '旧事实补充说明', basedOn: 'U0' },
+    ], 20_000, true).map(item => item.id)).toEqual(['legacy-unknown']);
+  });
+
   it('duplicate fallback submissions add their source to the existing fact', () => {
     const existing = [entry('pe_existing', '事实甲', { sourceMemoryIds: ['source-old'] })];
     const merged = mergeSubmissionsIntoEntries(
