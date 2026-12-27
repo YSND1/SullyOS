@@ -32,11 +32,11 @@ draft=true
 merged=false
 
 最新已知功能代码 HEAD：
-eaf476bb8ba8e9dc90f92c986cee0750ba981abc（含 fork-prefix 与 story identity namespace 修正；后续为 CI / 文档提交）
+19ca29ce3c6527aa26b4de6ced9651f1cec23d3c（含 fork-prefix、story identity namespace 与回归测试修正；后续为 CI / 文档提交）
 
 最新已知 CI：
 旧代码 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576，pull_request）完整成功：TypeScript 类型检查、上游同步脚本语法、剧情 / 记忆回归测试、生产构建均成功。
-本轮 fork-prefix 改动及 story identity namespace 修正之后的最新功能代码 SHA eaf476bb8ba8e9dc90f92c986cee0750ba981abc，以及 CI workflow 更新 SHA f2f68228d4480e2762731e0a6a4f4ab3ef57a223，截至最近查询均没有关联的 Actions run（pull_request / push 均未返回）。因此本轮最新改动尚未 CI 验证；不能把旧 SHA 的绿色结果冒充新代码通过。
+最新功能代码 SHA 19ca29ce3c6527aa26b4de6ced9651f1cec23d3c 对应 PR Run 52071108094（#592，pull_request）已触发；最近轮询仍在 TypeScript 类型检查阶段，测试 / 构建尚未开始。该 run 仍 in_progress，尚无 conclusion，不能宣称通过。此前 Run #585 / #587 / #590 的失败均已定位为测试 fixture 与来源元数据预期不一致，并在后续测试提交中修正；Run #592 将验证修正后的测试。
 PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
 
 注意：
@@ -960,3 +960,43 @@ E. 版本变更记录
 - 新增测试：storyLineage.test.ts 覆盖存储 ID 与 origin key namespace 不同；storyPersonGraph.test.ts 覆盖祖先角色映射；storyCanon.test.ts 覆盖祖先 canon。
 - 相关提交：ac0f8c0a26b6ce142c5146e853788cc897c5dde1、7b132060c59cd0cc3cf81234957ff85c34811df8、4e8f6a43f9cdb2c8637d26f74cfa91f7d812b9ec、a028553ed5eeeb8deb58e96acfbb6227177453e2、7a6c9c05e1de38e71a4f16a1e3fc81aabe53293d、9aa5aa171741abbf30f2a5c12dbbc3a470e07677、df4f0da48fd6a321eba940093455ac7f6eaeb3f5、0394c282a5732af47b1e2e3c95db33468701f8b0、bf835e243b3902de341ebacc913b7bd5c0383cf2、eaf476bb8ba8e9dc90f92c986cee0750ba981abc。
 - 这些提交和当前 workflow 变更均尚未获得新 Actions run；当前状态必须以最新 PR HEAD 实时查询为准。
+==============================
+十三、2026-12-27 最新交接状态：fork-prefix 测试修复与 Round-Robin 复用审计
+==============================
+
+### 最新仓库状态
+- 仓库 YSND1/SullyOS；分支 feat/memory-organizer；PR #1 Open / Draft / Unmerged；Base master。
+- 本节更新前 PR HEAD：d4c3167dbfd85c67662c5296f2b4b8fa38d6df55（路线图文档提交）；完整交接文件本次更新会再产生文档提交，最终 HEAD 以实时 PR 查询为准。
+- 最新功能代码 SHA：19ca29ce3c6527aa26b4de6ced9651f1cec23d3c。
+- 最新功能代码 CI：Run 52071108094（#592），checkout SHA 19ca29ce3c6527aa26b4de6ced9651f1cec23d3c；最近状态 in_progress，产品代码类型检查仍在运行，尚无 conclusion。自动贴标签 Run 52071108066（#592）success。
+- Run #592 之前的最新完整成功 CI 仍是旧 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576）；该成功结果不能代替本轮新代码验证。
+
+### fork-prefix 测试失败历史与修复
+- Run 52070499706（#585，SHA d9671a79...）：TypeScript 和上游脚本语法成功；回归测试失败 3 项。PersonGraph fixture 给所有人物统一加 originBranchId 后，使原本无来源证据的 peer 变成 evidence-backed；StoryLineage fixtures 则直接用裸 DB.saveMessage 模拟分支本地楼层，却未模拟生产 StoryTheaterSession 在写入后执行的 updateMessageMetadata 来源标记。
+- Run 52070643527（#587，SHA c204c8ad...）：同样 3 项 fixture 失败；TypeScript 成功。失败不是 fork-prefix 过滤逻辑本身，而是测试 fixture 没有准确模拟生产写入契约。
+- Run 52070851659（#590，SHA e17a071...）：StoryLineage 和 branch integration tests 已通过；剩余 1 项 PersonGraph 测试把已被降级为 pending 的 peer 仍当作 confirmed-edge 的端点，测试期望自相矛盾。
+- 修复：保留普通 legacy source fixture 不带 originBranchId；仅在需要证明 fork prefix 的测试中显式使用 stableSource。对分支本地楼层测试模拟 StoryTheaterSession 的 metadata stamp（originMessageId / originBranchId / confidence=stable / inheritedFloor=false）。PersonGraph confirmed projection 测试改为两个都有来源证据的 source_verified 人物，确认无证据人物被降级，并验证只有有效端点的关系边进入 prompt。
+- 修复测试提交：cb845e75832690e305db51a30b15eca03b08e064、67ecb44616744a6b5c16b489757345edbb4607f1、ca44ba6210fa40b5da0f0498e85388f9600d897b、e17a07136114c4090666a8d85aa8642184c4e006、0037e31e90bcca9db7de79b3e8bfb9b4e91565fc、19ca29ce3c6527aa26b4de6ced9651f1cec23d3c。
+- 最新 Run #592 正在验证这些修复；不要把 #585/#587/#590 的失败隐藏，也不要把它们描述成生产代码 bug。若 #592 再失败，必须读取日志定位新的首个失败点。
+
+### 本轮开源优先审计新增结论
+- Kallamo / Umwelt（AGPL-3.0-only）：作为 nested timeline ancestor baseVersion、per-holder Holding、Fact/Holding 分离、统一 read/search visibility 与 conformance 参考；不整套移植 Rust / SQLite runtime。
+- Bragi（MIT）：作为 scene-present vs mentioned actors、每个角色独立 knowledge edge、source message visibility、restrictive edge 优先与 fail-closed 参考；不整套移植 Python runtime。
+- SullyOS 原生 GroupChat Round-Robin 是 Story Theater 多角色流程的第一复用目标：apps/GroupChat.tsx、utils/groupChat/orchestrate.ts、utils/groupChat/requestPipeline.ts。复用每角色独立草稿、编排、点名补话和公开时间线机制；不能直接复用 recallForGroupMember，因为其 entryPoint='group_chat'，Story Theater 必须使用自己的 Story scope / Epistemic requester。
+- 已把上述审计写入 docs/memory-feature-reuse-matrix.md；下一阶段实施计划写入 docs/memory-worldline-roadmap.md。
+
+### 下一阶段优先级
+1. 完成本轮 Run #592 及最新 PR HEAD 的 CI；失败即修复并重新验证。
+2. Story-wide / Generation-wide Canon 的 fork-time snapshot 与后 fork revision boundary；优先参考 Umwelt 的 per-ancestor baseVersion，但在 SullyOS 现有 IndexedDB / StoryCanonArchive 中实现，不引入第二套 runtime。
+3. 评估无 sourceRefs 的人工确认 Canon / PersonGraph 记录如何在分支 fork 时建立版本快照；不使用墙钟时间推断。
+4. 抽取 GroupChat 原生 Round-Robin runner 为可注入共享函数；GroupChat 现有行为不变。
+5. Story Theater 多演员改用每角色独立 StoryEpistemic recall / private history / draft，编排器只排列公开草稿，不得拼接角色私有上下文。
+6. Story Theater 自己负责 central message metadata、witness/audience、origin marker 和按序落库；不复用 GroupChat dispatchMemberActions 写群聊数据库。
+7. 继续 revision-level edit / reroll / delete 对 MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 与 per-holder high-water mark 的失效审计。
+
+### 文档维护
+- docs/DEVELOPMENT-HANDOFF.md 是唯一完整、可复制的新窗口交接命令；本文件历史章节与用户约束必须保留。
+- docs/memory-worldline-roadmap.md 是长期路线图 / 架构规范。
+- docs/memory-feature-reuse-matrix.md 记录源码级开源审计和适配决策。
+- docs/third-party-license-obligations.md 记录许可证义务。
+- PR #1 始终 Open / Draft / Unmerged；不做浏览器或 Android 实机验收，直到核心功能与统一测试集准备好。
