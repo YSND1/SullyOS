@@ -2649,8 +2649,11 @@ export default function MemoryPalaceApp() {
             trackEvent('导入记忆宫殿备份');
             const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
             const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+            const skippedPlatePart = result.skippedPlateEntries > 0
+                ? `；另跳过 ${result.skippedPlateEntries} 条缺少有效来源的门牌认知`
+                : '';
             setImportResult(
-                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
+                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}${skippedPlatePart}`
                 + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
             );
             await loadStats();
