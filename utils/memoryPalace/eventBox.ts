@@ -125,6 +125,16 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     });
     const primary = sorted[0];
     const others = sorted.slice(1);
+    // 合并副盒的 archivedMemoryIds 之前，先固化主盒旧摘要原本覆盖的事件日期区间，
+    // 避免主摘要在尚未重新整合前被副盒的归档日期拉宽。
+    if (primary.summaryNodeId) {
+        const primarySum = await MemoryNodeDB.getById(primary.summaryNodeId);
+        if (primarySum && primarySum.summaryDateRange === undefined) {
+            primarySum.summaryDateRange = await resolveBoxSummaryRangeFromDB(primary, primarySum, MemoryNodeDB.getById);
+            await MemoryNodeDB.save(primarySum);
+        }
+    }
+
     // A secondary summary is demoted to a live member, not discarded. Keep the
     // IDs it covered in the merged primary box so those facts cannot be moved
     // out while the demoted summary still carries them.
@@ -138,16 +148,6 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
         for (const id of inheritedCoverage) primaryCovered.add(id);
     }
     if (primaryCovered.size) primary.summaryCoveredMemoryIds = [...primaryCovered];
-
-    // 合并副盒的 archivedMemoryIds 之前，先固化主盒旧摘要原本覆盖的事件日期区间，
-    // 避免主摘要在尚未重新整合前被副盒的归档日期拉宽。
-    if (primary.summaryNodeId) {
-        const primarySum = await MemoryNodeDB.getById(primary.summaryNodeId);
-        if (primarySum && primarySum.summaryDateRange === undefined) {
-            primarySum.summaryDateRange = await resolveBoxSummaryRangeFromDB(primary, primarySum, MemoryNodeDB.getById);
-            await MemoryNodeDB.save(primarySum);
-        }
-    }
 
     for (const other of others) {
         // 1. summary 节点：降级为主 box 的活节点，同时保留副盒原本的真实事件日期区间
