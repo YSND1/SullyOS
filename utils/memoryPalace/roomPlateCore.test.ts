@@ -59,6 +59,21 @@ describe('RoomPlate provenance', () => {
       { text: '稳定事实', sourceMemoryIds: ['memory-new'] },
     ], 20_000);
     expect(sameText[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
+    expect(sameText[0].sourceCount).toBe(2);
+  });
+
+  it('increments sourceCount only when a new supporting source is added', () => {
+    const existing = [entry('pe_count', '稳定事实', { sourceCount: 4, sourceMemoryIds: ['source-old'] })];
+    const repeated = mergePlateEntries('user_room', existing, [
+      { text: '稳定事实', sourceMemoryIds: ['source-old'] },
+    ], 20_000);
+    expect(repeated[0].sourceCount).toBe(4);
+
+    const corroborated = mergePlateEntries('user_room', existing, [
+      { text: '稳定事实', sourceMemoryIds: ['source-new'] },
+    ], 20_000);
+    expect(corroborated[0].sourceCount).toBe(5);
+    expect(corroborated[0].sourceMemoryIds).toEqual(['source-old', 'source-new']);
   });
 
   it('rejects new unprovenanced facts while allowing basedOn and exact-text legacy preservation', () => {
@@ -327,7 +342,7 @@ describe('mergeCloudPlateEntries — 护住提交之后才出现的条目', () =
   it('回归守卫：不重映射就会把来历接到另一条认知上', () => {
     // 提交时快照：[pe_home（住家里）, pe_job（在读研）]，LLM 要更新 U0「住家里」
     const snapshotIds = ['pe_home', 'pe_job'];
-    const items = [{ room: 'user_room', text: '小明搬去和同学合租', basedOn: 'U0' }];
+    const items = [{ room: 'user_room', text: '小明搬去和同学合租', basedOn: 'U0', sourceMemoryIds: ['source-new'] }];
     // 结果回来时 pe_home 已经排到第 1（前面插进来一条别的）
     const current = [
       entry('pe_new', '小明养了只猫', { firstLearnedAt: 9_000, sourceCount: 1 }),

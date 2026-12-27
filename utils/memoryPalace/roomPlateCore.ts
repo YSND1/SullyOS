@@ -147,15 +147,18 @@ export function mergePlateEntries(
             // keep the old claim intact rather than silently broadening it.
             const keepOriginalClaim = changed && newSources.length === 0;
             const nextText = keepOriginalClaim ? base.text : text;
+            const priorSources = base.sourceMemoryIds || [];
             const nextSources = changed
                 ? newSources
-                : [...new Set([...(base.sourceMemoryIds || []), ...newSources])];
+                : [...new Set([...priorSources, ...newSources])];
+            const addedSources = nextSources.length > priorSources.length;
+            const countIncrement = changed && !keepOriginalClaim ? 1 : (addedSources ? 1 : 0);
             merged.push({
                 ...base,
                 text: nextText,
                 tag: tag ?? base.tag,
                 updatedAt: changed && !keepOriginalClaim ? now : base.updatedAt,
-                sourceCount: changed && !keepOriginalClaim ? base.sourceCount + 1 : base.sourceCount,
+                sourceCount: base.sourceCount + countIncrement,
                 ...(nextSources.length ? { sourceMemoryIds: nextSources } : {}),
             });
         } else {
@@ -163,13 +166,15 @@ export function mergePlateEntries(
             const sameText = existing.find(e => e.text === text && !usedIds.has(e.id));
             if (sameText) {
                 usedIds.add(sameText.id);
+                const priorSources = sameText.sourceMemoryIds || [];
+                const incomingSources = [...new Set(item.sourceMemoryIds || [])];
+                const nextSources = [...new Set([...priorSources, ...incomingSources])];
+                const addedSources = nextSources.length > priorSources.length;
                 merged.push({
                     ...sameText,
                     tag: tag ?? sameText.tag,
-                    sourceCount: sameText.sourceCount + 1,
-                    ...(item.sourceMemoryIds?.length
-                        ? { sourceMemoryIds: [...new Set([...(sameText.sourceMemoryIds || []), ...item.sourceMemoryIds])] }
-                        : sameText.sourceMemoryIds ? { sourceMemoryIds: [...sameText.sourceMemoryIds] } : {}),
+                    sourceCount: sameText.sourceCount + (addedSources ? 1 : 0),
+                    ...(nextSources.length ? { sourceMemoryIds: nextSources } : {}),
                 });
             } else {
                 // New facts without a verified source cannot become durable RoomPlate
