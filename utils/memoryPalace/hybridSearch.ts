@@ -129,10 +129,7 @@ export async function hybridSearch(
         : [];
     // A failed or delayed physical invalidation must still fail closed: descendants
     // of a stale story node cannot survive merely because they lack sourceRefs.
-    const invalidRoots = [...new Set([
-        ...rawNodes.filter(node => node.supersededAt).map(node => node.id),
-        ...staleStoryRoots,
-    ])];
+    const invalidRoots = [...new Set(staleStoryRoots)];
     const invalidDescendants = invalidRoots.length
         ? await MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId)
         : [];
