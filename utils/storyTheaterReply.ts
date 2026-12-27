@@ -57,7 +57,7 @@ export async function invalidateStoryTheaterSources(
             JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]),
             // Legacy Daily Archive fragments may not carry generationId; the matcher
             // only applies this wildcard to those legacy fragments.
-            JSON.stringify([ref.storyId, '*', ref.branchId, ref.messageId]),
+            JSON.stringify([ref.storyId, ref.generationId ? '*' : '**', ref.branchId, ref.messageId]),
         ]))];
         const convertedCharacterIds = (entry.archives || []).flatMap(archive => Object.keys(archive.memoryConversions || {}));
         const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...convertedCharacterIds, ...idsByCharacter.keys()])];
