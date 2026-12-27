@@ -874,3 +874,10 @@ E. 版本变更记录
 - 检查发现 typecheck workflow 的剧情 / 记忆回归测试命令此前未包含 utils/storyEpistemic.test.ts。已在 .github/workflows/typecheck.yml 中加入该测试，避免新测试只存在但未进入 CI。
 - 工作流修订提交：0d12d2926226c6e012a15b841fa9facdc8347fdb。
 - 此提交应触发 pull_request 检查；需继续轮询该 SHA 的 Actions 结果，并核实测试步骤实际执行。
+
+
+### 最新 CI 轮询（2026-12-27）
+- Workflow run: 52069476095（#574），event=pull_request，checkout SHA=54f05fd5e46339dc737eeacbd9673c97a7feac7f。
+- 当前最近状态：in_progress；依赖安装已成功；TypeScript 类型检查仍在运行；上游脚本语法、剧情 / 记忆回归测试（现已包含 utils/storyEpistemic.test.ts）和生产构建尚未开始。
+- 不得将 queued / in_progress 说成通过。代码改动对应的 CI 仍需最终轮询并在失败时修复。
+- 本次路线图状态补记提交：e2ff91ebac7c128c09270c2171fa6a15dac6e4ec。
