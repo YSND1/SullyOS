@@ -61,14 +61,16 @@ export async function spreadActivation(
 
     // 按激活值排序，取 topN
     const sortedActivations = [...activated.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, maxExpand);
+        .sort((a, b) => b[1] - a[1]);
 
-    // 加载被激活的 MemoryNode（跳过 archived —— 它们已被压入 box summary）
+    // Eligibility must be checked before the expansion cap. Otherwise high-scoring
+    // sibling-branch or superseded neighbors can consume every slot and hide valid
+    // lower-ranked neighbors from the current story scope.
     const expandedResults: ScoredMemory[] = [];
     for (const [nodeId, score] of sortedActivations) {
         const node = await MemoryNodeDB.getById(nodeId);
-        if (node && !node.archived && (!storyScope || canRecallMemoryStoryScope(storyScope, node.storyScope, node.sourceRefs))) {
+        if (node && !node.archived && !node.supersededAt
+            && (!storyScope || canRecallMemoryStoryScope(storyScope, node.storyScope, node.sourceRefs))) {
             expandedResults.push({
                 node,
                 finalScore: score,
@@ -76,6 +78,7 @@ export async function spreadActivation(
                 bm25Score: 0,
                 roomScore: score,
             });
+            if (expandedResults.length >= maxExpand) break;
         }
     }
 
