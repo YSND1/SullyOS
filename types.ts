@@ -2822,6 +2822,8 @@ export interface StoryPersonIdentityLink {
     type: StoryPersonIdentityLinkType;
     sourceRefs: StoryPersonEvidenceRef[];
     reviewStatus: StoryPersonReviewStatus;
+    /** Branch where a manually confirmed cross-generation link was authored. */
+    createdInBranchId?: string;
     createdAt: number;
     updatedAt: number;
 }
@@ -2960,6 +2962,8 @@ export interface StoryTheaterEntry {
         forkOriginKeys?: string[];
         /** Explicit snapshot of inherited Canon versions; absent on legacy branches (fail closed). */
         forkSnapshot?: StoryCanonForkSnapshot;
+        /** Immutable PersonGraph projection captured at the same fork transaction. */
+        personGraphSnapshot?: StoryPersonGraph;
         storyDate?: string;
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
