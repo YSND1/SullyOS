@@ -62,6 +62,14 @@ describe('story person graph foundations', () => {
         expect(snapshot.people.map(item => item.id).sort()).toEqual(['before', 'manual']);
         expect(snapshot.relationships.map(item => item.id)).toEqual(['manual-link']);
 
+        const historicalSnapshot = createStoryPersonGraphForkSnapshot(graph, {
+            parentBranchId: 'story-1', rootBranchId: 'story-1',
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: false,
+        });
+        expect(historicalSnapshot.people.map(item => item.id)).toEqual(['before']);
+        expect(historicalSnapshot.relationships).toEqual([]);
+
         const changedManual = { ...manual, name: 'Changed after fork.' };
         const latest = { ...graph, people: [changedManual, before, future, { ...person('late', 'story-1'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const }] };
         const visible = selectVisibleStoryPeople(latest, { storyId: 'story-1', branchId: 'child', generationId: 'life-1' }, ['story-1'], [], 'story-1', snapshot);
@@ -94,6 +102,12 @@ describe('story person graph foundations', () => {
             originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         expect(nested.people.map(item => item.id).sort()).toEqual(['parent-evidence', 'parent-manual', 'root-person']);
+        const nestedHistorical = createStoryPersonGraphForkSnapshot(latest, {
+            parentBranchId: 'parent', rootBranchId: 'story-1', inheritedSnapshot: parentSnapshot,
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'parent', 2])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: false,
+        });
+        expect(nestedHistorical.people.map(item => item.id).sort()).toEqual(['parent-evidence', 'root-person']);
     });
 
     it('creates an empty, versioned graph bound to one story family', () => {
