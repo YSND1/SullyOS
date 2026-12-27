@@ -19,6 +19,7 @@ const source = (branchId: string, messageId = 1, generationId = 'life-1') => ({
     branchId,
     messageId,
     originMessageId: messageId,
+    originBranchId: branchId,
     recordedAt: 1000 + messageId,
 });
 
@@ -178,6 +179,8 @@ describe('story person graph foundations', () => {
             storyId: 'story-1',
             people: [
                 person('root-person', 'main'),
+                { ...person('late-parent-person', 'main'), sourceRefs: [source('main', 99)], firstSeenRefs: [source('main', 99)] },
+                { ...person('unproven-parent-person', 'main'), sourceRefs: [], firstSeenRefs: [] },
                 person('branch-a-person', 'branch-a'),
                 person('branch-b-person', 'branch-b'),
             ],
@@ -187,9 +190,12 @@ describe('story person graph foundations', () => {
                 { id: 'r-b', scope: { storyId: 'story-1', branchId: 'branch-b', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-b-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
             ],
         }, 'story-1', 20);
-        const visible = selectVisibleStoryPeople(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, ['main']);
+        const target = { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' };
+        const forkOriginKeys = [JSON.stringify(['story-1', 'main', 1])];
+        const visible = selectVisibleStoryPeople(graph, target, ['main'], forkOriginKeys);
         expect(visible.map(item => item.id)).toEqual(['root-person', 'branch-a-person']);
-        expect(selectVisibleStoryRelationships(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, ['main']).map(item => item.id)).toEqual(['r-a']);
+        expect(selectVisibleStoryRelationships(graph, target, ['main'], forkOriginKeys).map(item => item.id)).toEqual(['r-a']);
+        expect(selectVisibleStoryPeople(graph, target, ['main'], []).map(item => item.id)).toEqual(['branch-a-person']);
         expect(selectVisibleStoryPeople(graph, { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-2' }, ['main'])).toEqual([]);
     });
 
@@ -211,6 +217,26 @@ describe('story person graph foundations', () => {
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-3', target)).toBeUndefined();
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-4', target)).toBeUndefined();
         expect(selectUserConfirmedPersonForCharacter(graph, 'matching-name-is-not-a-link', target)).toBeUndefined();
+    });
+
+    it('inherits a confirmed character mapping only when its source is inside the verified fork prefix', () => {
+        const inherited = {
+            ...person('parent-person', 'main'),
+            characterProfileId: 'char-parent',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1', people: [inherited],
+        }, 'story-1', 20);
+        const target = { storyId: 'story-1', branchId: 'child', generationId: 'life-1' };
+        const keys = [JSON.stringify(['story-1', 'main', 1])];
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-parent', target, ['main'], keys)?.id).toBe('parent-person');
+        expect(selectUserConfirmedPersonForCharacter(graph, 'char-parent', target, ['main'], [])).toBeUndefined();
+        const futureGraph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
+            people: [{ ...inherited, sourceRefs: [source('main', 9)], firstSeenRefs: [source('main', 9)] }],
+        }, 'story-1', 20);
+        expect(selectUserConfirmedPersonForCharacter(futureGraph, 'char-parent', target, ['main'], keys)).toBeUndefined();
     });
 
     it('builds a fail-closed recall context when no explicit profile mapping exists', () => {
