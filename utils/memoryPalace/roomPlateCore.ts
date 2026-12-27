@@ -113,7 +113,7 @@ export function violatesBedroomRule(text: string): boolean {
 export function mergePlateEntries(
     room: PlateRoom,
     existing: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    items: PlateLLMItem[],
     now: number,
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
@@ -420,7 +420,7 @@ export function buildPlateConsolidationPrompt(args: {
     organizerRules?: string;
 }): string {
     const { charName, userName, identityContext, plates, materials, organizerRules } = args;
-    const materialByRoom = new Map(materials.map(m => [m.room, m]));
+    const materialByRoom = new Map<PlateRoom, PlateMaterial>(materials.map(m => [m.room, m]));
 
     const roomBlocks = plates.map(plate => {
         const prefix = ROOM_LABEL_PREFIX[plate.room];
@@ -428,9 +428,14 @@ export function buildPlateConsolidationPrompt(args: {
         const existingBlock = plate.entries.length > 0
             ? plate.entries.map((text, i) => `[${prefix}${i}] ${text}`).join('\n')
             : '（还没有条目）';
-        const lines = materialByRoom.get(plate.room) || [];
+        const material = materialByRoom.get(plate.room);
+        const lines = material?.lines || [];
         const materialBlock = lines.length > 0
-            ? lines.map(l => `- ${l}`).join('\n')
+            ? lines.map((line, index) => {
+                const sourceIds = [...new Set(material?.sourceMemoryIdsByLine?.[index] || [])];
+                const provenance = sourceIds.length ? ` [sourceMemoryIds: ${sourceIds.join(', ')}]` : ' [sourceMemoryIds: unknown]';
+                return `- ${line}${provenance}`;
+            }).join('\n')
             : '（本轮没有新材料，仅整理现有条目）';
         return `## 门牌「${title}」(room: ${plate.room}，上限 ${PLATE_ENTRY_CAPS[plate.room]} 条)
 收录范围：${ROOM_RULES[plate.room]}
@@ -481,18 +486,21 @@ export function parsePlateLlmReply(
 ): PlateLLMItem[] {
     const isRoomMap = !!allowedSourceIds
         && typeof allowedSourceIds === 'object'
-        && !(Symbol.iterator in allowedSourceIds);
-    const globalAllowed = isRoomMap ? new Set<string>() : new Set(allowedSourceIds as Iterable<string> || []);
-    return safeParseJsonArray(reply || '')
-        .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room))
+        && !(Symbol.iterator in (allowedSourceIds as object));
+    const globalAllowed = isRoomMap ? new Set<string>() : new Set<string>(allowedSourceIds as Iterable<string> || []);
+    const rows = safeParseJsonArray(reply || '') as Array<Record<string, unknown>>;
+    return rows
+        .filter((item): item is Record<string, unknown> & { room: PlateRoom; text: string } =>
+            !!item && typeof item.text === 'string' && isPlateRoom(item.room),
+        )
         .map(item => {
-            const roomAllowed = isRoomMap
-                ? new Set((allowedSourceIds as Partial<Record<PlateRoom, string[]>>)[item.room] || [])
-                : globalAllowed;
-            const candidateIds = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
+            const room = item.room;
+            const roomMap = allowedSourceIds as Partial<Record<PlateRoom, string[]>> | undefined;
+            const roomAllowed = isRoomMap ? new Set<string>(roomMap?.[room] || []) : globalAllowed;
+            const candidateIds: unknown[] = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
             const sourceMemoryIds = [...new Set(candidateIds.filter((id): id is string =>
                 typeof id === 'string' && id.length > 0 && roomAllowed.has(id),
             ))];
-            return { ...item, sourceMemoryIds } as PlateLLMItem;
+            return { ...item, room, text: item.text, sourceMemoryIds } as PlateLLMItem;
         });
 }
