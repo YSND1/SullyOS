@@ -1043,3 +1043,26 @@ F. 做 DB migration / backup / restore / cascade / UserSpace 后，整合 Compas
 - PR #1 基线 HEAD：123c5e9306accf6c0600ced8a5f2322120df46c0，Open / Draft / Unmerged。
 - 该 HEAD 对应 Run 51955686857 类型检查失败，失败点为 MemoryEventGraphPanel.tsx:260 与 StoryPersonGraphPanel.tsx:235 的 Cytoscape 拖拽事件回调参数签名（TS2554 / TS7006）；上游脚本、回归测试和生产构建因类型检查失败而跳过。此问题先于并独立于本节三项新需求，接手后必须优先修复并重新验证。
 - 本节三项属于新增产品需求；写入本文件不代表代码已经实现。
+
+## 2026-12-27 后续开源源码审计：Bragi 与 Kallamo / Umwelt
+
+### Kallamo / Umwelt
+- 仓库：Kallamo/Umwelt
+- 审计代码树：45c07bf6ce88b6aece7441a271d1ba963cae8cd6
+- 许可证：AGPL-3.0-only；LICENSE blob：be3f7b28e564e7dd05eaf59d64adba1a4065ac0e
+- 实际读取：spec/timelines.md（92f35a273839d94095e8b51a9ea4714331ebf654）；spec/knowledge-operations.md（3a6ae859a4c6a71a4d9001543e9e6fe53136c583）；spec/invariants.md（ce4396f4e6af0e0fe1b9cdcfbd260485228ee56b）；docs/architecture.md（e91f24e18c6831fb7d3827c215b1c8698071831c）；docs/concepts.md（6451a1334b2526bfeb19cac7bf9a9d28f077b52d）；conformance/cases/timeline-nested-visibility.json（4ecf81a3b46ba62f99b53dbec11868efe0f6d567）。
+- 有价值的成熟设计：每个 nested draft / branch 都以打开时的 parent baseVersion 固定祖先可见窗口；读取时对链上每一层祖先应用其 child 的 baseVersion，而不是只检查 ancestor ID。所有 read / search / context admission 使用同一 visibility rule。Fact（客观 Canon）与每个 holder 的 Holding（知识 / 信念 / 记忆）严格分离；在场不自动等于目击或知情；witness acquisition 明确记录到 holder。context.admit 按固定顺序返回机器可读拒绝原因。
+- 适配结论：高价值架构与 conformance 参考，不直接移植整个 runtime。Umwelt 使用 Rust core + SQLite storage + 独立 JSON protocol / TS client；SullyOS 是 React / TypeScript + IndexedDB，并已有稳定 forkOriginKeys 来源身份。整套 runtime 会重复存储、引入另一套事实账本和生命周期，不是合适的 drop-in。
+- 本轮应用：将其 nested ancestor cutoff 与“search 必须和普通 read 共享同一过滤”作为 SullyOS fork-prefix 验收基准；实际过滤继续复用 SullyOS 原生 storyLineage.ts，没有复制 Umwelt 源码。
+
+### Bragi
+- 仓库：chasepd/bragi
+- 审计源码版本：4cf204bd98500cf786cd226033a9fff6b0545edf
+- 许可证：MIT；LICENSE blob：02f5a0a2891da9c05dd94cf65da2cb287ee68401
+- 实际读取：bragi/services/knowledge_boundary.py（f26edeb322e59b2bfd7e08e6581ffb5da8478afd）；tests/unit/services/test_knowledge_boundary.py（9e09951e2843026a7adce53ee038cabd23a8db7e）；bragi/services/context_assembly.py（842a15a85f577e0e499bbf0cce5c192e461695cd）。
+- 有价值的成熟设计：明确区分本轮实际在场角色与玩家消息提到的角色；被提到不等于目击。每个角色的知识边与来源消息可见性分别校验；does_not_know 等限制边可压过较宽松的旧关系链接。may_know 使用显式置信度阈值；超出角色规模上限时整体 fail closed。测试覆盖混合场景中一位角色知情、另一位角色不可见同一条消息。
+- 适配结论：适合作为后续逐角色 speaker visibility gate 的窄模块参考，不直接复制 Python 服务层。Bragi 的 SceneSnapshot / CharacterKnowledgeEdge / EntityLink 数据模型与 SullyOS 的 StoryPersonGraph / MemoryNode / StoryEpistemicRecord 不同；应复用其边界规则和测试场景，映射到 SullyOS 现有类型。
+- 本轮没有复制、改编或提交 Bragi 源码；MIT 要求若未来复制实质代码，保留版权与许可文本。
+
+### 开源优先实施原则补充
+先核对 SullyOS 已有能力和可复用的成熟开源实现；有合适、可隔离且接口兼容的模块时优先复用。若整套 runtime 与 SullyOS 存储 / 生命周期不兼容，优先移植纯函数、数据契约、conformance cases 和测试思路；只有明确缺口才新写代码。AGPL 用户授权不等于许可证义务消失；本轮未从 Umwelt 或 Bragi 复制代码。
