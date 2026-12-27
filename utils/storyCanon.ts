@@ -96,7 +96,7 @@ export function createStoryCanonForkSnapshot(
                 record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
             )) continue;
             versions[record.id] = record.version;
-            snapshotRecords.set(record.id, record);
+            snapshotRecords.set(record.id, { ...record, revisions: [] });
         }
     } else if (options.parentPrefixVerified) {
         for (const [id, version] of Object.entries(options.inheritedRecordVersions || {})) {
@@ -106,7 +106,7 @@ export function createStoryCanonForkSnapshot(
             const inherited = fromCurrent || (fromParentSnapshot?.version === version ? fromParentSnapshot : undefined);
             if (inherited) {
                 versions[id] = version;
-                snapshotRecords.set(id, inherited);
+                snapshotRecords.set(id, { ...inherited, revisions: [] });
             }
         }
         for (const record of archive.records) {
