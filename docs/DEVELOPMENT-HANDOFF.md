@@ -32,10 +32,10 @@ draft=true
 merged=false
 
 最新已知 HEAD：
-8129bf150f0c44f136aa6a619a267492b0db4dde
+98949f2c1da79419fd4e7f5c28cab832a2f15af6（最新功能代码；后续为路线图、交接和 CI 工作流文档提交）
 
 最新已知 CI：
-最新代码提交 98949f2c1da79419fd4e7f5c28cab832a2f15af6 当前查询未返回对应 Actions run；因此最新代码尚未获得 CI 验证。修改前基线 ce13eb5692297a2033ab6dd88c4254bac3bfa906 的类型检查工作流 Run 51948025091 完整成功（类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建），但不能替代新提交验证。
+功能代码提交 98949f2c1da79419fd4e7f5c28cab832a2f15af6 初始未返回 Actions run；本轮已将 utils/storyEpistemic.test.ts 加入 .github/workflows/typecheck.yml 回归命令，工作流文件提交会触发新的 PR 检查。最终结果必须以新 workflow run 对应的最新 HEAD 为准。修改前基线 ce13eb5692297a2033ab6dd88c4254bac3bfa906 的类型检查工作流 Run 51948025091 完整成功（类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建），但不能替代新提交验证。
 
 PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
 
@@ -869,3 +869,8 @@ E. 版本变更记录
 5. 继续审查消息编辑、重生成、删除对派生记忆、EventBox、Canon、PersonGraph、向量、索引和高水位的 revision 级失效。禁止粗暴回退角色级 HWM 或删除混合来源事实。
 6. 保持 PR Open / Draft；不做浏览器 / Android 实机验收，直到核心功能和统一测试集准备好。
 7. 每轮直接更新本文件与唯一长期路线图，不创建平行交接文档。
+
+### CI 覆盖修正（2026-12-27）
+- 检查发现 typecheck workflow 的剧情 / 记忆回归测试命令此前未包含 utils/storyEpistemic.test.ts。已在 .github/workflows/typecheck.yml 中加入该测试，避免新测试只存在但未进入 CI。
+- 工作流修订提交：0d12d2926226c6e012a15b841fa9facdc8347fdb。
+- 此提交应触发 pull_request 检查；需继续轮询该 SHA 的 Actions 结果，并核实测试步骤实际执行。
