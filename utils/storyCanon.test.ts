@@ -209,7 +209,10 @@ describe('Story Canon archive', () => {
 
     it('captures global Canon versions at fork and restores the historical revision after later edits', () => {
         const original = canon('global-before-fork', storyWide);
-        const editedAfterFork = reviseStoryCanonRecord(original, { content: 'Edited after the branch fork.' }, 30);
+        const editedAfterFork = reviseStoryCanonRecord(original, {
+            content: 'Edited after the branch fork.',
+            scope: { storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'later-branch', inheritToDescendants: true },
+        }, 30);
         const addedAfterFork = { ...canon('global-after-fork', storyWide), createdInBranchId: 'later-branch' };
         const archive = { ...createEmptyStoryCanonArchive('story-1', 40), records: [editedAfterFork, addedAfterFork] };
         const snapshot = { schema: 'sullyos.story-canon-fork-snapshot' as const, version: 1 as const, canonRecordVersions: { 'global-before-fork': 1 } };
