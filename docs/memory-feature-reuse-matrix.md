@@ -1166,3 +1166,20 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 - replaceStoryTheaterReply uses CAS checks on central content, revision, mirror mapping, and old mirror holder / revision; all recipient reconciliation and central mapping updates occur in one IndexedDB messages transaction.
 - This is a foundation for derived-memory lifecycle, not its completion. Existing MemoryNodes / EventBox summaries / vectors / links / daily archive still need sourceRevision-based supersession and re-extraction without rewinding global holder high-water marks.
 - Run #724 verified the initial mirror audience reconciliation. Run #734 passed typecheck, upstream syntax, and story/memory regression tests, with production build pending at last poll. Run #737 is the latest run covering revision propagation, fresh mirror IDs, and revision CAS; check its final conclusion before marking this layer green.
+
+
+## 2026-12-27｜Revision-aware recall 覆盖更新
+
+| 子系统 | 本轮状态 | 安全边界 / 尚缺 |
+|---|---|---|
+| MemorySourceRef → EventBox summary | 已实现 | 自动压缩与手动重整均聚合所有来源 refs；冲突 revision 保留并 fail closed |
+| Story Theater 最终 prompt formatter | 已实现 | 命中结果、pinned、summary、live members 统一做来源 gate；scoped 展开禁止无筛选 DB fallback |
+| EventBox 容器可见性 | 已实现 | 仅做 Story / Generation / Branch 粗范围判断；不替代成员 source revision / fork-prefix 验证 |
+| EventBox summary metadata | 已收紧 | scoped 模式隐藏由全体成员生成的名称 / 标签，避免失效成员残留摘要信息 |
+| Story Theater RoomPlate injection | 已关闭 | Story Theater actor / mask 不注入无 source-floor provenance 的全局 RoomPlate；RoomPlate 本体仍未 revision-aware |
+| MemoryNode / Vector / BM25 / MemoryLink 物理失效 | 未完成 | 当前依靠召回时节点 gate 拦截；底层派生索引尚未统一清理 / 重建 |
+| Daily Archive revision dependency | 未完成 | 需要 sourceRefs 依赖定位；必须保留 archiveChoice 用户决策 |
+| RoomPlate revision dependency | 未完成 | 普通聊天仍需单独审计；不能把禁用 Story Theater 注入等同于全局撤销 |
+| EventBox 多来源局部重建 | 未完成 | 当前安全停用整段旧 summary；下一步按有效成员重建 |
+
+新增回归覆盖：summary 来源 refs 聚合、任一来源 revision 过期后拒绝摘要、EventBox 容器 scope 与成员 source gate 分离。Run #749 验证当前 HEAD 的完整结论尚待 GitHub Actions；PR 保持 Draft。

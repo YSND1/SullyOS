@@ -1235,3 +1235,12 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 - replaceStoryTheaterReply 现在在一个 messages transaction 中验证 central / mirror content、revision、mirror map 与 holder identity；新 mirrors 全部成功后才更新 central map。
 - Run #724 对基础 reroll audience reconciliation 全绿；Run #734 类型检查 / 脚本语法 / 回归测试全绿但 build 当时仍在运行；Run #737 正在验证 sourceRevision、fresh mirror IDs 与 revision CAS 的完整扩展。
 - 仍未完成：旧 MemoryNode / EventBox summaries / vectors / links / daily archive 的 supersession / re-extraction。不得将 sourceRevision 已写入 sourceRefs 误说成旧派生记忆已自动撤销。下一步以 sourceRevision + sourceRefs 做局部失效和重建，绝不回退全角色 high-water mark。
+
+
+## 2026-12-27｜Revision-aware EventBox recall 第一阶段
+
+已把 sourceRevision gate 从向量 / BM25 候选层延伸到最终 prompt formatter：命中节点、置顶节点、EventBox summary 与 live members 都必须通过同一来源 revision / fork-prefix 规则。自动压缩与手动重整生成的 summary 均聚合完整 sourceRefs；多来源冲突 revision 不做“择新”，而是整体 fail closed。EventBox 容器使用独立的粗范围 gate，具体成员仍逐条核验来源。Story Theater actor / mask prompt 不再注入无来源 revision 的全局 RoomPlate。
+
+这一阶段是**召回安全边界**，不是完整派生记忆撤销。旧 MemoryNode、Vector、BM25 index、MemoryLink、RoomPlate 与 Daily Archive 尚未统一 source supersession / re-extraction。下一阶段按 sourceRefs 建依赖索引，局部失效与重建；不回退全角色 high-water mark；Daily Archive 必须尊重 archiveChoice。旧 summary 只要含一个失效来源就整体停用，后续再按有效成员局部重建。
+
+CI 状态必须以最新 HEAD 对应的 Actions 为准：#746 因自动压缩变量引用错误失败，#747/#748 验证中间修复，#749 验证当前 HEAD `544afa1811090270c779ae3bc0c469ec54ed2458`。任何较早 SHA 的结果不得代替最新 HEAD。

@@ -1241,3 +1241,50 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - EventBox summary 可能包含多个 source message；只要一个来源 revision 过期，必须重建或安全停用 summary，不能把整盒其它有效事实一起误删，也不能继续召回含旧版本的 summary。
 - 旧 sourceRefs 没有 sourceRevision 的记录应 fail closed / 进入待审核，不得推断为最新版本。
 
+
+
+==============================
+2026-12-27｜Revision-aware EventBox recall：第一阶段落地（CI 以最新 HEAD 为准）
+==============================
+
+### 本轮代码变更
+
+- 提交 `5d112f7805c2ef2eec3ea0c45b934453daa1a283`：将 MemorySourceRef 的完整来源集合传递给 EventBox summary；Story Theater 的最终格式化阶段新增 source-scope gate，覆盖命中结果、便利贴、EventBox summary 与 live members；story-scoped 读取禁止从角色全量 DB 回退加载未通过 gate 的摘要或成员；增加 reroll 后旧来源使混合摘要失去召回资格的回归测试。
+- 提交 `9efb8c40653c54d0c002517eb18e52b2472dc18f`：修正自动压缩路径的 summary provenance，自动压缩以 archived + live 全部原始成员聚合来源；手动重整路径以全部原始成员聚合来源。来源合并按原始楼层与 sourceRevision 去重，但**不折叠同一楼层的冲突 revision**，确保混合旧新版本摘要 fail closed。
+- 提交 `a216b948550423182135b4b80a9f6378fc98979f`：新增 `canRecallMemoryStoryContainerScope`，把没有 sourceRefs 的 EventBox 容器可见性与具有来源证据的 MemoryNode 版本 gate 分离。容器只负责 Story / Generation / Branch 粗范围；摘要与每条成员仍必须通过完整 source revision / fork-prefix gate。避免给 EventBox 调用完整来源 gate 时因其本身没有 sourceRefs 而误拒全部盒子。
+- 提交 `544afa1811090270c779ae3bc0c469ec54ed2458`：Story Theater 单角色和多角色上下文均不再注入没有 source-floor / holder scope 的全局 RoomPlate；RoomPlate 不具备逐楼层 revision 证据，不能绕过角色当前世界线 gate。
+
+### 已形成的安全行为
+
+1. 自动压缩和手动重整生成的 summary 都带有全部原始来源 refs；旧 summary 中只要有一个来源 revision 过期、缺失或无法在当前 scope 中证明，summary 就不会被注入。
+2. Story Theater 的 MemoryNode 命中结果、置顶记忆、EventBox summary 和 live members 在最终 prompt formatter 再执行一次完整来源 gate；即使上游某个日期 / 实体 / EventBox 展开路径返回了候选，也不能绕过最终 gate。
+3. story-scoped EventBox 展开只从已经通过 gate 的节点快照取 summary / members，不再为了填满盒子而从全角色 DB 读回未经筛选的节点。
+4. 在 scoped 模式下隐藏 EventBox 名称与标签，因为这些元数据可能由已失效成员生成；仅保留中性容器标签与仍有效的成员正文。
+5. 祖先 EventBox 容器使用粗范围可见性；其成员逐条核验来源楼层、origin key 与 active revision，不能因盒子可见就放行盒内所有记忆。
+6. RoomPlate 暂时不进入 Story Theater actor / mask prompt。它的持久化仍未 source-aware，不能宣称 RoomPlate 已经按 revision 自动撤销。
+
+### CI 纠错与当前状态
+
+- Run #746（52079208749）验证 SHA `5d112f7805c2ef2eec3ea0c45b934453daa1a283` 失败，错误为 `eventBoxCompression.ts(437,48): TS2304 Cannot find name 'sourceNodes'`。这是自动压缩路径错误复用了手动重整局部变量；已在 `9efb8c4...` 修复为 archived + live 原料集合。
+- Run #747（52079286347）验证 SHA `9efb8c4...`；Run #748（52079395338）验证 SHA `a216b94...`；Run #749（52079441592）验证当前代码 SHA `544afa1811090270c779ae3bc0c469ec54ed2458`。以上 run 必须分别以 GitHub Actions 最终结论为准；不能将较早 SHA 的成功结果转移到后续 HEAD。
+- 当前 PR 仍为 Open / Draft / Unmerged；不合并。桌面浏览器与 Android 实机验收继续按用户要求暂缓。
+
+### 尚未完成的 P0 生命周期工作
+
+- 原始旧 MemoryNode 仍保存在本地；Story Theater scoped recall 会拒绝其旧 / 缺失 revision，但尚未执行 sourceRefs 局部 supersede、重提取或旧派生内容清理。
+- MemoryVector、BM25 index、MemoryLink 仍没有统一 revision-aware invalidation ledger。它们在 scoped recall 中会随节点过滤而不进入当前结果，但底层向量 / 索引 / 关联边尚未物理清理或重建。
+- Daily Archive 仍需按 sourceRefs 找出依赖记录，并沿用 `deleteMemoryNode` 的 `archiveChoice`：用户必须明确选择删除备份或保留快照并断开关联；不能静默删除。
+- RoomPlate 的 Story Theater 注入已关闭，但其本身仍可能含旧剧情事实，且普通聊天的 RoomPlate 生命周期还没有 source provenance。下一步必须建立来源账本 / sourceRefs 或为旧内容提供明确安全隔离；不能把本轮的 prompt 禁用说成完成撤销。
+- EventBox summary 当前采用安全停用策略：任一来源失效就整体不召回；还没有做到按来源局部重建摘要。下一步优先拆分多来源依赖、按有效来源重建；不得删除盒中其他有效成员。
+- 旧 sourceRefs 无 revision 的故事记忆在启用 activeSourceRevisions 时 fail closed；需要后续提供待审核 / 重新提取路径，而不是猜成最新版本。
+- 仍不得回退全角色 high-water mark；失效和重建必须限定于受影响 sourceRefs / derived node IDs。
+
+### 下一步执行顺序
+
+1. 建立 revision dependency index：从 `MemorySourceRef` 反查 MemoryNode、EventBox summary、RoomPlate、MemoryLink、Vector、Daily Archive；按 `[originBranchId, originMessageId, sourceRevision]` 精确定位，不全角色扫描回退高水位。
+2. 做事务化 source supersession：在一次短 IndexedDB transaction 内将受影响 MemoryNode 标记为 superseded / 不可召回，移除或失效其向量与关联边，并登记需要重提取的 source window；网络与 LLM 调用必须在事务外。
+3. EventBox 多来源处理：只有所有 summary 来源有效才允许召回；任一来源变化时安全停用旧 summary，并只使用有效原始成员重新生成，保留仍有效成员与原 EventBox 历史。
+4. RoomPlate 与 Daily Archive 的来源依赖和撤销交互；Daily Archive 必须先取得用户 archiveChoice。
+5. 增加 source revision lifecycle、并发 reroll / retry / delete、跨 tab、恢复备份、undo 与 RoomPlate / Daily Archive 的回归测试；最新 HEAD 的 CI 全绿后才继续下一层。
+6. PR 保持 Draft，实机验收按用户要求延后。
+
