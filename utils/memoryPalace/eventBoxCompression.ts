@@ -490,6 +490,7 @@ async function compressEventBox(
             committed = await EventBoxDB.commitRegeneration(
                 box, liveNodes, entries[0], result.name, now, previousSummary,
                 box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !archivedNodeMap.has(id)),
             );
         },
     });
@@ -633,9 +634,12 @@ async function regenerateEventBoxSummaryUnlocked(
         : hasDanglingArchived
             ? sourceRange
             : undefined;
-    const existing = box.summaryNodeId
+    const existingRow = box.summaryNodeId
         ? await MemoryNodeDB.getById(box.summaryNodeId)
         : undefined;
+    // A superseded summary is audit history, not a reusable summary identity.
+    // Build a fresh node from the surviving source members instead of carrying its marker forward.
+    const existing = existingRow && !existingRow.supersededAt ? existingRow : undefined;
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
@@ -678,6 +682,7 @@ async function regenerateEventBoxSummaryUnlocked(
             committed = await EventBoxDB.commitRegeneration(
                 box, sourceNodes, entries[0], result.name, now, undefined,
                 box.liveMemoryIds.filter(id => !sourceIdSet.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !sourceIdSet.has(id)),
             );
         } },
     );
