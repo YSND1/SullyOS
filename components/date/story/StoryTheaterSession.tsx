@@ -80,6 +80,7 @@ import {
     storyTheaterMemoryRecipientIds,
     resolveStoryTheaterKnowledgeStamp,
     selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterWorldbooksForPrompt,
     selectStoryTheaterPublicMessages,
     storyTheaterThreadId,
     type StoryAffinityInput,
@@ -1456,9 +1457,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         : visibleHistory;
                 // Private actor-mounted Worldbooks belong only in that actor's own
                 // request. The director receives only books mounted by every actor.
-                const promptBooks = historyRecipientId
-                    ? dedupeTheaterWorldbooks(actors.filter(actor => actor.id === historyRecipientId))
-                    : selectedBooks;
+                const promptBooks = selectStoryTheaterWorldbooksForPrompt(actors, selectedBooks, historyRecipientId);
                 const historyMessages = buildStoryHistory(historyRows, !promptEntry.writesToCharacterMemory).map(message => {
                     const prefix = '[' + (message.role === 'user'
                         ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
