@@ -1139,3 +1139,18 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 - 下一步必须先审计 root-only StoryCanonArchive / PersonGraph 的写入与 fork 生命周期，再选 per-ancestor baseVersion / immutable snapshot。禁止用墙钟时间、createdAt、updatedAt 或 AI scene_header 推断 fork 前后；禁止未经审计把 root-only archive 改为 branch-local copy。
 - 对 StoryCanonArchive 评估 archive-level revision/checkpoint；对 PersonGraph 评估 graph-level revision/checkpoint，并确保 create/update/delete、导入导出、fork、备份恢复、旧 schema 兼容均纳入迁移和测试。
 - 之后再抽取 SullyOS 原生 GroupChat Round-Robin 的通用 injectable runner，Story Theater 每个 actor 独立召回和生成；只复用 scheduler/orchestrator/timeline mechanics，不复用 group_chat 专属 recall 或 dispatch。
+
+
+## 2026-12-27 分支快照生命周期审计结果
+
+已完成对分支创建、root-only archive、保存 CAS、面板读取、备份恢复和现有测试的源码审计。当前 StoryCanonArchive / StoryPersonGraph 都保存在 root entry；分支 fork 会 spread parent entry，但面板仍读取 root archive。Canon 有单记录 version/revisions（最多保留 100 个旧版本），却没有 archive-level sequence；PersonGraph 只有 updatedAt，没有 revision history。两者均不能用墙钟时间判断 fork 前后。
+
+下一步的实现顺序：
+1. 先给 branch metadata 设计显式 fork snapshot schema，并增加严格 normalize / legacy fail-closed。
+2. Canon snapshot 捕获 recordId → version，并通过已有 revisions 还原 fork 时版本；需覆盖新增、编辑、废止、恢复、删除语义。
+3. PersonGraph 先比较 graph-level revision ledger 与 immutable projection 的成本；无论选哪种，都必须保证嵌套 fork 继承 parent 当时可见状态，而非 root 当前状态。
+4. 在 forkStoryBranch 同一个 IndexedDB transaction 读取 parent + family root + prefix rows，捕获 snapshot；同时删除 child 上 spread 继承的 root-only personGraph/storyCanon 副本。
+5. StoryCanonPanel、semantic search、PersonGraphPanel、StoryTheaterSession character mapping 全部使用同一 effective branch projection；禁止 UI 和 prompt 使用不同的 visibility semantics。
+6. 加测试：global Canon fork 后新增/编辑/废止不可泄漏；generation mismatch；manual no-source PersonGraph 在 fork 前可见、fork 后不可见；nested fork 不吸收 root 后续更新；source-backed facts 仍受 exact forkOriginKeys 限制；旧 branch 无 snapshot fail closed；backup round-trip。
+
+当前还未修改该快照数据模型或运行时代码；这是源码审计和实施设计阶段，不得将其描述为已实现。
