@@ -256,6 +256,7 @@ export async function forkStoryBranch(options: {
             verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
             originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
             parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+            includeUnreferencedManualRecords: atTip,
         });
         child.branch!.personGraphSnapshot = createStoryPersonGraphForkSnapshot(rootEntry.personGraph, {
             parentBranchId: parent.id,
@@ -264,6 +265,7 @@ export async function forkStoryBranch(options: {
             verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
             originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
             parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+            includeUnreferencedManualRecords: atTip,
         });
         // These archives are root-owned. The branch keeps only its explicit fork snapshot,
         // never a stale duplicate copied through the parent spread above.
