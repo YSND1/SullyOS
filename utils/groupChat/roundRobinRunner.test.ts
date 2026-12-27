@@ -60,7 +60,7 @@ describe('shared Round-Robin pipeline', () => {
     });
 
     it('uses the fallback timeline when orchestration fails', async () => {
-        const onOrchestrationError = vi.fn((_error, _drafts, fallbackTimeline) => ({ timeline: fallbackTimeline }));
+        const onOrchestrationError = vi.fn((_error: unknown, _drafts: string[], fallbackTimeline: string[]) => ({ timeline: fallbackTimeline }));
         const result = await runRoundRobinPipeline({
             members: [{ id: 'a' }],
             getMemberId: member => member.id,
@@ -95,7 +95,7 @@ describe('shared Round-Robin pipeline', () => {
     });
 
     it('rejects duplicate member IDs before preparing any private context', async () => {
-        const prepareMember = vi.fn(async member => ({ id: member.id }));
+        const prepareMember = vi.fn(async (member: { id: string }) => ({ id: member.id }));
         await expect(runRoundRobinPipeline({
             members: [{ id: 'same' }, { id: 'same' }],
             getMemberId: member => member.id,
