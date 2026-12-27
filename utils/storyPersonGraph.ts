@@ -186,6 +186,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
             type: item.type,
             sourceRefs,
             reviewStatus: reviewStatus === 'source_verified' && !sourceRefs.length ? 'pending_review' : reviewStatus,
+            ...(safeId(item.createdInBranchId) ? { createdInBranchId: safeId(item.createdInBranchId) } : {}),
             createdAt: safeTime(item.createdAt, now),
             updatedAt: safeTime(item.updatedAt, now),
         } as StoryPersonIdentityLink];
@@ -202,6 +203,72 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
     };
 }
 
+/**
+ * Freeze the PersonGraph facts visible to a branch at the instant it is forked.
+ * Nested forks inherit the parent's immutable projection and add only parent-local
+ * facts whose evidence is inside the new verified prefix. Source-less manual facts
+ * are admitted only as part of this atomic snapshot operation.
+ */
+export function createStoryPersonGraphForkSnapshot(
+    graphValue: StoryPersonGraph | undefined,
+    options: {
+        parentBranchId: string;
+        rootBranchId: string;
+        inheritedSnapshot?: StoryPersonGraph;
+        verifiedOriginKeys: readonly string[];
+        originKeyStoryId: string;
+        parentPrefixVerified: boolean;
+    },
+): StoryPersonGraph {
+    const empty = createEmptyStoryPersonGraph(options.rootBranchId);
+    const graph = graphValue ? normalizeStoryPersonGraph(graphValue, options.rootBranchId) : empty;
+    const isRootFork = options.parentBranchId === options.rootBranchId;
+    if (!isRootFork && !options.parentPrefixVerified) return empty;
+    const inherited = !isRootFork && options.inheritedSnapshot
+        ? normalizeStoryPersonGraph(options.inheritedSnapshot, options.rootBranchId)
+        : empty;
+    const refsAllowed = (refs: StoryPersonEvidenceRef[]) => !refs.length || sourceRefsBelongToOriginKeySet(
+        refs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+    );
+
+    const peopleById = new Map(inherited.people.map(person => [person.id, person]));
+    for (const person of graph.people) {
+        if (person.scope.branchId !== options.parentBranchId
+            || !refsAllowed(person.sourceRefs)
+            || !refsAllowed(person.firstSeenRefs)) continue;
+        peopleById.set(person.id, person);
+    }
+
+    const relationshipsById = new Map(inherited.relationships.map(item => [item.id, item]));
+    for (const relationship of graph.relationships) {
+        if (relationship.scope.branchId !== options.parentBranchId
+            || !peopleById.has(relationship.fromPersonId)
+            || !peopleById.has(relationship.toPersonId)
+            || !refsAllowed(relationship.sourceRefs)) continue;
+        relationshipsById.set(relationship.id, relationship);
+    }
+
+    const visiblePeople = new Set(peopleById.keys());
+    const identityLinksById = new Map(inherited.identityLinks.map(item => [item.id, item]));
+    for (const link of graph.identityLinks) {
+        const authoredHere = isRootFork || link.createdInBranchId === options.parentBranchId
+            || (link.sourceRefs.length > 0 && refsAllowed(link.sourceRefs));
+        if (!authoredHere || !visiblePeople.has(link.fromPersonId) || !visiblePeople.has(link.toPersonId)
+            || !refsAllowed(link.sourceRefs)) continue;
+        identityLinksById.set(link.id, link);
+    }
+
+    return normalizeStoryPersonGraph({
+        schema: 'sullyos.story-person-graph',
+        version: 1,
+        storyId: options.rootBranchId,
+        people: [...peopleById.values()],
+        relationships: [...relationshipsById.values()],
+        identityLinks: [...identityLinksById.values()],
+        updatedAt: graph.updatedAt,
+    }, options.rootBranchId);
+}
+
 /** Only same-generation records in the current branch or explicitly supplied ancestors are visible. */
 export function selectVisibleStoryPeople(
     graph: StoryPersonGraph,
@@ -209,8 +276,18 @@ export function selectVisibleStoryPeople(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryPersonRecord[] {
     if (graph.storyId !== target.storyId) return [];
+    if (forkSnapshotGraph) {
+        if (forkSnapshotGraph.storyId !== target.storyId) return [];
+        const byId = new Map(forkSnapshotGraph.people.map(person => [person.id, person]));
+        for (const person of graph.people) {
+            if (person.scope.branchId === target.branchId) byId.set(person.id, person);
+        }
+        return [...byId.values()].filter(person => person.scope.storyId === target.storyId
+            && person.scope.generationId === target.generationId);
+    }
     const ancestors = new Set(visibleAncestorBranchIds.map(safeId).filter(Boolean));
     return graph.people.filter(person => {
         if (person.scope.storyId !== target.storyId
@@ -230,8 +307,23 @@ export function selectVisibleStoryRelationships(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryPersonRelationship[] {
     if (graph.storyId !== target.storyId) return [];
+    if (forkSnapshotGraph) {
+        if (forkSnapshotGraph.storyId !== target.storyId) return [];
+        const visiblePersonIds = new Set(selectVisibleStoryPeople(
+            graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph,
+        ).map(person => person.id));
+        const byId = new Map(forkSnapshotGraph.relationships.map(item => [item.id, item]));
+        for (const relationship of graph.relationships) {
+            if (relationship.scope.branchId === target.branchId) byId.set(relationship.id, relationship);
+        }
+        return [...byId.values()].filter(relationship => relationship.scope.storyId === target.storyId
+            && relationship.scope.generationId === target.generationId
+            && visiblePersonIds.has(relationship.fromPersonId)
+            && visiblePersonIds.has(relationship.toPersonId));
+    }
     const ancestors = new Set(visibleAncestorBranchIds.map(safeId).filter(Boolean));
     const visiblePersonIds = new Set(
         selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
@@ -312,10 +404,11 @@ export function selectUserConfirmedPersonForCharacter(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryPersonRecord | undefined {
     const profileId = safeId(characterProfileId);
     if (!profileId || graph.storyId !== target.storyId || !target.generationId) return undefined;
-    const visiblePeople = selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId);
+    const visiblePeople = selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph);
     const matches = visiblePeople.filter(person =>
         person.characterProfileId === profileId
         && person.characterProfileLinkStatus === 'user_confirmed'
@@ -330,8 +423,9 @@ export function selectConfirmedStoryPeople(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryPersonRecord[] {
-    return selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).filter(person =>
+    return selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph).filter(person =>
         person.reviewStatus === 'user_confirmed' || person.reviewStatus === 'source_verified'
     );
 }
@@ -343,11 +437,12 @@ export function selectConfirmedStoryRelationships(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryPersonRelationship[] {
     const confirmedPersonIds = new Set(
-        selectConfirmedStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).map(person => person.id),
+        selectConfirmedStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph).map(person => person.id),
     );
-    return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId).filter(relationship =>
+    return selectVisibleStoryRelationships(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph).filter(relationship =>
         relationship.state === 'active'
         && (relationship.reviewStatus === 'user_confirmed' || relationship.reviewStatus === 'source_verified')
         && confirmedPersonIds.has(relationship.fromPersonId)
