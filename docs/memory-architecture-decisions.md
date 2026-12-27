@@ -262,3 +262,8 @@ The user's new requirements add three distinct capabilities to the existing Memo
 ## 2026-12-27 — Child-floor provenance must be explicit
 
 An unmarked message in a child branch cannot be treated as a native child floor: legacy rows may be inherited copies. Only root-thread unmarked rows can use the root fallback. New child-local floors are already stamped by StoryTheaterSession with stable origin message / branch metadata; copied rows preserve verified markers, and uncertain legacy rows remain fail-closed. This avoids manufacturing a stable identity from branch membership alone.
+
+
+## 2026-12-27 — Story reply revision and deletion are derivative invalidation events
+
+Replacing a Story Theater reply currently guards and atomically updates only the central message plus mirrors. Deleting a Story Theater suffix currently deletes those message rows and ordinary message-linked assets, but not source-derived MemoryNodes / vectors / links / EventBoxes or other evidence stores. These paths must be treated as revision / source invalidation, not ordinary message CRUD. Do not blindly cascade-delete every node with a matching Story scope: require exact source identity and revision dependency analysis, preserve mixed-source and user-maintained records, and reconcile EventBox ownership / summaries, MemoryLinks, remote vectors, PersonGraph / Canon evidence and extraction waterlines. The implementation must use short IndexedDB transactions with fresh reads / fingerprints; never rewind a character-wide extraction high-water mark to replay one edited message.
