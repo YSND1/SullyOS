@@ -480,7 +480,7 @@ export async function importMemoryPalace(
             for (const entry of p.entries || []) {
                 if (target.entries.length >= cap) break;
                 const text = (entry.text || '').trim();
-                if (!text || seenTexts.has(text)) continue;
+                if (!text) continue;
                 const sourceIds = entry.sourceMemoryIds || [];
                 let mappedSourceIds: string[] | undefined;
                 if (sourceIds.length) {
@@ -490,6 +490,13 @@ export async function importMemoryPalace(
                         continue;
                     }
                     mappedSourceIds = mapped as string[];
+                }
+                if (seenTexts.has(text)) {
+                    const existing = target.entries.find(item => item.text === text);
+                    if (existing && mappedSourceIds?.length) {
+                        existing.sourceMemoryIds = [...new Set([...(existing.sourceMemoryIds || []), ...mappedSourceIds])];
+                    }
+                    continue;
                 }
                 seenTexts.add(text);
                 target.entries.push({
