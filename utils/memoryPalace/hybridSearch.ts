@@ -184,7 +184,7 @@ export async function hybridSearch(
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
         // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
         // nodes are intentionally excluded when a user has selected a specific generation.
-        if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope)) continue;
+        if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope, fullNode.sourceRefs)) continue;
         if (prefetch?.epistemicAccess && (!fullNode.epistemic
             || !evaluateStoryEpistemicAccess(
                 fullNode.epistemic,
