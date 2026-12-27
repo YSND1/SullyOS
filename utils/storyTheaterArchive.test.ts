@@ -474,7 +474,7 @@ describe('unpacking latest story archive and rewinding floors', () => {
    updatedAt: 9_999,
   } as any;
   const pendingSourceArchiveChoices = [{
-   charId: 'pending-char', sourceKeys: ['source-key'], nodeIds: ['node-1'], choice: 'delete' as const, createdAt: 1,
+   charId: 'pending-char', sourceKeys: ['source-key'], sourceRefs: [], nodeIds: ['node-1'], choice: 'delete' as const, createdAt: 1,
   }];
   await DB.saveStoryTheater({ ...(await fresh()), storyCanon: canon, pendingSourceArchiveChoices });
   const staleSettings = { ...entry, premise: '新的前提' };
