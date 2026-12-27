@@ -380,33 +380,38 @@ export async function detachFromEventBoxInTx(
 
     const memoryId = node.id;
     const next: MemoryNode = { ...node };
+    const isSummaryNode = box.summaryNodeId === memoryId || node.isBoxSummary === true;
     let sourceCollection: 'live' | 'archived' | null = null;
     let sourceIndex = -1;
     if (auditMove) {
         if (node.charId !== box.charId) {
             throw new Error('记忆与来源事件盒不属于同一角色，已停止移出');
         }
-        if (box.summaryNodeId && box.summaryNodeId !== memoryId && box.summaryCoveredMemoryIds === undefined) {
-            throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再移出');
-        }
-        if (box.summaryCoveredMemoryIds?.includes(memoryId)) {
-            throw new Error('这条记忆已纳入事件盒摘要；请先重新整合摘要，再移出');
-        }
         if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
             throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
         }
-        const liveIndex = box.liveMemoryIds.indexOf(memoryId);
-        const archivedIndex = box.archivedMemoryIds.indexOf(memoryId);
-        if ((liveIndex >= 0) === (archivedIndex >= 0)) {
-            throw new Error('事件盒成员列表状态不唯一或已变化，请刷新后重试');
-        }
-        sourceCollection = liveIndex >= 0 ? 'live' : 'archived';
-        sourceIndex = liveIndex >= 0 ? liveIndex : archivedIndex;
-        if (sourceCollection === 'live' && node.archived === true) {
-            throw new Error('这条记忆已归档，但仍在近期列表中；已停止移出');
-        }
-        if (sourceCollection === 'archived' && node.archived === false) {
-            throw new Error('这条记忆已恢复生效，但仍在归档列表中；已停止移出');
+        // The summary is a separate pointer, not a live/archived member. It may be
+        // explicitly detached and demoted while preserving its original event range.
+        if (!isSummaryNode) {
+            if (box.summaryNodeId && box.summaryCoveredMemoryIds === undefined) {
+                throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再移出');
+            }
+            if (box.summaryCoveredMemoryIds?.includes(memoryId)) {
+                throw new Error('这条记忆已纳入事件盒摘要；请先重新整合摘要，再移出');
+            }
+            const liveIndex = box.liveMemoryIds.indexOf(memoryId);
+            const archivedIndex = box.archivedMemoryIds.indexOf(memoryId);
+            if ((liveIndex >= 0) === (archivedIndex >= 0)) {
+                throw new Error('事件盒成员列表状态不唯一或已变化，请刷新后重试');
+            }
+            sourceCollection = liveIndex >= 0 ? 'live' : 'archived';
+            sourceIndex = liveIndex >= 0 ? liveIndex : archivedIndex;
+            if (sourceCollection === 'live' && node.archived === true) {
+                throw new Error('这条记忆已归档，但仍在近期列表中；已停止移出');
+            }
+            if (sourceCollection === 'archived' && node.archived === false) {
+                throw new Error('这条记忆已恢复生效，但仍在归档列表中；已停止移出');
+            }
         }
     }
     let summary: MemoryNode | null = null;
