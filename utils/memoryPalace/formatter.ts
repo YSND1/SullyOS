@@ -141,6 +141,10 @@ export async function expandAndFormat(
                 break;
             }
             lineageAncestors.set(parent.id, parent);
+            if (parent.supersededAt) {
+                orphanedLineageCandidates.add(candidate.id);
+                break;
+            }
             parentId = parent.sourceId || undefined;
         }
     }
