@@ -55,6 +55,8 @@ jobs:
       - name: 剧情分支与记忆来源回归测试
         run: >-
           pnpm test:run utils/memoryPalace
+          utils/amsgPlateJob.test.ts
+          worker/amsg/src/plateFire.test.ts
           utils/storyBranchWorld.test.ts
           utils/storyTheaterBranches.test.ts
           utils/storyTheater.test.ts
