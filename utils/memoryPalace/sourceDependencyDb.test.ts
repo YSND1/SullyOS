@@ -221,4 +221,16 @@ describe('MemoryNodeDB source dependency index', () => {
         expect(await MemoryNodeDB.getDescendantsBySourceIds([foreignRoot.id], 'dependency-index-character'))
             .toEqual([]);
     });
+
+    it('conservatively invalidates every generation when the source identity lacks generationId', async () => {
+        const nodeA = makeNode('ambiguous-generation-a', makeRef('branch-shared', 951, 1, { generationId: 'generation-a' }));
+        const nodeB = makeNode('ambiguous-generation-b', makeRef('branch-shared', 951, 1, { generationId: 'generation-b' }));
+        const legacy = makeNode('ambiguous-generation-legacy', makeRef('branch-shared', 951, 1, { generationId: undefined }));
+        await MemoryNodeDB.saveMany([nodeA, nodeB, legacy]);
+
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs([
+            makeRef('branch-shared', 951, 1, { generationId: undefined }),
+        ]);
+        expect(invalidated.sort()).toEqual([nodeA.id, nodeB.id, legacy.id].sort());
+    });
 });
