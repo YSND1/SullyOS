@@ -235,6 +235,7 @@ export async function searchStoryCanonRecords(
         config?: EmbeddingConfig | null;
         ancestorBranchIds?: string[];
         ancestorOriginKeys?: string[];
+        originKeyStoryId?: string;
         topK?: number;
         threshold?: number;
     } = {},
@@ -257,6 +258,7 @@ export async function searchStoryCanonRecords(
         requestedScope,
         options.ancestorBranchIds || [],
         options.ancestorOriginKeys || [],
+        options.originKeyStoryId || requestedScope.storyId,
     );
     if (!visible.length) return [];
     const visibleById = new Map(visible.map(record => [record.id, record]));
