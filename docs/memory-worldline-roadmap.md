@@ -1225,3 +1225,13 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 ### CI 纠错补记（2026-12-27）
 - Run #705 / SHA 17a915e... 发现 utils/storyTheater.ts 仍残留旧 extractor 代码尾巴，导致 TS1128 / TS1005；已由 be8f5e6... 删除，并核验只保留一份 balanced-tag extractor。
 - Run #710 / SHA be8f5e6... 正在执行；只有该 run 全部通过后，才能将本轮多角色公开草稿与 Worldbook 隔离标为 CI 通过。
+
+
+## 2026-12-27：Reroll message revisions 已进入 source provenance
+
+- Central Story Theater message 初次保存标记 theaterRevision=1；reroll 时 CAS 校验当前 revision 后递增。
+- Mirror message 继承相同 revision；reroll 会删除旧 mirror 并创建新 ID，重新计算 recipients / audience / acquisition / teller，确保被撤销 recipients 不再留有旧 mirror，仍获准 recipients 也获得新的 message ID 进入后续 high-water processing。
+- MemorySourceRef 新增 sourceRevision，central thread 与 real-time companion mirror provenance 都写入 revision。
+- replaceStoryTheaterReply 现在在一个 messages transaction 中验证 central / mirror content、revision、mirror map 与 holder identity；新 mirrors 全部成功后才更新 central map。
+- Run #724 对基础 reroll audience reconciliation 全绿；Run #734 类型检查 / 脚本语法 / 回归测试全绿但 build 当时仍在运行；Run #737 正在验证 sourceRevision、fresh mirror IDs 与 revision CAS 的完整扩展。
+- 仍未完成：旧 MemoryNode / EventBox summaries / vectors / links / daily archive 的 supersession / re-extraction。不得将 sourceRevision 已写入 sourceRefs 误说成旧派生记忆已自动撤销。下一步以 sourceRevision + sourceRefs 做局部失效和重建，绝不回退全角色 high-water mark。
