@@ -5,6 +5,7 @@ import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPal
 import { currentStoryAnchor } from './storyChronology';
 import { findVerifiedStoryCommonPrefix } from './memoryPalace/storyLineage';
 import { createStoryCanonForkSnapshot, normalizeStoryCanonForkSnapshot } from './storyCanon';
+import { createStoryPersonGraphForkSnapshot } from './storyPersonGraph';
 import { makeStoryTheaterId, storyTheaterThreadId } from './storyTheater';
 import { startStepTrace, type StepTraceWriter } from './taskTrace';
 
@@ -251,6 +252,14 @@ export async function forkStoryBranch(options: {
             inheritedRecordVersions: parent.branch && verifiedPrefix.verified
                 ? inheritedSnapshot?.canonRecordVersions
                 : undefined,
+            verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
+            originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
+            parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+        });
+        child.branch!.personGraphSnapshot = createStoryPersonGraphForkSnapshot(rootEntry.personGraph, {
+            parentBranchId: parent.id,
+            rootBranchId: rootEntry.id,
+            inheritedSnapshot: parent.branch?.personGraphSnapshot,
             verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
             originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
             parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
