@@ -17,7 +17,7 @@ export function memorySourceDependencyKey(
 }
 
 /** Canonicalize the derived index field on every MemoryNode write path. */
-export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourceRefs'> & Record<string, unknown>>(
+export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourceRefs'>>(
     node: T,
 ): T & { sourceDependencyKeys: string[] } {
     const keys = [...new Set((Array.isArray(node.sourceRefs) ? node.sourceRefs : [])
