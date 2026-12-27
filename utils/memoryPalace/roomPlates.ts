@@ -240,12 +240,28 @@ async function consolidatePlates(
         const roomItems = items.filter(i => i.room === plate.room);
         if (roomItems.length === 0) { skippedPlates.push(plate); continue; }
         // 同上：这块门牌上还有别的路在写，落库统一走 mutatePlate 那条队。
-        const saved = await mutatePlate(plate.charId, plate.room, fresh => ({
-            ...fresh,
-            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now, true),
-            updatedAt: now,
-            version: fresh.version + 1,
-        }));
+        let provenanceRejected = false;
+        const saved = await mutatePlate(plate.charId, plate.room, fresh => {
+            const mergedEntries = mergePlateEntries(fresh.room, fresh.entries, roomItems, now, true);
+            if (mergedEntries.length === 0) {
+                provenanceRejected = true;
+                return null;
+            }
+            return {
+                ...fresh,
+                entries: mergedEntries,
+                updatedAt: now,
+                version: fresh.version + 1,
+            };
+        });
+        if (provenanceRejected) {
+            console.warn(`🚪 [RoomPlate] 「${PLATE_TITLES[plate.room]}」的整理输出没有任何可验证来源，保留原门牌`);
+            if (prioritySubmissions) {
+                const rescued = await fallbackMergeSubmissions([plate], prioritySubmissions, now, '整理输出未通过来源校验', prioritySubmissionSourceIds);
+                updated.push(...rescued);
+            }
+            continue;
+        }
         if (!saved) continue;
         plate.entries = saved.entries;
         plate.updatedAt = saved.updatedAt;

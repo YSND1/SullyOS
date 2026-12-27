@@ -526,15 +526,24 @@ export const applyPlateConsolidateResult = async (
     // 连同提交之后新增的条目一起抹掉。变换要保持是纯的，所以只在里面做个标记，
     // 日志出来之后再打。
     let allDeleted = false;
+    let allProvenanceRejected = false;
     const saved = await mutatePlate(charId, room, (plate) => {
       const aligned = remapBasedOnLabels(room, roomItems, entryIds, plate.entries);
       if (aligned.length === 0) {
         allDeleted = true;
         return null;
       }
+      const mergedEntries = mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt, true);
+      // A non-empty model response that yields no admissible claims is a provenance failure,
+      // not an instruction to clear the room. Keep the original plate and leave an all-rejected
+      // job retryable instead of recording a false success.
+      if (mergedEntries.length === 0) {
+        allProvenanceRejected = true;
+        return null;
+      }
       return {
         ...plate,
-        entries: mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt, true),
+        entries: mergedEntries,
         updatedAt: now,
         version: plate.version + 1,
       };
@@ -543,9 +552,30 @@ export const applyPlateConsolidateResult = async (
       console.warn(`${HEADER} 「${room}」这份结果保留的条目在提交之后都已被删掉，门牌保持不动`);
       continue;
     }
+    if (allProvenanceRejected) {
+      console.warn(`${HEADER} 「${room}」的云端输出没有任何可验证来源，门牌保持不动`);
+      continue;
+    }
     if (!saved) continue;
     updated.push(room);
     console.log(`${HEADER} 「${room}」v${saved.version}：${saved.entries.length} 条`);
+  }
+
+  // 如果所有有内容的房间都因来源校验失败而未能落地，不能销账；下次补收仍可重试。
+  // 若部分房间已成功，则按现有 job 粒度完成，避免重放已成功房间导致 sourceCount 虚增。
+  if (updated.length === 0 && result.rooms.some(({ room }) => items.some(item => item.room === room))) {
+    // Only treat this as provenance rejection when at least one room reached the rejection guard.
+    // allDeleted / empty-output rooms remain the existing conservative no-op behavior.
+    const provenanceRejected = result.rooms.some(({ room, entryIds }) => {
+      const roomItems = items.filter(item => item.room === room);
+      return roomItems.length > 0 && entryIds.length > 0;
+    });
+    if (provenanceRejected) {
+      console.warn(`${HEADER} 本次没有任何房间通过来源校验，任务保留待重试（job ${result.jobId}）`);
+      settle(false);
+      releaseGate();
+      return false;
+    }
   }
 
   // 记「这份落过地了」和放闸都留到**落库全部走完**。提前做的话，中途某一块存不进去
