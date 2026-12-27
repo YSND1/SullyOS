@@ -144,8 +144,7 @@ export function canRecallMemoryStoryScope(
 
     // Story-wide opt-in can include sibling branches and generations, but it
     // does not bypass the verified cutoff when reading an ancestor branch.
-    if (requested.sharedWorldlines === true) return isCurrentBranch || isAncestor
-        ? true : true;
+    if (requested.sharedWorldlines === true) return true;
     if (requested.generationId !== candidate.generationId) return false;
     return isCurrentBranch || isAncestor;
 }
