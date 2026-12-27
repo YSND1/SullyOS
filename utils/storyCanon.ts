@@ -69,6 +69,7 @@ export function storyCanonRecordAtVersion(record: StoryCanonRecord, version: num
  * Source-backed additions still need exact origin-prefix proof; source-less manual
  * facts are admitted only because this snapshot is captured inside the fork transaction.
  */
+/** Source-less manual Canon is only anchored when the selected fork floor is the parent's tip; historical cuts fail closed without message evidence. */
 export function createStoryCanonForkSnapshot(
     archiveValue: StoryCanonArchive | undefined,
     options: {
