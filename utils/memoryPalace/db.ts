@@ -418,11 +418,12 @@ export const MemoryNodeDB = {
      * Character daily archives are deliberately untouched.
      */
     supersedeBySourceRefs: async (refs: MemorySourceRef[], supersededAt = Date.now()): Promise<string[]> => {
-        const uniqueRefs = [...new Map(refs.map(ref => {
+        const refsByKey = new Map<string, MemorySourceRef>();
+        for (const ref of refs) {
             const key = memorySourceDependencyKey(ref);
-            return [key, key ? ref : null] as const;
-        }).filter((entry): entry is readonly [string, MemorySourceRef] => Boolean(entry[0] && entry[1]))]
-            .values()];
+            if (key) refsByKey.set(key, ref);
+        }
+        const uniqueRefs = [...refsByKey.values()];
         if (uniqueRefs.length === 0) return [];
         const directNodes = (await Promise.all(uniqueRefs.map(ref => MemoryNodeDB.getBySourceRef(ref)))).flat();
         const directIds = [...new Set(directNodes.map(node => node.id))];
