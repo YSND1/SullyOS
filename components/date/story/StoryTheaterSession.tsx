@@ -92,6 +92,7 @@ import {
 } from '../../../utils/memoryPalace/pipeline';
 import { processNewMessagesWithAutoArchive } from '../../../utils/memoryPalace/autoArchive';
 import { buildStoryEpistemicRecallContextForCharacter } from '../../../utils/storyPersonGraph';
+import { runRoundRobinPipeline } from '../../../utils/groupChat/roundRobinRunner';
 import type { StoryEpistemicRecallContext } from '../../../utils/storyEpistemic';
 import { incrementDigestRound, runCognitiveDigestion } from '../../../utils/memoryPalace';
 import StoryQuickPresetPanel from './StoryQuickPresetPanel';
@@ -1381,11 +1382,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             throwIfAborted(generation.signal);
-            const [actorContext, maskMemoryContext, vectorRecall] = await generation.wait(Promise.all([
-                buildActorContexts(modelText),
+            const [actorContextValue, maskMemoryContext, vectorRecall] = await generation.wait(Promise.all([
+                actors.length > 1
+                    ? Promise.all(actors.map(actor => buildActorContext(actor, modelText)))
+                    : buildActorContexts(modelText),
                 buildMaskMemoryContext(modelText),
                 independentRecall(modelText, visibleHistory.slice(-8), promptEntry),
             ]));
+            const actorContextBlocks = Array.isArray(actorContextValue) ? actorContextValue : [actorContextValue];
             // Story summaries currently have no holder/audience provenance. Keep them out
             // whenever characters participate; only a user-facing narrator-only session
             // may receive the omniscient archive summary until per-holder summaries exist.
@@ -1420,63 +1424,164 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const worldbookHistory = historyMessages.map(message => ({ ...message, content: storyApiContentText(message.content) }));
             const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(modelInput, imageRefs) };
             const worldbookPendingTurn = { role: 'user' as const, content: modelInput };
-            let compiled!: ReturnType<typeof compileStoryPreset>;
-            const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
-                scene: 'apps.storyTheater',
-                books: selectedBooks, userName: promptIdentityName, charName: actors.map(actor => actor.name).join('、'),
-                history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? worldbookHistory : []), worldbookPendingTurn],
-                render: slots => {
-                    compiled = compileStoryPreset({
-                        preset: effectivePreset, userName: promptIdentityName, characterNames: actors.map(actor => actor.name),
-                        historyMessages,
-                        slots: {
-                            actors: actorContext,
-                            persona: [buildTheaterPersona(mask), maskMemoryContext].filter(Boolean).join('\n\n'),
-                            scenario, worldBefore: slots.before, worldAfter: slots.after, history: '',
-                        },
-                    });
-                    const payloadBeforeTurn = [
-                    ...compiled.messages,
-                    ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
-                    ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
-                    ...(miniTheaterReminder ? [{ role: 'system' as const, content: miniTheaterReminder }] : []),
-                    ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
-                    ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
-                    ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
-                    { role: 'system' as const, content: identityGuard },
-                    ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
-                ];
-                    // appendStoryUserTurn 保留预填充/兼容规则，再替换本轮消息为公共管线认识的引用。
-                    const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
-                    const pendingIndex = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? assembled.length - 2 : assembled.length - 1;
-                    assembled[pendingIndex] = pendingTurn;
-                    return assembled;
-
+            const compilePayload = (actorContext: string, characterNames: string[]) => {
+                let compiled!: ReturnType<typeof compileStoryPreset>;
+                const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
+                    scene: 'apps.storyTheater',
+                    books: selectedBooks,
+                    userName: promptIdentityName,
+                    charName: characterNames.join('、'),
+                    history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? worldbookHistory : []), worldbookPendingTurn],
+                    render: slots => {
+                        compiled = compileStoryPreset({
+                            preset: effectivePreset,
+                            userName: promptIdentityName,
+                            characterNames,
+                            historyMessages,
+                            slots: {
+                                actors: actorContext,
+                                persona: [buildTheaterPersona(mask), maskMemoryContext].filter(Boolean).join('\n\n'),
+                                scenario, worldBefore: slots.before, worldAfter: slots.after, history: '',
+                            },
+                        });
+                        const payloadBeforeTurn = [
+                            ...compiled.messages,
+                            ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
+                            ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
+                            ...(miniTheaterReminder ? [{ role: 'system' as const, content: miniTheaterReminder }] : []),
+                            ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
+                            ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
+                            ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
+                            { role: 'system' as const, content: identityGuard },
+                            ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
+                        ];
+                        const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
+                        const pendingIndex = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? assembled.length - 2 : assembled.length - 1;
+                        assembled[pendingIndex] = pendingTurn;
+                        return assembled;
                     },
-            });
-            if (promptEntry.forceUserLastMessage && payload[payload.length - 1]?.role !== 'user') {
-                payload.push({ role: 'user', content: '请按以上要求继续本轮剧情。' });
-            }
-            let promptTokenCount = estimateStoryTokens(payload.map(message => `${message.role}\n${typeof message.content === 'string' ? message.content : JSON.stringify(message.content)}`).join('\n'));
+                });
+                if (promptEntry.forceUserLastMessage && payload[payload.length - 1]?.role !== 'user') {
+                    payload.push({ role: 'user', content: '请按以上要求继续本轮剧情。' });
+                }
+                return { payload, compiled };
+            };
+
+            let promptTokenCount = 0;
             let promptTokenCountExact = false;
-            setContextTokens(promptTokenCount);
-            setContextTokensExact(false);
-            const generated = await callCompletion(
-                generation,
-                payload,
-                compiled.settings,
-                reported => {
-                    promptTokenCount = reported;
-                    promptTokenCountExact = true;
-                    setContextTokens(reported);
-                    setContextTokensExact(true);
-                },
-                isReroll ? '重随剧情见面' : assistantOpening ? '剧情见面开场' : '剧情见面生成',
-            );
+            const updatePromptTokenCount = (reported: number) => {
+                if (!Number.isFinite(reported) || reported < 0) return;
+                promptTokenCount = Math.max(promptTokenCount, reported);
+                promptTokenCountExact = true;
+                setContextTokens(promptTokenCount);
+                setContextTokensExact(true);
+            };
+            let generated: string;
+            if (actors.length > 1) {
+                const directorSlot = [
+                    '你是本轮多角色剧情的总编排者，不是任何一位角色。',
+                    '每位角色都在彼此隔离的上下文中独立生成了草稿。你只会看到这些草稿、公开剧情正文和公共场景设定，不会看到角色的私密记忆。',
+                    '请整合为一段连贯、自然、可直接保存的剧情正文。保留各角色草稿中的关键行动与台词，避免重复；不要把某位角色未说出口的私密记忆转化为其他角色已知的信息。',
+                    '角色之间只能依据公开正文、自己在草稿中明确表达的内容以及场景中明确发生的事互相知情。不要凭导演视角替角色补充知情。',
+                    '只输出最终剧情正文，不要解释编排过程，不要输出 JSON。',
+                ].join('\n');
+                const round = await generation.wait(runRoundRobinPipeline({
+                    members: actors,
+                    getMemberId: actor => actor.id,
+                    prepareMember: async (actor, index) => compilePayload(actorContextBlocks[index] || '', [actor.name]),
+                    requestDraft: async (actor, prepared) => {
+                        const estimated = estimateStoryTokens(prepared.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
+                        if (!promptTokenCountExact) {
+                            promptTokenCount = Math.max(promptTokenCount, estimated);
+                            setContextTokens(promptTokenCount);
+                        }
+                        const actorGenerated = await callCompletion(
+                            generation,
+                            prepared.payload,
+                            prepared.compiled.settings,
+                            updatePromptTokenCount,
+                            '剧情角色独立草稿：' + actor.name,
+                        );
+                        const prefill = prepared.compiled.assistantPrefill?.content || '';
+                        const actorContent = prefill && !actorGenerated.startsWith(prefill) ? prefill + actorGenerated : actorGenerated;
+                        return { actorId: actor.id, name: actor.name, content: actorContent.trim(), skipped: !actorContent.trim() };
+                    },
+                    onDraftError: (actor, error) => {
+                        noteFailure(actor.name, error, actor.name + ' 独立草稿');
+                        return { actorId: actor.id, name: actor.name, content: '', skipped: true };
+                    },
+                    fallbackTimeline: drafts => drafts.filter(draft => !draft.skipped)
+                        .map(draft => '【' + draft.name + '】\n' + draft.content).join('\n\n'),
+                    orchestrate: async drafts => {
+                        const usableDrafts = drafts.filter(draft => !draft.skipped);
+                        if (!usableDrafts.length) return { timeline: '', callbacks: [] };
+                        const director = compilePayload(directorSlot, actors.map(actor => actor.name));
+                        const directorMessages = [...director.payload];
+                        const lastUserIndex = directorMessages.map(message => message.role).lastIndexOf('user');
+                        const draftBlock = '\n\n### 各角色独立草稿（仅导演可见）\n'
+                            + JSON.stringify(usableDrafts.map(draft => ({ character: draft.name, draft: draft.content })), null, 2)
+                            + '\n\n请根据这些草稿与公开剧情，输出唯一连贯的最终正文。';
+                        if (lastUserIndex >= 0) {
+                            const lastContent = directorMessages[lastUserIndex].content;
+                            directorMessages[lastUserIndex] = {
+                                ...directorMessages[lastUserIndex],
+                                content: Array.isArray(lastContent)
+                                    ? [...lastContent, { type: 'text', text: draftBlock }]
+                                    : String(lastContent || '') + draftBlock,
+                            };
+                        } else {
+                            directorMessages.push({ role: 'user', content: draftBlock });
+                        }
+                        const estimated = estimateStoryTokens(directorMessages.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
+                        if (!promptTokenCountExact) {
+                            promptTokenCount = Math.max(promptTokenCount, estimated);
+                            setContextTokens(promptTokenCount);
+                        }
+                        const directorGenerated = await callCompletion(
+                            generation,
+                            directorMessages,
+                            director.compiled.settings,
+                            updatePromptTokenCount,
+                            '剧情总编排',
+                        );
+                        const prefill = director.compiled.assistantPrefill?.content || '';
+                        const finalContent = prefill && !directorGenerated.startsWith(prefill)
+                            ? prefill + directorGenerated
+                            : directorGenerated;
+                        return { timeline: finalContent.trim(), callbacks: [] };
+                    },
+                    onOrchestrationError: (error, _drafts, fallback) => {
+                        noteFailure('剧情导演', error, '多角色剧情编排');
+                        return { timeline: fallback, callbacks: [] };
+                    },
+                    signal: generation.signal,
+                }));
+                throwIfAborted(generation.signal);
+                generated = round.timeline;
+                if (!generated.trim()) throw new Error('本轮所有角色的独立草稿均未能生成，请检查角色模型配置后重试。');
+            } else {
+                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name));
+                promptTokenCount = estimateStoryTokens(single.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
+                setContextTokens(promptTokenCount);
+                setContextTokensExact(false);
+                const singleGenerated = await callCompletion(
+                    generation,
+                    single.payload,
+                    single.compiled.settings,
+                    reported => {
+                        promptTokenCount = reported;
+                        promptTokenCountExact = true;
+                        setContextTokens(reported);
+                        setContextTokensExact(true);
+                    },
+                    isReroll ? '重随剧情见面' : assistantOpening ? '剧情见面开场' : '剧情见面生成',
+                );
+                const prefill = single.compiled.assistantPrefill?.content || '';
+                generated = prefill && !singleGenerated.startsWith(prefill) ? prefill + singleGenerated : singleGenerated;
+            }
             generation.finish(true);
             setCanStop(false);
-            const prefill = compiled.assistantPrefill?.content || '';
-            const rawContent = prefill && !generated.startsWith(prefill) ? `${prefill}${generated}` : generated;
+            const rawContent = generated;
             const stateParsed = promptEntry.branch?.world
                 ? extractBranchStateUpdates(rawContent)
                 : { content: rawContent, updates: { add: [], resolve: [] } };
