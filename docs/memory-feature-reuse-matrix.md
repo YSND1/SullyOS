@@ -1214,3 +1214,14 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 | EventBox 多来源局部重建 | 未完成 | 当前整段 fail closed，尚未按有效成员局部重建 |
 
 Run #756 对 SHA `51bd62c...` 的类型检查、回归测试、生产构建通过；Run #757 暴露的是新增测试 fixture 共用角色 ID 的污染，已在 SHA `5ed16cc...` 改为独立 ID，Run #758 正在验证。
+
+
+## 2026-12-27｜最终 prompt revision refresh
+
+| 子系统 | 当前状态 | 说明 |
+|---|---|---|
+| 最终 prompt 中央 revision refresh | 已实现，待最新 CI | prompt 渲染前重新读取命中 / pinned / EventBox 成员的中央 message IDs |
+| 最终 MemoryNode 行刷新 | 已实现，待最新 CI | 检索期间被删除的节点不再从旧 ScoredMemory 快照注入 |
+| formatter 回归测试 | 已新增并加入 CI | 以检索 snapshot revision=1、中央 revision=2 验证最终 fail closed |
+| 物理 supersession / 向量与链接清理 | 未完成 | 当前以召回拦截为主，底层旧记录仍在 |
+| RoomPlate / Daily Archive revision lifecycle | 未完成 | 仍需来源追踪与 archiveChoice |

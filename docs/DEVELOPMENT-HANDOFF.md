@@ -1331,3 +1331,14 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - RoomPlate 没有 sourceRefs，Story Theater actor / mask prompt 已禁用其注入；普通聊天 RoomPlate 的 revision-aware 生命周期仍未完成。
 - Daily Archive 必须沿用 `archiveChoice`：删除备份或保留快照并断开关联；不得因 reroll 静默删档。
 - 下一步：最终 formatter 的近注入时刻 snapshot refresh / 并发重投边界；再做 sourceRefs dependency index 与局部 supersession；最后处理 EventBox 局部重建、RoomPlate 和 Daily Archive。
+
+
+### 2026-12-27｜最终 prompt 注入前刷新来源版本
+
+- `expandAndFormat` 不再完全信任检索阶段传入的 revision snapshot；在构建 prompt 前，重新读取可能被注入的中央 Story Theater 来源消息。
+- 最终校验集合只包括当前检索命中、置顶节点、命中 EventBox 的全部成员。按 sourceRefs 精确读取中央 message IDs，不回退到全量角色扫描。
+- 同时从 IndexedDB 重新读取最新 MemoryNode 行：如果检索期间节点已被删除，则丢弃旧 ScoredMemory 快照；若节点已更新，则以当前存储行的 sourceRefs 和正文进行最后校验。
+- 中央消息在检索与 prompt 渲染之间被重投 / 手动编辑时，最终 revision mismatch 会阻止旧内容进入 prompt；来源读取失败时故事节点 fail closed。
+- 新增 `utils/memoryPalace/formatter.test.ts`，模拟检索快照认为 revision=1，但中央消息已经是 revision=2，验证最终 formatter 重新读取中央消息并返回空结果。该测试已加入 `.github/workflows/typecheck.yml` 的指定回归测试列表。
+- 本轮提交：`59a930ffa8331257bedce13fb7578ce475f74b4a`（final snapshot refresh）、`8618c7178d7bc8e78a803a9d69deb1aae84aea14`（prompt candidates 改用当前 DB 行）、`5ac949d2c6866589d6e62e3c3a5cfd024521e408`（formatter 回归测试初版）、`76ab438c252675214b7aa40b3ef4a3b5c2a40a93` 与 `258e1cb458212cada2d8ed624255560022a2f24c`（修正 workflow 多行命令续行）。
+- Run #758（SHA `5ed16cc...`）已通过；Run #759 文档提交、Run #760/#761/#762/#763 的部分 job 已通过或仍在执行。Run #764 验证当前代码 SHA `258e1cb...`，其产品代码 job 最终结论尚待确认；文档提交后的 HEAD 也必须用自己的 run 验证。
