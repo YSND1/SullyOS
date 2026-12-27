@@ -434,7 +434,7 @@ async function compressEventBox(
         summaryNode = {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
-            sourceRefs: mergeSummarySourceRefs(sourceNodes),
+            sourceRefs: mergeSummarySourceRefs([...archivedNodeMap.values(), ...liveNodes]),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -456,6 +456,7 @@ async function compressEventBox(
     } else {
         // 没有旧总结，或 summaryNodeId 指向的节点丢失：新建
         summaryNode = createSummaryNode(box, result, now);
+        summaryNode.sourceRefs = mergeSummarySourceRefs([...archivedNodeMap.values(), ...liveNodes]);
         if (!liveRange || !isSameDateRange(liveRange, dynamicAfterRange)) {
             summaryNode.summaryDateRange = liveRange;
         }
@@ -623,6 +624,7 @@ async function regenerateEventBoxSummaryUnlocked(
         ? {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(sourceNodes),
             content: result.content,
             room: result.room,
             importance: result.importance,
