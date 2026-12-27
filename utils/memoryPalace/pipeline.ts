@@ -735,7 +735,7 @@ export async function retrieveMemories(
                     sourceRevisionSnapshot = new Map();
                 }
                 allNodes = rawNodes.filter(node =>
-                    isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
+                    !node.supersededAt && isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
                 );
                 // Remote vector RPC cannot enforce the local revision whitelist before Top-K.
                 // If it was selected before we discovered story-derived nodes, switch to
@@ -937,9 +937,9 @@ export async function retrieveMemories(
                 : await canSearchRemote(remoteVectorConfig, charId);
             let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
             try {
-                const fallbackNodes = await tRetrieve(
+                const fallbackNodes = (await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
-                );
+                )).filter(node => !node.supersededAt);
                 if (fallbackNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                     const sourceIds = fallbackNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
