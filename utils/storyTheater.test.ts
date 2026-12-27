@@ -49,6 +49,7 @@ import {
     selectStoryArchiveBatch,
     resolveStoryTheaterKnowledgeStamp,
     selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterWorldbooksForPrompt,
     selectStoryTheaterPublicMessages,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
@@ -56,6 +57,35 @@ import {
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater 多演员 Worldbook 隔离', () => {
+    it('gives each speaker their own private books while shared-stage orchestration gets only common books', () => {
+        const actorA = {
+            id: 'actor-a',
+            mountedWorldbooks: [
+                { id: 'shared', title: 'Shared', content: 'Public world rule.' },
+                { id: 'private-a', title: 'A private', content: 'Only A knows this.' },
+            ],
+        } as CharacterProfile;
+        const actorB = {
+            id: 'actor-b',
+            mountedWorldbooks: [
+                { id: 'shared', title: 'Shared', content: 'Public world rule.' },
+                { id: 'private-b', title: 'B private', content: 'Only B knows this.' },
+            ],
+        } as CharacterProfile;
+        const sharedBooks = [{ id: 'shared', title: 'Shared', content: 'Public world rule.' }];
+        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a');
+        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b');
+        const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks);
+
+        expect(forA.map(book => book.id).sort()).toEqual(['private-a', 'shared']);
+        expect(forB.map(book => book.id).sort()).toEqual(['private-b', 'shared']);
+        expect(forDirector.map(book => book.id)).toEqual(['shared']);
+        expect(forA.some(book => book.id === 'private-b')).toBe(false);
+        expect(forB.some(book => book.id === 'private-a')).toBe(false);
+    });
+});
 
 describe('聊天与剧情模式双向同步契约', () => {
     it('只允许文字和用户图片同步，并阻止同步副本再次来回复制', () => {
