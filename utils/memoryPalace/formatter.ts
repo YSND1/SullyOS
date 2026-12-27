@@ -14,6 +14,8 @@
 
 import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
 import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
+import { isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
@@ -63,7 +65,7 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext; storyScope?: MemoryStoryRecallScope },
+    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext; storyScope?: MemoryStoryRecallScope; sourceRevisionSnapshot?: StorySourceRevisionSnapshot },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
@@ -75,8 +77,10 @@ export async function expandAndFormat(
         ).allowed);
     const isStoryScopeEligibleNode = (node: MemoryNode): boolean => !options?.storyScope
         || canRecallMemoryStoryScope(options.storyScope, node.storyScope, node.sourceRefs);
+    const isSourceRevisionEligibleNode = (node: MemoryNode): boolean => !options?.sourceRevisionSnapshot
+        || isMemoryNodeSourceRevisionCurrent(node, options.sourceRevisionSnapshot);
     const isPromptEligibleNode = (node: MemoryNode): boolean =>
-        isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node);
+        isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
     const safeResults = results.filter(result => isPromptEligibleNode(result.node));
     // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）。
     //    Epistemic 模式下只加载有 holder / audience / evidence 记录且当前 speaker 可见的节点。

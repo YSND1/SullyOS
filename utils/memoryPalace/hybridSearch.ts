@@ -14,6 +14,8 @@ import { bm25Search, bm25SearchIndexed, bm25SearchDualRun } from './bm25';
 import { bm25Index } from './bm25Index';
 import { calculateEffectiveImportance } from './consolidation';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import type { StorySourceRevisionSnapshot } from './storyProvenance';
 
 // ─── BM25 灰度开关 ────────────────────────────────────
 //
@@ -95,6 +97,7 @@ export interface HybridSearchPrefetch {
     storyScope?: MemoryStoryRecallScope;
     /** Holder / audience / evidence gate; when present, legacy nodes without an explicit record are excluded. */
     epistemicAccess?: StoryEpistemicRecallContext;
+    sourceRevisionSnapshot?: StorySourceRevisionSnapshot;
 }
 
 /**
@@ -119,7 +122,11 @@ export async function hybridSearch(
     // 2. 先取权威节点并硬过滤故事范围，再进入向量 Top-K。
     //    不能先从角色全量向量里取 Top-K 再过滤：兄弟分支 / 其他世代的高相似向量
     //    会先占满候选名额，把当前世界线真正相关的记忆挤掉。
-    const allNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
+    const rawNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
+    const revisionEligibleNodes = prefetch?.sourceRevisionSnapshot
+        ? rawNodes.filter(node => isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!))
+        : rawNodes;
+    const allNodes = revisionEligibleNodes;
     const storyScopedNodes = prefetch?.storyScope
         ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope, node.sourceRefs))
         : allNodes;
@@ -138,7 +145,7 @@ export async function hybridSearch(
     // 目前只按 charId 做 match_count 的远程 RPC，以免它在过滤前截断候选。
     let vectorCandidates = prefetch?.allVectors;
     let vectorBackend = remoteVectorConfig;
-    if (prefetch?.storyScope || prefetch?.epistemicAccess) {
+    if (prefetch?.storyScope || prefetch?.epistemicAccess || prefetch?.sourceRevisionSnapshot) {
         const allVectors = prefetch.allVectors ?? await MemoryVectorDB.getAllByCharId(charId);
         if (prefetch?.storyScope) {
             vectorCandidates = filterMemoryVectorsForStoryRecallScope(allVectors, searchableNodes, prefetch.storyScope);
@@ -184,6 +191,8 @@ export async function hybridSearch(
         const fullNode = localNodeMap.get(vr.node.id) || vr.node;
         // A remote vector hit must also satisfy the active story scope. Legacy/unclassified
         // nodes are intentionally excluded when a user has selected a specific generation.
+        if (prefetch?.sourceRevisionSnapshot
+            && !isMemoryNodeSourceRevisionCurrent(fullNode, prefetch.sourceRevisionSnapshot)) continue;
         if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope, fullNode.sourceRefs)) continue;
         if (prefetch?.epistemicAccess && (!fullNode.epistemic
             || !evaluateStoryEpistemicAccess(

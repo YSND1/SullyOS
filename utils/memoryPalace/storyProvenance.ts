@@ -1,6 +1,61 @@
 import type { Message, StoryTheaterEntry } from '../../types';
-import type { MemorySourceRef, MemoryStoryScope } from './types';
+import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
 import { buildStorySourceBatchId, getStoryFloorOrigin } from './storyLineage';
+
+/** Snapshot of authoritative central Story Theater message revisions, keyed by message ID. */
+export type StorySourceRevisionSnapshot = Map<number, { revision: number; theaterId: string }>;
+
+/**
+ * Build a revision snapshot only from the central Story Theater rows themselves.
+ * A missing row, wrong theater, or unversioned row is intentionally absent.
+ */
+export function buildStorySourceRevisionSnapshot(
+    nodes: Array<Pick<MemoryNode, 'sourceRefs' | 'storyScope'>>,
+    messages: Message[],
+): StorySourceRevisionSnapshot {
+    const requested = new Set((nodes.flatMap(node => node.sourceRefs || []))
+        .map(ref => ref.messageId)
+        .filter(id => Number.isSafeInteger(id) && id > 0));
+    const snapshot: StorySourceRevisionSnapshot = new Map();
+    for (const message of messages) {
+        if (!requested.has(message.id)
+            || message.groupId
+            || message.metadata?.source !== 'story_theater'
+            || typeof message.metadata?.theaterId !== 'string'
+            || !message.metadata.theaterId
+            || !Number.isSafeInteger(message.metadata?.theaterRevision)
+            || Number(message.metadata.theaterRevision) < 1) continue;
+        snapshot.set(message.id, {
+            revision: Number(message.metadata.theaterRevision),
+            theaterId: message.metadata.theaterId,
+        });
+    }
+    return snapshot;
+}
+
+/** A story-derived node is eligible only while every referenced central floor is current. */
+export function isMemoryNodeSourceRevisionCurrent(
+    node: Pick<MemoryNode, 'sourceRefs' | 'storyScope'>,
+    snapshot: StorySourceRevisionSnapshot,
+): boolean {
+    const refs = node.sourceRefs;
+    if (!node.storyScope && (!Array.isArray(refs) || refs.length === 0)) return true;
+    if (!Array.isArray(refs) || refs.length === 0) return false;
+    return refs.every(ref => {
+        if (ref.kind !== 'story_theater'
+            || !Number.isSafeInteger(ref.sourceRevision)
+            || Number(ref.sourceRevision) < 1
+            || !Number.isSafeInteger(ref.messageId)
+            || !ref.storyId || !ref.generationId || !ref.branchId) return false;
+        if (node.storyScope && (ref.storyId !== node.storyScope.storyId
+            || ref.generationId !== node.storyScope.generationId
+            || ref.branchId !== node.storyScope.branchId)) return false;
+        const current = snapshot.get(ref.messageId);
+        return Boolean(current
+            && current.revision === ref.sourceRevision
+            && current.theaterId === ref.branchId);
+    });
+}
 
 /**
  * Build stable source references for one archived story range.

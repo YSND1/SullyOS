@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
-import { buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs } from './storyProvenance';
+import {
+    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs,
+    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+} from './storyProvenance';
 
 const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
     ...createStoryTheaterDraft(100),
@@ -20,6 +23,34 @@ const makeMessage = (entry: StoryTheaterEntry, id: number, metadata: Record<stri
 });
 
 describe('story memory provenance', () => {
+    it('validates each source ref against the authoritative central message revision', () => {
+        const entry = makeEntry('branch-a');
+        const node = {
+            storyScope: {
+                storyId: 'source-root', generationId: 'generation-a', branchId: 'branch-a',
+                confidence: 'user_confirmed' as const,
+            },
+            sourceRefs: [{
+                kind: 'story_theater' as const, storyId: 'source-root', generationId: 'generation-a',
+                branchId: 'branch-a', messageId: 10, originMessageId: 10,
+                originBranchId: 'branch-a', originConfidence: 'stable' as const,
+                sourceRevision: 2, recordedAt: 10,
+            }],
+        };
+        const current = makeMessage(entry, 10, { theaterRevision: 2 });
+        const snapshot = buildStorySourceRevisionSnapshot([node], [current]);
+        expect(isMemoryNodeSourceRevisionCurrent(node, snapshot)).toBe(true);
+        expect(isMemoryNodeSourceRevisionCurrent(node, buildStorySourceRevisionSnapshot(
+            [node], [makeMessage(entry, 10, { theaterRevision: 3 })],
+        ))).toBe(false);
+        expect(isMemoryNodeSourceRevisionCurrent(node, buildStorySourceRevisionSnapshot(
+            [node], [makeMessage(entry, 10, { theaterRevision: 2, theaterId: 'branch-b' })],
+        ))).toBe(false);
+        expect(isMemoryNodeSourceRevisionCurrent(node, new Map())).toBe(false);
+        expect(isMemoryNodeSourceRevisionCurrent({ ...node, sourceRefs: undefined }, new Map())).toBe(false);
+        expect(isMemoryNodeSourceRevisionCurrent({ sourceRefs: undefined, storyScope: undefined }, new Map())).toBe(true);
+    });
+
     it('keeps recorded time and original floor identity separate from the branch story clock', () => {
         const entry = {
             ...makeEntry('branch-child'),

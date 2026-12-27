@@ -1292,6 +1292,30 @@ export const DB = {
    * 按主键读一页消息：编号大于 afterId、小于 beforeId，最多 limit 条，升序。
    * 不看记忆水位线，表里有的都读出来。表不存在时返回空页。
    */
+  /** Read only the exact central message rows referenced by a memory batch. */
+  getMessagesByIds: async (ids: number[]): Promise<Message[]> => {
+    const uniqueIds = [...new Set(ids.filter(id => Number.isSafeInteger(id) && id > 0))];
+    if (uniqueIds.length === 0) return [];
+    const db = await openDB();
+    if (!db.objectStoreNames.contains(STORE_MESSAGES)) return [];
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const store = transaction.objectStore(STORE_MESSAGES);
+      const rows: Message[] = [];
+      let remaining = uniqueIds.length;
+      for (const id of uniqueIds) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result) rows.push(request.result as Message);
+          remaining -= 1;
+          if (remaining === 0) resolve(rows);
+        };
+        request.onerror = () => reject(request.error || new Error('读取来源消息失败'));
+      }
+      transaction.onabort = () => reject(transaction.error || new Error('读取来源消息已中止'));
+    });
+  },
+
   getMessagesInIdRange: async (afterId: number, beforeId: number, limit: number): Promise<Message[]> => {
     const db = await openDB();
     if (!db.objectStoreNames.contains(STORE_MESSAGES)) return [];

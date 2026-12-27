@@ -85,6 +85,10 @@ import { canSearchRemote } from './vectorSearch';
 import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
+import {
+    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+} from './storyProvenance';
+import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -424,6 +428,7 @@ export interface RecallRetrievalOptions {
     storyScope?: MemoryStoryRecallScope;
     /** Optional per-holder gate; missing epistemic metadata fails closed when enabled. */
     epistemicAccess?: StoryEpistemicRecallContext;
+    sourceRevisionSnapshot?: StorySourceRevisionSnapshot;
 }
 
 export async function retrieveMemories(
@@ -700,7 +705,7 @@ export async function retrieveMemories(
             const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
-            const [queryVectors, allNodes, allVectors, allEventBoxes] = await Promise.all([
+            const [queryVectors, rawNodes, rawVectors, allEventBoxes] = await Promise.all([
                 tRetrieve(`getEmbeddings(${queriesToEmbed.length})`, 'NET', getEmbeddings(queriesToEmbed, embeddingConfig)),
                 tRetrieve('MemoryNodeDB.getByCharId', 'IDB', MemoryNodeDB.getByCharId(charId)),
                 useRemoteVector
@@ -710,6 +715,30 @@ export async function retrieveMemories(
                     ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
                     : Promise.resolve(undefined),
             ]);
+            // Validate story-derived memories against the authoritative central message rows.
+            // If the source row is missing, unversioned, or has been rerolled, the node fails closed.
+            let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            let allNodes = rawNodes;
+            let allVectors = rawVectors;
+            if (rawNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+                try {
+                    const sourceIds = rawNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                    const centralMessages = await tRetrieve(
+                        'DB.getMessagesByIds(story provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
+                    );
+                    sourceRevisionSnapshot = buildStorySourceRevisionSnapshot(rawNodes, centralMessages);
+                } catch (error) {
+                    console.warn('[MemoryPalace] source revision snapshot unavailable; story memories fail closed', error);
+                    sourceRevisionSnapshot = new Map();
+                }
+                allNodes = rawNodes.filter(node =>
+                    isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
+                );
+                const allowedIds = new Set(allNodes.map(node => node.id));
+                allVectors = (rawVectors || []).filter(vector => allowedIds.has(vector.memoryId));
+                recallOptions.sourceRevisionSnapshot = sourceRevisionSnapshot;
+            }
+
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
             const storyScopedNodes = recallOptions?.storyScope
@@ -733,6 +762,7 @@ export async function retrieveMemories(
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 }).then(pathResults => path.scope === 'event_box'
                     ? pathResults.filter(result => Boolean(result.node.eventBoxId || result.node.isBoxSummary))
                     : pathResults)
@@ -1222,7 +1252,7 @@ export async function retrieveMemories(
             : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
 
         // 10. 格式化
-        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess, storyScope: recallOptions?.storyScope }));
+        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess, storyScope: recallOptions?.storyScope, sourceRevisionSnapshot: recallOptions?.sourceRevisionSnapshot }));
 
         // ── 汇总打印 ──
         const perfTotal = Math.round(performance.now() - perfRetrieveT0);
