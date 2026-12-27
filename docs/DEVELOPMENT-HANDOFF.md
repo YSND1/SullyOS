@@ -1510,3 +1510,11 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Run #908 (`0993db4`) passed the branch-deletion invalidation regression and production build.
 - Run #915 (`fcc32e4`) is the latest code-head check after clarifying the mixed-legacy archive prompt; verify its own full result before claiming the latest HEAD is green.
 - The PR remains Open / Draft / Unmerged.
+
+
+### Clarification of remaining lifecycle work
+
+- Story Theater manual edit, reroll/retry replacement, single-floor delete, tail truncation and branch deletion are now wired to the shared invalidation helper. An abort that never commits/replaces a central floor does not change source revision and therefore needs no invalidation call.
+- Archive unpack/restore preserves the original central source content/revision; it must not clear a previously set `supersededAt` marker. A restored source can be reprocessed into new memories, but old superseded nodes remain audit-only.
+- EventBox multi-source local rebuild already exists in `regenerateEventBoxSummary()`: it excludes superseded members and old summaries, rebuilds from surviving valid members, updates box coverage, and has a regression for mixed valid/invalid source members. Remaining work is to audit that the user-facing rebuild action is reachable and decide whether invalidation should schedule it automatically.
+- Remaining lifecycle audit is focused on explicit undo/restore semantics, branch-fork ancestry edge cases, and non-Story-Theater source types; it is no longer accurate to describe Story Theater retry/delete or EventBox local rebuild as wholly unimplemented.
