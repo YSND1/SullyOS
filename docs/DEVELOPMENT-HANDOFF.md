@@ -881,3 +881,15 @@ E. 版本变更记录
 - 当前最近状态：in_progress；依赖安装已成功；TypeScript 类型检查仍在运行；上游脚本语法、剧情 / 记忆回归测试（现已包含 utils/storyEpistemic.test.ts）和生产构建尚未开始。
 - 不得将 queued / in_progress 说成通过。代码改动对应的 CI 仍需最终轮询并在失败时修复。
 - 本次路线图状态补记提交：e2ff91ebac7c128c09270c2171fa6a15dac6e4ec。
+
+
+### 最新远端状态覆盖｜2026-12-27 14:xx +0800
+
+- PR #1 当前 HEAD：0ee740ea73317c94c8b306453be8a92d0a1d2cac；状态 Open / Draft / 未合并；Base master。
+- 最近一轮包含本次功能代码与 CI workflow 的验证目标 SHA：54f05fd5e46339dc737eeacbd9673c97a7feac7f；Run 52069476095（#574，pull_request）。
+- 最近轮询：Run in_progress；产品代码类型检查 job in_progress；依赖安装成功；TypeScript 类型检查仍在运行；上游同步脚本语法、剧情 / 记忆回归测试、生产构建均 pending。
+- 该 Run 的 checkout SHA 54f05... 是本轮功能代码和 workflow 更新后的代码树；后续提交 0ee740... 只更新交接文档，不改变产品代码或 workflow。仍需等 Run 结束，并核对所有步骤。
+- 本轮功能代码提交：44431928712713ddc7d57156796160349a564946、98949f2c1da79419fd4e7f5c28cab832a2f15af6。
+- CI 覆盖修订：0d12d2926226c6e012a15b841fa9facdc8347fdb，已将 utils/storyEpistemic.test.ts 加入回归测试命令。
+- 最新长期路线图版本：docs/memory-worldline-roadmap.md v1.0.2；当前唯一完整交接命令仍为本文件。
+- 代码审计下一项：PersonGraph / StoryCanon ancestor visibility 必须使用已验证 forkOriginKeys / source origin identity，不可只按 ancestor branch ID 读取；其后推进 per-speaker Story Theater 与 revision-level derivative invalidation。
