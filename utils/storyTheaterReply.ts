@@ -27,10 +27,17 @@ export async function invalidateStoryTheaterSources(
         }));
     if (!sourceRefs.length) return;
     try {
-        const { MemoryNodeDB } = await import('./memoryPalace/db');
-        const invalidatedIds = await MemoryNodeDB.supersedeBySourceRefs(sourceRefs);
+        const memoryDb = await import('./memoryPalace/db');
+        let invalidatedIds: string[] = [];
+        try {
+            invalidatedIds = await memoryDb.MemoryNodeDB.supersedeBySourceRefs(sourceRefs);
+        } catch (error) {
+            // Continue to the Daily Archive choice: neural-only snapshots have no
+            // MemoryNode row, and their sourceRefs still let us preserve/remove them.
+            console.error('[StoryTheater] physical memory supersession failed; source gates remain active', error);
+        }
         if (typeof document === 'undefined') return;
-        const invalidatedNodes = await Promise.all(invalidatedIds.map(id => MemoryNodeDB.getById(id)));
+        const invalidatedNodes = await Promise.all(invalidatedIds.map(id => memoryDb.MemoryNodeDB.getById(id)));
         const idsByCharacter = new Map<string, string[]>();
         for (const node of invalidatedNodes) {
             if (!node) continue;
@@ -55,7 +62,7 @@ export async function invalidateStoryTheaterSources(
             { delete: '是，删除备份', keep: '否，取消链接并保留原始快照', cancel: '保持不变' },
         );
         if (!choice) return;
-        const { runMemoryTransaction, txRequest } = await import('./memoryPalace/db');
+        const { runMemoryTransaction, txRequest } = memoryDb;
         const changedNodes: Array<{ charId: string; nodeId: string }> = [];
         const changedSourceCharacters = new Set<string>();
         await runMemoryTransaction(['characters'], async tx => {
