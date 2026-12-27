@@ -3,6 +3,7 @@ import {
     buildStoryEpistemicRecallContextForCharacter,
     buildStoryPersonGraphElements,
     createEmptyStoryPersonGraph,
+    createStoryPersonGraphForkSnapshot,
     normalizeStoryPersonGraph,
     selectConfirmedStoryPeople,
     selectConfirmedStoryRelationships,
@@ -40,6 +41,61 @@ const person = (id: string, branchId: string, generationId = 'life-1') => ({
 });
 
 describe('story person graph foundations', () => {
+    it('freezes manual and prefix-backed people at fork while excluding later root graph changes', () => {
+        const manual = { ...person('manual', 'story-1'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const };
+        const before = { ...person('before', 'story-1'), firstSeenRefs: [stableSource('story-1', 1)], sourceRefs: [stableSource('story-1', 1)] };
+        const future = { ...person('future', 'story-1'), firstSeenRefs: [stableSource('story-1', 9)], sourceRefs: [stableSource('story-1', 9)] };
+        const relationship = {
+            id: 'manual-link', scope: { storyId: 'story-1', branchId: 'story-1', generationId: 'life-1' },
+            fromPersonId: 'manual', toPersonId: 'before', type: 'friend' as const, direction: 'mutual' as const,
+            state: 'active' as const, sourceRefs: [], reviewStatus: 'user_confirmed' as const, createdAt: 1, updatedAt: 1,
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
+            people: [manual, before, future], relationships: [relationship],
+        }, 'story-1', 20);
+        const snapshot = createStoryPersonGraphForkSnapshot(graph, {
+            parentBranchId: 'story-1', rootBranchId: 'story-1',
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        expect(snapshot.people.map(item => item.id).sort()).toEqual(['before', 'manual']);
+        expect(snapshot.relationships.map(item => item.id)).toEqual(['manual-link']);
+
+        const changedManual = { ...manual, name: 'Changed after fork.' };
+        const latest = { ...graph, people: [changedManual, before, future, { ...person('late', 'story-1'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const }] };
+        const visible = selectVisibleStoryPeople(latest, { storyId: 'story-1', branchId: 'child', generationId: 'life-1' }, ['story-1'], [], 'story-1', snapshot);
+        expect(visible.map(item => item.id).sort()).toEqual(['before', 'manual']);
+        expect(visible.find(item => item.id === 'manual')?.name).toBe('manual');
+        expect(selectVisibleStoryRelationships(latest, { storyId: 'story-1', branchId: 'child', generationId: 'life-1' }, ['story-1'], [], 'story-1', snapshot).map(item => item.id))
+            .toEqual(['manual-link']);
+    });
+
+    it('nested snapshots inherit the parent projection plus only parent-local facts', () => {
+        const rootPerson = { ...person('root-person', 'story-1'), firstSeenRefs: [stableSource('story-1', 1)], sourceRefs: [stableSource('story-1', 1)] };
+        const rootGraph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1', people: [rootPerson],
+        }, 'story-1', 20);
+        const parentSnapshot = createStoryPersonGraphForkSnapshot(rootGraph, {
+            parentBranchId: 'story-1', rootBranchId: 'story-1',
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        const parentManual = { ...person('parent-manual', 'parent'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const };
+        const parentEvidence = { ...person('parent-evidence', 'parent'), firstSeenRefs: [stableSource('parent', 2)], sourceRefs: [stableSource('parent', 2)] };
+        const sibling = { ...person('sibling', 'sibling'), firstSeenRefs: [], sourceRefs: [], reviewStatus: 'user_confirmed' as const };
+        const latest = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
+            people: [rootPerson, parentManual, parentEvidence, sibling],
+        }, 'story-1', 30);
+        const nested = createStoryPersonGraphForkSnapshot(latest, {
+            parentBranchId: 'parent', rootBranchId: 'story-1', inheritedSnapshot: parentSnapshot,
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'parent', 2])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        expect(nested.people.map(item => item.id).sort()).toEqual(['parent-evidence', 'parent-manual', 'root-person']);
+    });
+
     it('creates an empty, versioned graph bound to one story family', () => {
         expect(createEmptyStoryPersonGraph('story-1', 10)).toEqual({
             schema: 'sullyos.story-person-graph',
