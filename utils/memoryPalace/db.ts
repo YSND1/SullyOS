@@ -2113,7 +2113,7 @@ export const RoomPlateDB = {
                     const request = nodeStore.get(id);
                     request.onsuccess = () => {
                         const node = request.result as MemoryNode | undefined;
-                        if (node && !node.supersededAt) validIds.add(id);
+                        if (node && node.charId === plate.charId && !node.supersededAt) validIds.add(id);
                         pending -= 1;
                         if (pending === 0) commit();
                     };
