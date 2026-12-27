@@ -144,6 +144,36 @@ describe('Story Canon vectorization and scoped semantic retrieval', () => {
         const results = await searchStoryCanonRecords('白塔规则', query, scope, { config });
         expect(results.map(result => result.record.id)).toEqual(['versioned-rule']);
         expect(results[0].record.version).toBe(2);
+
+        const retainedVersions = (await DB.getStoryCanonVectors(storyId))
+            .filter(row => row.recordId === revised.id)
+            .map(row => row.recordVersion)
+            .sort();
+        expect(retainedVersions).toEqual([1, 2]);
+        const frozenResults = await searchStoryCanonRecords('白塔规则', query, scope, {
+            config,
+            forkSnapshotRecords: [original],
+            forkSnapshotRecordVersions: { [original.id]: 1 },
+        });
+        expect(frozenResults.map(result => result.record.version)).toEqual([1]);
+    });
+
+    it('re-indexes dimension-aware models when the configured output dimensions change', async () => {
+        storyId = `canon-dimensions-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const record = makeRecord('dimension-rule', { storyId, level: 'generation', generationId: 'second-life' });
+        await saveCanonFamily(storyId, [record]);
+        const embedSpy = vi.spyOn(embedding, 'getEmbeddings')
+            .mockResolvedValueOnce([new Float32Array([1, 0])])
+            .mockResolvedValueOnce([new Float32Array([1])]);
+        const dimensionConfig = { ...config, model: 'Qwen3-Embedding-0.6B', dimensions: 2 } as EmbeddingConfig;
+
+        expect((await indexStoryCanonRecord(record, dimensionConfig, 700)).status).toBe('indexed');
+        const changedConfig = { ...dimensionConfig, dimensions: 1 };
+        expect((await indexStoryCanonRecord(record, changedConfig, 800)).status).toBe('indexed');
+        expect(embedSpy).toHaveBeenCalledTimes(2);
+        const rows = (await DB.getStoryCanonVectors(storyId)).filter(row => row.recordId === record.id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].dimensions).toBe(1);
     });
 
     it('does not publish an embedding result after the Canon record changes in another tab', async () => {
