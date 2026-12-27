@@ -250,7 +250,7 @@ function keepLocalEditsOverStaleRewrites(
     current: PlateEntry[],
     items: PlateLLMEntry[],
     snapshotAt: number,
-): Array<{ text: string; basedOn?: string | null; tag?: string | null }> {
+): PlateLLMEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
     const byLabel = new Map<string, PlateEntry>();
     current.forEach((e, i) => byLabel.set(`${prefix}${i}`, e));
@@ -293,7 +293,7 @@ function keepLocalEditsOverStaleRewrites(
 export function mergeCloudPlateEntries(
     room: PlateRoom,
     current: PlateEntry[],
-    alignedItems: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    alignedItems: PlateLLMEntry[],
     snapshotEntryIds: string[],
     now: number,
     snapshotAt: number,
