@@ -468,11 +468,6 @@ export const MemoryNodeDB = {
         }
         const keys = [...refsByKey.keys()];
         if (keys.length === 0) return [];
-        const invalidatedScopes: MemoryStorySourceScope[] = [...refsByKey.values()].map(ref => ({
-            storyId: ref.storyId,
-            branchId: ref.branchId,
-            generationId: ref.generationId,
-        }));
         const db = await openDB();
         const changedCharacters = new Set<string>();
         let invalidatedIds: string[] = [];
