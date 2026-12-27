@@ -103,4 +103,25 @@ describe('MemoryNodeDB source dependency index', () => {
         expect(await MemoryLinkDB.getByNodeIds([direct.id, child.id, grandchild.id])).toEqual([]);
         expect((await MemoryLinkDB.getByNodeIds([unrelated.id])).map(link => link.id)).toEqual(['invalidate-edge-safe']);
     });
+
+    it('rejects an in-flight digestion commit whose source was superseded after the snapshot', async () => {
+        const sourceRef = makeRef('branch-a', 501, 1);
+        const source = makeNode('inflight-digest-source', sourceRef);
+        const derived = {
+            ...makeNode('inflight-digest-derived', makeRef('branch-a', 502, 1)),
+            sourceRefs: [],
+            sourceId: source.id,
+            origin: 'digestion' as const,
+        };
+        await MemoryNodeDB.save(source);
+        await MemoryNodeDB.supersedeBySourceRefs([sourceRef]);
+
+        const committed = await MemoryNodeDB.commitGuarded(
+            [{ snapshot: source, patch: { digestedAt: 1_800_000_000_000 } }],
+            [{ sourceIds: [source.id], node: derived }],
+        );
+        expect(committed.intactIds.size).toBe(0);
+        expect(await MemoryNodeDB.getById(derived.id)).toBeUndefined();
+        expect((await MemoryNodeDB.getById(source.id))?.supersededAt).toBeGreaterThan(0);
+    });
 });
