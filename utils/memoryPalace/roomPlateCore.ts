@@ -465,15 +465,24 @@ export const PLATE_USER_TURN = '请开始整理。';
  * 从 LLM 回复里读出条目。四层容错的 JSON 解析（能从被 max_tokens 截断的响应里
  * 逐对象抢救），再滤掉 text 非字符串 / room 不是合法房间的项。
  */
-export function parsePlateLlmReply(reply: string, allowedSourceIds?: Iterable<string>): PlateLLMItem[] {
-    const allowed = new Set(allowedSourceIds || []);
+export function parsePlateLlmReply(
+    reply: string,
+    allowedSourceIds?: Iterable<string> | Partial<Record<PlateRoom, string[]>>,
+): PlateLLMItem[] {
+    const isRoomMap = !!allowedSourceIds
+        && typeof allowedSourceIds === 'object'
+        && !(Symbol.iterator in allowedSourceIds);
+    const globalAllowed = isRoomMap ? new Set<string>() : new Set(allowedSourceIds as Iterable<string> || []);
     return safeParseJsonArray(reply || '')
         .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room))
         .map(item => {
+            const roomAllowed = isRoomMap
+                ? new Set((allowedSourceIds as Partial<Record<PlateRoom, string[]>>)[item.room] || [])
+                : globalAllowed;
             const candidateIds = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
             const sourceMemoryIds = [...new Set(candidateIds.filter((id): id is string =>
-                typeof id === 'string' && id.length > 0 && allowed.has(id),
+                typeof id === 'string' && id.length > 0 && roomAllowed.has(id),
             ))];
-            return { ...item, ...(sourceMemoryIds.length ? { sourceMemoryIds } : { sourceMemoryIds: [] }) } as PlateLLMItem;
+            return { ...item, sourceMemoryIds } as PlateLLMItem;
         });
 }
