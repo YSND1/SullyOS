@@ -3020,6 +3020,8 @@ export interface StoryTheaterEntry {
     archiveMode?: 'auto' | 'manual';
     archiveReviewEnabled?: boolean;
     pendingArchiveReview?: StoryArchiveReviewDraft;
+    /** Durable retry record when a Daily Archive cleanup choice fails after source-floor deletion. */
+    pendingSourceArchiveChoices?: StoryTheaterPendingArchiveChoice[];
     archiveStrategy: StoryTheaterArchiveStrategy;
     archives: StoryTheaterArchive[];
     /** 从演员挂载世界书去重得到；只影响本剧情，不改外部挂载。 */
