@@ -24,7 +24,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  */
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
-import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
+import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
@@ -245,20 +245,40 @@ async function loadMemoriesByDateRanges(
  * 返回 null：memories 为空（没有新记忆，不需要归档动作）。
  */
 export function buildAutoArchiveFragments(
-    memories: { id: string; content: string; createdAt: number }[],
+    memories: { id: string; content: string; createdAt: number; sourceRefs?: MemorySourceRef[] }[],
     hideBeforeMessageId: number,
     linkToPalace = false,
 ): NonNullable<PipelineResult['autoArchive']> | null {
     if (memories.length === 0) return null;
+    const collectStorySourceRefs = (items: typeof memories) => {
+        const refs = new Map<string, { storyId: string; branchId: string; messageId: number; sourceRevision?: number }>();
+        for (const memory of items) {
+            for (const ref of memory.sourceRefs || []) {
+                if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId || !Number.isSafeInteger(ref.messageId)) continue;
+                const key = JSON.stringify([ref.storyId, ref.branchId, ref.messageId]);
+                refs.set(key, {
+                    storyId: ref.storyId,
+                    branchId: ref.branchId,
+                    messageId: ref.messageId,
+                    ...(Number.isSafeInteger(ref.sourceRevision) ? { sourceRevision: ref.sourceRevision } : {}),
+                });
+            }
+        }
+        return [...refs.values()];
+    };
     if (linkToPalace) return {
         hideBeforeMessageId,
-        fragments: memories.map(memory => ({
-            id: `mp_link_${memory.id}`,
-            date: getLocalDateKey(new Date(memory.createdAt)),
-            summary: memory.content,
-            mood: 'palace',
-            palaceMemoryId: memory.id,
-        })),
+        fragments: memories.map(memory => {
+            const storySourceRefs = collectStorySourceRefs([memory]);
+            return {
+                id: `mp_link_${memory.id}`,
+                date: getLocalDateKey(new Date(memory.createdAt)),
+                summary: memory.content,
+                mood: 'palace',
+                palaceMemoryId: memory.id,
+                ...(storySourceRefs.length ? { storySourceRefs } : {}),
+            };
+        }),
     };
 
     const fmtDate = (ts: number): string => {
@@ -266,34 +286,33 @@ export function buildAutoArchiveFragments(
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
 
-    // 按日期 group；同一天内按 createdAt 升序
-    // 零 LLM 调用：palace extraction 那 1 次已经按"基础规则 + 用户追加风格"产出了
-    // 第一人称、控制字数的 content（见 extraction.ts 的 buildRulesBlock + 追加风格），
-    // 这里直接拼 bullets 就行。想要自定义风格 → 在"记忆归档设置"里选模板即可，
-    // extraction 阶段就会把用户模板作为额外风格偏好塞进 palace LLM 系统提示词。
-    const byDate = new Map<string, string[]>();
+    const byDate = new Map<string, { bullets: string[]; storySourceRefs: Map<string, { storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }>();
     const sortedMems = [...memories].sort((a, b) => a.createdAt - b.createdAt);
-    for (const m of sortedMems) {
-        const date = fmtDate(m.createdAt);
-        const arr = byDate.get(date) || [];
-        arr.push(`- ${m.content.replace(/\n/g, ' ').trim()}`);
-        byDate.set(date, arr);
+    for (const memory of sortedMems) {
+        const date = fmtDate(memory.createdAt);
+        const bucket = byDate.get(date) || { bullets: [], storySourceRefs: new Map() };
+        bucket.bullets.push(`- ${memory.content.replace(/\n/g, ' ').trim()}`);
+        for (const ref of collectStorySourceRefs([memory])) {
+            bucket.storySourceRefs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
+        }
+        byDate.set(date, bucket);
     }
 
-    const fragments: { id: string; date: string; summary: string; mood: string }[] = [];
-    for (const [date, bullets] of byDate) {
+    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }> = [];
+    for (const [date, bucket] of byDate) {
+        const storySourceRefs = [...bucket.storySourceRefs.values()];
         fragments.push({
             id: `mp_auto_${date}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             date,
-            summary: bullets.join('\n'),
+            summary: bucket.bullets.join('\n'),
             mood: 'palace',
+            ...(storySourceRefs.length ? { storySourceRefs } : {}),
         });
     }
 
     fragments.sort((a, b) => a.date.localeCompare(b.date));
     return { fragments, hideBeforeMessageId };
 }
-
 
 /**
  * 把新产出的 palace MemoryFragment 合并进已有 char.memories。
@@ -307,7 +326,7 @@ export function buildAutoArchiveFragments(
  */
 export function mergePalaceFragmentsIntoMemories(
     existing: import('../../types').MemoryFragment[],
-    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string }[],
+    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }> }[],
 ): import('../../types').MemoryFragment[] {
     if (incoming.length === 0) return existing;
 
@@ -323,7 +342,16 @@ export function mergePalaceFragmentsIntoMemories(
         if (result.some(memory => memory.id === frag.id)) continue;
         if (frag.palaceMemoryId) {
             // Never merge a new link into a pre-upgrade daily snapshot, even on the same date.
-            if (!result.some(memory => memory.palaceMemoryId === frag.palaceMemoryId)) result.push(frag);
+            const existingLinkIndex = result.findIndex(memory => memory.palaceMemoryId === frag.palaceMemoryId);
+            if (existingLinkIndex < 0) result.push(frag);
+            else if (frag.storySourceRefs?.length) {
+                const old = result[existingLinkIndex];
+                const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
+                for (const ref of [...(old.storySourceRefs || []), ...frag.storySourceRefs]) {
+                    refs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
+                }
+                result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()] };
+            }
             continue;
         }
         const existingIdx = frag.mood === 'palace' ? palaceByDate.get(frag.date) : undefined;
@@ -334,9 +362,14 @@ export function mergePalaceFragmentsIntoMemories(
             const old = result[existingIdx];
             const existingBullets = old.summary.split('\n').map(s => s.trim()).filter(Boolean);
             const newBullets = frag.summary.split('\n').map(s => s.trim()).filter(Boolean);
+            const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
+            for (const ref of [...(old.storySourceRefs || []), ...(frag.storySourceRefs || [])]) {
+                refs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
+            }
             result[existingIdx] = {
                 ...old,
                 summary: [...existingBullets, ...newBullets].join('\n'),
+                ...(refs.size ? { storySourceRefs: [...refs.values()] } : {}),
             };
         } else {
             result.push(frag);
