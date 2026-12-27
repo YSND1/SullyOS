@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './db';
 import type { MemoryNode, MemorySourceRef } from './types';
 
-const makeRef = (branchId: string, messageId: number, sourceRevision: number): MemorySourceRef => ({
+const makeRef = (branchId: string, messageId: number, sourceRevision: number, overrides: Partial<MemorySourceRef> = {}): MemorySourceRef => ({
     kind: 'story_theater',
     storyId: 'dependency-index-story',
     generationId: 'generation-a',
@@ -13,6 +13,7 @@ const makeRef = (branchId: string, messageId: number, sourceRevision: number): M
     originConfidence: 'stable',
     sourceRevision,
     recordedAt: 1_700_000_000_000 + messageId,
+    ...overrides,
 });
 
 const makeNode = (id: string, sourceRef: MemorySourceRef): MemoryNode => ({
@@ -44,6 +45,8 @@ describe('MemoryNodeDB source dependency index', () => {
 
         expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id).sort())
             .toEqual(['dependency-first', 'dependency-second']);
+        expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 101, 1, { generationId: 'generation-b' }))).map(node => node.id))
+            .toEqual(['dependency-other-generation']);
 
         await MemoryNodeDB.save({ ...first, sourceRefs: [makeRef('branch-a', 202, 1)] });
 
