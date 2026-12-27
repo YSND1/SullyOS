@@ -1163,6 +1163,21 @@ export const appendStoryUserTurn = (
     ];
 };
 
+/**
+ * Shared-stage prompts receive only books mounted by every active actor.
+ * A speaker-specific prompt receives that speaker's own mounted books, including
+ * private books that must never be merged into another actor or the director.
+ */
+export const selectStoryTheaterWorldbooksForPrompt = (
+    actors: CharacterProfile[],
+    sharedBooks: MountedWorldbook[],
+    recipientCharacterId?: string,
+): MountedWorldbook[] => {
+    if (!recipientCharacterId) return sharedBooks;
+    const recipient = actors.find(actor => actor.id === recipientCharacterId);
+    return recipient ? dedupeTheaterWorldbooks([recipient]) : [];
+};
+
 export const dedupeTheaterWorldbooks = (characters: CharacterProfile[]): MountedWorldbook[] => {
     const seen = new Set<string>();
     const output: MountedWorldbook[] = [];
