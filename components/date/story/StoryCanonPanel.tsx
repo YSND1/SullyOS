@@ -154,7 +154,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const generationId = activeBranch.memoryIdentity?.generationId;
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
-    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.id;
+    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
     const visibleRecords = useMemo(() => selectVisibleStoryCanonRecords(archive, {
         storyId: rootEntry.id,
         branchId: activeBranch.id,
