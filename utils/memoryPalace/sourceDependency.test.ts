@@ -32,7 +32,7 @@ describe('memory source dependency keys', () => {
 
     it('drops malformed references and deduplicates keys deterministically', () => {
         const node = withMemorySourceDependencyKeys({
-            sourceRefs: [ref(), ref({ sourceRevision: 2 }), ref({ messageId: 0 })],
+            sourceRefs: [ref(), ref({ sourceRevision: 2 }), ref({ messageId: 0 }), null as unknown as MemorySourceRef],
             id: 'node-a',
         });
         expect(node.sourceDependencyKeys).toEqual([memorySourceDependencyKey(ref())]);
