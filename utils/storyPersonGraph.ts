@@ -366,27 +366,28 @@ export function buildStoryEpistemicRecallContextForCharacter(
     originKeyStoryId: string = target.storyId,
     forkSnapshotGraph?: StoryPersonGraph,
 ): StoryEpistemicRecallContext {
-    const person = graph
-        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph)
+    const baseGraph = graph || forkSnapshotGraph;
+    const person = baseGraph
+        ? selectUserConfirmedPersonForCharacter(baseGraph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph)
         : undefined;
-    const identityVisiblePersonIds = !graph ? new Set<string>() : forkSnapshotGraph
+    const identityVisiblePersonIds = !baseGraph ? new Set<string>() : forkSnapshotGraph
         ? new Set([
             ...forkSnapshotGraph.people.map(item => item.id),
-            ...graph.people.filter(item => item.scope.branchId === target.branchId).map(item => item.id),
+            ...baseGraph.people.filter(item => item.scope.branchId === target.branchId).map(item => item.id),
         ])
         : visibleAncestorBranchIds.length
-            ? new Set(graph.people.filter(item => item.scope.branchId === target.branchId
+            ? new Set(baseGraph.people.filter(item => item.scope.branchId === target.branchId
                 || (visibleAncestorBranchIds.includes(item.scope.branchId)
                     && sourceRefsBelongToOriginKeySet(item.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId)
                     && (!item.firstSeenRefs.length || sourceRefsBelongToOriginKeySet(item.firstSeenRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))))
                 .map(item => item.id))
-            : new Set(graph.people.map(item => item.id));
-    const candidateLinks = !graph ? [] : forkSnapshotGraph
-        ? [...forkSnapshotGraph.identityLinks, ...graph.identityLinks.filter(link => link.createdInBranchId === target.branchId)]
+            : new Set(baseGraph.people.map(item => item.id));
+    const candidateLinks = !baseGraph ? [] : forkSnapshotGraph
+        ? [...forkSnapshotGraph.identityLinks, ...(graph?.identityLinks || []).filter(link => link.createdInBranchId === target.branchId)]
         : visibleAncestorBranchIds.length
-            ? graph.identityLinks.filter(link => link.createdInBranchId === target.branchId
+            ? baseGraph.identityLinks.filter(link => link.createdInBranchId === target.branchId
                 || sourceRefsBelongToOriginKeySet(link.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))
-            : graph.identityLinks;
+            : baseGraph.identityLinks;
     const identityLinks: StoryEpistemicIdentityLink[] = person
         ? candidateLinks
             .filter(link => (link.fromPersonId === person.id || link.toPersonId === person.id)
