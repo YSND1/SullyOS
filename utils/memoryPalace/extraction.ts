@@ -6,7 +6,7 @@
  */
 
 import type { Message } from '../../types';
-import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';
+import type { MemoryEntity, MemoryNode, MemoryRoom, MemoryStoryScope, MemorySourceRef } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { extractContent, safeFetchJson } from '../safeApi';
 import { parseCompleteExternalMemoryReply } from './externalMemory';
@@ -20,7 +20,7 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
-import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { canRecallMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
 import { readMemoryOrganizerPrompt } from './organizerRules';
 
@@ -393,12 +393,16 @@ export interface RelatedMemoryRef {
     id: string;       // MemoryNode.id
     room: string;
     content: string;  // 截断的内容摘要
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
 }
 
 /** 当前生效的便利贴引用 */
 export interface PinnedMemoryRef {
     id: string;
     content: string;
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
 }
 
 /**
@@ -423,9 +427,9 @@ export interface BufferExtractionResult {
     /** EventBox 名/tag 提示（仅 relatedTo 非空的新记忆才有） */
     eventBoxHints: EventBoxHint[];
     /** 应提前摘除的便利贴 ID */
-    unpinIds: string[];
+    unpinIds: { id: string; storyScope?: MemoryStoryScope }[];
     /** 纠正：把对应已有记忆的 content 追加一行"YYYY-MM-DD 纠正：note"，并重新向量化 */
-    corrections: { targetId: string; note: string }[];
+    corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[];
 }
 
 // ─── 缓冲区提取：直接从消息提取记忆，不依赖 TopicBox ───
@@ -505,7 +509,14 @@ export async function extractMemoriesFromBuffer(
     if (scopeGroups.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const group of scopeGroups) {
-            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, storyTimes);
+            const groupScope = resolveMemoryStoryScopeFromMessages(group);
+            const groupRelated = (relatedMemories || []).filter(ref => groupScope
+                ? canRecallMemoryStoryScope(groupScope, ref.storyScope, ref.sourceRefs)
+                : !ref.storyScope);
+            const groupPinned = (pinnedMemories || []).filter(ref => groupScope
+                ? canRecallMemoryStoryScope(groupScope, ref.storyScope, ref.sourceRefs)
+                : !ref.storyScope);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, groupRelated, groupPinned, storyTimes);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -515,6 +526,7 @@ export async function extractMemoriesFromBuffer(
         return result;
     }
 
+    const extractionStoryScope = resolveMemoryStoryScopeFromMessages(messages);
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
@@ -672,13 +684,16 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         );
 
         // 解析便利贴摘除指令：{ "unpin": "P0" } → 真实 ID
-        const unpinIds: string[] = [];
+        const unpinIds: { id: string; storyScope?: MemoryStoryScope }[] = [];
         if (hasPinned) {
             for (const item of parsed) {
                 if (item.unpin && typeof item.unpin === 'string') {
                     const idx = parseInt(item.unpin.replace(/^P/i, ''), 10);
                     if (idx >= 0 && idx < pinnedMemories!.length) {
-                        unpinIds.push(pinnedMemories![idx].id);
+                        unpinIds.push({
+                            id: pinnedMemories![idx].id,
+                            ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
+                        });
                     }
                 }
             }
@@ -689,7 +704,7 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
 
         // 解析纠正指令：{ "correct": "O0", "note": "实情是..." } → 真实 ID
         // 仅在有 relatedMemories 时才有意义（O 编号必须能解析回真节点 id）
-        const corrections: { targetId: string; note: string }[] = [];
+        const corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[] = [];
         if (hasRelated) {
             for (const item of parsed) {
                 if (!item || typeof item.correct !== 'string') continue;
@@ -697,7 +712,11 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
                 if (!note) continue;
                 const idx = parseInt(item.correct.replace(/^O/i, ''), 10);
                 if (idx >= 0 && idx < relatedMemories!.length) {
-                    corrections.push({ targetId: relatedMemories![idx].id, note });
+                    corrections.push({
+                        targetId: relatedMemories![idx].id,
+                        note,
+                        ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
+                    });
                 }
             }
             if (corrections.length > 0) {
