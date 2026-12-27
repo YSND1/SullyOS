@@ -114,7 +114,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v82：新增独立 story_canon_vectors，用于剧情模式正式设定的派生向量索引；不复用普通 MemoryVector 生命周期。
 // v83：memory_nodes 增加 sourceDependencyKeys multiEntry 索引，并在升级事务中回填已有 sourceRefs。
 // v84：memory_nodes 增加 sourceId 索引，支持消化派生记忆的后代闭包查询。
-const DB_VERSION = 84;
+// v85：sourceDependencyKeys 纳入 generationId，避免不同世次复用 branchId 时发生碰撞。
+const DB_VERSION = 85;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -695,7 +696,7 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           }
           // v83 backfill is bounded to the one-time schema upgrade. Cursor updates remain
           // inside the versionchange transaction; no per-character scan runs on startup.
-          if (mnStore && event.oldVersion < 83) {
+          if (mnStore && event.oldVersion < 85) {
               const cursorRequest = mnStore.openCursor();
               cursorRequest.onsuccess = () => {
                   const cursor = cursorRequest.result;
