@@ -37,7 +37,15 @@ export async function invalidateStoryTheaterSources(
             console.error('[StoryTheater] physical memory supersession failed; source gates remain active', error);
         }
         if (typeof document === 'undefined') return;
-        const invalidatedNodes = await Promise.all(invalidatedIds.map(id => memoryDb.MemoryNodeDB.getById(id)));
+        const fallbackDirectNodes = invalidatedIds.length ? [] : (await Promise.all(
+            sourceRefs.map(ref => memoryDb.MemoryNodeDB.getBySourceRef(ref)),
+        )).flat();
+        const fallbackDescendants = fallbackDirectNodes.length ? (await Promise.all(fallbackDirectNodes.map(node =>
+            memoryDb.MemoryNodeDB.getDescendantsBySourceIds([node.id], node.charId),
+        ))).flat() : [];
+        const invalidatedNodes = invalidatedIds.length
+            ? await Promise.all(invalidatedIds.map(id => memoryDb.MemoryNodeDB.getById(id)))
+            : [...fallbackDirectNodes, ...fallbackDescendants];
         const idsByCharacter = new Map<string, string[]>();
         for (const node of invalidatedNodes) {
             if (!node) continue;
