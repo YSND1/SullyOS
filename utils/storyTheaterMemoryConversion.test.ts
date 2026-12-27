@@ -69,7 +69,7 @@ describe('story box → character memory',()=>{
  it('keeps user-confirmed story generations on converted memories and provenance',async()=>{
   const thread=storyTheaterThreadId(entry.id);
   const recordedAt=1_710_000_000_000;
-  const floor=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'第二世的剧情楼层。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterStoryDate:'兰历三十二年'}});
+  const floor=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'第二世的剧情楼层。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1,theaterStoryDate:'兰历三十二年'}});
 
   entry={...entry,memoryIdentity:{
    storyId:'suyu-mainline',
@@ -97,8 +97,8 @@ describe('story box → character memory',()=>{
  it('attaches source floor ids and both clocks when converting an archive',async()=>{
   const thread=storyTheaterThreadId(entry.id);
   const recordedAt=1_710_000_000_000;
-  const first=await DB.saveMessage({charId:thread,role:'user',type:'text',content:'她在上元节收下玉佩。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterStoryDate:'上元节'}});
-  const second=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'他答应会一直记得。',timestamp:recordedAt+60_000,metadata:{source:'story_theater',theaterId:entry.id}});
+  const first=await DB.saveMessage({charId:thread,role:'user',type:'text',content:'她在上元节收下玉佩。',timestamp:recordedAt,metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1,theaterStoryDate:'上元节'}});
+  const second=await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'他答应会一直记得。',timestamp:recordedAt+60_000,metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1}});
   entry={...entry,archives:[{...entry.archives[0],fromMessageId:first,toMessageId:second,messageCount:2}]};
   await DB.saveStoryTheater(entry);
 
