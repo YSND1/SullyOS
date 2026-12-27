@@ -15,7 +15,7 @@ import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP }
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
-import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyKey, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
+import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyKey, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
 // ─── Store 名称常量 ────────────────────────────────────
@@ -387,9 +387,13 @@ export const MemoryNodeDB = {
         getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'eventBoxId', eventBoxId),
 
     /** Exact source-floor lookup; the key deliberately spans all source revisions. */
-    getBySourceRef: (ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>): Promise<MemoryNode[]> => {
-        const key = memorySourceDependencyKey(ref);
-        return key ? getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'sourceDependencyKeys', key) : Promise.resolve([]);
+    getBySourceRef: async (ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>): Promise<MemoryNode[]> => {
+        const keys = memorySourceDependencyLookupKeys(ref);
+        if (!keys.length) return [];
+        const rows = await Promise.all(keys.map(key =>
+            getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'sourceDependencyKeys', key),
+        ));
+        return [...new Map(rows.flat().map(node => [node.id, node])).values()];
     },
 
     /**
@@ -466,7 +470,7 @@ export const MemoryNodeDB = {
             const key = memorySourceDependencyKey(ref);
             if (key) refsByKey.set(key, ref);
         }
-        const keys = [...refsByKey.keys()];
+        const keys = [...new Set([...refsByKey.values()].flatMap(memorySourceDependencyLookupKeys))];
         if (keys.length === 0) return [];
         const db = await openDB();
         const changedCharacters = new Set<string>();
