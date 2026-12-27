@@ -1179,18 +1179,21 @@ export const MemoryLinkDB = {
     ): Promise<{ undone: boolean; restored: number }> => {
         const db = await openDB();
         return new Promise((resolve, reject) => {
-            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_LINKS], 'readwrite');
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_LINKS, STORE_MEMORY_NODES], 'readwrite');
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
             const links = tx.objectStore(STORE_MEMORY_LINKS);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
             const sourceReq = boxes.get(sourceBoxId);
             let sourceBox: EventBox | undefined;
             let targetBox: EventBox | undefined;
             let audit: MemoryRelationAudit | undefined;
             let currentAddedLink: MemoryLink | undefined;
             let relatedLinks: MemoryLink[] = [];
+            const endpointNodes = new Map<string, MemoryNode | undefined>();
             let sourceLoaded = false;
             let targetLoaded = false;
             let linksLoaded = false;
+            let endpointsLoaded = false;
             let searchStarted = false;
             let result = { undone: false, restored: 0 };
             let failure: unknown;
@@ -1199,7 +1202,7 @@ export const MemoryLinkDB = {
             tx.onabort = () => reject(failure || tx.error || new Error('撤销关系修改失败'));
 
             const commit = () => {
-                if (!sourceLoaded || !targetLoaded || !linksLoaded || !sourceBox) return;
+                if (!sourceLoaded || !targetLoaded || !linksLoaded || !endpointsLoaded || !sourceBox) return;
                 try {
                     if (sourceBox.charId !== charId) throw new Error('事件盒不属于当前角色');
                     if (!audit || audit.undoneAt) return;
@@ -1217,6 +1220,15 @@ export const MemoryLinkDB = {
                         const byId = new Map(relatedLinks.map(link => [link.id, link]));
                         for (const link of audit.removedLinks || []) {
                             if (byId.has(link.id)) continue;
+                            const sourceNode = endpointNodes.get(link.sourceId);
+                            const targetNode = endpointNodes.get(link.targetId);
+                            // Undo restores the recorded edge only while both endpoints still
+                            // belong to the boxes captured by the audit. A node moved to a new
+                            // box must not silently acquire an edge from its former world.
+                            if (!sourceNode || !targetNode
+                                || sourceNode.charId !== charId || targetNode.charId !== charId
+                                || sourceNode.eventBoxId !== sourceBox.id
+                                || targetNode.eventBoxId !== audit.targetBoxId) continue;
                             const equivalent = relatedLinks.some(current => current.sourceId === link.sourceId
                                 && current.targetId === link.targetId && current.type === link.type);
                             if (equivalent) continue;
@@ -1249,7 +1261,7 @@ export const MemoryLinkDB = {
                 }
                 if (audit.action === 'add' && audit.addedLink) {
                     const request = links.get(audit.addedLink.id);
-                    request.onsuccess = () => { currentAddedLink = request.result; targetLoaded = true; linksLoaded = true; commit(); };
+                    request.onsuccess = () => { currentAddedLink = request.result; targetLoaded = true; linksLoaded = true; endpointsLoaded = true; commit(); };
                     request.onerror = () => { failure = new Error('读取待撤销关系失败'); tx.abort(); };
                     return;
                 }
@@ -1258,6 +1270,7 @@ export const MemoryLinkDB = {
                     if (!removed.length) {
                         targetLoaded = true;
                         linksLoaded = true;
+                        endpointsLoaded = true;
                         commit();
                         return;
                     }
@@ -1278,6 +1291,20 @@ export const MemoryLinkDB = {
                             }
                         };
                         request.onerror = () => { failure = new Error('读取待恢复关系失败'); tx.abort(); };
+                    }
+                    const endpointIds = [...new Set(removed.flatMap(link => [link.sourceId, link.targetId]))];
+                    let endpointPending = endpointIds.length;
+                    for (const id of endpointIds) {
+                        const request = nodes.get(id);
+                        request.onsuccess = () => {
+                            endpointNodes.set(id, request.result as MemoryNode | undefined);
+                            endpointPending--;
+                            if (!endpointPending) {
+                                endpointsLoaded = true;
+                                commitIfReady();
+                            }
+                        };
+                        request.onerror = () => { failure = new Error('读取关系端点失败'); tx.abort(); };
                     }
                     return;
                 }
