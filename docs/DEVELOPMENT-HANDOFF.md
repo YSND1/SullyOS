@@ -1,72 +1,120 @@
 ```text
 
-你现在接手的是一个正在进行中的 SullyOS 二改项目。请把以下内容视为完整项目背景、长期需求、技术约束、历史决策和当前工作状态。
+# SullyOS 二次开发｜当前权威交接状态
+# 更新日期：2026-12-27
 
-你不是在重新规划一个新项目，而是在继续已经存在的 GitHub Fork、分支和 PR 上开发。必须先核对最新远端状态，再继续写代码。
+本文件后续章节保留项目长期需求、历史设计决策和功能说明。若后续章节中的旧分支、PR、SHA、CI 状态与本节冲突，以本节和 GitHub 实时状态为准；旧状态仅作历史记录，不可当作当前状态。
 
 ==============================
-一、项目身份、仓库和开发纪律
+一、仓库、PR 与当前验证状态
 ==============================
 
-仓库：
+仓库 / 用户 Fork：
 https://github.com/YSND1/SullyOS
 
-用户的 Fork：
-YSND1/SullyOS
+PR #2（Core）：
+https://github.com/YSND1/SullyOS/pull/2
+- 分支：review/memory-story-core → master
+- HEAD：01e22111d43a32603ba2ab6c0fca30b9833124ef
+- 状态：Open / Draft / Unmerged
+- 该 SHA 的 PR 自动标签、记忆与剧情核心回归测试、类型检查均成功。
 
-当前工作分支：
-feat/memory-organizer
+PR #3（Integration）：
+https://github.com/YSND1/SullyOS/pull/3
+- 分支：review/memory-story-integration → review/memory-story-core
+- 当前 HEAD（本文件更新前核对）：da6087756ad79acf972f02c5fced21e259fa1631
+- 状态：Open / Draft / Unmerged
+- 相对 PR #2 当前 HEAD：diverged，ahead 84 / behind 119，merge base f622ae139f7ea733cb11215932bfa2875942510f。
+- 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
+- 当前 review threads：40 条，已解决 12 条，未解决 28 条。
+- CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
-当前 PR：
-https://github.com/YSND1/SullyOS/pull/1
+CI：
+- PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
+- PR #3 当前 HEAD da6087756ad79acf972f02c5fced21e259fa1631：没有对应 GitHub Actions workflow run。
+- 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
+- 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下 push 一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
 
-PR 标题：
-Draft: SullyOS Story Archive 1.0 — 分支世界、记忆整理与人物关系
+当前工作纪律：
+- PR #2、PR #3 都保持 Open / Draft / Unmerged；不得合并，不得改 Ready。
+- 不推上游仓库；只开发 YSND1/SullyOS Fork。
+- 不伪造本地测试、CI、浏览器或 Android 验收。
+- 本机网络曾无法解析 github.com；当前通过 GitHub Connector 进行远端只读审查和 Git Data API 提交。未确认本地 clone，也未运行本地 pnpm 测试。
+- 每次提交后核对 branch HEAD、diff、workflow runs 和 check-runs。
 
-Base：
-master
+==============================
+二、2026-12-27 完整备份真实数据审计
+==============================
 
-PR 状态：
-open
-draft=true
-merged=false
+用户上传的主测试样本：
+Sully_Backup_full_2026-12-27.zip
 
-最新 PR HEAD / 当前功能代码 HEAD：
-17a915e909b7a6de5745bf543726e407e37d6146
+只读检查结果：
+- ZIP 共 266 个条目，压缩文件约 78.4 MB，解压内容约 265.4 MB。
+- manifest 中每个 store 的分片数和记录数均与实际 JSON 分片一致。
+- 33,485 条聊天消息；2,826 个记忆节点；780,283 条记忆关联边；351 个事件盒。
+- 4 个 RoomPlate，合计 39 条旧版门牌认知，分布在四个房间；这些旧条目均没有 sourceMemoryIds，必须按 legacy/unknown provenance 保留，不能伪装成已核验来源，也不能因缺少来源字段而全部拒绝。
+- 14 个 Story Theater、14 本 Worldbook；Story Theater 消息使用 story-theater:<id> 作为独立会话范围，不能误判成不存在的角色 ID。
+- 2,825 条向量索引记录；所有 byteOffset/byteLength 均在 memory_vectors.bin 范围内，区间无重叠。
+- 780,283 条 MemoryLink 的 sourceId / targetId 均能在节点集中找到。
+- 发现两处 EventBox 成员引用残留：一盒摘要有效、归档成员中有两个已删除 ID；另一盒摘要和两个 live 成员均缺失。导入时应只清理有效盒子里的失效成员引用，摘要缺失的盒子仍须拒绝。
 
-当前 CI：
-- Run #705，run_id=52076576470，pull_request，测试 HEAD=17a915e909b7a6de5745bf543726e407e37d6146。
-- 最近一次轮询：job「产品代码类型检查」in_progress；Set up job、检出代码成功；安装 pnpm 进行中；安装 Node、依赖安装、TypeScript、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建均 pending。
-- 当前 HEAD 尚未获得完整 CI 结论，不能宣称通过。
-- 中间 Run #700 曾因 StoryTheaterSession 重构时残留未定义的 modelInput 引用而失败；后续提交已修正该引用。必须以 Run #705 对当前 HEAD 的结果为准。
-- 早期 SHA 上的绿色 CI 不代表当前 HEAD 通过；必须按当前 HEAD 重新核验。
+根据这份真实备份暴露的结构形态，已在 PR #3 增加回归覆盖：
+- 旧版四房间 RoomPlate 导入：缺少 sourceMemoryIds 时保留 unknown provenance。
+- 有效 EventBox 的失效成员引用被清理，剩余有效成员和摘要继续导入。
+- 摘要节点缺失的 EventBox 仍然被拒绝。
+- 导入结果新增 prunedEventBoxReferences，仅统计最终保留下来的 EventBox 中被清理的引用。
 
-当前开发状态：
-- PersonGraph / StoryCanon 的 fork-prefix 来源 allow-list 与分支快照已实现；源引用必须精确落在已验证祖先前缀中。
-- 无来源的人工确认 PersonGraph / Canon 记录：只有从父分支 tip 分叉时才允许进入新快照；从历史楼层分叉时 fail closed，不用墙钟时间推断其故事时间。父分支已有快照中的记录仍可继续继承。
-- 分支快照独立保存，根档案删除后仍可用于分支 Canon / PersonGraph 读取。
-- 新增共享 Round-Robin runner，GroupChat 与 Story Theater 多角色生成共用；导演只接收角色草稿，不接收私有上下文；回调只拿到对应发言者自己的上下文；dispatch / 持久化由调用方负责。
-- Story Theater 多角色请求改为每个角色独立构造私有记忆、私有最近历史、角色专属关系输入；导演只获得公开历史、公共设定和各角色草稿。
-- Story Theater 增加逐轮知情范围设置：未指定（默认 fail closed）、公开给全部角色、指定收件角色；获取方式区分亲自参与、亲眼看见、亲耳听见、旁听/偷听、被告知（必须有有效告知者）、依据证据推断。
-- 角色历史只加载明确送达给该角色的消息；导演历史只加载 public_story 消息；用户侧推进作为生成指令保留，但明确标记为不自动构成角色知情事实。
-- 当前知情范围按整条 assistant 消息生效；一条消息包含多种不同受众/获取方式时，仍需后续扩展为事件级分段标记。
+本轮使用的测试数据为从备份结构抽象出的合成、无个人消息正文 fixture；没有把原始私人聊天正文复制进测试，也没有修改用户上传的 ZIP。
 
-注意：
-当前 PR 仍为 Draft、未合并。不要合并，不要将 PR 改为 Ready，不要进行浏览器或 Android 实机验收，直到用户之前要求的核心功能全部完成。
-用户的 Fork 才是唯一开发目标：
-- 不要把改动推到上游仓库；
-- 不要擅自更换分支；
-- 不要擅自合并 PR；
-- 不要把 PR 从 Draft 改成 Ready；
-- 不要因为某个旧 SHA 曾经绿色，就宣称最新版本已经稳定；
-- 不要只做分析，应该尽可能直接执行代码修改、提交、检查和修复。
+==============================
+三、最近实际提交
+==============================
 
-所有开发通过 GitHub 分支完成。
-用户本机 D 盘可能安装了 Git，但本窗口没有确认本地项目路径，也没有修改用户本地目录。
-没有做浏览器实机验收，也没有做 Android 实机验收。
-用户此前明确要求：先完成计划中的核心功能，之后统一做浏览器和 Android 验收。
+PR #3 最近提交（按时间顺序）：
+- ec44b1c12fc042dfe3fd286afba4a43e7eca2cd3 — 测试旧版完整备份 RoomPlate 的来源缺失兼容。
+- 6816657c9b59e10124c7bddbd34dd7922c68e4fd — 导入时清理失效 EventBox 成员引用，保留其余有效盒子成员；同步更新 UI 和测试。
+- bbea11fe10d1de44d17679203aa3f5d3976e66a6 — 只统计最终保留 EventBox 的失效引用数量。
+- 7a45d94c867176d3e85e01bbcb3925bccb54094d — 测试摘要缺失的 EventBox 仍然拒绝。
+- da6087756ad79acf972f02c5fced21e259fa1631 — 修复聊天消息同步到 Story Theater 时的目标楼层插入时间，并初始化 theaterRevision=1。
 
-不要承诺后台工作，不要让用户等待未来结果。每次回应都应说明当前实际完成状态。
+已解决的 review threads：
+- Chat.tsx：目标楼层时间排序；原始聊天时间仍写入 sourceTimestamp。
+- Chat.tsx：新导入楼层初始化 theaterRevision=1；saveMessageOnce 对已存在 deliveryId 不覆盖旧 metadata。
+- BranchWorldIndex：按所属 root 的世界分类 / 标签配置筛选和保存。
+- StoryTheater：分支世界资料通过事务内字段 patch 保存，不再用过期完整对象覆盖。
+- Memory Organizer：默认严格 Story / Generation / Branch 召回隔离，旧 sharedWorldlines 放宽状态会被收紧。
+- RoomPlate：来源 remap、局部覆盖来源清理、删除后的 UI 更新事件、云端全来源拒绝保护、重复文本来源持久化、extraMaterial 正文与来源 ID 对齐。
+
+仍未解决的 28 条 review threads 必须逐条对照当前 HEAD 核验，不可只因代码有相似修改就批量关闭。
+
+==============================
+四、下一步执行顺序
+==============================
+
+P0：
+1. 触发并完成 PR #3 当前 HEAD 的类型检查、记忆与剧情回归测试、workers / production build；所有失败按当前 SHA 修复。
+2. 保护 PR #2 Core：核对 PR #2 分支与 PR #3 base 的实际 refs，制定 rebase 或 cherry-pick 方案；不要合并 PR。
+3. 审查 upstream-sync 工作流：候选分支代码执行必须无写权限、无持久化凭据；可信发布工作流负责 baseline advance 和 Pages 部署。修复前不得批准自动同步进入 master。
+4. 继续审查剩余 RoomPlate 路径：导出、覆盖、云端、合并、来源语义和 overflow 恢复队列；确认无静默数据丢失。
+5. 继续检查人物知情隔离、forkFloor / ancestor cutoff、story-scope filtering 和向量召回前过滤。
+
+P1：
+6. 完成 StoryTheater graph version 并发保护、StoryCanon 旧搜索结果保护、StoryPersonGraph 失败后保留表单、StoryTheaterSession worldbook / actor knowledge isolation。
+7. 检查图片消息部分提交恢复、摘要连续性、演员请求的世界书选择和 sealed summary 恢复。
+8. 更新 DEVELOPMENT-HANDOFF 和第三方许可证 / 授权记录；历史状态必须明确标记为历史。
+
+P2：
+9. 审查剩余 CodeRabbit findings；每条都要验证是否仍成立，再修复或说明不适用。
+10. 完成统一回归集后，才进行浏览器和 Android 实机验收。
+
+用户原则：不需要每一步询问。能根据现有源码、测试、备份结构和已确认产品原则决定的工作直接推进；只有真实产品歧义或需要用户提供权限 / 本机操作时才停下来询问。
+
+==============================
+以下章节为项目长期需求与历史功能记录；其中旧 PR、分支、SHA 和 CI 状态仅供历史追溯，不代表当前状态。
+==============================
+
+```
 
 ==============================
 二、最高优先级：用户真正要做的产品
