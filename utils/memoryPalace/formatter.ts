@@ -86,8 +86,10 @@ export async function expandAndFormat(
         return Boolean(activeSourceRevisionSnapshot
             && isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot));
     };
+    let blockedLineageIds = new Set<string>();
     const isPromptEligibleNode = (node: MemoryNode): boolean =>
-        !node.supersededAt && isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
+        !node.supersededAt && !blockedLineageIds.has(node.id)
+        && isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
 
     // Load once, then build a small candidate set containing hits, pinned nodes, and
     // every member of a hit EventBox. This is the complete set that can reach the prompt.
@@ -119,11 +121,37 @@ export async function expandAndFormat(
         }
     }
     const candidateNodes = [...revisionCandidates.values()];
-    if (candidateNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+    // Include the sourceId ancestry of every possible prompt candidate. A descendant
+    // may have no sourceRefs of its own, so validating only direct render candidates
+    // would miss a stale Story Theater ancestor if post-commit invalidation failed.
+    const lineageAncestors = new Map<string, MemoryNode>();
+    const orphanedLineageCandidates = new Set<string>();
+    for (const candidate of candidateNodes) {
+        const seen = new Set<string>([candidate.id]);
+        let parentId = candidate.sourceId || undefined;
+        while (parentId) {
+            if (seen.has(parentId)) {
+                orphanedLineageCandidates.add(candidate.id);
+                break;
+            }
+            seen.add(parentId);
+            const parent = currentNodeMap.get(parentId);
+            if (!parent) {
+                orphanedLineageCandidates.add(candidate.id);
+                break;
+            }
+            lineageAncestors.set(parent.id, parent);
+            parentId = parent.sourceId || undefined;
+        }
+    }
+    const sourceValidationNodes = [...new Map(
+        [...candidateNodes, ...lineageAncestors.values()].map(node => [node.id, node]),
+    ).values()];
+    if (sourceValidationNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
         try {
-            const sourceIds = candidateNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+            const sourceIds = sourceValidationNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
             const centralMessages = await DB.getMessagesByIds(sourceIds);
-            activeSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(candidateNodes, centralMessages);
+            activeSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(sourceValidationNodes, centralMessages);
         } catch (error) {
             console.warn('[MemoryPalace] final source revision refresh failed; story memories fail closed', error);
             activeSourceRevisionSnapshot = new Map();
@@ -131,6 +159,22 @@ export async function expandAndFormat(
     } else {
         activeSourceRevisionSnapshot = options?.sourceRevisionSnapshot;
     }
+    const staleStoryRoots = activeSourceRevisionSnapshot
+        ? sourceValidationNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+            && !isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot!)).map(node => node.id)
+        : [];
+    const invalidRoots = [...new Set([
+        ...allCharNodes.filter(node => node.supersededAt).map(node => node.id),
+        ...staleStoryRoots,
+    ])];
+    const invalidDescendants = invalidRoots.length
+        ? await MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId)
+        : [];
+    blockedLineageIds = new Set([
+        ...orphanedLineageCandidates,
+        ...invalidRoots,
+        ...invalidDescendants.map(node => node.id),
+    ]);
 
     const safeResults = currentResults.filter(result => isPromptEligibleNode(result.node));
     const safeCharNodes = allCharNodes.filter(isPromptEligibleNode);
