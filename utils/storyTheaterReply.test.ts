@@ -210,6 +210,12 @@ describe('剧情重写上下文和保存', () => {
         const memories: MemoryFragment[] = [{
             id: 'linked-snapshot', date: '2026-12-27', summary: '原始日度快照', mood: 'palace',
             palaceMemoryId: nodeId,
+            storySourceRefs: [{ storyId: entry.id, branchId: entry.id, messageId: centralId, sourceRevision: 1 }],
+            storySourceGroupId: nodeId,
+        }, {
+            id: 'neural-only-snapshot', date: '2026-12-27', summary: '未启用记忆宫殿的故事快照', mood: 'story',
+            storySourceRefs: [{ storyId: entry.id, branchId: entry.id, messageId: centralId, sourceRevision: 1 }],
+            storySourceGroupId: 'neural-only-group',
         }];
         await MemoryNodeDB.save(node);
         await DB.saveCharacter({ id: charId, name: '测试角色', memories } as CharacterProfile);
@@ -223,7 +229,10 @@ describe('剧情重写上下文和保存', () => {
         expect((await MemoryNodeDB.getById(nodeId))?.supersededAt).toBeGreaterThan(0);
         const saved = (await DB.getCharacter(charId))!.memories!;
         if (choice === 'keep') {
-            expect(saved).toEqual([{ id: 'linked-snapshot', date: '2026-12-27', summary: '原始日度快照', mood: 'palace' }]);
+            expect(saved).toEqual([
+                { id: 'linked-snapshot', date: '2026-12-27', summary: '原始日度快照', mood: 'palace' },
+                { id: 'neural-only-snapshot', date: '2026-12-27', summary: '未启用记忆宫殿的故事快照', mood: 'story' },
+            ]);
         } else if (choice === 'delete') {
             expect(saved).toEqual([]);
         } else {
