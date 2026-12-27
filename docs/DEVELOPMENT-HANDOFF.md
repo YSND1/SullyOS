@@ -27,11 +27,11 @@ https://github.com/YSND1/SullyOS/pull/1
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
-- 最近一次功能代码提交：da6087756ad79acf972f02c5fced21e259fa1631；随后仅有交接文档提交 c90657f7cd9e01e3343b143c8167089083d539bd、65d0991f92120158048fa14128a2956aa161a8f6。当前分支 HEAD 每轮仍须实时查询。
+- 最近一次功能代码提交：da6087756ad79acf972f02c5fced21e259fa1631；此后仅有交接文档更新提交。当前分支 HEAD 每轮仍须实时查询。
 - 状态：Open / Draft / Unmerged
 - 相对 PR #2 当前 HEAD：diverged，ahead 84 / behind 119，merge base f622ae139f7ea733cb11215932bfa2875942510f。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
-- 当前 review threads：40 条，已解决 12 条，未解决 28 条。
+- 最近一次 review thread 核验：40 条，已解决 13 条，未解决 27 条；继续工作时须实时复核。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
