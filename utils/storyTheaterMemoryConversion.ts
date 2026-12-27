@@ -148,7 +148,8 @@ export async function convertStoryArchiveToMemory(options:{
   const sourceBatchId=sourceRefs.find(source=>source.sourceBatchId)?.sourceBatchId;
   if(char.memoryPalaceEnabled&&sourceBatchId){
    const existing=(await MemoryNodeDB.getByCharId(char.id)).filter(node=>!node.supersededAt);
-   const reusableNodes=existing.filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===sourceBatchId));
+   const reusableNodes=existing.filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===sourceBatchId)
+    && node.sourceRefs.every(source=>Number.isSafeInteger(source.sourceRevision)));
    const reusedIds: string[] = Array.from(new Set<string>(reusableNodes.map(node=>node.id)));
    const reusedSourceRefs=reusableNodes.flatMap(node=>node.sourceRefs||[]);
    if(reusedIds.length){
