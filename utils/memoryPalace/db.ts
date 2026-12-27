@@ -504,12 +504,26 @@ export const MemoryNodeDB = {
                     finalized = true;
                     invalidatedIds = [...nodeMap.keys()];
                     for (const node of nodeMap.values()) {
-                        if (!node.supersededAt) {
-                            nodes.put({ ...node, supersededAt });
-                            changedCharacters.add(node.charId);
-                        }
+                        changedCharacters.add(node.charId);
+                        if (!node.supersededAt) nodes.put({ ...node, supersededAt });
                         vectors.delete(node.id);
                     }
+                    // RoomPlate facts are derived memories too. Update them in this same
+                    // transaction so a source edit cannot leave a stale always-on prompt fact.
+                    const invalidatedSet = new Set(invalidatedIds);
+                    const plateRequest = plates.getAll();
+                    plateRequest.onsuccess = () => {
+                        for (const plate of plateRequest.result as RoomPlate[]) {
+                            if (!changedCharacters.has(plate.charId)) continue;
+                            const entries = plate.entries.filter(entry =>
+                                !entry.sourceMemoryIds?.some(id => invalidatedSet.has(id)),
+                            );
+                            if (entries.length !== plate.entries.length) {
+                                plates.put({ ...plate, entries, updatedAt: supersededAt, version: plate.version + 1 });
+                            }
+                        }
+                    };
+                    plateRequest.onerror = fail;
                     linkPending = invalidatedIds.length * 2;
                     if (linkPending === 0) return;
                     const collectLinks = (request: IDBRequest<MemoryLink[]>) => {
