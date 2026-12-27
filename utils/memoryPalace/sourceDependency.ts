@@ -26,3 +26,53 @@ export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourc
         .filter((key): key is string => Boolean(key)))].sort();
     return { ...node, sourceDependencyKeys: keys };
 }
+
+export interface MemoryStorySourceScope {
+    storyId: string;
+    branchId: string;
+    generationId?: string;
+}
+
+/** Read explicit Story/Generation/Branch provenance from a node and its source refs. */
+export function getMemoryNodeStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'> | null | undefined,
+): MemoryStorySourceScope[] {
+    if (!node) return [];
+    const scopes = new Map<string, MemoryStorySourceScope>();
+    const add = (scope: MemoryStorySourceScope) => {
+        if (!scope.storyId || !scope.branchId) return;
+        const key = JSON.stringify([scope.storyId, scope.branchId, scope.generationId || '']);
+        scopes.set(key, scope);
+    };
+    if (node.storyScope) {
+        add({
+            storyId: node.storyScope.storyId,
+            branchId: node.storyScope.branchId,
+            generationId: node.storyScope.generationId,
+        });
+    }
+    for (const ref of Array.isArray(node.sourceRefs) ? node.sourceRefs : []) {
+        if (!ref || ref.kind !== 'story_theater') continue;
+        add({ storyId: ref.storyId, branchId: ref.branchId, generationId: ref.generationId });
+    }
+    return [...scopes.values()];
+}
+
+/**
+ * Keep sourceId traversal inside the same story/generation/branch lineage.
+ * Legacy descendants without explicit scope remain traversable; a node with
+ * an explicit sibling scope is never swept into another branch's invalidation.
+ */
+export function memoryNodeMatchesStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+    scopes: readonly MemoryStorySourceScope[],
+): boolean {
+    if (!scopes.length) return true;
+    const nodeScopes = getMemoryNodeStoryScopes(node);
+    if (!nodeScopes.length) return true;
+    return nodeScopes.some(nodeScope => scopes.some(scope =>
+        nodeScope.storyId === scope.storyId
+        && nodeScope.branchId === scope.branchId
+        && (!nodeScope.generationId || !scope.generationId || nodeScope.generationId === scope.generationId),
+    ));
+}
