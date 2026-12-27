@@ -64,6 +64,8 @@ describe('剧情重写上下文和保存', () => {
         } });
         const central = (await DB.getMessagesByCharId(entry.id, true))[0];
         expect(central.metadata?.theaterMirrorIds).toEqual({ 'actor-b': actorBMessages[0].id });
+        expect(central.metadata?.theaterRevision).toBe(2);
+        expect(actorBMessages[0].metadata?.theaterRevision).toBe(2);
     });
 
     it('same-recipient reroll gets a fresh mirror ID and increments the source revision', async () => {
