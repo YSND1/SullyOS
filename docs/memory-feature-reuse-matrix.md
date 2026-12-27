@@ -1457,3 +1457,19 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 typecheck、回归测试（含
 - Run #990 (`4b04297`) passed the fork snapshot source-boundary implementation and its regression suite.
 - Run #995 (`9153f2c`) passed the synchronized docs HEAD: TypeScript, upstream sync syntax, selected memory/story regressions (including source index, branch-scoped lineage, source-less fork boundaries and archive generation matching), and production build.
 - RoomPlate remains the next provenance gap for ordinary chat. `PlateEntry` currently stores room/text/importance/lastUpdated only; `consolidatePlates`, `consolidateAllPlates` and `bootstrapPlatesFromHistory` pass plain text lines without stable source MemoryNode IDs. Before wiring invalidation, audit `extraMaterial` callers and preserve per-entry sourceMemoryIds; then mark affected entries stale transactionally and exclude them from prompt context until rebuilt from active sources. Avoid deleting unrelated facts from a mixed room plate.
+
+
+## RoomPlate provenance review update — 2026-12-27
+
+| Area | Current implementation | Verification still required |
+|---|---|---|
+| Provenance model | PlateEntry.sourceMemoryIds optional field; unknown legacy entries preserved | Legacy UI/edit/export compatibility |
+| Local consolidation | Per-line MemoryNode IDs in PlateMaterial; per-room output allowlist | Full local tests and formatter audit |
+| Cloud consolidation | Job input carries per-line IDs; Worker and client validate per-room allowlists | Worker bundle, result replay and old-worker compatibility |
+| Digestion fallback | Guarded follow-ups pass source IDs for internalize/synthesize_user/self_insight/distill | Ensure all call sites preserve index alignment |
+| EventBox | Actual summary node ID passed to incremental plate consolidation | Rebuild/recompression regression |
+| Source invalidation | RoomPlate pruning shares IndexedDB transaction with node/vector/link invalidation | Race tests and all non-story source edit/delete flows |
+| Hard delete | deleteMemoryNode prunes dependent entries in the deletion transaction | Undo/restore semantics and descendant provenance |
+| Stale write defense | Plate writes revalidate all explicitly tracked source nodes transactionally | Direct-write path audit |
+
+No third-party library was added for this slice; the implementation reuses SullyOS's existing IndexedDB transaction, source-dependency, prompt, and cloud-job infrastructure. Do not mark this feature complete until exact-HEAD CI and the remaining lifecycle checks pass.
