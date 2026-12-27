@@ -98,7 +98,9 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
     if (raw.schema !== 'sullyos.story-person-graph' || raw.version !== 1 || safeId(raw.storyId) !== targetStoryId) return fallback;
 
     const peopleById = new Map<string, StoryPersonRecord>();
-    const people = (Array.isArray(raw.people) ? raw.people : []).flatMap((item: any) => {
+    // Apply the cap before populating the endpoint index, otherwise relationships
+    // can point to people that are silently dropped from the returned graph.
+    const people = (Array.isArray(raw.people) ? raw.people : []).slice(0, 10000).flatMap((item: any) => {
         const id = safeId(item?.id);
         const name = safeText(item?.name, 160);
         const scope = normalizeScope(item?.scope, targetStoryId);
@@ -129,7 +131,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
         };
         peopleById.set(id, record);
         return [record];
-    }).slice(0, 10000);
+    });
 
     const seenRelationshipIds = new Set<string>();
     const relationships = (Array.isArray(raw.relationships) ? raw.relationships : []).flatMap((item: any) => {
@@ -239,14 +241,19 @@ export function createStoryPersonGraphForkSnapshot(
         return sourceRefs.length > 0 || firstSeenRefs.length > 0 || options.includeUnreferencedManualRecords === true;
     };
 
-    const peopleById = new Map(inherited.people.map(person => [person.id, person]));
+    // Revalidate every inherited record at the new floor, not just parent-local
+    // additions. A nested fork may intentionally have a shorter prefix than its parent.
+    const inheritedPeople = inherited.people.filter(person => refsAllowed(person.sourceRefs, person.firstSeenRefs));
+    const peopleById = new Map(inheritedPeople.map(person => [person.id, person]));
     for (const person of graph.people) {
         if (person.scope.branchId !== options.parentBranchId
             || !refsAllowed(person.sourceRefs, person.firstSeenRefs)) continue;
         peopleById.set(person.id, person);
     }
 
-    const relationshipsById = new Map(inherited.relationships.map(item => [item.id, item]));
+    const relationshipsById = new Map(inherited.relationships
+        .filter(item => peopleById.has(item.fromPersonId) && peopleById.has(item.toPersonId) && refsAllowed(item.sourceRefs))
+        .map(item => [item.id, item]));
     for (const relationship of graph.relationships) {
         if (relationship.scope.branchId !== options.parentBranchId
             || !peopleById.has(relationship.fromPersonId)
@@ -256,7 +263,9 @@ export function createStoryPersonGraphForkSnapshot(
     }
 
     const visiblePeople = new Set(peopleById.keys());
-    const identityLinksById = new Map(inherited.identityLinks.map(item => [item.id, item]));
+    const identityLinksById = new Map(inherited.identityLinks
+        .filter(item => peopleById.has(item.fromPersonId) && peopleById.has(item.toPersonId) && refsAllowed(item.sourceRefs))
+        .map(item => [item.id, item]));
     for (const link of graph.identityLinks) {
         const authoredHere = isRootFork || link.createdInBranchId === options.parentBranchId
             || (link.sourceRefs.length > 0 && refsAllowed(link.sourceRefs));
@@ -394,7 +403,7 @@ export function buildStoryEpistemicRecallContextForCharacter(
         : visibleAncestorBranchIds.length
             ? baseGraph.identityLinks.filter(link => link.createdInBranchId === target.branchId
                 || sourceRefsBelongToOriginKeySet(link.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))
-            : baseGraph.identityLinks;
+            : baseGraph.identityLinks.filter(link => link.createdInBranchId === target.branchId);
     const identityLinks: StoryEpistemicIdentityLink[] = person
         ? candidateLinks
             .filter(link => (link.fromPersonId === person.id || link.toPersonId === person.id)
