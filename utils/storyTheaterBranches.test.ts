@@ -102,6 +102,13 @@ describe('fictional story branches', () => {
             content: '分支内新发生的事件。',
             metadata: { source: 'story_theater', theaterId: child.id },
         });
+        await DB.updateMessageMetadata(nativeFloorId, previous => ({
+            ...previous,
+            theaterOriginMessageId: nativeFloorId,
+            theaterOriginBranchId: child.id,
+            theaterOriginConfidence: 'stable',
+            theaterInheritedFloor: false,
+        }));
         const grandchild = await forkStoryBranch({
             entryId: child.id,
             afterMessageId: nativeFloorId,
