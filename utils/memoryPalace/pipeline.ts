@@ -445,6 +445,9 @@ export async function retrieveMemories(
     onTelemetry?: (telemetry: RecallRetrievalTelemetry) => void,
     recallOptions?: RecallRetrievalOptions,
 ): Promise<string> {
+    // Internal revision snapshots are added during retrieval; keep a mutable options object
+    // even for legacy callers that omit the optional options argument.
+    recallOptions ??= {};
     // ── 分段计时：定位 memoryPalace 到底是网络慢还是计算慢 ──
     // tag: NET = 远端 API RTT；IDB = IndexedDB 读写；CPU = 纯本地计算
     const perfRetrieveT0 = performance.now();
