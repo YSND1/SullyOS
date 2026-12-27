@@ -6,6 +6,7 @@ import { expandAndFormat } from './formatter';
 
 const charId = 'formatter-source-revision-test';
 const nodeId = 'formatter-stale-source-node';
+const supersededNodeId = 'formatter-superseded-node';
 let centralMessageId = 0;
 
 const scope: MemoryStoryRecallScope = {
@@ -44,6 +45,7 @@ const makeNode = (messageId: number): MemoryNode => ({
 
 afterEach(async () => {
     await MemoryNodeDB.delete(nodeId);
+    await MemoryNodeDB.delete(supersededNodeId);
     if (centralMessageId) await DB.deleteMessages([centralMessageId]);
     centralMessageId = 0;
 });
@@ -84,5 +86,32 @@ describe('final prompt formatter source revision gate', () => {
 
         expect(formatted).toBe('');
         expect(formatted).not.toContain('已被重投覆盖的旧剧情版本');
+    });
+
+    it('never renders a superseded node even when it has no story provenance fields', async () => {
+        const node: MemoryNode = {
+            id: supersededNodeId,
+            charId,
+            content: '这条派生记忆已被上游来源变更作废。',
+            room: 'living_room',
+            tags: [],
+            importance: 8,
+            mood: 'neutral',
+            embedded: false,
+            createdAt: 100,
+            lastAccessedAt: 100,
+            accessCount: 0,
+            supersededAt: 200,
+        };
+        await MemoryNodeDB.save(node);
+        const formatted = await expandAndFormat([{
+            node,
+            finalScore: 1,
+            similarity: 1,
+            bm25Score: 0,
+            roomScore: 1,
+        }], charId);
+        expect(formatted).toBe('');
+        expect(formatted).not.toContain('上游来源变更作废');
     });
 });
