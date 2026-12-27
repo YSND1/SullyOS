@@ -1542,16 +1542,28 @@ const PRIVATE_STORY_DRAFT_TAGS = [
     'awareness_state', 'trust', 'security', 'possessive_pull', 'emotional_pressure', 'repair_will', 'state_note',
 ] as const;
 
+const stripPrivateStoryDraftTag = (source: string, tag: string): string => {
+    const token = new RegExp('<(/?)' + tag + '\\b[^>]*>', 'gi');
+    let output = '';
+    let cursor = 0;
+    let depth = 0;
+    let match: RegExpExecArray | null;
+    while ((match = token.exec(source)) !== null) {
+        if (match[1] !== '/') {
+            if (depth === 0) output += source.slice(cursor, match.index);
+            depth += 1;
+        } else if (depth > 0) {
+            depth -= 1;
+            if (depth === 0) cursor = token.lastIndex;
+        }
+    }
+    // An unclosed private tag drops the remainder of the draft.
+    return depth > 0 ? output : output + source.slice(cursor);
+};
+
 export const extractStoryTheaterPublicDraft = (content: string): string => {
     let source = String(content || '');
-    for (const tag of PRIVATE_STORY_DRAFT_TAGS) {
-        const closed = new RegExp('<' + tag + '\\b[^>]*>[\\s\\S]*?<\\/' + tag + '\\s*>', 'gi');
-        source = source.replace(closed, '');
-        // An unclosed private block is truncated to end-of-message rather than
-        // being reinterpreted by the display parser as ordinary public prose.
-        const unclosed = new RegExp('<' + tag + '\\b[^>]*>[\\s\\S]*', 'i');
-        source = source.replace(unclosed, '');
-    }
+    for (const tag of PRIVATE_STORY_DRAFT_TAGS) source = stripPrivateStoryDraftTag(source, tag);
     return parseStoryDisplayBlocks(source)
         .filter(block => block.kind === 'story' || block.kind === 'scene')
         .map(block => block.text.trim())
