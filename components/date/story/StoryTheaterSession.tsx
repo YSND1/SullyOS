@@ -1459,14 +1459,24 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 scenario, worldBefore: slots.before, worldAfter: slots.after, history: '',
                             },
                         });
+                        const promptAffinityGuide = actors.length > 1 && historyRecipientId
+                            ? buildStoryMultiAffinityGuide([{ id: historyRecipientId, name: characterNames[0] || '当前角色' }])
+                            : multiAffinityGuide;
+                        const promptAffinityAwareness = actors.length > 1
+                            ? historyRecipientId
+                                ? affinityInputs.filter(item => item.characterId === historyRecipientId
+                                    || (!item.characterId && item.characterName === characterNames[0]))
+                                    .map(item => buildStoryAffinityAwarenessReminder(item, characterNames[0] || '当前角色')).filter(Boolean).join('\\n\\n')
+                                : ''
+                            : affinityAwarenessReminder;
                         const payloadBeforeTurn = [
                             ...compiled.messages,
                             ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
                             ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
                             ...(miniTheaterReminder ? [{ role: 'system' as const, content: miniTheaterReminder }] : []),
-                            ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
+                            ...(promptAffinityGuide ? [{ role: 'system' as const, content: promptAffinityGuide }] : []),
                             ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
-                            ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
+                            ...(promptAffinityAwareness ? [{ role: 'system' as const, content: promptAffinityAwareness }] : []),
                             { role: 'system' as const, content: identityGuard },
                             ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
                         ];
