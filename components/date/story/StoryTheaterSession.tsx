@@ -444,7 +444,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             theaterKnowledgeAudience: 'recipients',
             theaterKnowledgeAcquisition: knowledgeAcquisition,
             theaterKnowledgeRecipientCharacterIds: knowledgeRecipients.filter(id => memoryActors.some(actor => actor.id === id)),
-            ...(knowledgeAcquisition === 'reported' && knowledgeTellerId ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
+            ...(knowledgeAcquisition === 'reported' && memoryActors.some(actor => actor.id === knowledgeTellerId) ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
         };
         return { theaterKnowledgeAudience: 'unknown' };
     }, [knowledgeAudience, knowledgeAcquisition, knowledgeRecipients, knowledgeTellerId, memoryActors]);
