@@ -67,7 +67,7 @@ export async function invalidateStoryTheaterSources(
         });
         if (!hasLinkedArchive) return;
         const choice = await chooseArchive(
-            '这次剧情修改影响了已关联到日度记忆的内容，是否同步处理这些备份？',
+            '这次剧情修改影响了已关联到日度记忆的内容。可删除可精确定位的备份；无法安全拆分的旧版混合快照会保留。是否同步处理？',
             { delete: '是，删除备份', keep: '否，取消链接并保留原始快照', cancel: '保持不变' },
         );
         if (!choice) return;
