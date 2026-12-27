@@ -1736,6 +1736,8 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterStoryDate: central.metadata.theaterStoryDate } : {}),
             ...(Number.isSafeInteger(central.metadata?.theaterOriginMessageId)
                 ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterRevision) && Number(central.metadata?.theaterRevision) > 0
+                ? { theaterRevision: Number(central.metadata?.theaterRevision) } : {}),
             ...(typeof central.metadata?.theaterOriginBranchId === 'string'
                 ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
             ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
