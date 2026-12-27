@@ -161,7 +161,7 @@ describe('Memory Palace overwrite dry-run planner', () => {
         });
         const plan = planMemoryPalaceOverwrite(incoming, 'target-char', { mode: 'character' }, snapshot());
         const importedSourceId = plan.importNodes[0].id;
-        expect(plan.replaceRoomPlates[0].entries[0].sourceMemoryIds).toEqual([importedSourceId]);
+        expect(plan.importRoomPlates[0].entries[0].sourceMemoryIds).toEqual([importedSourceId]);
     });
 
     it('protects the selected source chain when a selected derived node is protected', () => {
