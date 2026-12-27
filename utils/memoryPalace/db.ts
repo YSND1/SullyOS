@@ -1225,10 +1225,19 @@ export const MemoryLinkDB = {
                             // Undo restores the recorded edge only while both endpoints still
                             // belong to the boxes captured by the audit. A node moved to a new
                             // box must not silently acquire an edge from its former world.
+                            const sourceStillMember = !!sourceBox && (
+                                sourceBox.summaryNodeId === link.sourceId
+                                || sourceBox.liveMemoryIds.includes(link.sourceId)
+                                || sourceBox.archivedMemoryIds.includes(link.sourceId)
+                            );
+                            const targetStillMember = !!targetBox && (
+                                targetBox.summaryNodeId === link.targetId
+                                || targetBox.liveMemoryIds.includes(link.targetId)
+                                || targetBox.archivedMemoryIds.includes(link.targetId)
+                            );
                             if (!sourceNode || !targetNode
                                 || sourceNode.charId !== charId || targetNode.charId !== charId
-                                || sourceNode.eventBoxId !== sourceBox.id
-                                || targetNode.eventBoxId !== audit.targetBoxId) continue;
+                                || !sourceStillMember || !targetStillMember) continue;
                             const equivalent = relatedLinks.some(current => current.sourceId === link.sourceId
                                 && current.targetId === link.targetId && current.type === link.type);
                             if (equivalent) continue;
