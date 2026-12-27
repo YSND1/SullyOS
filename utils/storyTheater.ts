@@ -1546,8 +1546,16 @@ export const extractStoryTheaterPublicDraft = (content: string): string => {
         source = source.replace(closed, '');
         // An unclosed private block is truncated to end-of-message rather than
         // being reinterpreted by the display parser as ordinary public prose.
-        const unclosed = new RegExp('<' + tag + '\\b[^>]*>[\\s\\S]*
-
+        const unclosed = new RegExp('<' + tag + '\\b[^>]*>[\\s\\S]*', 'i');
+        source = source.replace(unclosed, '');
+    }
+    return parseStoryDisplayBlocks(source)
+        .filter(block => block.kind === 'story' || block.kind === 'scene')
+        .map(block => block.text.trim())
+        .filter(Boolean)
+        .join('\\n\\n')
+        .trim();
+};
 export const formatActorRecentMessages = (
     char: CharacterProfile,
     messages: Message[],
