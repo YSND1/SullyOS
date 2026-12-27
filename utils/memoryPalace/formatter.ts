@@ -99,10 +99,17 @@ export async function expandAndFormat(
         .map(result => result.node.eventBoxId)
         .filter((id): id is string => Boolean(id)));
     const revisionCandidates = new Map<string, MemoryNode>();
+    const resultIds = new Set(results.map(result => result.node.id));
+    const pinnedCandidateIds = new Set(pinnedCandidates.map(node => node.id));
     for (const node of results.map(result => result.node)) revisionCandidates.set(node.id, node);
     for (const node of pinnedCandidates) revisionCandidates.set(node.id, node);
+    // Prefer the latest IndexedDB row over the earlier ranking snapshot for every
+    // node that may be rendered, including every member of a hit EventBox.
     for (const node of allCharNodes) {
-        if (node.eventBoxId && potentialHitBoxIds.has(node.eventBoxId)) revisionCandidates.set(node.id, node);
+        if (resultIds.has(node.id) || pinnedCandidateIds.has(node.id)
+            || (node.eventBoxId && potentialHitBoxIds.has(node.eventBoxId))) {
+            revisionCandidates.set(node.id, node);
+        }
     }
     const candidateNodes = [...revisionCandidates.values()];
     if (candidateNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
