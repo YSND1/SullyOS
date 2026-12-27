@@ -1,7 +1,7 @@
 import type { ExportedVector, MemoryPalaceExportFile } from './export';
 import type {
     Anticipation, EventBox, MemoryLink, MemoryNode, MemoryVector, MemoryStoryScope,
-    RemoteVectorConfig, RoomPlate,
+    RemoteVectorConfig, RoomPlate, LinkType,
 } from './types';
 import type { CharacterProfile } from '../../types';
 import {
@@ -13,6 +13,9 @@ import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { PLATE_ENTRY_CAPS, PLATE_ROOMS } from './types';
 import { withMemorySourceDependencyKeys } from './sourceDependency';
+import { memoryContentWithDates } from './relativeTime';
+
+const VALID_MEMORY_LINK_TYPES = new Set<LinkType>(['temporal', 'emotional', 'causal', 'person', 'metaphor']);
 
 export type MemoryPalaceOverwriteScope =
     | { mode: 'character' }
@@ -301,8 +304,23 @@ function prepareIncoming(
                 && exportedVector.dimensions > 0
                 && exportedVector.vector.length === exportedVector.dimensions
                 && exportedVector.vector.every(value => Number.isFinite(value) && Number.isFinite(Math.fround(value)));
-            const { roomLabel: _roomLabel, relativeTimeExport: _relativeTimeExport, ...rest } =
-                node as MemoryNode & { roomLabel?: string; relativeTimeExport?: unknown };
+            const { roomLabel: _roomLabel, relativeTimeExport, ...rest } =
+                node as MemoryNode & { roomLabel?: string; relativeTimeExport?: { version?: number; originalContent?: unknown } };
+            if (relativeTimeExport) {
+                const original = relativeTimeExport.originalContent;
+                if (relativeTimeExport.version === 1 && typeof original === 'string'
+                    && memoryContentWithDates({ ...rest, content: original }, true) === node.content) {
+                    rest.content = original;
+                } else {
+                    // The exported readable text was edited: preserve the edit, but do
+                    // not keep its old relative-time anchor or a vector for other text.
+                    delete rest.relativeTimeAnchor;
+                    if (vectorCompatible) skipped.push({
+                        id: node.id,
+                        reason: '导出后的可读正文已编辑；保留编辑文本但不复用旧向量，需重新向量化',
+                    });
+                }
+            }
             nodes.push({
                 ...rest,
                 id: newId,
@@ -311,7 +329,8 @@ function prepareIncoming(
                 eventBoxId: (node.eventBoxId || membershipBoxByNodeId.get(node.id))
                     ? boxMap.get((node.eventBoxId || membershipBoxByNodeId.get(node.id))!)
                     : undefined,
-                embedded: vectorCompatible,
+                embedded: vectorCompatible && !relativeTimeExport || vectorCompatible && typeof relativeTimeExport?.originalContent === 'string'
+                    && rest.content === relativeTimeExport.originalContent,
             });
             if (vectorCompatible && exportedVector) {
                 vectors.push({
@@ -356,6 +375,11 @@ function prepareIncoming(
             }
             if (!sameMemoryStoryScope(sourceNode.storyScope, targetNode.storyScope)) {
                 skipped.push({ id: link.id, reason: '关联边跨越不同 Story / Generation / Branch；为保持剧情隔离而跳过' });
+                continue;
+            }
+            if (!VALID_MEMORY_LINK_TYPES.has(link.type)
+                || !Number.isFinite(link.strength) || link.strength < 0 || link.strength > 1) {
+                skipped.push({ id: link.id, reason: '关联边类型或强度无效；为避免污染关系图而跳过' });
                 continue;
             }
             const key = JSON.stringify([sourceId, targetId, link.type]);
@@ -525,6 +549,11 @@ export function planMemoryPalaceOverwrite(
             if (!targetIds.has(node.id)) continue;
             if (node.sourceId && protectedReasons.has(node.sourceId) && !protectedReasons.has(node.id)) {
                 protect(node.id, '其源记忆被保护；保留完整的派生记忆链');
+                changed = true;
+            }
+            if (protectedReasons.has(node.id) && node.sourceId && targetIds.has(node.sourceId)
+                && !protectedReasons.has(node.sourceId)) {
+                protect(node.sourceId, '保留节点仍依赖此源记忆；反向保护完整的来源链');
                 changed = true;
             }
         }
