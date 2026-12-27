@@ -4,6 +4,7 @@ import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
 import { currentStoryAnchor } from './storyChronology';
 import { findVerifiedStoryCommonPrefix } from './memoryPalace/storyLineage';
+import { createStoryCanonForkSnapshot, normalizeStoryCanonForkSnapshot } from './storyCanon';
 import { makeStoryTheaterId, storyTheaterThreadId } from './storyTheater';
 import { startStepTrace, type StepTraceWriter } from './taskTrace';
 
@@ -197,6 +198,12 @@ export async function forkStoryBranch(options: {
         const stories = tx.objectStore('story_theaters');
         const parent: StoryTheaterEntry | undefined = await read(stories.get(options.entryId));
         if (!parent || parent.writesToCharacterMemory) throw new Error('只能从已有的虚构剧情创建分支');
+        const rootEntry: StoryTheaterEntry | undefined = parent.branch
+            ? await read(stories.get(parent.branch.rootId))
+            : parent;
+        if (!rootEntry || rootEntry.branch || rootEntry.id !== familyId(parent)) {
+            throw new Error('找不到分支所属的故事主线，无法安全捕获 fork 快照');
+        }
         const sourceThread = storyTheaterThreadId(parent.id);
         const keys = await read(tx.objectStore('messages').index('charId_source').getAllKeys([sourceThread, 'story_theater']));
         const story = keys.map(Number);
@@ -237,6 +244,21 @@ export async function forkStoryBranch(options: {
             read(tx.objectStore('messages').get(messages.get(messageId)!))));
         const verifiedPrefix = findVerifiedStoryCommonPrefix(parent, child, prefixRows, childRows);
         child.branch!.forkOriginKeys = verifiedPrefix.verified ? verifiedPrefix.originKeys : [];
+        const inheritedSnapshot = normalizeStoryCanonForkSnapshot(parent.branch?.forkSnapshot);
+        child.branch!.forkSnapshot = createStoryCanonForkSnapshot(rootEntry.storyCanon, {
+            parentBranchId: parent.id,
+            rootBranchId: rootEntry.id,
+            inheritedRecordVersions: parent.branch && verifiedPrefix.verified
+                ? inheritedSnapshot?.canonRecordVersions
+                : undefined,
+            verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
+            originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
+            parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
+        });
+        // These archives are root-owned. The branch keeps only its explicit fork snapshot,
+        // never a stale duplicate copied through the parent spread above.
+        delete child.personGraph;
+        delete child.storyCanon;
         stories.add(child);
     }).finally(() => trace?.clear());
     // New partition: its text index is built lazily on first recall from durable nodes.
