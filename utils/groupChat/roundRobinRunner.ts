@@ -24,18 +24,11 @@ export interface RoundRobinPipelineOptions<TMember, TContext, TDraft, TTimeline,
         drafts: TDraft[],
         fallbackTimeline: TTimeline,
     ) => Promise<Partial<RoundRobinPlan<TTimeline, TCallback>> | void> | Partial<RoundRobinPlan<TTimeline, TCallback>> | void;
-    /** Runs callbacks in the caller's chosen order; contexts are keyed by getMemberId. */
-    applyCallbacks?: (
-        timeline: TTimeline,
-        callbacks: TCallback[],
-        contexts: ReadonlyMap<string, TContext>,
-    ) => Promise<TTimeline>;
+    /** Resolve one callback's speaker so only that speaker's private context is supplied. */
+    getCallbackMemberId?: (callback: TCallback) => string;
+    applyCallback?: (timeline: TTimeline, callback: TCallback, ownContext: TContext) => Promise<TTimeline>;
     /** Dispatch is intentionally caller-owned so each app keeps its native persistence path. */
-    dispatch?: (
-        timeline: TTimeline,
-        drafts: TDraft[],
-        contexts: ReadonlyMap<string, TContext>,
-    ) => Promise<void>;
+    dispatch?: (timeline: TTimeline, drafts: TDraft[]) => Promise<void>;
     signal?: AbortSignal;
 }
 
@@ -43,7 +36,6 @@ export interface RoundRobinPipelineResult<TDraft, TTimeline, TCallback, TContext
     drafts: TDraft[];
     timeline: TTimeline;
     callbacks: TCallback[];
-    contexts: ReadonlyMap<string, TContext>;
     aborted: boolean;
 }
 
@@ -75,7 +67,7 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
     let timeline = options.fallbackTimeline(drafts);
     let callbacks: TCallback[] = [];
     if (options.signal?.aborted) {
-        return { drafts, timeline, callbacks, contexts, aborted: true };
+        return { drafts, timeline, callbacks, aborted: true };
     }
 
     if (options.orchestrate && contexts.size > 0) {
@@ -96,12 +88,18 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
     if (options.signal?.aborted) {
         return { drafts, timeline, callbacks, contexts, aborted: true };
     }
-    if (options.applyCallbacks && callbacks.length > 0) {
-        timeline = await options.applyCallbacks(timeline, callbacks, contexts);
+    if (options.applyCallback && callbacks.length > 0) {
+        if (!options.getCallbackMemberId) throw new Error('Round-Robin callbacks require getCallbackMemberId.');
+        for (const callback of callbacks) {
+            if (options.signal?.aborted) break;
+            const context = contexts.get(options.getCallbackMemberId(callback));
+            if (!context) continue;
+            timeline = await options.applyCallback(timeline, callback, context);
+        }
     }
     if (options.signal?.aborted) {
-        return { drafts, timeline, callbacks, contexts, aborted: true };
+        return { drafts, timeline, callbacks, aborted: true };
     }
-    await options.dispatch?.(timeline, drafts, contexts);
-    return { drafts, timeline, callbacks, contexts, aborted: !!options.signal?.aborted };
+    await options.dispatch?.(timeline, drafts);
+    return { drafts, timeline, callbacks, aborted: !!options.signal?.aborted };
 }
