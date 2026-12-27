@@ -1610,6 +1610,20 @@ export const DB = {
         const request = store.add({ ...payload, timestamp });
         request.onsuccess = () => {
             const id = request.result as number;
+            // Centralize first-origin stamping for every newly-authored Story Theater
+            // floor. UI callers may add extra metadata later, but provenance must not
+            // depend on which component happened to call DB.saveMessage().
+            if (msg.metadata?.source === 'story_theater'
+                && typeof msg.metadata.theaterId === 'string'
+                && msg.charId === `story-theater:${msg.metadata.theaterId}`) {
+                store.put({ ...payload, id, timestamp, metadata: {
+                    ...msg.metadata,
+                    theaterOriginMessageId: id,
+                    theaterOriginBranchId: msg.metadata.theaterId,
+                    theaterOriginConfidence: 'stable',
+                    theaterInheritedFloor: false,
+                } });
+            }
             clearStaleMemoryMirror(transaction, msg.charId, id);
             if (voice) putMessageVoice(transaction.objectStore(STORE_ASSETS), id, voice);
         };
