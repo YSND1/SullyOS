@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { canGroupStoryScopedMemories, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -63,6 +63,18 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
+    });
+
+    it('checks EventBox container visibility separately from member source revisions', () => {
+        const current = {
+            ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'],
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 2 },
+        };
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'sibling' })).toBe(false);
+        expect(canRecallMemoryStoryContainerScope(current, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryContainerScope({ ...current, sharedWorldlines: true }, firstLife)).toBe(true);
     });
 
     it('rejects superseded source revisions while preserving the revision frozen in a child fork', () => {

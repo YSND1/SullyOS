@@ -25,7 +25,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
-import { canRecallMemoryStoryScope } from './storyScope';
+import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
@@ -721,7 +721,7 @@ export async function retrieveMemories(
             const scopedEventBoxes = recallOptions?.epistemicAccess
                 ? []
                 : recallOptions?.storyScope
-                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryScope(recallOptions.storyScope, box.storyScope))
+                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryContainerScope(recallOptions.storyScope, box.storyScope))
                     : allEventBoxes;
             explicitNodesSnapshot = scopedNodes;
             explicitEventBoxesSnapshot = scopedEventBoxes;

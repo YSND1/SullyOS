@@ -13,7 +13,7 @@
  */
 
 import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
-import { canRecallMemoryStoryScope } from './storyScope';
+import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
@@ -128,10 +128,7 @@ export async function expandAndFormat(
             renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
             continue;
         }
-        const boxScope = options?.storyScope
-            ? { ...options.storyScope, activeSourceRevisions: undefined }
-            : undefined;
-        if (boxScope && !canRecallMemoryStoryScope(boxScope, box.storyScope)) continue;
+        if (options?.storyScope && !canRecallMemoryStoryContainerScope(options.storyScope, box.storyScope)) continue;
         const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, Boolean(options?.storyScope));
         if (item) renderItems.push(item);
     }
@@ -361,8 +358,10 @@ async function buildBoxItem(
     const liveToShow = liveNodes.slice(0, MAX_LIVE_NODES_PER_BOX);
     const omitted = liveNodes.length - liveToShow.length;
 
-    let body = `📦 **事件盒：${box.name}**`;
-    if (box.tags.length > 0) body += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
+    // Box labels/tags summarize every historical member. Hide them in scoped
+    // recall because some members may be superseded or outside the fork prefix.
+    let body = requireScopedSnapshot ? '📦 **相关剧情片段**' : `📦 **事件盒：${box.name}**`;
+    if (!requireScopedSnapshot && box.tags.length > 0) body += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
     body += '\n';
 
     if (summary) {

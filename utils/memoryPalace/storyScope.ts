@@ -28,6 +28,22 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
 }
 
+/** Coarse visibility for containers; member nodes still pass the full source/revision gate. */
+export function canRecallMemoryStoryContainerScope(
+    requested?: MemoryStoryRecallScope,
+    candidate?: MemoryStoryScope,
+): boolean {
+    if (!requested) return true;
+    if (!candidate) return false;
+    if (!requested.storyId || !requested.generationId || !requested.branchId
+        || !candidate.storyId || !candidate.generationId || !candidate.branchId) return false;
+    if (requested.storyId !== candidate.storyId) return false;
+    if (requested.sharedWorldlines === true) return true;
+    if (requested.generationId !== candidate.generationId) return false;
+    return candidate.branchId === requested.branchId
+        || (requested.allowedBranchIds || []).includes(candidate.branchId);
+}
+
 /**
  * Keep vector ranking inside the active story scope.
  *
