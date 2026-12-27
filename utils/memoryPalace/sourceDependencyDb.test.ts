@@ -137,7 +137,8 @@ describe('MemoryNodeDB source dependency index', () => {
         const safeRef = makeRef('branch-a', 1102, 1);
         const invalidatedSource = { ...makeNode('plate-source-invalidated', invalidatedRef), charId };
         const safeSource = { ...makeNode('plate-source-safe', safeRef), charId };
-        await MemoryNodeDB.saveMany([invalidatedSource, safeSource]);
+        const foreignSource = { ...makeNode('plate-source-foreign', makeRef('branch-a', 1103, 1)), charId: 'another-character' };
+        await MemoryNodeDB.saveMany([invalidatedSource, safeSource, foreignSource]);
 
         const plate = {
             id: `${charId}:user_room`,
@@ -147,6 +148,7 @@ describe('MemoryNodeDB source dependency index', () => {
                 { id: 'plate-invalid-single', text: '单来源事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [invalidatedSource.id] },
                 { id: 'plate-invalid-mixed', text: '多来源事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 2, sourceMemoryIds: [invalidatedSource.id, safeSource.id] },
                 { id: 'plate-safe', text: '无关有效事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [safeSource.id] },
+                { id: 'plate-foreign', text: '跨角色来源不应通过', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: [foreignSource.id] },
                 { id: 'plate-legacy', text: '旧版来源未知事实', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
             ],
             updatedAt: 1,
