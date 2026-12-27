@@ -86,17 +86,19 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
     }
 
     if (options.signal?.aborted) {
-        return { drafts, timeline, callbacks, contexts, aborted: true };
+        return { drafts, timeline, callbacks, aborted: true };
     }
-    if (callbacks.length > 0 && (!options.applyCallback || !options.getCallbackMemberId)) {
+    const getCallbackMemberId = options.getCallbackMemberId;
+    const applyCallback = options.applyCallback;
+    if (callbacks.length > 0 && (!applyCallback || !getCallbackMemberId)) {
         throw new Error('Round-Robin callbacks require both getCallbackMemberId and applyCallback.');
     }
-    if (options.applyCallback && callbacks.length > 0) {
+    if (applyCallback && getCallbackMemberId && callbacks.length > 0) {
         for (const callback of callbacks) {
             if (options.signal?.aborted) break;
-            const context = contexts.get(options.getCallbackMemberId(callback));
+            const context = contexts.get(getCallbackMemberId(callback));
             if (!context) continue;
-            timeline = await options.applyCallback(timeline, callback, context);
+            timeline = await applyCallback(timeline, callback, context);
         }
     }
     if (options.signal?.aborted) {
