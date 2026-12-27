@@ -396,13 +396,14 @@ async function compressEventBox(
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = await MemoryNodeDB.getById(id);
-        if (n && !n.archived) liveNodes.push(n);
+        if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     if (liveNodes.length === 0) return false;
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
     // 2. 加载旧 summary（如有）。它也是这次整合的原料，提交时要核对它没被改
-    const previousSummary = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
+    const previousSummaryRow = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
+    const previousSummary = previousSummaryRow && !previousSummaryRow.supersededAt ? previousSummaryRow : undefined;
     const oldSummaryContent = previousSummary?.content ?? null;
 
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
@@ -421,7 +422,7 @@ async function compressEventBox(
     const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
     const archivedNodeMap = new Map<string, MemoryNode>();
     for (const node of archivedNodeList) {
-        if (node) archivedNodeMap.set(node.id, node);
+        if (node && !node.supersededAt) archivedNodeMap.set(node.id, node);
     }
     const postArchiveMap = new Map(archivedNodeMap);
     for (const node of liveNodes) postArchiveMap.set(node.id, node);
@@ -592,7 +593,8 @@ async function regenerateEventBoxSummaryUnlocked(
             && node.charId === box.charId
             && (!node.eventBoxId || node.eventBoxId === box.id)
             && node.id !== box.summaryNodeId
-            && !node.isBoxSummary,
+            && !node.isBoxSummary
+            && !node.supersededAt,
         ))
         .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
     if (sourceNodes.length === 0) throw new Error('盒内没有可用于重新整合的原始记忆');
