@@ -7,6 +7,7 @@ import MemoryMaintenancePanel from '../components/chat/MemoryMaintenancePanel';
 import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal';
 import { MemoryTimeText } from '../components/MemoryTimeText';
 import { relativeTimeEdit } from '../utils/memoryPalace/relativeTime';
+import { getEmbeddingConfig } from '../utils/memoryPalace/embedding';
 import { MemoryContentEditor } from '../components/MemoryContentEditor';
 import { DB } from '../utils/db';
 import { askLinkedArchiveDeletion } from '../utils/memoryPalace/linkedArchiveDeletion';
@@ -2641,7 +2642,10 @@ export default function MemoryPalaceApp() {
             });
             if (!confirmed) return;
 
-            const result = await importMemoryPalace(data, char.id);
+            const destinationEmbedding = getEmbeddingConfig();
+            const result = await importMemoryPalace(data, char.id, {
+                expectedEmbeddingModel: destinationEmbedding?.model,
+            });
             trackEvent('导入记忆宫殿备份');
             const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
             const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
