@@ -86,7 +86,14 @@ describe('story archive regeneration', () => {
         expect(result.archives).toHaveLength(2);
         expect(result.premise).toBe('另一个窗口编辑的介绍');
         expect((await fresh()).archives[0].summary).toBe('新摘要');
-        expect((await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true)).slice(0, 2)).toEqual(messages);
+        const savedMessages = (await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true)).slice(0, 2);
+        expect(savedMessages.map(message => message.content)).toEqual(messages.map(message => message.content));
+        savedMessages.forEach(message => expect(message.metadata).toMatchObject({
+            theaterOriginBranchId: entry.id,
+            theaterOriginMessageId: message.id,
+            theaterOriginConfidence: 'stable',
+            theaterInheritedFloor: false,
+        }));
     });
     it('keeps the old summary on reasoning-only response and unlocks for an explicit retry', async () => {
         fetchMock.mockResolvedValueOnce(response(completion('', 'stop', '只有推理')));
