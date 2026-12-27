@@ -114,8 +114,8 @@ export interface MemoryStoryScope {
 /** A retrieval scope may explicitly allow ancestor branches or all branches/generations of one story continuity. */
 export interface MemoryStoryRecallScope extends MemoryStoryScope {
     allowedBranchIds?: string[];
-    /** Verified origin-message ceilings accumulated across each ancestor fork. */
-    ancestorOriginLimits?: Array<{ originBranchId: string; maxOriginMessageId: number }>;
+    /** Exact source-origin keys proven to be inside each ancestor's inherited prefix. */
+    ancestorOriginKeys?: string[];
     /**
      * When true, recall all confirmed memories from this story continuity,
      * regardless of generation or branch. Event-box membership remains
