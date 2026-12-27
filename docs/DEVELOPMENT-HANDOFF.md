@@ -31,19 +31,28 @@ open
 draft=true
 merged=false
 
-最新已知功能代码 HEAD：
-19ca29ce3c6527aa26b4de6ced9651f1cec23d3c（含 fork-prefix、story identity namespace 与回归测试修正；后续为 CI / 文档提交）
+最新 PR HEAD / 当前功能代码 HEAD：
+17a915e909b7a6de5745bf543726e407e37d6146
 
-最新已知 CI：
-旧代码 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576，pull_request）完整成功：TypeScript 类型检查、上游同步脚本语法、剧情 / 记忆回归测试、生产构建均成功。
-最新功能代码 SHA 19ca29ce3c6527aa26b4de6ced9651f1cec23d3c 对应 PR Run 52071108094（#592，pull_request）已触发；最近轮询仍在 TypeScript 类型检查阶段，测试 / 构建尚未开始。该 run 仍 in_progress，尚无 conclusion，不能宣称通过。此前 Run #585 / #587 / #590 的失败均已定位为测试 fixture 与来源元数据预期不一致，并在后续测试提交中修正；Run #592 将验证修正后的测试。
-PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
+当前 CI：
+- Run #705，run_id=52076576470，pull_request，测试 HEAD=17a915e909b7a6de5745bf543726e407e37d6146。
+- 最近一次轮询：job「产品代码类型检查」in_progress；Set up job、检出代码成功；安装 pnpm 进行中；安装 Node、依赖安装、TypeScript、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建均 pending。
+- 当前 HEAD 尚未获得完整 CI 结论，不能宣称通过。
+- 中间 Run #700 曾因 StoryTheaterSession 重构时残留未定义的 modelInput 引用而失败；后续提交已修正该引用。必须以 Run #705 对当前 HEAD 的结果为准。
+- 早期 SHA 上的绿色 CI 不代表当前 HEAD 通过；必须按当前 HEAD 重新核验。
+
+当前开发状态：
+- PersonGraph / StoryCanon 的 fork-prefix 来源 allow-list 与分支快照已实现；源引用必须精确落在已验证祖先前缀中。
+- 无来源的人工确认 PersonGraph / Canon 记录：只有从父分支 tip 分叉时才允许进入新快照；从历史楼层分叉时 fail closed，不用墙钟时间推断其故事时间。父分支已有快照中的记录仍可继续继承。
+- 分支快照独立保存，根档案删除后仍可用于分支 Canon / PersonGraph 读取。
+- 新增共享 Round-Robin runner，GroupChat 与 Story Theater 多角色生成共用；导演只接收角色草稿，不接收私有上下文；回调只拿到对应发言者自己的上下文；dispatch / 持久化由调用方负责。
+- Story Theater 多角色请求改为每个角色独立构造私有记忆、私有最近历史、角色专属关系输入；导演只获得公开历史、公共设定和各角色草稿。
+- Story Theater 增加逐轮知情范围设置：未指定（默认 fail closed）、公开给全部角色、指定收件角色；获取方式区分亲自参与、亲眼看见、亲耳听见、旁听/偷听、被告知（必须有有效告知者）、依据证据推断。
+- 角色历史只加载明确送达给该角色的消息；导演历史只加载 public_story 消息；用户侧推进作为生成指令保留，但明确标记为不自动构成角色知情事实。
+- 当前知情范围按整条 assistant 消息生效；一条消息包含多种不同受众/获取方式时，仍需后续扩展为事件级分段标记。
 
 注意：
-最新 SHA 不能被描述为已通过完整 CI。
-之前 SHA f63d81ed... 的全套检查通过，不代表后来提交也通过。
-必须以当前最新 HEAD 对应的 Actions 结果为准。
-
+当前 PR 仍为 Draft、未合并。不要合并，不要将 PR 改为 Ready，不要进行浏览器或 Android 实机验收，直到用户之前要求的核心功能全部完成。
 用户的 Fork 才是唯一开发目标：
 - 不要把改动推到上游仓库；
 - 不要擅自更换分支；
