@@ -2911,6 +2911,8 @@ export interface StoryCanonRevision {
 export interface StoryCanonRecord extends StoryCanonRevision {
     id: string;
     createdAt: number;
+    /** Branch where this record was authored; separates global scope from creation provenance. */
+    createdInBranchId?: string;
     /** Full previous snapshots are retained; a revision never overwrites history. */
     revisions: StoryCanonRevision[];
 }
@@ -2940,6 +2942,13 @@ export interface StoryCanonArchive {
     updatedAt: number;
 }
 
+/** Immutable Canon version boundary captured atomically when a branch is forked. */
+export interface StoryCanonForkSnapshot {
+    schema: 'sullyos.story-canon-fork-snapshot';
+    version: 1;
+    canonRecordVersions: Record<string, number>;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
@@ -2949,6 +2958,8 @@ export interface StoryTheaterEntry {
         forkFloor: number;
         /** Exact stable origin keys proven to belong to this branch's inherited prefix. */
         forkOriginKeys?: string[];
+        /** Explicit snapshot of inherited Canon versions; absent on legacy branches (fail closed). */
+        forkSnapshot?: StoryCanonForkSnapshot;
         storyDate?: string;
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
