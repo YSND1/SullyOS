@@ -38,6 +38,13 @@ describe('verified Story Theater lineage', () => {
         expect(sourceRefsBelongToOriginKeySet([], 'root', allowed)).toBe(false);
     });
 
+    it('matches fork-origin keys when the persisted story ID differs from the confirmed story identity', () => {
+        const keys = [JSON.stringify(['confirmed-story-identity', 'root', 4])];
+        const evidence = [{ storyId: 'root-record-id', originBranchId: 'root', originMessageId: 4 }];
+        expect(sourceRefsBelongToOriginKeySet(evidence, 'root-record-id', keys, 'confirmed-story-identity')).toBe(true);
+        expect(sourceRefsBelongToOriginKeySet(evidence, 'root-record-id', keys)).toBe(false);
+    });
+
     it('recognizes only copied floors with the same stable original identity', () => {
         const parent = root();
         const fork = child();
