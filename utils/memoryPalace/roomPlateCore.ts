@@ -66,12 +66,6 @@ export interface PlateLLMEntry {
 
 export interface PlateLLMItem extends PlateLLMEntry {
     room: string;
-    /** 引用现有条目标签（如 "U2"）= 这是对旧条目的延续/更新，继承 firstLearnedAt */
-    basedOn?: string | null;
-    /** 2-4 字分类标签（家庭/居住/重要他人/工作/雷区/习惯…） */
-    tag?: string | null;
-    /** Exact MemoryNode IDs selected from the supplied material whitelist. */
-    sourceMemoryIds?: string[];
 }
 
 export interface PlateMaterial {
