@@ -386,9 +386,6 @@ export async function detachFromEventBoxInTx(
         if (node.charId !== box.charId) {
             throw new Error('记忆与来源事件盒不属于同一角色，已停止移出');
         }
-        if (box.summaryNodeId === memoryId || node.isBoxSummary) {
-            throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
-        }
         if (box.summaryNodeId && box.summaryCoveredMemoryIds === undefined) {
             throw new Error('此旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再移出');
         }
