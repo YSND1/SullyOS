@@ -1516,6 +1516,7 @@ export const EventBoxDB = {
         now: number,
         previousSummary?: MemoryNode,
         staleLiveIds: string[] = [],
+        staleArchivedIds: string[] = [],
     ): Promise<{ box: EventBox; archived: MemoryNode[] }> => {
         const db = await openDB();
         const committed = await new Promise<{ box: EventBox; archived: MemoryNode[] }>((resolve, reject) => {
@@ -1530,7 +1531,8 @@ export const EventBoxDB = {
             const boxRequest = boxes.get(snapshot.id);
             const reads = sources.map(source => nodes.get(source.id));
             const summaryRequest = previousSummary ? nodes.get(previousSummary.id) : null;
-            const staleReads = staleLiveIds.map(id => nodes.get(id));
+            const staleMemberIds = [...new Set([...staleLiveIds, ...staleArchivedIds])];
+            const staleReads = staleMemberIds.map(id => nodes.get(id));
             let pending = reads.length + staleReads.length + 1 + (summaryRequest ? 1 : 0);
             const finish = () => {
                 if (--pending) return;
@@ -1556,22 +1558,28 @@ export const EventBoxDB = {
                     // Re-read here so a node restored or re-added meanwhile stays live.
                     const dropped = new Set<string>();
                     const retired: string[] = [];
-                    staleLiveIds.forEach((id, i) => {
-                        if (included.has(id) || !fresh.liveMemoryIds.includes(id)) return;
+                    staleMemberIds.forEach((id, i) => {
+                        if (included.has(id) || (!fresh.liveMemoryIds.includes(id) && !fresh.archivedMemoryIds.includes(id))) return;
                         const node = staleReads[i].result as MemoryNode | undefined;
-                        if (!node) dropped.add(id);
-                        else if (node.archived && (!node.eventBoxId || node.eventBoxId === snapshot.id)) { dropped.add(id); retired.push(id); }
+                        if (!node || node.supersededAt || node.isBoxSummary || (node.eventBoxId && node.eventBoxId !== snapshot.id)) {
+                            dropped.add(id);
+                        } else if (fresh.liveMemoryIds.includes(id) && node.archived && (!node.eventBoxId || node.eventBoxId === snapshot.id)) {
+                            dropped.add(id);
+                            retired.push(id);
+                        }
                     });
                     const archived = current.map(node => ({ ...node!, archived: true }));
                     const hasNewArchive = current.some(node => !node!.archived) || fresh.liveMemoryIds.some(id => included.has(id));
-                    const archivedMemoryIds = [...new Set([...fresh.archivedMemoryIds, ...included, ...retired])];
+                    const archivedMemoryIds = [...new Set([
+                        ...fresh.archivedMemoryIds.filter(id => !dropped.has(id)), ...included, ...retired,
+                    ])];
                     // Keep previous summary coverage (including revived members), then add exactly
                     // the sources used by this regeneration. Late arrivals are intentionally excluded.
                     const previouslyCovered = fresh.summaryCoveredMemoryIds
                         ?? (fresh.summaryNodeId ? fresh.archivedMemoryIds : []);
                     const previouslySummarizedStale = fresh.summaryNodeId ? retired : [];
                     const summaryCoveredMemoryIds = [...new Set([
-                        ...previouslyCovered, ...included, ...previouslySummarizedStale,
+                        ...previouslyCovered.filter(id => !dropped.has(id)), ...included, ...previouslySummarizedStale,
                     ])];
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
