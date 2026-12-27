@@ -179,8 +179,8 @@ export interface PlateConsolidateResult {
    * 不用为每个在飞的 job 在本地留一份待办（页面关掉再打开也不会丢）。
    */
   rooms: Array<{ room: PlateRoom; entryIds: string[] }>;
-  /** Whitelist of real MemoryNode IDs included in this job; client rejects invented provenance. */
-  allowedSourceIds?: string[];
+  /** Per-room whitelist of real MemoryNode IDs included in this job. */
+  allowedSourceIdsByRoom?: Partial<Record<PlateRoom, string[]>>;
   /** 云端执行此次门牌整理时供应商回报的 token 用量；未返回或旧 Worker 时缺失。 */
   usage?: PlateConsolidateUsage;
 }
@@ -206,7 +206,7 @@ export function buildPlateConsolidateResult(args: {
   items: PlateLLMItem[];
   rooms: PlateJobRoom[];
   snapshotAt?: number;
-  allowedSourceIds?: string[];
+  allowedSourceIdsByRoom?: Partial<Record<PlateRoom, string[]>>;
   usage?: PlateConsolidateUsage;
 }): PlateConsolidateResult {
   const usage = normalizePlateUsage(args.usage);
@@ -217,7 +217,10 @@ export function buildPlateConsolidateResult(args: {
     charId: args.charId,
     items: args.items,
     rooms: args.rooms.map((r) => ({ room: r.room, entryIds: r.entryIds })),
-    ...(args.allowedSourceIds ? { allowedSourceIds: [...new Set(args.allowedSourceIds)] } : {}),
+    ...(args.allowedSourceIdsByRoom ? {
+      allowedSourceIdsByRoom: Object.fromEntries(Object.entries(args.allowedSourceIdsByRoom)
+        .map(([room, ids]) => [room, [...new Set(ids || [])]])),
+    } : {}),
     ...snapshotTimeFields(args.snapshotAt),
     ...(usage ? { usage } : {}),
   };
@@ -240,14 +243,24 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
     rooms.push({ room: row.room, entryIds });
   }
 
-  const allowedSourceIds = asStringArray(o.allowedSourceIds);
-  const allowed = allowedSourceIds ? new Set(allowedSourceIds) : null;
+  const rawAllowedByRoom = o.allowedSourceIdsByRoom;
+  const allowedSourceIdsByRoom: Partial<Record<PlateRoom, string[]>> = {};
+  if (rawAllowedByRoom !== undefined) {
+    if (!rawAllowedByRoom || typeof rawAllowedByRoom !== 'object' || Array.isArray(rawAllowedByRoom)) return null;
+    for (const [room, rawIds] of Object.entries(rawAllowedByRoom)) {
+      if (!isPlateRoomValue(room)) return null;
+      const ids = asStringArray(rawIds);
+      if (!ids) return null;
+      allowedSourceIdsByRoom[room] = [...new Set(ids.filter(Boolean))];
+    }
+  }
   const items = o.items
     .filter((i): i is PlateLLMItem => !!i && typeof i === 'object' && typeof (i as PlateLLMItem).text === 'string')
     .map(item => {
       const candidateIds = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
+      const allowed = new Set(allowedSourceIdsByRoom[item.room as PlateRoom] || []);
       const sourceMemoryIds = [...new Set(candidateIds.filter((id): id is string =>
-        typeof id === 'string' && id.length > 0 && !!allowed?.has(id),
+        typeof id === 'string' && id.length > 0 && allowed.has(id),
       ))];
       return { ...item, sourceMemoryIds };
     });
@@ -255,7 +268,7 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
 
   return {
     resultKind: PLATE_CONSOLIDATE_RESULT_KIND, v: 1, jobId: o.jobId, charId: o.charId, items, rooms,
-    ...(allowedSourceIds ? { allowedSourceIds } : {}),
+    ...(Object.keys(allowedSourceIdsByRoom).length ? { allowedSourceIdsByRoom } : {}),
     ...snapshotTimeFields(o.snapshotAt),
     ...(usage ? { usage } : {}),
   };
