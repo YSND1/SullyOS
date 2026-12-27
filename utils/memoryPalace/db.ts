@@ -508,7 +508,11 @@ export const MemoryNodeDB = {
                 let linkPending = 0;
                 let traversalStarted = false;
                 let finalized = false;
-                const fail = () => { try { tx.abort(); } catch {} };
+                let failure: unknown;
+                const fail = (request?: IDBRequest) => {
+                    failure = request?.error || new Error('读取来源失效依赖失败');
+                    try { tx.abort(); } catch {}
+                };
                 const finalize = () => {
                     if (finalized || queue.length || descendantPending) return;
                     finalized = true;
@@ -528,7 +532,7 @@ export const MemoryNodeDB = {
                             linkPending -= 1;
                             if (linkPending === 0) for (const id of linkIds) links.delete(id);
                         };
-                        request.onerror = fail;
+                        request.onerror = () => fail(request);
                     };
                     for (const id of invalidatedIds) {
                         collectLinks(linkSourceIndex.getAll(IDBKeyRange.only(id)));
@@ -555,7 +559,7 @@ export const MemoryNodeDB = {
                             descendantPending -= 1;
                             drain();
                         };
-                        request.onerror = fail;
+                        request.onerror = () => fail(request);
                     }
                     finalize();
                 };
@@ -572,8 +576,8 @@ export const MemoryNodeDB = {
                     drain();
                 };
                 tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error || new Error('失效记忆依赖时事务失败'));
-                tx.onabort = () => reject(tx.error || new Error('失效记忆依赖已回滚'));
+                tx.onerror = () => reject(failure || tx.error || new Error('失效记忆依赖时事务失败'));
+                tx.onabort = () => reject(failure || tx.error || new Error('失效记忆依赖已回滚'));
                 for (const key of keys) {
                     const request = dependencyIndex.getAll(IDBKeyRange.only(key));
                     request.onsuccess = () => {
