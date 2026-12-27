@@ -409,6 +409,7 @@ export async function bulkSetArchived(
                     'Prefer': 'return=minimal',
                 },
                 body: JSON.stringify({ archived }),
+                signal: AbortSignal.timeout(15000),
             });
             return res.ok;
         } catch {
@@ -441,6 +442,7 @@ export async function bulkSetRoom(
                     'Prefer': 'return=minimal',
                 },
                 body: JSON.stringify({ room }),
+                signal: AbortSignal.timeout(15000),
             });
             return res.ok;
         } catch {
@@ -468,6 +470,7 @@ export async function deleteVector(config: RemoteVectorConfig, memoryId: string)
             const res = await fetch(restUrl(config, `/memory_vectors?memory_id=eq.${encodeURIComponent(memoryId)}`), {
                 method: 'DELETE',
                 headers: headers(config),
+                signal: AbortSignal.timeout(15000),
             });
             return res.ok;
         } catch {
