@@ -342,6 +342,9 @@ export async function removeMemoryFromBox(memoryId: string): Promise<void> {
     await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
         const node = await txRequest<MemoryNode | undefined>(tx.objectStore('memory_nodes').get(memoryId));
         if (!node) return;
+        if (node.isBoxSummary) {
+            throw new Error('事件盒摘要不能直接解除关联；请先重新整合事件盒或删除整个事件盒。');
+        }
         // This user-facing unlink is reversible. Permanent deletion continues to use
         // detachFromEventBoxInTx(..., false) so it cannot leave an undo record for a dead node.
         detached = await detachFromEventBoxInTx(tx, node, true);
@@ -386,6 +389,9 @@ export async function detachFromEventBoxInTx(
     if (auditMove) {
         if (node.charId !== box.charId) {
             throw new Error('记忆与来源事件盒不属于同一角色，已停止移出');
+        }
+        if (isSummaryNode) {
+            throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
         }
         if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
             throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
