@@ -97,6 +97,8 @@ export interface MemorySourceRef {
     originConfidence: 'stable' | 'legacy_fallback';
     /** Stable fingerprint of the complete archived source window; identical inherited windows dedupe across branches. */
     sourceBatchId?: string;
+    /** Revision of the source Story Theater message; rerolls supersede older revisions. */
+    sourceRevision?: number;
     recordedAt: number;
     storyTime?: MemoryStoryTime;
 }
