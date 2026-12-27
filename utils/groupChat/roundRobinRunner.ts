@@ -2,8 +2,8 @@
  * Shared orchestration shell for independent-speaker Round-Robin generation.
  *
  * Each member gets a private context and draft request. The orchestrator receives
- * drafts only (never the context map); callbacks and dispatch may use the member
- * context map to keep each follow-up scoped to its own speaker.
+ * drafts only (never the context map); each callback receives only its own speaker's
+ * private context, while persistence remains caller-owned.
  */
 export interface RoundRobinPlan<TTimeline, TCallback> {
     timeline: TTimeline;
@@ -32,7 +32,7 @@ export interface RoundRobinPipelineOptions<TMember, TContext, TDraft, TTimeline,
     signal?: AbortSignal;
 }
 
-export interface RoundRobinPipelineResult<TDraft, TTimeline, TCallback, TContext> {
+export interface RoundRobinPipelineResult<TDraft, TTimeline, TCallback> {
     drafts: TDraft[];
     timeline: TTimeline;
     callbacks: TCallback[];
@@ -41,7 +41,7 @@ export interface RoundRobinPipelineResult<TDraft, TTimeline, TCallback, TContext
 
 export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline, TCallback>(
     options: RoundRobinPipelineOptions<TMember, TContext, TDraft, TTimeline, TCallback>,
-): Promise<RoundRobinPipelineResult<TDraft, TTimeline, TCallback, TContext>> {
+): Promise<RoundRobinPipelineResult<TDraft, TTimeline, TCallback>> {
     const contexts = new Map<string, TContext>();
     const seenMemberIds = new Set<string>();
     for (const member of options.members) {
@@ -77,7 +77,7 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
             callbacks = plan.callbacks;
         } catch (error) {
             if (options.signal?.aborted) {
-                return { drafts, timeline, callbacks, contexts, aborted: true };
+                return { drafts, timeline, callbacks, aborted: true };
             }
             const fallback = await options.onOrchestrationError?.(error, drafts, timeline);
             if (fallback?.timeline !== undefined) timeline = fallback.timeline;
@@ -88,8 +88,10 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
     if (options.signal?.aborted) {
         return { drafts, timeline, callbacks, contexts, aborted: true };
     }
+    if (callbacks.length > 0 && (!options.applyCallback || !options.getCallbackMemberId)) {
+        throw new Error('Round-Robin callbacks require both getCallbackMemberId and applyCallback.');
+    }
     if (options.applyCallback && callbacks.length > 0) {
-        if (!options.getCallbackMemberId) throw new Error('Round-Robin callbacks require getCallbackMemberId.');
         for (const callback of callbacks) {
             if (options.signal?.aborted) break;
             const context = contexts.get(options.getCallbackMemberId(callback));
