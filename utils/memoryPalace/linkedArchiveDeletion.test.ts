@@ -55,6 +55,21 @@ describe('palace deletion archive choice', () => {
         [...dialog.querySelectorAll('button')].find(button => button.textContent === label)!.click();
         expect(await answer).toBe(choice); expect(document.querySelector('dialog')).toBeNull();
     });
+    it('supports context-specific labels for source supersession choices', async () => {
+        HTMLDialogElement.prototype.showModal = vi.fn();
+        HTMLDialogElement.prototype.close = vi.fn();
+        const answer = askLinkedArchiveDeletion('剧情修改影响了已链接的日度快照。', {
+            delete: '删除失效备份',
+            keep: '取消链接并保留快照',
+            cancel: '保持不变',
+        });
+        const dialog = document.querySelector('dialog')!;
+        expect(dialog.textContent).toContain('剧情修改影响了已链接的日度快照');
+        expect([...dialog.querySelectorAll('button')].map(button => button.textContent))
+            .toEqual(['删除失效备份', '取消链接并保留快照', '保持不变']);
+        [...dialog.querySelectorAll('button')].find(button => button.textContent === '保持不变')!.click();
+        expect(await answer).toBeNull();
+    });
     it('Escape cancels the whole deletion instead of selecting keep', async () => {
         HTMLDialogElement.prototype.showModal = vi.fn(); HTMLDialogElement.prototype.close = vi.fn();
         const answer = askLinkedArchiveDeletion();
