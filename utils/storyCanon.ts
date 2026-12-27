@@ -113,7 +113,7 @@ export function createStoryCanonForkSnapshot(
                 ? sourceRefsBelongToOriginKeySet(
                     inherited.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
                 )
-                : options.includeUnreferencedManualRecords === true;
+                : true;
             if (!evidenceAllowed) continue;
             versions[id] = version;
             snapshotRecords.set(id, { ...inherited, revisions: [] });
