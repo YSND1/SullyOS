@@ -1289,3 +1289,13 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Malformed / null refs are ignored, keys are deduplicated and sorted, and legacy nodes without refs get an empty key list. Unit tests are in `utils/memoryPalace/sourceDependency.test.ts`; IndexedDB integration coverage is in `utils/memoryPalace/sourceDependencyDb.test.ts` and both are in the typecheck workflow regression list.
 - This is the dependency-index foundation, **not yet physical invalidation**. Remaining: sourceId descendant closure, local supersession, vector/BM25/MemoryLink invalidation, EventBox mixed-source rebuild, Daily Archive archiveChoice, and source-edit lifecycle wiring. The existing revision gate remains the safety net until those stages are complete.
 - Current implementation commits: `3001257` (v83 migration), `76338a5` (MemoryNode index-aware writes / lookup), `8062f3f` and `bf943c3` (EventBox direct write paths), `3944a98` (malformed legacy ref guard), `f282740` (null-ref regression case), `f61c19a` / `08150ff` (IndexedDB integration test and CI wiring), `85b0eb5` (scoped overwrite normalization). Verify Actions against the latest PR HEAD; do not reuse an earlier SHA's green result.
+
+
+## 2026-12-27 sourceId lineage index and descendant closure
+
+- IndexedDB schema is now v84. `memory_nodes.sourceId` has a non-unique index, created for fresh databases and added to existing databases during upgrade. IndexedDB populates the index from existing records; no separate character-wide backfill is required.
+- `MemoryNodeDB.getDescendantsBySourceIds(sourceIds, charId?)` walks transitive digestion lineage by querying the sourceId index one generation at a time. It excludes supplied roots, deduplicates nodes, prevents cycles, and can constrain results to one character. It does not scan the full character memory collection.
+- `sourceDependencyDb.test.ts` now verifies a multi-generation chain, duplicate roots, character isolation, unrelated sibling exclusion, and a deliberately cyclic legacy/corrupt lineage.
+- Run #784 (SHA `d6e06a1f466e65117c2170daec0ab2d71abcfab4`) completed successfully: TypeScript, upstream sync syntax, regression tests, and production build all green. It validates the scoped-overwrite normalization.
+- Run #787 is the first CI run for the v84 sourceId index + transitive closure changes. Do not claim the latest HEAD is green until this run completes.
+- This still only provides lineage discovery. Physical supersession, vector/BM25/MemoryLink invalidation, EventBox partial rebuild, Daily Archive archiveChoice, and source edit/reroll lifecycle wiring remain outstanding. The existing source-revision recall gate remains the fail-closed safety boundary.
