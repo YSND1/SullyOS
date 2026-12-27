@@ -473,6 +473,53 @@ describe('story person graph foundations', () => {
         expect(context.identityLinks).toEqual([]);
     });
 
+    it('recovers verified ancestor identity links omitted by an older fork snapshot', () => {
+        const rootPerson = {
+            ...person('root-person', 'child-branch'),
+            characterProfileId: 'char-root',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const parentPerson = {
+            ...person('parent-person', 'parent-branch'),
+            sourceRefs: [source('parent-branch')],
+            firstSeenRefs: [source('parent-branch')],
+        };
+        const identityLink = {
+            id: 'verified-parent-identity',
+            fromPersonId: rootPerson.id,
+            toPersonId: parentPerson.id,
+            type: 'same_person' as const,
+            sourceRefs: [source('parent-branch')],
+            reviewStatus: 'source_verified' as const,
+            createdInBranchId: 'parent-branch',
+            createdAt: 1,
+            updatedAt: 1,
+        };
+        const baseGraph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
+            people: [rootPerson, parentPerson], identityLinks: [identityLink],
+        }, 'story-1', 20);
+        const oldForkSnapshot = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1',
+            people: [rootPerson, parentPerson], identityLinks: [],
+        }, 'story-1', 20);
+        const context = buildStoryEpistemicRecallContextForCharacter(
+            baseGraph,
+            'char-root',
+            { storyId: 'story-1', generationId: 'life-1', branchId: 'child-branch' },
+            ['parent-branch'],
+            [JSON.stringify(['story-1', 'parent-branch', 1])],
+            'story-1',
+            oldForkSnapshot,
+        );
+        expect(context.identityLinks).toEqual([{
+            fromPersonId: rootPerson.id,
+            toPersonId: parentPerson.id,
+            type: 'same_person',
+            reviewStatus: 'source_verified',
+        }]);
+    });
+
     it('does not expose inferred cross-world identity mappings as confirmed identity', () => {
         const graph = normalizeStoryPersonGraph({
             schema: 'sullyos.story-person-graph',
