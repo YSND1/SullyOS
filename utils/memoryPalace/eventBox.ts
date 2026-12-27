@@ -78,7 +78,9 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
         await MemoryNodeDB.save(node);
     }
 
-    box.updatedAt = Date.now();
+    // Keep structural revisions monotonic even if the wall clock moves backwards or
+    // a prior batch detach deliberately advanced updatedAt within the same millisecond.
+    box.updatedAt = Math.max(Date.now(), box.updatedAt + 1);
     await EventBoxDB.save(box);
     return newIds;
 }
