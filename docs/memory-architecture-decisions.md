@@ -267,3 +267,8 @@ An unmarked message in a child branch cannot be treated as a native child floor:
 ## 2026-12-27 — Story reply revision and deletion are derivative invalidation events
 
 Replacing a Story Theater reply currently guards and atomically updates only the central message plus mirrors. Deleting a Story Theater suffix currently deletes those message rows and ordinary message-linked assets, but not source-derived MemoryNodes / vectors / links / EventBoxes or other evidence stores. These paths must be treated as revision / source invalidation, not ordinary message CRUD. Do not blindly cascade-delete every node with a matching Story scope: require exact source identity and revision dependency analysis, preserve mixed-source and user-maintained records, and reconcile EventBox ownership / summaries, MemoryLinks, remote vectors, PersonGraph / Canon evidence and extraction waterlines. The implementation must use short IndexedDB transactions with fresh reads / fingerprints; never rewind a character-wide extraction high-water mark to replay one edited message.
+
+
+## 2026-12-27 — Provenance stamping belongs at the persistence boundary
+
+A branch integration test exposed that UI-only origin stamping leaves other legitimate `DB.saveMessage()` callers without stable origin metadata. The safe correction is to stamp at the persistence boundary, but only for messages whose source is `story_theater`, whose `theaterId` is explicit, and whose `charId` exactly matches that theater thread. The generated IndexedDB message ID becomes the origin message ID and theaterId the origin branch ID in the same transaction. Do not weaken the lineage verifier: unmarked legacy child rows remain unverified.
