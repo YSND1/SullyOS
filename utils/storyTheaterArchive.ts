@@ -5,6 +5,7 @@ import { DB, openDB } from './db';
 import { getMemoryPalaceHighWaterMark } from './memoryPalace/pipeline';
 import type { VectorBatchCommit } from './memoryPalace/vectorStore';
 import { vecForStorage } from './memoryPalace/db';
+import { invalidateStoryTheaterSource } from './storyTheaterReply';
 import { notifyStoryVectorsSaved } from './storyTheaterVectorMemory';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isOutputLimitReason, readFinishReason } from './outputLimit';
