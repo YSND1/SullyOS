@@ -440,6 +440,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         if (knowledgeAudience === 'public_story') return {
             theaterKnowledgeAudience: 'public_story',
             theaterKnowledgeAcquisition: knowledgeAcquisition,
+            ...(knowledgeAcquisition === 'reported' && memoryActors.some(actor => actor.id === knowledgeTellerId) ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
         };
         if (knowledgeAudience === 'recipients') return {
             theaterKnowledgeAudience: 'recipients',
