@@ -248,6 +248,34 @@ describe('Story Epistemic access gate', () => {
         expect(evaluateStoryEpistemicAccess(record({ audience: 'unknown' }), requester()).allowed).toBe(false);
     });
 
+    it('fails closed for malformed persisted enum, recipient, timestamp and source-floor fields', () => {
+        expect(evaluateStoryEpistemicAccess(record({ kind: 'unrecognized' as any }), requester())).toEqual({
+            allowed: false, reason: 'invalid_record',
+        });
+        expect(evaluateStoryEpistemicAccess(record({ acquisition: 'telepathy' as any }), requester())).toEqual({
+            allowed: false, reason: 'invalid_record',
+        });
+        expect(evaluateStoryEpistemicAccess(record({ recipientPersonIds: null as any }), requester())).toEqual({
+            allowed: false, reason: 'invalid_record',
+        });
+        expect(evaluateStoryEpistemicAccess(record({ createdAt: Number.NaN }), requester())).toEqual({
+            allowed: false, reason: 'invalid_record',
+        });
+        expect(evaluateStoryEpistemicAccess(record({
+            source: { ...record().source, sourceFloor: 1.5 },
+        }), requester())).toEqual({ allowed: false, reason: 'missing_source' });
+    });
+
+    it('rejects incomplete requester scope and invalid ancestor cutoffs', () => {
+        expect(evaluateStoryEpistemicAccess(record(), requester({
+            scope: { storyId: 'story-1', generationId: '', branchId: 'main' },
+        }))).toEqual({ allowed: false, reason: 'scope_mismatch' });
+        expect(evaluateStoryEpistemicAccess(record(), requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: -1 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
     it('filters unauthorized records before callers perform Top-K ranking', () => {
         const candidates = Array.from({ length: 20 }, (_, index) => record({
             id: 'private-' + index,
