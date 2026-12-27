@@ -67,7 +67,8 @@ jobs:
           utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventGraph.test.ts
           utils/memoryPalace/deleteMemoryNode.test.ts \
-          utils/memoryPalace/linkedArchiveDeletion.test.ts
+          utils/memoryPalace/linkedArchiveDeletion.test.ts \
+          utils/memoryPalace/autoArchive.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/export.test.ts
           utils/memoryPalace/overwrite.test.ts
