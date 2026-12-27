@@ -458,6 +458,21 @@ describe('unpacking latest story archive and rewinding floors', () => {
   expect(merged.archives.map(item => item.summary)).toEqual(['旧摘要里只有思考过程', '后台新盒子']);
  });
 
+ it('preserves a concurrently updated Story Canon when saving stale theater settings', async () => {
+  const canon = {
+   schema: 'sullyos.story-canon',
+   version: 1,
+   storyId: entry.id,
+   records: [],
+   updatedAt: 9_999,
+  } as any;
+  await DB.saveStoryTheater({ ...(await fresh()), storyCanon: canon });
+  const staleSettings = { ...entry, premise: '新的前提' };
+  const merged = await saveStoryTheaterPreservingArchives(staleSettings);
+  expect(merged.premise).toBe('新的前提');
+  expect(merged.storyCanon).toEqual(canon);
+ });
+
  it('leaves the database in a clean unpacked state if DB.deleteMessages fails during archive-tail truncation', async () => {
   const spy = vi.spyOn(DB, 'deleteMessages').mockRejectedValueOnce(new Error('模拟删除阶段中断'));
   try {
