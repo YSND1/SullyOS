@@ -568,7 +568,8 @@ export const applyPlateConsolidateResult = async (
   if (updated.length === 0 && provenanceRejectedRooms > 0) {
     console.warn(`${HEADER} 本次没有任何房间通过来源校验，任务保留待重试（job ${result.jobId}）`);
     settle(false);
-    releaseGate();
+    // Keep the matching in-flight marker: the delivery must remain retryable, and a new
+    // consolidation must not race the rejected result while the worker is retrying it.
     return false;
   }
 

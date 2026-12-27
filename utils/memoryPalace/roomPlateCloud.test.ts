@@ -94,7 +94,10 @@ const submit = (over: Record<string, unknown> = {}) => submitPlateConsolidation(
   userName: '小明',
   identityContext: '（身份上下文）',
   plates: [plate('user_room', ['小明在读研'])],
-  materials: [{ room: 'user_room', lines: ['小明搬去和同学合租了'] }],
+  materials: [
+    { room: 'user_room', lines: ['小明搬去和同学合租了'], sourceMemoryIdsByLine: [['source-user']] },
+    { room: 'study', lines: ['在学做菜'], sourceMemoryIdsByLine: [['source-study']] },
+  ],
   lightLLM: LIGHT_LLM,
   snapshotAt: 1,
   ...over,
@@ -134,8 +137,8 @@ const twoRoomResult = (jobId: string) => ({
   jobId,
   charId: 'c1',
   items: [
-    { room: 'user_room', text: '小明搬去和同学合租了' },
-    { room: 'study', text: '在学做菜' },
+    { room: 'user_room', text: '小明搬去和同学合租了', sourceMemoryIds: ['source-user'] },
+    { room: 'study', text: '在学做菜', sourceMemoryIds: ['source-study'] },
   ],
   rooms: [
     { room: 'user_room', entryIds: [] },
@@ -339,6 +342,29 @@ describe('结果落地时只认自己那一份在飞记号', () => {
 
     expect(readPlateJobInFlightRaw('c1')?.jobId, '闸开着的话下一轮又会交一份上去').toBe(jobId);
     expect(await gate()).toBe('skip');
+  });
+
+  it('云端输出全部缺少可验证来源时保留原门牌并保留可重试记号', async () => {
+    await submit();
+    const jobId = lastJobId();
+    const original = plate('user_room', ['仍然有效的旧认知']);
+    plateStore.plates.set('user_room', original);
+
+    const acked = await applyPlateConsolidateResult({
+      resultKind: PLATE_CONSOLIDATE_RESULT_KIND,
+      v: 1,
+      jobId,
+      charId: 'c1',
+      items: [{ room: 'user_room', text: '没有来源支持的新主张' }],
+      rooms: [{ room: 'user_room', entryIds: [] }],
+    });
+
+    expect(acked).toBe(false);
+    expect(RoomPlateDB.save).not.toHaveBeenCalled();
+    expect(plateStore.plates.get('user_room')).toBe(original);
+    expect(readPlateJobInFlightRaw('c1')?.jobId).toBe(jobId);
+    expect(await gate()).toBe('skip');
+    expect(settleCloudApiCall).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
   });
 
   it('落库全部走完才放闸', async () => {
