@@ -93,15 +93,22 @@ export async function expandAndFormat(
     // every member of a hit EventBox. This is the complete set that can reach the prompt.
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+    const currentNodeMap = new Map(allCharNodes.map(node => [node.id, node]));
+    // A node deleted while retrieval was running must not be rendered from the stale
+    // ScoredMemory snapshot. Use the latest stored node row for every surviving hit.
+    const currentResults = results.flatMap(result => {
+        const current = currentNodeMap.get(result.node.id);
+        return current ? [{ ...result, node: current }] : [];
+    });
     const pinnedCandidates = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
-    const potentialHitBoxIds = new Set(results
+    const potentialHitBoxIds = new Set(currentResults
         .filter(result => isEpistemicallyEligibleNode(result.node) && isStoryScopeEligibleNode(result.node))
         .map(result => result.node.eventBoxId)
         .filter((id): id is string => Boolean(id)));
     const revisionCandidates = new Map<string, MemoryNode>();
-    const resultIds = new Set(results.map(result => result.node.id));
+    const resultIds = new Set(currentResults.map(result => result.node.id));
     const pinnedCandidateIds = new Set(pinnedCandidates.map(node => node.id));
-    for (const node of results.map(result => result.node)) revisionCandidates.set(node.id, node);
+    for (const result of currentResults) revisionCandidates.set(result.node.id, result.node);
     for (const node of pinnedCandidates) revisionCandidates.set(node.id, node);
     // Prefer the latest IndexedDB row over the earlier ranking snapshot for every
     // node that may be rendered, including every member of a hit EventBox.
@@ -125,7 +132,7 @@ export async function expandAndFormat(
         activeSourceRevisionSnapshot = options?.sourceRevisionSnapshot;
     }
 
-    const safeResults = results.filter(result => isPromptEligibleNode(result.node));
+    const safeResults = currentResults.filter(result => isPromptEligibleNode(result.node));
     const safeCharNodes = allCharNodes.filter(isPromptEligibleNode);
     const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
