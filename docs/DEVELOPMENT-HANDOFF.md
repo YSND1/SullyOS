@@ -1584,3 +1584,18 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Historical forks exclude source-less MemoryNodes even when an old archive lists them; at-tip forks may retain explicitly selected source-less records.
 - Copied nodes rebase `sourceRefs` and `storyScope` to the child branch and mapped child message IDs, remap `sourceId` links, and rebuild `sourceDependencyKeys` including generation-aware and wildcard aliases. This keeps child snapshots independent when the parent branch is later deleted.
 - Regression coverage verifies source-less historical exclusion / at-tip inclusion, copied-prefix provenance, child-vs-parent source index lookup, and parent deletion not invalidating the child's independent snapshot.
+
+
+## 2026-12-27 RoomPlate provenance P0 implementation update
+
+- PlateEntry.sourceMemoryIds is now an optional exact-ID provenance field. Missing/empty provenance remains legacy/unknown and is never upgraded by inference.
+- PlateMaterial.sourceMemoryIdsByLine keeps real MemoryNode IDs aligned with exact prompt lines. Local and Cloud Worker prompt paths share the same material representation.
+- Local LLM output is filtered against a per-room source whitelist. Cloud job input round-trips aligned IDs; Worker output is filtered against the same per-room whitelist and the client validates the returned whitelist again. Invented and cross-room IDs are discarded.
+- EventBox summary consolidation supplies the actual summary MemoryNode ID. Digestion internalize, synthesize_user, self_insight, and distill candidates carry the source node ID through guarded follow-ups and fallback submissions. Bootstrap and ordinary node materials preserve IDs and exclude superseded nodes.
+- MemoryNodeDB.supersedeBySourceRefs now includes room_plates in the same IndexedDB transaction and removes only entries that cite an invalidated node ID. Other entries and legacy/unknown entries are retained.
+- RoomPlateDB.save validates every explicitly tracked source in the same transaction as the plate write. This prevents a writer holding a pre-invalidation snapshot from resurrecting stale facts. mutatePlate returns the source-validated persisted value.
+- Hard deletion through deleteMemoryNode removes directly dependent RoomPlate entries in the same transaction as node deletion.
+- Regression tests added for source whitelist, cross-room rejection, source inheritance, fallback mapping, cloud round-trip, superseded material exclusion, atomic invalidation, stale-write protection, and hard-delete cleanup.
+- CI now explicitly includes utils/amsgPlateJob.test.ts and worker/amsg/src/plateFire.test.ts in addition to the full utils/memoryPalace suite.
+
+Remaining review items: verify TypeScript, new regression tests, worker build and production build on the exact PR #3 HEAD; inspect all direct RoomPlate write/read paths and ensure final prompt assembly cannot receive stale persisted entries; evaluate source invalidation for non-story deletion/edit flows and undo/restore semantics. This is an in-progress implementation, not a completed or merged feature.
