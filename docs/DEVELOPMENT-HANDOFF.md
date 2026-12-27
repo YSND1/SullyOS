@@ -1477,3 +1477,12 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Story archive conversion now includes the central `messages` store in its commit transaction and validates every source row's `theaterId`, `theaterRevision`, Story ID and generation identity before writing any node/vector/character fragment/receipt. A source edit racing with conversion either commits first and is then invalidated, or wins first and causes the conversion transaction to abort.
 - Story archive conversion writes MemoryNodes through `withMemorySourceDependencyKeys`, and reuse excludes superseded or revision-incomplete nodes. Added regression coverage for source revision changes during embedding and source-index lookup after conversion.
 - Added tests for neural-only archive choices with no MemoryNode rows, per-memory story archive grouping, mixed legacy snapshot preservation, and Daily Archive custom labels.
+
+
+### EventBox summary recovery from superseded source members
+
+- Manual EventBox regeneration now treats a superseded previous summary as audit history, not as a reusable summary node. It creates a fresh summary identity from the surviving valid archived/live source members.
+- `commitRegeneration` accepts stale archived member IDs as well as stale live IDs, re-reads them in the same transaction, and removes missing/superseded/foreign-summary members from EventBox membership and `summaryCoveredMemoryIds`. Superseded MemoryNodes themselves remain stored for audit.
+- Automatic compression also passes archived IDs whose rows are missing or superseded, so the replacement summary's sourceRefs and the EventBox coverage list cannot continue claiming those stale sources.
+- Added a regression where an old summary combines one superseded source and one valid source. Regeneration produces a new active summary with only the valid source, drops the stale member from the box, and preserves the old superseded summary row.
+- Run #898 (SHA `8ad9ff0`) completed successfully before this EventBox partial-rebuild change. The new current HEAD must receive its own CI run.
