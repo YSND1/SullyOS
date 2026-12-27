@@ -28,6 +28,18 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
 }
 
+/**
+ * Older Organizer builds accidentally persisted sharedWorldlines=true for every
+ * selected scope. There was no user opt-in control, so downgrade those legacy
+ * values to strict isolation when the saved scope is next opened.
+ */
+export function restrictLegacySharedRecallScope(
+    scope?: MemoryStoryRecallScope,
+): MemoryStoryRecallScope | undefined {
+    if (!scope || scope.sharedWorldlines !== true) return scope;
+    return { ...scope, sharedWorldlines: false };
+}
+
 /** Coarse visibility for containers; member nodes still pass the full source/revision gate. */
 export function canRecallMemoryStoryContainerScope(
     requested?: MemoryStoryRecallScope,

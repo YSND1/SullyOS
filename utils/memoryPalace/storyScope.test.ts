@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages, restrictLegacySharedRecallScope } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -19,6 +19,16 @@ const secondLife: MemoryStoryScope = {
 };
 
 describe('story memory isolation scope', () => {
+    it('downgrades legacy implicit shared-worldline scopes to strict recall', () => {
+        const legacy = { ...secondLife, branchId: 'white-tower', sharedWorldlines: true };
+        const normalized = restrictLegacySharedRecallScope(legacy);
+        expect(normalized?.sharedWorldlines).toBe(false);
+        expect(canRecallMemoryStoryScope(normalized, firstLife)).toBe(false);
+        expect(restrictLegacySharedRecallScope({ ...secondLife, sharedWorldlines: false })).toEqual({
+            ...secondLife, sharedWorldlines: false,
+        });
+        expect(restrictLegacySharedRecallScope(undefined)).toBeUndefined();
+    });
     it('keeps First Life and Second Life separate even when they share one story continuity', () => {
         expect(canShareMemoryStoryScope(firstLife, secondLife)).toBe(false);
         expect(canGroupStoryScopedMemories([firstLife, secondLife])).toBe(false);

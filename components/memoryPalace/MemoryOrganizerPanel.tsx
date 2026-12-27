@@ -9,6 +9,7 @@ import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGra
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
+import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 
 interface Props {
     charId: string;
@@ -159,7 +160,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             }
             const rootId = current?.branch?.rootId || byId.get(scope.branchId)?.branch?.rootId;
             if (rootId && !seen.has(rootId)) allowedBranchIds.push(rootId);
-            byKey.set(key, { ...scope, allowedBranchIds, sharedWorldlines: true });
+            // A selected scope is strict by default: same story + generation + branch,
+            // with only source-verified ancestors admitted by the recall gate.
+            byKey.set(key, { ...scope, allowedBranchIds });
         }
         return [...byKey.entries()].sort((a, b) =>
             (a[1].storyLabel || a[1].storyId).localeCompare(b[1].storyLabel || b[1].storyId)
@@ -173,6 +176,19 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             : 'all';
         setRecallScopeKey(key);
     }, [activeRecallScope?.storyId, activeRecallScope?.generationId, activeRecallScope?.branchId]);
+
+    useEffect(() => {
+        const strictScope = restrictLegacySharedRecallScope(activeRecallScope);
+        if (!activeRecallScope || strictScope === activeRecallScope) return;
+        void Promise.resolve(onSaveRecallScope(strictScope)).catch(reason => {
+            setError(reason instanceof Error ? reason.message : '恢复严格记忆隔离失败');
+        });
+    }, [
+        activeRecallScope?.storyId,
+        activeRecallScope?.generationId,
+        activeRecallScope?.branchId,
+        activeRecallScope?.sharedWorldlines,
+    ]);
 
     const visibleEventBoxes = useMemo(() => (
         selectVisibleMemoryEventBoxes(eventBoxes, nodes.map(node => node.id))
@@ -310,7 +326,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             <section style={{ border: '1px solid #ddd6fe', borderRadius: 13, background: '#faf5ff', padding: 12, marginBottom: 13 }}>
                 <div style={{ fontSize: 12, fontWeight: 750, color: '#5b21b6' }}>当前记忆召回范围</div>
                 <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
-                    选择后，聊天记忆检索会先按故事、世代和分支过滤，再进行向量与关键词排序。未选择时保留原来的全局召回方式。
+                    选择后默认严格限制在同一故事、世代和当前分支；只有通过来源与分叉截止点核验的祖先分支可被召回。未选择时保留全局召回方式。
                 </div>
                 <select value={recallScopeKey} onChange={event => {
                     const key = event.target.value;
