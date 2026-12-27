@@ -69,11 +69,13 @@ export async function commitStoryMemoryConversion(
     const fresh=storyRead.result as StoryTheaterEntry|undefined,character=charRead.result as CharacterProfile|undefined;
     const source=fresh && storySummaryBoxes(fresh.archives).find(box=>box.id===archive.id);
     const currentSourceRows=sourceReads.map(read=>read.result as Message|undefined);
+    const expectedStoryId=snapshot.memoryIdentity?.storyId||snapshot.branch?.rootId||snapshot.id;
     if(sourceRefs.some((ref,index)=>{
      const row=currentSourceRows[index];
-     return !Number.isSafeInteger(ref.sourceRevision) || !row || row.metadata?.source!=='story_theater'
-      || row.metadata?.theaterId!==ref.branchId || row.metadata?.theaterRevision!==ref.sourceRevision;
-    }))throw new Error('剧情来源楼层已修改或缺少版本号，本次记忆转化已取消，请重新整理事件盒');
+     return ref.storyId!==expectedStoryId || !Number.isSafeInteger(ref.sourceRevision) || !row
+      || row.metadata?.source!=='story_theater' || row.metadata?.theaterId!==ref.branchId
+      || row.metadata?.theaterRevision!==ref.sourceRevision;
+    }))throw new Error('剧情来源楼层已修改、跨越世界线或缺少版本号，本次记忆转化已取消，请重新整理事件盒');
     if(!fresh||!source||!character||!fresh.characterIds.includes(char.id))throw new Error('剧情、事件盒或接收角色已变更，请重新打开后再试');
     if(source.memoryConversions?.[char.id])throw new Error('这个事件盒已经转化给该角色，无需重复操作');
     if(sourceKey(fresh,source)!==sourceKey(snapshot,archive)||!!character.memoryPalaceEnabled!==palace)throw new Error('来源或角色记忆设置已变更，本次未保存，请重试');
