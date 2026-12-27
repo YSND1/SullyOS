@@ -387,7 +387,7 @@ export const MemoryNodeDB = {
         getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'eventBoxId', eventBoxId),
 
     /** Exact source-floor lookup; the key deliberately spans all source revisions. */
-    getBySourceRef: (ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'branchId' | 'messageId'>): Promise<MemoryNode[]> => {
+    getBySourceRef: (ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>): Promise<MemoryNode[]> => {
         const key = memorySourceDependencyKey(ref);
         return key ? getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'sourceDependencyKeys', key) : Promise.resolve([]);
     },
