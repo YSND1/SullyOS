@@ -177,7 +177,11 @@ export async function hybridSearch(
     // ensureBuilt 已存在则秒返。
     const bm25Mode = getBM25Mode();
     if (bm25Mode !== 'naive') {
-        bm25Index.ensureBuilt(charId, allNodes);
+        // The persistent inverted index must be built from the complete character
+        // snapshot. Per-query scope/revision eligibility is applied by the allowed-ID
+        // set in bm25SearchIndexed; building from a transiently filtered set would
+        // permanently omit nodes when a source-revision read temporarily fails.
+        bm25Index.ensureBuilt(charId, rawNodes);
     }
     const bm25Results =
         bm25Mode === 'indexed' ? bm25SearchIndexed(query, searchableNodes, 30) :
