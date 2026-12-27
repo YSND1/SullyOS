@@ -7,13 +7,13 @@ import type { MemoryNode, MemorySourceRef } from './types';
  * invalidation must find memories derived from every prior revision.
  */
 export function memorySourceDependencyKey(
-    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'branchId' | 'messageId'>,
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>,
 ): string | null {
     if (!ref || typeof ref !== 'object' || ref.kind !== 'story_theater'
         || typeof ref.storyId !== 'string' || !ref.storyId
         || typeof ref.branchId !== 'string' || !ref.branchId
         || !Number.isSafeInteger(ref.messageId) || ref.messageId <= 0) return null;
-    return JSON.stringify([ref.kind, ref.storyId, ref.branchId, ref.messageId]);
+    return JSON.stringify([ref.kind, ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
 }
 
 /** Canonicalize the derived index field on every MemoryNode write path. */
