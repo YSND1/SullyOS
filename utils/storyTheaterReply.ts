@@ -4,7 +4,7 @@ import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
 import type { MemorySourceRef } from './memoryPalace/types';
-import { applyLinkedArchiveDeletion, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './memoryPalace/linkedArchiveDeletion';
+import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED } from './memoryPalace/linkedArchiveDeletion';
 /** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
 export async function invalidateStoryTheaterSources(
     messages: Message[],
@@ -29,7 +29,7 @@ export async function invalidateStoryTheaterSources(
     try {
         const { MemoryNodeDB } = await import('./memoryPalace/db');
         const invalidatedIds = await MemoryNodeDB.supersedeBySourceRefs(sourceRefs);
-        if (!invalidatedIds.length || typeof document === 'undefined') return;
+        if (typeof document === 'undefined') return;
         const invalidatedNodes = await Promise.all(invalidatedIds.map(id => MemoryNodeDB.getById(id)));
         const idsByCharacter = new Map<string, string[]>();
         for (const node of invalidatedNodes) {
@@ -38,11 +38,16 @@ export async function invalidateStoryTheaterSources(
             ids.push(node.id);
             idsByCharacter.set(node.charId, ids);
         }
-        const profiles = await Promise.all([...idsByCharacter.keys()].map(charId => DB.getCharacter(charId)));
+        const sourceKeys = [...new Set(sourceRefs.map(ref => JSON.stringify([ref.storyId, ref.branchId, ref.messageId])))];
+        const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...idsByCharacter.keys()])];
+        const profiles = await Promise.all(candidateCharacterIds.map(charId => DB.getCharacter(charId)));
         const hasLinkedArchive = profiles.some(profile => {
             if (!profile?.memories) return false;
             const nodeIds = idsByCharacter.get(profile.id) || [];
-            return profile.memories.some(memory => Boolean(memory.palaceMemoryId && nodeIds.includes(memory.palaceMemoryId)));
+            return profile.memories.some(memory => Boolean(
+                (memory.palaceMemoryId && nodeIds.includes(memory.palaceMemoryId))
+                || (memory.storySourceRefs || []).some(ref => sourceKeys.includes(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]))),
+            ));
         });
         if (!hasLinkedArchive) return;
         const choice = await chooseArchive(
@@ -51,10 +56,11 @@ export async function invalidateStoryTheaterSources(
         );
         if (!choice) return;
         const { runMemoryTransaction, txRequest } = await import('./memoryPalace/db');
-        const changed: Array<{ charId: string; nodeId: string }> = [];
+        const changedNodes: Array<{ charId: string; nodeId: string }> = [];
+        const changedSourceCharacters = new Set<string>();
         await runMemoryTransaction(['characters'], async tx => {
             const store = tx.objectStore('characters');
-            const rows = await Promise.all([...idsByCharacter.keys()].map(charId =>
+            const rows = await Promise.all(candidateCharacterIds.map(charId =>
                 txRequest<CharacterProfile | undefined>(store.get(charId)),
             ));
             rows.forEach(profile => {
@@ -66,15 +72,26 @@ export async function invalidateStoryTheaterSources(
                 for (const nodeId of nodeIds) {
                     if (!memories.some(memory => memory.palaceMemoryId === nodeId)) continue;
                     memories = applyLinkedArchiveDeletion(memories, nodeId, choice);
-                    changed.push({ charId, nodeId });
+                    changedNodes.push({ charId, nodeId });
+                    profileChanged = true;
+                }
+                const hasSourceLinkedFragments = memories.some(memory => (memory.storySourceRefs || []).some(ref =>
+                    sourceKeys.includes(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+                ));
+                if (hasSourceLinkedFragments) {
+                    memories = applyStorySourceArchiveChoice(memories, sourceKeys, choice);
+                    changedSourceCharacters.add(charId);
                     profileChanged = true;
                 }
                 if (profileChanged) store.put({ ...profile, memories });
             });
         });
         if (typeof window !== 'undefined') {
-            for (const item of changed) window.dispatchEvent(new CustomEvent(LINKED_ARCHIVE_DELETED, {
+            for (const item of changedNodes) window.dispatchEvent(new CustomEvent(LINKED_ARCHIVE_DELETED, {
                 detail: { ...item, choice },
+            }));
+            for (const charId of changedSourceCharacters) window.dispatchEvent(new CustomEvent(STORY_SOURCE_ARCHIVE_UPDATED, {
+                detail: { charId, sourceKeys, choice },
             }));
         }
     } catch (error) {
