@@ -1430,8 +1430,9 @@ const firstStoryTagValue = (source: string, tag: string): string => {
  * 小剧场单独按语义解析：把 name/text 合并成一条消息，并容忍缺失闭合标签、
  * 省略消息外壳或直接退化为纯文本，避免把每个 XML 标签渲染成一张卡。
  */
-export const parseStoryMiniTheater = (fragment: string): StoryMiniTheaterDisplay => {
-    const source = decodeStoryEntities(String(fragment || '')).replace(/\r\n?/g, '\n');
+export const parseStoryMiniTheater = (fragment: string, options?: { entitiesDecoded?: boolean }): StoryMiniTheaterDisplay => {
+    const raw = String(fragment || '');
+    const source = (options?.entitiesDecoded ? raw : decodeStoryEntities(raw)).replace(/\r\n?/g, '\n');
     const title = firstStoryTagValue(source, 'mt_title') || '幕间频道';
     const systems = [...source.matchAll(/<mt_system\b[^>]*>([\s\S]*?)(?:<\/mt_system\s*>|(?=<(?:mt_ai|mt_user|mt_title)\b)|$)/gi)]
         .map(match => cleanStoryMarkupText(match[1]))
@@ -1472,8 +1473,9 @@ export const parseStoryMiniTheater = (fragment: string): StoryMiniTheaterDisplay
     return { title, ...(systems.length > 0 ? { system: systems.join(' · ') } : {}), messages };
 };
 
-const formatTaggedStoryFragment = (fragment: string): string => {
-    let clean = decodeStoryEntities(String(fragment || '')).replace(/\r\n?/g, '\n');
+const formatTaggedStoryFragment = (fragment: string, entitiesDecoded = false): string => {
+    const raw = String(fragment || '');
+    let clean = (entitiesDecoded ? raw : decodeStoryEntities(raw)).replace(/\r\n?/g, '\n');
     const pair = /<([a-z][\w-]*)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     for (let pass = 0; pass < 8 && pair.test(clean); pass += 1) {
         pair.lastIndex = 0;
@@ -1497,21 +1499,24 @@ const formatTaggedStoryFragment = (fragment: string): string => {
 };
 
 /** 将模型的 XML 风格排版协议变成纯文本展示块；原始消息仍原样参与下一轮上下文。 */
-export const parseStoryDisplayBlocks = (content: string): StoryDisplayBlock[] => {
+export const parseStoryDisplayBlocks = (
+    content: string,
+    options?: { entitiesDecoded?: boolean },
+): StoryDisplayBlock[] => {
     const source = String(content || '');
     const blocks: StoryDisplayBlock[] = [];
     const topLevel = /<(scene_header|story_text|backstage|mind_weather|worldline|world_line|shot_debts|mini_theater|reply_choices|affinity_panel)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     let cursor = 0;
     let match: RegExpExecArray | null;
     const push = (kind: StoryDisplayBlockKind, text: string, title?: string) => {
-        const clean = formatTaggedStoryFragment(text);
+        const clean = formatTaggedStoryFragment(text, options?.entitiesDecoded === true);
         if (!clean) return;
         const previous = blocks[blocks.length - 1];
         if (kind === 'story' && previous?.kind === 'story') previous.text = `${previous.text}\n\n${clean}`;
         else blocks.push({ kind, text: clean, ...(title ? { title } : {}) });
     };
     const pushTheater = (fragment: string, title?: string) => {
-        const theater = parseStoryMiniTheater(fragment);
+        const theater = parseStoryMiniTheater(fragment, options?.entitiesDecoded ? { entitiesDecoded: true } : undefined);
         const text = [
             theater.title ? `幕间：${theater.title}` : '',
             theater.system ? `旁白：${theater.system}` : '',
@@ -1577,9 +1582,11 @@ const stripPrivateStoryDraftTag = (source: string, tag: string): string => {
 };
 
 export const extractStoryTheaterPublicDraft = (content: string): string => {
-    let source = String(content || '');
+    // Decode before classifying private tags; otherwise encoded tag delimiters can
+    // bypass stripping and become visible only in the later display parser.
+    let source = decodeStoryEntities(String(content || ''));
     for (const tag of PRIVATE_STORY_DRAFT_TAGS) source = stripPrivateStoryDraftTag(source, tag);
-    return parseStoryDisplayBlocks(source)
+    return parseStoryDisplayBlocks(source, { entitiesDecoded: true })
         .filter(block => block.kind === 'story' || block.kind === 'scene')
         .map(block => block.text.trim())
         .filter(Boolean)
