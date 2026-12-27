@@ -185,6 +185,30 @@ describe('剧情重写上下文和保存', () => {
         expect((await DB.getMessagesByCharId(old.charId, true))[0].content).toBe('旧回复');
         expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('手动编辑');
     });
+    it('applies Daily Archive choices to neural-only story snapshots when no palace nodes exist', async () => {
+        const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: 'neural-only-story-entry' };
+        const centralId = await DB.saveMessage({
+            charId: entry.id, role: 'assistant', type: 'text', content: '神经链接关闭时的故事楼层',
+            timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
+        });
+        const charId = 'neural-only-story-character';
+        await DB.saveCharacter({
+            id: charId, name: '神经链接关闭角色',
+            memories: [{
+                id: 'neural-only-linked-source', date: '2026-12-27', summary: '由故事归档转化的记忆', mood: 'story',
+                storySourceRefs: [{ storyId: entry.id, branchId: entry.id, messageId: centralId, sourceRevision: 1 }],
+                storySourceGroupId: 'neural-only-memory-group',
+            }],
+        } as CharacterProfile);
+
+        await invalidateStoryTheaterSource(
+            (await DB.getMessagesByCharId(entry.id, true))[0],
+            entry,
+            async () => 'delete',
+        );
+        expect((await DB.getCharacter(charId))?.memories).toEqual([]);
+    });
+
     it.each([
         ['keep', 'keep'],
         ['delete', 'delete'],
