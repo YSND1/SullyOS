@@ -244,7 +244,7 @@ describe('Story Canon archive', () => {
         const snapshot = createStoryCanonForkSnapshot(archive, {
             parentBranchId: 'parent-branch', rootBranchId: 'story-1',
             inheritedRecordVersions: { 'root-fact': 1 }, verifiedOriginKeys: [],
-            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         expect(snapshot.canonRecordVersions).toEqual({ 'root-fact': 1, 'parent-global': 1, 'parent-inherited-manual': 1 });
     });
