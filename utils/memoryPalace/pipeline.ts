@@ -702,7 +702,7 @@ export async function retrieveMemories(
             // before returning. It cannot enforce Story / Generation / Branch scope.
             // Use one local role-wide vector snapshot for scoped recall so the whitelist
             // is applied before cosine ranking and Top-K.
-            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+            let useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
             const [queryVectors, rawNodes, rawVectors, allEventBoxes] = await Promise.all([
@@ -722,7 +722,7 @@ export async function retrieveMemories(
             let allVectors = rawVectors;
             if (rawNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                 try {
-                    const sourceIds = rawNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                        const sourceIds = rawNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
                         'DB.getMessagesByIds(story provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
                     );
@@ -734,8 +734,18 @@ export async function retrieveMemories(
                 allNodes = rawNodes.filter(node =>
                     isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
                 );
+                // Remote vector RPC cannot enforce the local revision whitelist before Top-K.
+                // If it was selected before we discovered story-derived nodes, switch to
+                // the local vector table and filter it by the exact eligible memory IDs.
+                if (useRemoteVector || !rawVectors) {
+                    useRemoteVector = false;
+                    allVectors = await tRetrieve(
+                        'MemoryVectorDB.getAllByCharId(story provenance)', 'IDB',
+                        MemoryVectorDB.getAllByCharId(charId),
+                    );
+                }
                 const allowedIds = new Set(allNodes.map(node => node.id));
-                allVectors = (rawVectors || []).filter(vector => allowedIds.has(vector.memoryId));
+                allVectors = (allVectors || []).filter(vector => allowedIds.has(vector.memoryId));
                 recallOptions.sourceRevisionSnapshot = sourceRevisionSnapshot;
             }
 
@@ -774,6 +784,7 @@ export async function retrieveMemories(
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 })
                 : Promise.resolve([] as ScoredMemory[]);
 
@@ -795,6 +806,7 @@ export async function retrieveMemories(
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
+                    sourceRevisionSnapshot,
                 }).catch(e => {
                     console.warn(`🎯 [Rerank] pool 检索失败（主召回不受影响）: ${e?.message || e}`);
                     return [] as ScoredMemory[];
@@ -917,13 +929,33 @@ export async function retrieveMemories(
         } else {
             // 冷启动兜底：仅用 fallback 单 query
             // 用来记录本路使用的后端；hybridSearch 内部同样会在有 storyScope 时强制走本地预过滤。
-            const useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
+            let useRemoteVector = recallOptions?.storyScope || recallOptions?.epistemicAccess
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
+            let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            try {
+                const fallbackNodes = await tRetrieve(
+                    'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
+                );
+                if (fallbackNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+                    const sourceIds = fallbackNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                    const centralMessages = await tRetrieve(
+                        'DB.getMessagesByIds(fallback provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
+                    );
+                    fallbackSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(fallbackNodes, centralMessages);
+                    useRemoteVector = false;
+                }
+            } catch (error) {
+                console.warn('[MemoryPalace] fallback source revision snapshot unavailable; story memories fail closed', error);
+                fallbackSourceRevisionSnapshot = new Map();
+                useRemoteVector = false;
+            }
+            recallOptions.sourceRevisionSnapshot = fallbackSourceRevisionSnapshot;
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
             const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
                 storyScope: recallOptions?.storyScope,
                 epistemicAccess: recallOptions?.epistemicAccess,
+                sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
             });
             if (doRerank) {
                 rerankApiPromise = (async (): Promise<RerankApiResult | null> => {
@@ -932,6 +964,7 @@ export async function retrieveMemories(
                         const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                             storyScope: recallOptions?.storyScope,
                             epistemicAccess: recallOptions?.epistemicAccess,
+                            sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
                         });
                         if (pool.length === 0) {
                             console.log(`🎯 [Rerank] 独立检索候选池为空，跳过 rerank`);
@@ -1154,7 +1187,10 @@ export async function retrieveMemories(
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
         if (ruminatedNode
             && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope, ruminatedNode.sourceRefs))
-            && isEpistemicallyEligibleNode(ruminatedNode)) {
+            && isEpistemicallyEligibleNode(ruminatedNode)
+            && (!ruminatedNode.storyScope && !ruminatedNode.sourceRefs?.length
+                || Boolean(recallOptions?.sourceRevisionSnapshot
+                    && isMemoryNodeSourceRevisionCurrent(ruminatedNode, recallOptions.sourceRevisionSnapshot)))) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
                 : 0.5;

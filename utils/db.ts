@@ -1302,16 +1302,15 @@ export const DB = {
       const transaction = db.transaction(STORE_MESSAGES, 'readonly');
       const store = transaction.objectStore(STORE_MESSAGES);
       const rows: Message[] = [];
-      let remaining = uniqueIds.length;
       for (const id of uniqueIds) {
         const request = store.get(id);
         request.onsuccess = () => {
           if (request.result) rows.push(request.result as Message);
-          remaining -= 1;
-          if (remaining === 0) resolve(rows);
         };
         request.onerror = () => reject(request.error || new Error('读取来源消息失败'));
       }
+      transaction.oncomplete = () => resolve(rows);
+      transaction.onerror = () => reject(transaction.error || new Error('读取来源消息失败'));
       transaction.onabort = () => reject(transaction.error || new Error('读取来源消息已中止'));
     });
   },

@@ -77,8 +77,11 @@ export async function expandAndFormat(
         ).allowed);
     const isStoryScopeEligibleNode = (node: MemoryNode): boolean => !options?.storyScope
         || canRecallMemoryStoryScope(options.storyScope, node.storyScope, node.sourceRefs);
-    const isSourceRevisionEligibleNode = (node: MemoryNode): boolean => !options?.sourceRevisionSnapshot
-        || isMemoryNodeSourceRevisionCurrent(node, options.sourceRevisionSnapshot);
+    const isSourceRevisionEligibleNode = (node: MemoryNode): boolean => {
+        if (!node.storyScope && !node.sourceRefs?.length) return true;
+        return Boolean(options?.sourceRevisionSnapshot
+            && isMemoryNodeSourceRevisionCurrent(node, options.sourceRevisionSnapshot));
+    };
     const isPromptEligibleNode = (node: MemoryNode): boolean =>
         isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
     const safeResults = results.filter(result => isPromptEligibleNode(result.node));
