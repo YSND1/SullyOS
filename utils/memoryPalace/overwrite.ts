@@ -858,11 +858,22 @@ export async function executeMemoryPalaceOverwrite(
             void (async () => {
                 for (let offset = 0; offset < deletedIds.length; offset += 20) {
                     const batch = deletedIds.slice(offset, offset + 20);
-                    await Promise.all(batch.map(id => deleteVector(remoteConfig, id).catch(() => false)));
+                    await Promise.all(batch.map(async id => {
+                        try {
+                            const deleted = await deleteVector(remoteConfig, id);
+                            if (!deleted) console.warn('[MemoryPalace] remote overwrite vector cleanup returned false', { id });
+                        } catch (error) {
+                            console.warn('[MemoryPalace] remote overwrite vector cleanup failed', { id, error });
+                        }
+                    }));
                 }
-            })().catch(() => { /* Local database remains authoritative; remote cache cleanup can be retried. */ });
+            })().catch(error => {
+                console.warn('[MemoryPalace] remote overwrite vector cleanup batch failed', error);
+            });
         }
-    } catch { /* Local database is authoritative; remote cleanup can be retried. */ }
+    } catch (error) {
+        console.warn('[MemoryPalace] failed to read remote vector config for overwrite cleanup', error);
+    }
 
     return result!;
 }
