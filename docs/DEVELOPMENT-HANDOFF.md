@@ -1426,3 +1426,13 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Run #828 exposed a missing explicit import for `invalidateStoryTheaterSource` in `storyTheaterArchive.ts`; added the import in commit `2aef6b7`. This was a TypeScript compile failure, not a behavioral test failure.
 - Since `supersedeBySourceRefs` now marks the complete descendant closure atomically, recall only needs to traverse descendants of still-stale source revisions (where best-effort invalidation has not completed), not rewalk every already-superseded root on every prompt. Pipeline, hybridSearch and final formatter were narrowed accordingly.
 - Run #823 (SHA `65d4aae`) completed successfully, including TypeScript, regression tests and production build; it predates the Story archive tail-delete regression. Run #828 failed on the missing import above. The corrected current HEAD must receive its own full CI.
+
+
+### In-flight derivation and vectorization race closure
+
+- `MemoryNodeDB.commitGuarded()` now refuses to commit edits or derived children when any source row is already superseded. This prevents an LLM digestion run that started before a Story Theater edit from writing a child after source invalidation.
+- `saveVectorizedMany()` re-reads current node rows inside its write transaction and skips vectors for nodes superseded while embedding was in flight. Only actually written rows update BM25/change notifications.
+- Generic `save()` and `saveMany()` preserve an existing supersession marker when given an older snapshot, so stale writes cannot reactivate a node.
+- EventBox compression/regeneration commit validation rejects superseded source members and superseded previous summaries. This closes the analogous LLM-summary race.
+- Added IndexedDB regressions for in-flight digestion, in-flight vectorized save, and stale generic save/saveMany attempts to clear a supersession marker.
+- Run #832 (SHA `0f4c7a7`) completed successfully, including the archive-tail test and fixed helper import. The latest changes in this section require their own CI.
