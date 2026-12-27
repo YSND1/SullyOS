@@ -63,16 +63,25 @@ export function getMemoryNodeStoryScopes(
  * Legacy descendants without explicit scope remain traversable; a node with
  * an explicit sibling scope is never swept into another branch's invalidation.
  */
-export function memoryNodeMatchesStoryScopes(
+export function intersectMemoryNodeStoryScopes(
     node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
-    scopes: readonly MemoryStorySourceScope[],
-): boolean {
-    if (!scopes.length) return true;
+    inheritedScopes: readonly MemoryStorySourceScope[],
+): MemoryStorySourceScope[] | null {
     const nodeScopes = getMemoryNodeStoryScopes(node);
-    if (!nodeScopes.length) return true;
-    return nodeScopes.some(nodeScope => scopes.some(scope =>
+    if (!inheritedScopes.length) return nodeScopes;
+    // Legacy descendants without explicit scope inherit the lineage boundary.
+    if (!nodeScopes.length) return [...inheritedScopes];
+    const matching = nodeScopes.filter(nodeScope => inheritedScopes.some(scope =>
         nodeScope.storyId === scope.storyId
         && nodeScope.branchId === scope.branchId
         && (!nodeScope.generationId || !scope.generationId || nodeScope.generationId === scope.generationId),
     ));
+    return matching.length ? matching : null;
+}
+
+export function memoryNodeMatchesStoryScopes(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+    scopes: readonly MemoryStorySourceScope[],
+): boolean {
+    return intersectMemoryNodeStoryScopes(node, scopes) !== null;
 }
