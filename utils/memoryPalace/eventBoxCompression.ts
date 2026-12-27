@@ -76,7 +76,15 @@ function generateNodeId(): string {
  * Conflicting revisions are deliberately retained so the recall gate rejects
  * a blended/stale summary rather than silently choosing one version.
  */
-function mergeSummarySourceRefs(sourceNodes: MemoryNode[]): NonNullable<MemoryNode['sourceRefs']> {
+function mergeSummarySourceRefs(
+    sourceNodes: MemoryNode[],
+    requireCompleteProvenance = false,
+): NonNullable<MemoryNode['sourceRefs']> {
+    // A summary must not gain a partial allow-list: one untracked member could
+    // contain facts whose source revision cannot be checked at recall time.
+    if (requireCompleteProvenance && sourceNodes.some(node =>
+        !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0,
+    )) return [];
     const refs = new Map<string, NonNullable<MemoryNode['sourceRefs']>[number]>();
     for (const node of sourceNodes) {
         for (const ref of node.sourceRefs || []) {
@@ -434,7 +442,10 @@ async function compressEventBox(
         summaryNode = {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
-            sourceRefs: mergeSummarySourceRefs([...archivedNodeMap.values(), ...liveNodes]),
+            sourceRefs: mergeSummarySourceRefs(
+                [...archivedNodeMap.values(), ...liveNodes, ...(previousSummary ? [previousSummary] : [])],
+                Boolean(box.storyScope),
+            ),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -456,7 +467,10 @@ async function compressEventBox(
     } else {
         // 没有旧总结，或 summaryNodeId 指向的节点丢失：新建
         summaryNode = createSummaryNode(box, result, now);
-        summaryNode.sourceRefs = mergeSummarySourceRefs([...archivedNodeMap.values(), ...liveNodes]);
+        summaryNode.sourceRefs = mergeSummarySourceRefs(
+            [...archivedNodeMap.values(), ...liveNodes],
+            Boolean(box.storyScope),
+        );
         if (!liveRange || !isSameDateRange(liveRange, dynamicAfterRange)) {
             summaryNode.summaryDateRange = liveRange;
         }
@@ -624,7 +638,7 @@ async function regenerateEventBoxSummaryUnlocked(
         ? {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
-            sourceRefs: mergeSummarySourceRefs(sourceNodes),
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -640,7 +654,7 @@ async function regenerateEventBoxSummaryUnlocked(
         }
         : {
             ...createSummaryNode(box, result, now),
-            sourceRefs: mergeSummarySourceRefs(sourceNodes),
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
     if (summaryNode.summaryDateRange === undefined) {
