@@ -71,11 +71,11 @@ if (mode === 'prepare') {
     })();
     if (alreadyIncludesUpstream) {
         config.baseSha = upstreamSha;
-        writeFileSync(configPath, JSON.stringify(config, null, 2) + '\\n');
+        writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
         git(['add', configPath]);
         git(['-c', 'user.name=SullyOS Upstream Sync', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', `chore(upstream): advance base to ${upstreamSha.slice(0, 12)}`]);
         git(['push', 'origin', 'HEAD:master']);
-        summary(`## Upstream sync: 基线已追平\\n\\nFork 已经包含上游提交 \`${upstreamSha}\`，本次只更新同步基线，没有重复合并代码。`);
+        summary(`## Upstream sync: 基线已追平\n\nFork 已经包含上游提交 \`${upstreamSha}\`，本次只更新同步基线，没有重复合并代码。`);
         output('needs_tests', 'false');
         output('status', 'baseline_advanced');
         process.exit(0);
