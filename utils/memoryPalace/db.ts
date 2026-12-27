@@ -423,61 +423,115 @@ export const MemoryNodeDB = {
             const key = memorySourceDependencyKey(ref);
             if (key) refsByKey.set(key, ref);
         }
-        const uniqueRefs = [...refsByKey.values()];
-        if (uniqueRefs.length === 0) return [];
-        const directNodes = (await Promise.all(uniqueRefs.map(ref => MemoryNodeDB.getBySourceRef(ref)))).flat();
-        const directIds = [...new Set(directNodes.map(node => node.id))];
-        if (directIds.length === 0) return [];
-        const descendants = await MemoryNodeDB.getDescendantsBySourceIds(directIds);
-        const ids = [...new Set([...directIds, ...descendants.map(node => node.id)])];
+        const keys = [...refsByKey.keys()];
+        if (keys.length === 0) return [];
         const db = await openDB();
         const changedCharacters = new Set<string>();
-        const updatedIds = new Set<string>();
+        let invalidatedIds: string[] = [];
         await new Promise<void>((resolve, reject) => {
             let tx: IDBTransaction;
             try {
+                // Discover the direct sourceRefs and the full sourceId closure while
+                // holding one readwrite transaction, closing the race where a new
+                // digestion child could be written between lookup and invalidation.
                 tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_MEMORY_LINKS], 'readwrite');
                 const nodes = tx.objectStore(STORE_MEMORY_NODES);
                 const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
                 const links = tx.objectStore(STORE_MEMORY_LINKS);
-                const sourceIndex = links.index('sourceId');
-                const targetIndex = links.index('targetId');
+                const dependencyIndex = nodes.index('sourceDependencyKeys');
+                const sourceIndex = nodes.index('sourceId');
+                const linkSourceIndex = links.index('sourceId');
+                const linkTargetIndex = links.index('targetId');
+                const nodeMap = new Map<string, MemoryNode>();
+                const scheduled = new Set<string>();
+                const queue: Array<{ id: string; charId: string }> = [];
                 const linkIds = new Set<string>();
-                let pending = ids.length * 2;
-                const deleteLinksIfReady = () => {
-                    if (pending !== 0) return;
-                    for (const id of linkIds) links.delete(id);
-                };
-                for (const id of ids) {
-                    const nodeRequest = nodes.get(id);
-                    nodeRequest.onsuccess = () => {
-                        const current = nodeRequest.result as MemoryNode | undefined;
-                        if (current && !current.supersededAt) {
-                            nodes.put({ ...current, supersededAt });
-                            changedCharacters.add(current.charId);
+                let directPending = keys.length;
+                let descendantPending = 0;
+                let linkPending = 0;
+                let traversalStarted = false;
+                let finalized = false;
+                const fail = () => { try { tx.abort(); } catch {} };
+                const finalize = () => {
+                    if (finalized || queue.length || descendantPending) return;
+                    finalized = true;
+                    invalidatedIds = [...nodeMap.keys()];
+                    for (const node of nodeMap.values()) {
+                        if (!node.supersededAt) {
+                            nodes.put({ ...node, supersededAt });
+                            changedCharacters.add(node.charId);
                         }
-                        if (current) updatedIds.add(id);
-                    };
-                    nodeRequest.onerror = () => { try { tx.abort(); } catch {} };
-                    vectors.delete(id);
-                    for (const index of [sourceIndex, targetIndex]) {
-                        const request = index.getAll(IDBKeyRange.only(id));
+                        vectors.delete(node.id);
+                    }
+                    linkPending = invalidatedIds.length * 2;
+                    if (linkPending === 0) return;
+                    const collectLinks = (request: IDBRequest<MemoryLink[]>) => {
                         request.onsuccess = () => {
                             for (const link of request.result as MemoryLink[]) linkIds.add(link.id);
-                            pending--;
-                            deleteLinksIfReady();
+                            linkPending -= 1;
+                            if (linkPending === 0) for (const id of linkIds) links.delete(id);
                         };
-                        request.onerror = () => { try { tx.abort(); } catch {} };
+                        request.onerror = fail;
+                    };
+                    for (const id of invalidatedIds) {
+                        collectLinks(linkSourceIndex.getAll(IDBKeyRange.only(id)));
+                        collectLinks(linkTargetIndex.getAll(IDBKeyRange.only(id)));
                     }
-                }
+                };
+                const drain = () => {
+                    while (queue.length > 0) {
+                        const parent = queue.shift()!;
+                        const request = sourceIndex.getAll(IDBKeyRange.only(parent.id));
+                        descendantPending += 1;
+                        request.onsuccess = () => {
+                            for (const child of request.result as MemoryNode[]) {
+                                if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
+                                nodeMap.set(child.id, child);
+                                const childKey = JSON.stringify([child.id, child.charId]);
+                                if (!scheduled.has(childKey)) {
+                                    scheduled.add(childKey);
+                                    queue.push({ id: child.id, charId: child.charId });
+                                }
+                            }
+                            descendantPending -= 1;
+                            drain();
+                        };
+                        request.onerror = fail;
+                    }
+                    finalize();
+                };
+                const startTraversal = () => {
+                    if (traversalStarted || directPending !== 0) return;
+                    traversalStarted = true;
+                    for (const node of nodeMap.values()) {
+                        const key = JSON.stringify([node.id, node.charId]);
+                        if (!scheduled.has(key)) {
+                            scheduled.add(key);
+                            queue.push({ id: node.id, charId: node.charId });
+                        }
+                    }
+                    drain();
+                };
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => reject(tx.error || new Error('失效记忆依赖时事务失败'));
                 tx.onabort = () => reject(tx.error || new Error('失效记忆依赖已回滚'));
+                for (const key of keys) {
+                    const request = dependencyIndex.getAll(IDBKeyRange.only(key));
+                    request.onsuccess = () => {
+                        for (const node of request.result as MemoryNode[]) {
+                            if (nodeMap.has(node.id)) continue;
+                            nodeMap.set(node.id, node);
+                        }
+                        directPending -= 1;
+                        startTraversal();
+                    };
+                    request.onerror = fail;
+                }
             } catch (error) { reject(error); }
         });
-        for (const id of updatedIds) bm25Index.onNodeDeleted(id);
+        for (const id of invalidatedIds) bm25Index.onNodeDeleted(id);
         for (const charId of changedCharacters) notifyMemoryNodesChanged(charId);
-        return ids;
+        return invalidatedIds;
     },
 
     /** 批量保存 */
