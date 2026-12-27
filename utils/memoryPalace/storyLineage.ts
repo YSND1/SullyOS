@@ -176,10 +176,11 @@ export function buildStorySourceBatchId(entry: StoryTheaterEntry, messages: Mess
 export function sourceRefBelongsToOriginKeySet(
     source: { storyId: string; originBranchId?: string; originMessageId: number },
     allowedOriginKeys: readonly string[],
+    originKeyStoryId: string = source.storyId,
 ): boolean {
-    if (!source.storyId || !source.originBranchId?.trim() || !validOriginId(source.originMessageId)) return false;
+    if (!source.storyId || !originKeyStoryId || !source.originBranchId?.trim() || !validOriginId(source.originMessageId)) return false;
     return allowedOriginKeys.includes(JSON.stringify([
-        source.storyId, source.originBranchId.trim(), source.originMessageId,
+        originKeyStoryId, source.originBranchId.trim(), source.originMessageId,
     ]));
 }
 
@@ -188,10 +189,11 @@ export function sourceRefsBelongToOriginKeySet(
     sourceRefs: Array<{ storyId: string; originBranchId?: string; originMessageId: number }> | undefined,
     storyId: string,
     allowedOriginKeys: readonly string[],
+    originKeyStoryId: string = storyId,
 ): boolean {
     return Array.isArray(sourceRefs) && sourceRefs.length > 0
         && sourceRefs.every(source => source.storyId === storyId
-            && sourceRefBelongsToOriginKeySet(source, allowedOriginKeys));
+            && sourceRefBelongsToOriginKeySet(source, allowedOriginKeys, originKeyStoryId));
 }
 
 /** True only when the source reference belongs to a proven shared prefix. */
