@@ -415,7 +415,7 @@ export const MemoryNodeDB = {
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
                 const queue: Array<{ id: string; scopes: MemoryStorySourceScope[] }> = [];
-                const rootReads = roots.map(id => store.get(id));
+                const rootReads = roots.map(id => ({ id, request: store.get(id) }));
                 let pendingRoots = rootReads.length;
                 const drain = () => {
                     while (queue.length > 0) {
@@ -443,7 +443,7 @@ export const MemoryNodeDB = {
                 tx.oncomplete = () => resolve([...descendants.values()]);
                 tx.onerror = () => reject(tx.error || new Error('读取记忆派生链失败'));
                 tx.onabort = () => reject(tx.error || new Error('读取记忆派生链已中止'));
-                rootReads.forEach(request => {
+                rootReads.forEach(({ id, request }) => {
                     request.onsuccess = () => {
                         const root = request.result as MemoryNode | undefined;
                         // Missing roots are not traversed: without their scope there is
