@@ -856,3 +856,38 @@
 - **08:42:32**：修正分支继承测试：主线显式允许后代读取时，其后代可继承；子分支私有设定不能流入兄弟分支。
 
 
+
+## 1.0.11 统一记忆归档审核中心与独立番外系统（2026-12-27）
+
+完整设计契约见 [docs/memory-review-and-extras-design.md](memory-review-and-extras-design.md)。本节是路线图，不代表功能已实现。
+
+### 归档审核中心
+- [ ] 提取批次进入 Review Inbox；AI 提取结果在审核前保持 pending，不作为已确认事实注入角色 Prompt。
+- [ ] 现实 Recorded Time 展示为不可变来源时间；Story Time 单独确认，缺失时保持未知，严禁用现实时间推算剧情时间。
+- [ ] 记忆内容、来源证据、Story/Generation/Branch 范围、EventBox 成员关系、摘要压缩归档分别记录审核状态。
+- [ ] EventBox 自动绑定、合并、拆分、移动均先生成 dry-run 方案，展示成员差异和摘要覆盖范围，用户确认后才事务提交。
+- [ ] EventBox 自动压缩只生成摘要草稿；未经确认不得替换正式摘要或将原始成员标记 archived。
+- [ ] 处理水位线与聊天原文隐藏水位线分离；成功提取不等于审核通过，不得因此提前隐藏原文。
+- [ ] 所有审核与提交使用稳定 fingerprint；用户确认时重新读取数据库，若来源、成员、scope 或摘要覆盖范围变化则拒绝过期操作。
+- [ ] 审核状态、来源、操作人、时间、前后快照和撤销引用进入审计记录。
+- [ ] 先完成 IndexedDB schema、迁移、完整备份/恢复、UserSpace 隔离和删除级联审计，再决定是否新增 review store；禁止把正式审核队列存进 localStorage。
+- [ ] 自动聊天、真实陪伴、手动区间总结、历史迁移和外部导入全部接入统一审核边界，不允许存在静默绕过入口。
+- [ ] 支持按角色、故事、世代、分支和审核阶段筛选；安全范围内允许批量审核。
+
+### 独立番外系统
+- [ ] 新增独立 Extras workspace；番外是补充内容记录，不是普通 Branch，也不等同于 IF。
+- [ ] 支持日常、人物视角、背景补充、特别篇、假设内容等分类。
+- [ ] 番外拥有稳定 ID、正文、独立内部时间顺序、来源、Story/Generation/Branch scope，以及关联人物/事件/记忆。
+- [ ] 默认 extra_only，不进入主线 canon Prompt；与正史事件建立链接不修改正史。
+- [ ] 支持 keep as extra、selective promotion、create branch 三种处理；纳入正史前展示证据、目标 scope、冲突和逐条差异。
+- [ ] 创建分支必须复用现有 CompassWizard / branch creation 服务，不得开发第二套分支创建器。
+- [ ] 番外数据纳入 IndexedDB 迁移、完整备份/恢复、UserSpace 隔离和删除级联。
+
+### 当前状态与实施顺序
+- [x] 已新增设计契约 docs/memory-review-and-extras-design.md。
+- [ ] P0：IndexedDB / 备份 / UserSpace / 删除生命周期审计与纯规则测试。
+- [ ] P1：提取与 Recorded Time 审核的安全纵向切片；分离处理与隐藏水位线。
+- [ ] P2：EventBox 合并/移动/拆分 dry-run、摘要草稿和审批事务。
+- [ ] P3：Extras 数据模型、持久化、搜索与独立 UI。
+- [ ] P4：选择性正史纳入、分支创建复用、Prompt 隔离和完整回归。
+- 用户明确要求：用户端浏览器 / Android 实机验收暂缓，待功能完成后统一开展；开发期间继续自动化测试、类型检查、构建和 CI。
