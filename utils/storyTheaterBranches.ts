@@ -252,6 +252,7 @@ export async function forkStoryBranch(options: {
             inheritedRecordVersions: parent.branch && verifiedPrefix.verified
                 ? inheritedSnapshot?.canonRecordVersions
                 : undefined,
+            inheritedRecords: parent.branch && verifiedPrefix.verified ? inheritedSnapshot?.canonRecords : undefined,
             verifiedOriginKeys: verifiedPrefix.verified ? verifiedPrefix.originKeys : [],
             originKeyStoryId: parent.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id,
             parentPrefixVerified: !parent.branch || verifiedPrefix.verified,
