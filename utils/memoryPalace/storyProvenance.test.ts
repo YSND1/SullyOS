@@ -51,6 +51,22 @@ describe('story memory provenance', () => {
         expect(isMemoryNodeSourceRevisionCurrent({ sourceRefs: undefined, storyScope: undefined }, new Map())).toBe(true);
     });
 
+    it('allows generation-less source refs for unscoped legacy memories while validating branch and revision', () => {
+        const entry = makeEntry('legacy-unscoped');
+        const message = makeMessage(entry, 12, { theaterRevision: 3 });
+        const [sourceRef] = buildStoryMemorySourceRefs(entry, [message]);
+        expect(sourceRef.generationId).toBeUndefined();
+        const node = { storyScope: undefined, sourceRefs: [sourceRef] };
+        const snapshot = buildStorySourceRevisionSnapshot([node], [message]);
+        expect(isMemoryNodeSourceRevisionCurrent(node, snapshot)).toBe(true);
+        expect(isMemoryNodeSourceRevisionCurrent(node, buildStorySourceRevisionSnapshot(
+            [node], [makeMessage(entry, 12, { theaterRevision: 4 })],
+        ))).toBe(false);
+        expect(isMemoryNodeSourceRevisionCurrent(node, buildStorySourceRevisionSnapshot(
+            [node], [makeMessage(entry, 12, { theaterRevision: 3, theaterId: 'other-branch' })],
+        ))).toBe(false);
+    });
+
     it('keeps recorded time and original floor identity separate from the branch story clock', () => {
         const entry = {
             ...makeEntry('branch-child'),
