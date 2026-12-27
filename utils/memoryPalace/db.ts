@@ -15,7 +15,7 @@ import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP }
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
-import { memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
+import { getMemoryNodeStoryScopes, memoryNodeMatchesStoryScopes, memorySourceDependencyKey, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
 // ─── Store 名称常量 ────────────────────────────────────
@@ -411,6 +411,9 @@ export const MemoryNodeDB = {
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
                 const queue = [...roots];
+                const rootReads = roots.map(id => store.get(id));
+                const storyScopes: MemoryStorySourceScope[] = [];
+                let pendingRoots = rootReads.length;
                 const drain = () => {
                     while (queue.length > 0) {
                         const sourceId = queue.shift()!;
@@ -418,6 +421,7 @@ export const MemoryNodeDB = {
                         request.onsuccess = () => {
                             for (const node of request.result as MemoryNode[]) {
                                 if (charId && node.charId !== charId) continue;
+                                if (!memoryNodeMatchesStoryScopes(node, storyScopes)) continue;
                                 if (rootIds.has(node.id) || descendants.has(node.id)) continue;
                                 descendants.set(node.id, node);
                                 if (!scheduled.has(node.id)) {
@@ -435,7 +439,14 @@ export const MemoryNodeDB = {
                 tx.oncomplete = () => resolve([...descendants.values()]);
                 tx.onerror = () => reject(tx.error || new Error('读取记忆派生链失败'));
                 tx.onabort = () => reject(tx.error || new Error('读取记忆派生链已中止'));
-                drain();
+                rootReads.forEach(request => {
+                    request.onsuccess = () => {
+                        storyScopes.push(...getMemoryNodeStoryScopes(request.result as MemoryNode | undefined));
+                        pendingRoots -= 1;
+                        if (pendingRoots === 0) drain();
+                    };
+                    request.onerror = () => { try { tx.abort(); } catch {} };
+                });
             } catch (error) { reject(error); }
         });
     },
@@ -454,6 +465,11 @@ export const MemoryNodeDB = {
         }
         const keys = [...refsByKey.keys()];
         if (keys.length === 0) return [];
+        const invalidatedScopes: MemoryStorySourceScope[] = [...refsByKey.values()].map(ref => ({
+            storyId: ref.storyId,
+            branchId: ref.branchId,
+            generationId: ref.generationId,
+        }));
         const db = await openDB();
         const changedCharacters = new Set<string>();
         let invalidatedIds: string[] = [];
@@ -515,6 +531,7 @@ export const MemoryNodeDB = {
                         request.onsuccess = () => {
                             for (const child of request.result as MemoryNode[]) {
                                 if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
+                                if (!memoryNodeMatchesStoryScopes(child, invalidatedScopes)) continue;
                                 nodeMap.set(child.id, child);
                                 const childKey = JSON.stringify([child.id, child.charId]);
                                 if (!scheduled.has(childKey)) {
