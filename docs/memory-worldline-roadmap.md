@@ -1244,3 +1244,17 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 这一阶段是**召回安全边界**，不是完整派生记忆撤销。旧 MemoryNode、Vector、BM25 index、MemoryLink、RoomPlate 与 Daily Archive 尚未统一 source supersession / re-extraction。下一阶段按 sourceRefs 建依赖索引，局部失效与重建；不回退全角色 high-water mark；Daily Archive 必须尊重 archiveChoice。旧 summary 只要含一个失效来源就整体停用，后续再按有效成员局部重建。
 
 CI 状态必须以最新 HEAD 对应的 Actions 为准：#746 因自动压缩变量引用错误失败，#747/#748 验证中间修复，#749 验证当前 HEAD `544afa1811090270c779ae3bc0c469ec54ed2458`。任何较早 SHA 的结果不得代替最新 HEAD。
+
+
+### 2026-12-27 补充核验：summary provenance 必须完整
+
+后续审查发现，仅聚合“存在的 sourceRefs”仍可能产生不完整 allow-list：如果一个故事 EventBox 成员缺少 sourceRefs，而另一个成员有有效 revision，简单跳过缺失项会让混合摘要看起来像全部来源都有效。已进一步收紧：
+
+- `mergeSummarySourceRefs(sourceNodes, requireCompleteProvenance)` 在 scoped EventBox 中要求每个原料节点都有非空 sourceRefs；任一成员缺失来源 refs 时返回空 refs，完整摘要因此 fail closed。
+- 自动增量压缩同时聚合 archived / live 原料与 previous summary 的来源 refs。旧 summary 自身没有可验证 refs 时，不会靠部分 archived refs 伪装为完整来源。
+- 手动重新整合不使用旧 summary 内容，只从实际参与的新原始成员构建 refs；任一 scoped 成员缺失 refs 同样生成空 refs，不能获得召回许可。
+- 新增 `eventBoxRegeneration.test.ts` 用例：一个成员有有效 sourceRevision、另一个成员缺失 sourceRefs 时，summary.sourceRefs 必须为空，`canRecallMemoryStoryScope` 必须拒绝该摘要。
+
+最新功能提交：`51cef774bc24da93ccd64e40b93c2e86c96c7bd1`；回归测试提交：`ede9ff9633a6cf073ae11dcb72b5bee851b658b5`。Run #751 验证 SHA `51cef774...`，最新测试提交还需对应后续 Actions run 验证。Run #746 的 TS2304 错误已修复；Run #747（SHA 9efb8c4...）已 success。Run #748 / #749 / #750 / #751 仍需按各自 SHA 核验最终结论。
+
+这一规则是 fail-closed 安全措施，不会自动补造旧来源。旧 EventBox summary / member provenance 不完整时，必须由后续受控重提取或用户审核修复，不能自动继承最新 revision。

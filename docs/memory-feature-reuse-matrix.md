@@ -1183,3 +1183,17 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 | EventBox 多来源局部重建 | 未完成 | 当前安全停用整段旧 summary；下一步按有效成员重建 |
 
 新增回归覆盖：summary 来源 refs 聚合、任一来源 revision 过期后拒绝摘要、EventBox 容器 scope 与成员 source gate 分离。Run #749 验证当前 HEAD 的完整结论尚待 GitHub Actions；PR 保持 Draft。
+
+
+### 2026-12-27 补充核验：summary provenance 必须完整
+
+后续审查发现，仅聚合“存在的 sourceRefs”仍可能产生不完整 allow-list：如果一个故事 EventBox 成员缺少 sourceRefs，而另一个成员有有效 revision，简单跳过缺失项会让混合摘要看起来像全部来源都有效。已进一步收紧：
+
+- `mergeSummarySourceRefs(sourceNodes, requireCompleteProvenance)` 在 scoped EventBox 中要求每个原料节点都有非空 sourceRefs；任一成员缺失来源 refs 时返回空 refs，完整摘要因此 fail closed。
+- 自动增量压缩同时聚合 archived / live 原料与 previous summary 的来源 refs。旧 summary 自身没有可验证 refs 时，不会靠部分 archived refs 伪装为完整来源。
+- 手动重新整合不使用旧 summary 内容，只从实际参与的新原始成员构建 refs；任一 scoped 成员缺失 refs 同样生成空 refs，不能获得召回许可。
+- 新增 `eventBoxRegeneration.test.ts` 用例：一个成员有有效 sourceRevision、另一个成员缺失 sourceRefs 时，summary.sourceRefs 必须为空，`canRecallMemoryStoryScope` 必须拒绝该摘要。
+
+最新功能提交：`51cef774bc24da93ccd64e40b93c2e86c96c7bd1`；回归测试提交：`ede9ff9633a6cf073ae11dcb72b5bee851b658b5`。Run #751 验证 SHA `51cef774...`，最新测试提交还需对应后续 Actions run 验证。Run #746 的 TS2304 错误已修复；Run #747（SHA 9efb8c4...）已 success。Run #748 / #749 / #750 / #751 仍需按各自 SHA 核验最终结论。
+
+这一规则是 fail-closed 安全措施，不会自动补造旧来源。旧 EventBox summary / member provenance 不完整时，必须由后续受控重提取或用户审核修复，不能自动继承最新 revision。
