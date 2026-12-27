@@ -15,7 +15,12 @@ export function applyLinkedArchiveDeletion(memories: MemoryFragment[], nodeId: s
 }
 
 /** A separate cancel action means dismissing the dialog never means “keep and delete”. */
-export function askLinkedArchiveDeletion(messageText = '神经链接的日度记忆中，有该记忆的备份，您需要同步删除吗？'): Promise<LinkedArchiveDeletionChoice | null> {
+export function askLinkedArchiveDeletion(
+    messageText = '神经链接的日度记忆中，有该记忆的备份，您需要同步删除吗？',
+    labels: { delete: string; keep: string; cancel: string } = {
+        delete: '是，删除', keep: '否，取消链接并保留原始快照', cancel: '取消本次删除',
+    },
+): Promise<LinkedArchiveDeletionChoice | null> {
     return new Promise(resolve => {
         const previousFocus = document.activeElement;
         const dialog = document.createElement('dialog');
@@ -33,9 +38,9 @@ export function askLinkedArchiveDeletion(messageText = '神经链接的日度记
             resolve(choice);
         };
         for (const [label, choice] of [
-            ['是，删除', 'delete'],
-            ['否，取消链接并保留原始快照', 'keep'],
-            ['取消本次删除', null],
+            [labels.delete, 'delete'],
+            [labels.keep, 'keep'],
+            [labels.cancel, null],
         ] as const) {
             const button = document.createElement('button');
             button.textContent = label; button.type = 'button';
