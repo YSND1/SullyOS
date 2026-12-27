@@ -50,26 +50,32 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
         seenMemberIds.add(id);
     }
 
-    const drafts = await Promise.all(options.members.map(async (member, index) => {
-        try {
-            const id = options.getMemberId(member).trim();
-            const context = await options.prepareMember(member, index);
-            // Preparation can await memory / worldbook reads. If the user stops the
-            // round during that work, do not start a fresh model request afterwards.
-            if (options.signal?.aborted) {
-                const aborted = new Error('Round-Robin generation aborted before draft request.');
-                aborted.name = 'AbortError';
-                throw aborted;
+    let drafts: TDraft[];
+    try {
+        drafts = await Promise.all(options.members.map(async (member, index) => {
+            try {
+                const id = options.getMemberId(member).trim();
+                const context = await options.prepareMember(member, index);
+                // Preparation can await memory / worldbook reads. If the user stops the
+                // round during that work, do not start a fresh model request afterwards.
+                if (options.signal?.aborted) {
+                    const aborted = new Error('Round-Robin generation aborted before draft request.');
+                    aborted.name = 'AbortError';
+                    throw aborted;
+                }
+                const draft = await options.requestDraft(member, context, index);
+                contexts.set(id, context);
+                return draft;
+            } catch (error) {
+                if (options.signal?.aborted) throw error;
+                if (!options.onDraftError) throw error;
+                return options.onDraftError(member, error, index);
             }
-            const draft = await options.requestDraft(member, context, index);
-            contexts.set(id, context);
-            return draft;
-        } catch (error) {
-            if (options.signal?.aborted) throw error;
-            if (!options.onDraftError) throw error;
-            return options.onDraftError(member, error, index);
-        }
-    }));
+        }));
+    } catch (error) {
+        if (!options.signal?.aborted) throw error;
+        return { drafts: [], timeline: options.fallbackTimeline([]), callbacks: [], aborted: true };
+    }
 
     let timeline = options.fallbackTimeline(drafts);
     let callbacks: TCallback[] = [];
