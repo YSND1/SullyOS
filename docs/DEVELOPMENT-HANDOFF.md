@@ -1018,3 +1018,18 @@ E. 版本变更记录
 随后再推进 Story Theater 逐角色知情隔离与复用原生 GroupChat Round-Robin runner；不得把所有演员私有上下文合并进 narrator prompt，不得把 roster 当 witness，也不得直接复用 GroupChat 专属 recall 或 DB dispatch。
 
 本轮下一助手必须先重新获取 PR HEAD 和 Actions，不能假定以上 SHA 仍是最新。继续保持 PR Draft / 未合并，用户端实机验收仍暂缓。
+
+
+==============================
+2026-12-27 源码生命周期审计补记
+==============================
+
+已核对当前 feature branch 的 types.ts、storyTheaterBranches.ts、storyCanon.ts、storyTheaterArchive.ts、StoryTheater.tsx、StoryCanonPanel.tsx、StoryPersonGraphPanel.tsx、db.ts 和相关测试。结论：
+- StoryCanonArchive 只有 updatedAt；StoryCanonRecord 有 version + 最多 100 条 revisions，但没有 archive sequence。
+- StoryPersonGraph 只有 updatedAt；人物和关系有 createdAt / updatedAt，没有历史 revision。不得将墙钟时间当 fork cutoff。
+- 两种档案都由 root entry 保存。Canon 保存使用 IndexedDB transaction + expectedUpdatedAt CAS；PersonGraph 保存会 reread root 并保留其他字段，但没有 graph revision CAS。
+- forkStoryBranch 的事务当前没有显式读取 root archive / graph 并捕获 snapshot；child 通过 spread parent 构造，因此会携带 root-only personGraph / storyCanon 的陈旧副本，尽管当前 UI 实际读取 root entry。
+- Story-wide / Generation-wide Canon selector 目前无 fork-time 限制；PersonGraph 无来源人工记录则 fail closed。两者都缺显式存在性快照。
+- storyTheaters entry 已进入 FullBackupData；Canon vectors 单独备份。无需新增 IndexedDB store，但 snapshot 必须覆盖 backup/restore、nested fork、delete 和 user import。
+
+后续实施顺序已写入 docs/memory-architecture-decisions.md 与 docs/memory-worldline-roadmap.md：branch metadata 显式 snapshot；Canon recordId→version 并利用现有 revisions；PersonGraph immutable projection 或 graph revision ledger；在 fork transaction 内捕获；嵌套 fork 从 parent effective snapshot + parent-local facts 构建；所有 UI / semantic search / character prompt 使用同一 effective projection。旧 branch 无 snapshot 继续 fail closed。当前尚未实现 snapshot 运行时代码。
