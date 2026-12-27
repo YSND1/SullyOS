@@ -1,4 +1,5 @@
 import type { CharacterProfile, Message, StoryTheaterEntry } from '../types';
+import { DB } from './db';
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
