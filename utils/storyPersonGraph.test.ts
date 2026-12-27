@@ -240,6 +240,34 @@ describe('story person graph foundations', () => {
         expect(selectUserConfirmedPersonForCharacter(futureGraph, 'char-parent', target, ['main'], keys)).toBeUndefined();
     });
 
+    it('uses the confirmed story identity namespace while validating root-scoped evidence', () => {
+        const evidence = {
+            ...source('main'),
+            storyId: 'root-record-id',
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'root-record-id',
+            people: [{
+                ...person('parent-person', 'main'),
+                scope: { storyId: 'root-record-id', branchId: 'main', generationId: 'life-1' },
+                firstSeenRefs: [evidence],
+                sourceRefs: [evidence],
+                characterProfileId: 'char-parent',
+                characterProfileLinkStatus: 'user_confirmed',
+            }],
+        }, 'root-record-id', 20);
+        const target = { storyId: 'root-record-id', branchId: 'child', generationId: 'life-1' };
+        const keys = [JSON.stringify(['confirmed-story-identity', 'main', 1])];
+        expect(selectUserConfirmedPersonForCharacter(
+            graph, 'char-parent', target, ['main'], keys, 'confirmed-story-identity',
+        )?.id).toBe('parent-person');
+        expect(selectUserConfirmedPersonForCharacter(
+            graph, 'char-parent', target, ['main'], keys,
+        )).toBeUndefined();
+    });
+
     it('builds a fail-closed recall context when no explicit profile mapping exists', () => {
         const graph = normalizeStoryPersonGraph({
             schema: 'sullyos.story-person-graph',
