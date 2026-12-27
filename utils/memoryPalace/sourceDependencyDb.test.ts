@@ -53,4 +53,25 @@ describe('MemoryNodeDB source dependency index', () => {
         expect((await MemoryNodeDB.getBySourceRef(siblingBranch)).map(node => node.id))
             .toEqual(['dependency-sibling']);
     });
+
+
+    it('walks multi-generation sourceId descendants without leaking siblings or looping', async () => {
+        const root = makeNode('lineage-root', makeRef('branch-a', 301, 1));
+        const child = { ...makeNode('lineage-child', makeRef('branch-a', 302, 1)), sourceId: root.id };
+        const grandchild = { ...makeNode('lineage-grandchild', makeRef('branch-a', 303, 1)), sourceId: child.id };
+        const greatGrandchild = { ...makeNode('lineage-great-grandchild', makeRef('branch-a', 304, 1)), sourceId: grandchild.id };
+        const sibling = { ...makeNode('lineage-sibling', makeRef('branch-b', 305, 1)), sourceId: 'another-root' };
+        const foreignCharacter = { ...makeNode('lineage-foreign', makeRef('branch-a', 306, 1)), charId: 'another-character', sourceId: child.id };
+        // Deliberately corrupt cycle: the root points back to its own descendant.
+        const cyclicRoot = { ...root, sourceId: greatGrandchild.id };
+
+        await MemoryNodeDB.saveMany([cyclicRoot, child, grandchild, greatGrandchild, sibling, foreignCharacter]);
+
+        const descendants = await MemoryNodeDB.getDescendantsBySourceIds([root.id, root.id], 'dependency-index-character');
+        expect(descendants.map(node => node.id).sort()).toEqual([
+            'lineage-child',
+            'lineage-grandchild',
+            'lineage-great-grandchild',
+        ]);
+    });
 });
