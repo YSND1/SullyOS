@@ -21,12 +21,24 @@ export function memorySourceDependencyKey(
  * generation, also query the legacy empty-generation key; this is deliberately
  * conservative because an old row cannot prove which generation it belonged to.
  */
+export function memorySourceDependencyWildcardKey(
+    ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'branchId' | 'messageId'>,
+): string | null {
+    if (!ref || typeof ref !== 'object' || ref.kind !== 'story_theater'
+        || typeof ref.storyId !== 'string' || !ref.storyId
+        || typeof ref.branchId !== 'string' || !ref.branchId
+        || !Number.isSafeInteger(ref.messageId) || ref.messageId <= 0) return null;
+    return JSON.stringify([ref.kind, ref.storyId, '*', ref.branchId, ref.messageId]);
+}
+
 export function memorySourceDependencyLookupKeys(
     ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'generationId' | 'branchId' | 'messageId'>,
 ): string[] {
     const exact = memorySourceDependencyKey(ref);
     if (!exact) return [];
-    if (!ref.generationId) return [exact];
+    if (!ref.generationId) {
+        return [memorySourceDependencyWildcardKey(ref)!, exact];
+    }
     return [
         exact,
         JSON.stringify([ref.kind, ref.storyId, '', ref.branchId, ref.messageId]),
@@ -39,7 +51,10 @@ export function withMemorySourceDependencyKeys<T extends Pick<MemoryNode, 'sourc
 ): T & { sourceDependencyKeys: string[] } {
     const keys = [...new Set((Array.isArray(node.sourceRefs) ? node.sourceRefs : [])
         .filter((ref): ref is MemorySourceRef => Boolean(ref && typeof ref === 'object'))
-        .map(ref => memorySourceDependencyKey(ref))
+        .flatMap(ref => [
+            memorySourceDependencyKey(ref),
+            memorySourceDependencyWildcardKey(ref),
+        ])
         .filter((key): key is string => Boolean(key)))].sort();
     return { ...node, sourceDependencyKeys: keys };
 }
