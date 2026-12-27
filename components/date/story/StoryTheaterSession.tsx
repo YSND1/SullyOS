@@ -1454,6 +1454,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     : publicHistoryOnly
                         ? selectStoryTheaterPublicMessages(promptEntry, visibleHistory)
                         : visibleHistory;
+                // Private actor-mounted Worldbooks belong only in that actor's own
+                // request. The director receives only books mounted by every actor.
+                const promptBooks = historyRecipientId
+                    ? dedupeTheaterWorldbooks(actors.filter(actor => actor.id === historyRecipientId))
+                    : selectedBooks;
                 const historyMessages = buildStoryHistory(historyRows, !promptEntry.writesToCharacterMemory).map(message => {
                     const prefix = '[' + (message.role === 'user'
                         ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
@@ -1466,7 +1471,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 let compiled!: ReturnType<typeof compileStoryPreset>;
                 const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
                     scene: 'apps.storyTheater',
-                    books: selectedBooks,
+                    books: promptBooks,
                     userName: promptIdentityName,
                     charName: characterNames.join('、'),
                     history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? worldbookHistory : []), worldbookPendingTurn],
