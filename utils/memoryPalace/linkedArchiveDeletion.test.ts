@@ -17,7 +17,8 @@ async function seed(id: string) {
     ];
     await DB.saveCharacter({ id: node.charId, name: '测试', memories } as CharacterProfile);
     await MemoryNodeDB.save(node);
-    return { node, memories };
+    const storedNode = (await MemoryNodeDB.getById(id))!;
+    return { node, storedNode, memories };
 }
 describe('palace deletion archive choice', () => {
     it('yes deletes only explicit linked archives and the source node', async () => {
@@ -39,9 +40,9 @@ describe('palace deletion archive choice', () => {
         expect(await MemoryNodeDB.getById(node.id)).toBeUndefined();
     });
     it('aborts both writes if a new link appears without an explicit choice', async () => {
-        const { node, memories } = await seed('delete-no-choice');
+        const { node, storedNode, memories } = await seed('delete-no-choice');
         await expect(deleteMemoryNode(node.id)).rejects.toThrow('重新删除');
-        expect(await MemoryNodeDB.getById(node.id)).toEqual(node);
+        expect(await MemoryNodeDB.getById(node.id)).toEqual(storedNode);
         expect((await DB.getCharacter(node.charId))?.memories).toEqual(memories);
     });
     it.each([
