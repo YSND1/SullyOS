@@ -1033,3 +1033,42 @@ E. 版本变更记录
 - storyTheaters entry 已进入 FullBackupData；Canon vectors 单独备份。无需新增 IndexedDB store，但 snapshot 必须覆盖 backup/restore、nested fork、delete 和 user import。
 
 后续实施顺序已写入 docs/memory-architecture-decisions.md 与 docs/memory-worldline-roadmap.md：branch metadata 显式 snapshot；Canon recordId→version 并利用现有 revisions；PersonGraph immutable projection 或 graph revision ledger；在 fork transaction 内捕获；嵌套 fork 从 parent effective snapshot + parent-local facts 构建；所有 UI / semantic search / character prompt 使用同一 effective projection。旧 branch 无 snapshot 继续 fail closed。当前尚未实现 snapshot 运行时代码。
+
+
+==============================
+2026-12-27 最新进度覆盖记录（以本节为准）
+==============================
+
+### PR / CI 当前状态
+- PR #1：Open / Draft / Unmerged；保持不合并，浏览器 / Android 实机验收继续等核心功能完成后统一进行。
+- 最近一次已完整通过的 CI 是 Run #636（run ID 52074104397），验证 SHA：d341710240d64d30146fba0e5c9932810bc475ce。类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建全部 success；自动贴标签 Run #636 亦 success。
+- 后续提交曾触发 Run #659（run ID 52075390098），验证 PR HEAD abed8d2e32cd8862cf60a7375fe287c4ad3e4702，类型检查失败：apps/GroupChat.tsx:1858 TS1109。首因是 orchestrator API URL 的正则误写成双反斜杠，已修复为标准的 /\/+$/，修复提交 a81621de530a33b6820188bfc3641394728e8bc。
+- **修复提交 a81621d 的 CI 尚未取得结论**。不要把 Run #636 的绿色结果套用到 a81621d 或之后的 HEAD。接手后第一件事重新获取 PR HEAD / Actions，轮询当前 SHA 的完整 workflow；失败读取首个失败日志后修复。
+- PR 描述与本文件如有旧 SHA / Run 编号，以本节和最新 GitHub PR HEAD 为准；后续提交必须继续更新本文件。
+
+### 已落地：fork-time Canon 与 PersonGraph 自包含快照
+- StoryTheaterBranch 增加 forkSnapshot（Canon）和 personGraphSnapshot（PersonGraph）。创建分支时在 forkStoryBranch 事务中读取 root-owned archives，和 fork-prefix 验证一起捕获，不使用墙钟时间或 createdAt / updatedAt 推断 fork 前后。
+- Canon snapshot 记录 recordId → version，并携带冻结的 canonRecords 内容；快照不依赖 root archive 仍存在，也不依赖之后保留的 revision 历史。嵌套 fork 从父分支的自包含快照继承，再合入父分支本地且符合新 prefix 的记录。仅允许 inheritToDescendants 的 branch Canon 继续传递。
+- StoryCanonPanel、prompt eligibility 和 semantic vector search 使用同一 effective archive / fork version；祖先快照只读。当前分支可建立自己的设定，不得直接改写祖先记录。旧分支缺 snapshot 时 fail closed。
+- PersonGraph 使用不可变 projection，冻结人物、关系与明确确认的跨世身份链接；嵌套 fork 继承父快照并增加父分支本地且满足 prefix 的记录。source-backed facts 仍受 exact forkOriginKeys 检查；无来源人工记录只在分支创建事务捕获时进入快照。角色 recall 与 PersonGraph 面板均读取 branch snapshot；祖先人物 / 关系只读。
+- root-owned personGraph / storyCanon 不再作为 stale duplicate 留在 child spread entry 上；child 保存的是明确的 branch snapshot。
+- 新增 / 扩展 storyCanon.test.ts、storyPersonGraph.test.ts、storyTheaterBranches.test.ts 覆盖：全局 Canon fork 后编辑、nested fork、source prefix、legacy branch fail-closed、PersonGraph 手工记录与证据记录、跨世身份链接、root archive 删除后的 Canon 快照独立性。必须在后续完整 CI 中继续验证这些测试。
+
+### 已落地：共享 Round-Robin runner 与 Story Theater 多演员路径
+- 新增 utils/groupChat/roundRobinRunner.ts，并由 apps/GroupChat.tsx 的原生轮询模式实际调用；不是未接入的抽象工具。保留 GroupChat 原有 prepareMember、requestMember、编排、点名补话与 dispatchMemberActions 落库路径。
+- Runner 的安全契约：每位成员独立 prepare / request；编排器只收到 drafts，不接触 context map；callback 通过 member ID 只拿对应角色自己的 context；dispatch 由调用方实现，不把 GroupChat 的 DB dispatch 迁入 Story Theater；结果对象不暴露 contexts。
+- 新增 utils/groupChat/roundRobinRunner.test.ts，覆盖 orchestrator 不接触私有 contexts、callback 只拿本人 context、草稿失败时跳过该角色 callback、编排失败 fallback、中止不 dispatch、重复 member ID 预检。
+- StoryTheaterSession.tsx 的多演员路径已使用同一个 runRoundRobinPipeline：每位 actor 独立调用 compilePayload（角色专属 actor context / recipient history / affinity inputs），独立生成草稿；director 只接收草稿和公开历史；Story Theater 自己负责最终 central writer / metadata / mirrors，不调用 GroupChat dispatchMemberActions。单演员路径保持原逻辑。
+- StoryTheaterSession 的单角色 Epistemic recall 继续传入 branch PersonGraph snapshot；多角色共享场景只按 shared-scene 权限生成，不把 roster 当 witness。GroupChat 的 recallForGroupMember 没有被直接复用到 Story Theater。
+
+### 下一步（必须继续自主推进）
+1. 先验证修复提交 a81621de530a33b6820188bfc3641394728e8bc 对应 CI；若当前 PR HEAD 已更新，始终以最新 HEAD 为准。
+2. 对 runRoundRobinPipeline 和 GroupChat / Story Theater 两个调用方做逐项兼容审计：取消时是否中断后续 callback / dispatch；草稿失败时 callback 是否跳过；callback 输出是否只包含该角色可见时间线；GroupChat 原行为是否保持；Story Theater director 输入是否只含公开历史和 drafts。
+3. 审计 Story Theater central writer / mirror 的 witness 与 audience stamping。actor roster 不等于实际 witness；private draft / unspoken thought 不得作为他人已知事实或角色记忆；对每个收件人按可见楼层、witness、heard / reported / disclosed 来源建立过滤测试。
+4. 继续 revision-level lifecycle：Message edit / reroll / delete 对 Story MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 和 per-holder high-water mark 的级联失效 / 重算。保留原始消息 revision / fingerprint，不得回退整个角色高水位。
+5. 检查 fork snapshots 的 FullBackupData round-trip、restore、branch delete、root delete、导入旧 schema 与数据上限；必要时补 migration / normalize 测试。
+6. 再检查 Story-wide / Generation-wide Canon 的 generation mismatch、record delete / deactivate / restore、手工 no-source records 与 nested snapshot。不可依赖墙钟时间。
+7. 最后更新本文件、路线图、复用矩阵和 PR 描述。PR 继续 Draft / 未合并，实机验收仍暂缓。
+
+### 新窗口交接执行要求
+接手后不要向用户重复询问已知原则，也不要每完成一步就停下来。先核对 GitHub 最新 PR HEAD、CI 和代码文件，再按上述顺序持续执行；只有出现无法从仓库 / 测试 / 已确认约束解决的实质歧义或外部阻塞才提问。每次项目交接都必须保留本文件的全部历史背景和长期需求，并更新当前 SHA、CI、PR 状态、完成情况和下一步。
