@@ -275,14 +275,14 @@ describe('Story Canon archive', () => {
                 parentBranchId: 'parent-branch',
                 rootBranchId: 'story-1',
                 inheritedRecordVersions: parentSnapshot.canonRecordVersions,
-                inheritedRecords: parentSnapshot.records,
+                inheritedRecords: parentSnapshot.canonRecords,
                 verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'parent-branch', 2])],
                 originKeyStoryId: 'story-1',
                 parentPrefixVerified: true,
             },
         );
         expect(nested.canonRecordVersions).toEqual({});
-        expect(nested.records).toEqual([]);
+        expect(nested.canonRecords).toEqual([]);
     });
 
     it('keeps source-backed parent facts behind exact prefix proof even when a snapshot is being created', () => {
