@@ -192,8 +192,10 @@ describe('audited EventBox relationship edits', () => {
         expect(removed.changed).toBe(true);
 
         // Move the source endpoint from A to C after the relation was removed.
-        await EventBoxDB.save({ ...a, liveMemoryIds: [] });
-        await EventBoxDB.save({ ...c, liveMemoryIds: [sourceNode.id] });
+        const freshA = (await EventBoxDB.getById(a.id))!;
+        const freshC = (await EventBoxDB.getById(c.id))!;
+        await EventBoxDB.save({ ...freshA, liveMemoryIds: [] });
+        await EventBoxDB.save({ ...freshC, liveMemoryIds: [sourceNode.id] });
         await MemoryNodeDB.save({ ...sourceNode, eventBoxId: c.id });
 
         const undone = await MemoryLinkDB.undoEventBoxRelation(owner, a.id, removed.audit!.id);
