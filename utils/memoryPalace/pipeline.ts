@@ -2161,7 +2161,7 @@ async function extractAndStoreMemories(
         const now = Date.now();
         const allCharNodes = await MemoryNodeDB.getByCharId(charId);
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
-            .filter(n => n.pinnedUntil && n.pinnedUntil > now)
+            .filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({
                 id: n.id,
                 content: n.content.slice(0, 80),
