@@ -236,6 +236,7 @@ export async function searchStoryCanonRecords(
         ancestorBranchIds?: string[];
         ancestorOriginKeys?: string[];
         originKeyStoryId?: string;
+        forkSnapshotRecordVersions?: Record<string, number>;
         topK?: number;
         threshold?: number;
     } = {},
@@ -259,6 +260,7 @@ export async function searchStoryCanonRecords(
         options.ancestorBranchIds || [],
         options.ancestorOriginKeys || [],
         options.originKeyStoryId || requestedScope.storyId,
+        options.forkSnapshotRecordVersions,
     );
     if (!visible.length) return [];
     const visibleById = new Map(visible.map(record => [record.id, record]));
