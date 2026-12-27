@@ -222,6 +222,14 @@ describe('Story Canon archive', () => {
         expect(visible[0].version).toBe(1);
     });
 
+    it('fails closed for legacy branches without a snapshot but keeps current-branch global facts visible', () => {
+        const rootGlobal = canon('root-global', storyWide);
+        const localGlobal = { ...canon('local-global', storyWide), createdInBranchId: 'white-tower' };
+        const archive = { ...createEmptyStoryCanonArchive('story-1', 20), records: [rootGlobal, localGlobal] };
+        expect(selectVisibleStoryCanonRecords(archive, branchRecall, ['mainline'], [], 'story-1', {}).map(row => row.id))
+            .toEqual(['local-global']);
+    });
+
     it('captures only parent-authored global facts and explicitly inherited branch facts for nested forks', () => {
         const rootFact = canon('root-fact', storyWide);
         const parentGlobal = { ...canon('parent-global', storyWide), createdInBranchId: 'parent-branch' };
