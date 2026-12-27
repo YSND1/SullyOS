@@ -150,9 +150,15 @@ export async function convertStoryArchiveToMemory(options:{
   // converted from an ancestor branch, reuse those same role-memory nodes and
   // only write a receipt on this branch's copied event box.
   const sourceBatchId=sourceRefs.find(source=>source.sourceBatchId)?.sourceBatchId;
-  if(char.memoryPalaceEnabled&&sourceBatchId){
+  // A source-floor batch can be represented by multiple reviewed event boxes.
+  // Include the selected archive identity so one event's converted memories can
+  // never be reused as another event's summary merely because their floors overlap.
+  const conversionBatchId=sourceBatchId ? JSON.stringify([sourceBatchId, archive.id]) : undefined;
+  const conversionSourceRefs=conversionBatchId
+   ?sourceRefs.map(source=>({...source,sourceBatchId:conversionBatchId})):sourceRefs;
+  if(char.memoryPalaceEnabled&&conversionBatchId){
    const existing=(await MemoryNodeDB.getByCharId(char.id)).filter(node=>!node.supersededAt);
-   const reusableNodes=existing.filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===sourceBatchId)
+   const reusableNodes=existing.filter(node=>node.sourceRefs?.some(source=>source.sourceBatchId===conversionBatchId)
     && node.sourceRefs.every(source=>Number.isSafeInteger(source.sourceRevision)));
    const reusedIds: string[] = Array.from(new Set<string>(reusableNodes.map(node=>node.id)));
    const reusedSourceRefs=reusableNodes.flatMap(node=>node.sourceRefs||[]);
@@ -169,14 +175,14 @@ export async function convertStoryArchiveToMemory(options:{
    generationLabel:entry.memoryIdentity.generationLabel,
    confidence:'user_confirmed' as const,
   }:undefined;
-  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs,...(storyScope?{storyScope}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
+  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs:conversionSourceRefs,...(storyScope?{storyScope}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){
    options.onProgress?.('正在写入记忆宫殿并关联神经链接…');
-   await vectorizeAndStore(nodes,embedding!,remote,{commit:async entries=>{result=await commitStoryMemoryConversion(entry,archive,char,date,nodes,entries,nodes.length-entries.length,[],sourceRefs);}});
+   await vectorizeAndStore(nodes,embedding!,remote,{commit:async entries=>{result=await commitStoryMemoryConversion(entry,archive,char,date,nodes,entries,nodes.length-entries.length,[],conversionSourceRefs);}});
   }else{
    options.onProgress?.('正在写入神经链接记忆…');
-   result=await commitStoryMemoryConversion(entry,archive,char,date,nodes,[],0,[],sourceRefs);
+   result=await commitStoryMemoryConversion(entry,archive,char,date,nodes,[],0,[],conversionSourceRefs);
   }
   return {...result!,alreadyConverted:false};
  }finally{running.delete(key);}
