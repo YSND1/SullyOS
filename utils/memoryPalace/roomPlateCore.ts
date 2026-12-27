@@ -116,6 +116,7 @@ export function mergePlateEntries(
     existing: PlateEntry[],
     items: PlateLLMEntry[],
     now: number,
+    requireSourceForNew = false,
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
     const byLabel = new Map<string, PlateEntry>();
@@ -167,7 +168,7 @@ export function mergePlateEntries(
                 // New facts without a verified source cannot become durable RoomPlate
                 // entries. Legacy/source-unknown entries may only survive by explicit
                 // basedOn or exact-text preservation above.
-                if (!item.sourceMemoryIds?.length) continue;
+                if (requireSourceForNew && !item.sourceMemoryIds?.length) continue;
                 merged.push({
                     id: generateEntryId(),
                     text,
@@ -301,9 +302,10 @@ export function mergeCloudPlateEntries(
     snapshotEntryIds: string[],
     now: number,
     snapshotAt: number,
+    requireSourceForNew = false,
 ): PlateEntry[] {
     const items = keepLocalEditsOverStaleRewrites(room, current, alignedItems, snapshotAt);
-    const merged = mergePlateEntries(room, current, items, now);
+    const merged = mergePlateEntries(room, current, items, now, requireSourceForNew);
     const snapshotIds = new Set(snapshotEntryIds);
     const mergedIds = new Set(merged.map(e => e.id));
     // 同文本原样保留那条支路也会把新条目收进 merged，所以要连 mergedIds 一起排除，
@@ -376,6 +378,7 @@ export function mergeSubmissionsIntoEntries(
             continue;
         }
         if (room === 'bedroom' && violatesBedroomRule(text)) continue;
+        if (!sourceIds.length) continue;
         seen.add(text);
         entries.push({
             id: generateEntryId(),
