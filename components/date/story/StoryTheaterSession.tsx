@@ -859,6 +859,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
     const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}, type: Message['type'] = 'text'): Promise<number> => {
         const now = Date.now();
+        const stampedMetadata = { ...stampedMetadata;
         const centralId = await DB.saveMessage({ charId: threadId, role, type, content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata, theaterRevision: 1 } });
         // Stamp every newly-created floor with its stable first-origin identity.
         // Forked inherited floors already carry their ancestor identity; new
@@ -871,7 +872,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             theaterInheritedFloor: false,
         })).catch(error => console.warn('[StoryTheater] 楼层来源标记写入失败', { messageId: centralId, error }));
         if (!entry.writesToCharacterMemory) return centralId;
-        const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, centralMetadata);
+        const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, stampedMetadata);
         const mirrorActors = knowledgeStamp
             ? memoryActors.filter(actor => knowledgeStamp.recipientCharacterIds.includes(actor.id))
             : [];
@@ -896,7 +897,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
                 entry, actor.id, {
                     id: centralId, role, type, content, timestamp: now,
-                    metadata: { ...centralMetadata, theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
+                    metadata: { ...stampedMetadata, theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
                         theaterKnowledgeAcquisition: approvedKnowledgeStamp.acquisition,
                         theaterKnowledgeRecipientCharacterIds: approvedKnowledgeStamp.recipientCharacterIds,
                         ...(approvedKnowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: approvedKnowledgeStamp.tellerCharacterId } : {}) },
