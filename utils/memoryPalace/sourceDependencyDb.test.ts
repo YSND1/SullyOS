@@ -147,4 +147,21 @@ describe('MemoryNodeDB source dependency index', () => {
         }]);
         expect(await MemoryVectorDB.getByMemoryId(source.id)).toBeUndefined();
     });
+
+    it('keeps multiple roots from sibling branches on separate lineage paths', async () => {
+        const rootA = makeNode('scope-root-a', makeRef('branch-a', 701, 1));
+        const rootB = makeNode('scope-root-b', makeRef('branch-b', 702, 1));
+        const wronglyCrossedChild = {
+            ...makeNode('scope-child-crossed', makeRef('branch-b', 703, 1)),
+            sourceId: rootA.id,
+        };
+        const validBranchChild = {
+            ...makeNode('scope-child-valid', makeRef('branch-b', 704, 1)),
+            sourceId: rootB.id,
+        };
+        await MemoryNodeDB.saveMany([rootA, rootB, wronglyCrossedChild, validBranchChild]);
+
+        const descendants = await MemoryNodeDB.getDescendantsBySourceIds([rootA.id, rootB.id], 'dependency-index-character');
+        expect(descendants.map(node => node.id)).toEqual(['scope-child-valid']);
+    });
 });
