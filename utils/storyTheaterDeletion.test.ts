@@ -34,7 +34,7 @@ const entry = (id: string): StoryTheaterEntry => ({
     updatedAt: 1,
 });
 
-const node = (id: string, entryId: string): MemoryNode => ({
+const node = (id: string, entryId: string, sourceMessageId?: number): MemoryNode => ({
     id,
     charId: storyTheaterThreadId(entryId),
     content: id,
@@ -46,6 +46,7 @@ const node = (id: string, entryId: string): MemoryNode => ({
     createdAt: 1,
     lastAccessedAt: 1,
     accessCount: 0,
+    ...(sourceMessageId ? { sourceRefs: [{ kind: 'story_theater', storyId: entryId, branchId: entryId, messageId: sourceMessageId, originMessageId: sourceMessageId, originConfidence: 'stable', sourceRevision: 1, recordedAt: 1 }] } : {}),
 });
 
 describe('删除整个剧情', () => {
@@ -71,12 +72,13 @@ describe('删除整个剧情', () => {
         await DB.saveStoryTheater(entryB);
 
         const mirrorA = await DB.saveMessage({ charId: ACTOR_ID, role: 'assistant', type: 'text', content: 'mirror-a', metadata: { source: 'story_theater_memory', theaterId: entryA.id } });
-        const centralA = await DB.saveMessage({ charId: storyTheaterThreadId(entryA.id), role: 'assistant', type: 'text', content: 'central-a', metadata: { source: 'story_theater', theaterId: entryA.id, theaterMirrorIds: { actor: mirrorA } } });
+        const centralA = await DB.saveMessage({ charId: storyTheaterThreadId(entryA.id), role: 'assistant', type: 'text', content: 'central-a', metadata: { source: 'story_theater', theaterId: entryA.id, theaterRevision: 1, theaterMirrorIds: { actor: mirrorA } } });
         const mirrorB = await DB.saveMessage({ charId: ACTOR_ID, role: 'assistant', type: 'text', content: 'mirror-b', metadata: { source: 'story_theater_memory', theaterId: entryB.id } });
-        messageIds.push(mirrorA, centralA, mirrorB);
+        const centralB = await DB.saveMessage({ charId: storyTheaterThreadId(entryB.id), role: 'assistant', type: 'text', content: 'central-b', metadata: { source: 'story_theater', theaterId: entryB.id, theaterRevision: 1 } });
+        messageIds.push(mirrorA, centralA, mirrorB, centralB);
 
-        await MemoryNodeDB.save(node(NODE_A, entryA.id));
-        await MemoryNodeDB.save(node(NODE_B, entryB.id));
+        await MemoryNodeDB.save(node(NODE_A, entryA.id, centralA));
+        await MemoryNodeDB.save(node(NODE_B, entryB.id, centralB));
         await MemoryVectorDB.save({ memoryId: NODE_A, charId: storyTheaterThreadId(entryA.id), vector: [0.1], dimensions: 1, model: 'test' });
         await MemoryVectorDB.save({ memoryId: NODE_B, charId: storyTheaterThreadId(entryB.id), vector: [0.2], dimensions: 1, model: 'test' });
         await MemoryLinkDB.save({ id: LINK_A, sourceId: NODE_A, targetId: NODE_B, type: 'temporal', strength: 0.5 });
@@ -92,5 +94,7 @@ describe('删除整个剧情', () => {
         expect(await listStoryVectorMemories(entryA.id)).toHaveLength(0);
         expect(await listStoryVectorMemories(entryB.id)).toHaveLength(1);
         expect(await MemoryLinkDB.getByNodeId(NODE_B)).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(NODE_A))?.supersededAt).toBeGreaterThan(0);
+        expect((await MemoryNodeDB.getById(NODE_B))?.supersededAt).toBeUndefined();
     });
 });
