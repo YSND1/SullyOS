@@ -2958,6 +2958,14 @@ export interface StoryCanonForkSnapshot {
     canonRecords: StoryCanonRecord[];
 }
 
+export interface StoryTheaterPendingArchiveChoice {
+  charId: string;
+  sourceKeys: string[];
+  nodeIds: string[];
+  choice: 'delete' | 'keep';
+  createdAt: number;
+}
+
 export interface StoryTheaterEntry {
     /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
