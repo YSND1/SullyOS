@@ -382,7 +382,7 @@ export function mergePalaceFragmentsIntoMemories(
             const newBullets = frag.summary.split('\n').map(s => s.trim()).filter(Boolean);
             const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
             for (const ref of [...(old.storySourceRefs || []), ...(frag.storySourceRefs || [])]) {
-                refs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
+                refs.set(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]), ref);
             }
             result[existingIdx] = {
                 ...old,
