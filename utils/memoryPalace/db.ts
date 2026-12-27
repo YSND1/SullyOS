@@ -480,10 +480,11 @@ export const MemoryNodeDB = {
                 // Discover the direct sourceRefs and the full sourceId closure while
                 // holding one readwrite transaction, closing the race where a new
                 // digestion child could be written between lookup and invalidation.
-                tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_MEMORY_LINKS], 'readwrite');
+                tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_MEMORY_LINKS, STORE_ROOM_PLATES], 'readwrite');
                 const nodes = tx.objectStore(STORE_MEMORY_NODES);
                 const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
                 const links = tx.objectStore(STORE_MEMORY_LINKS);
+                const plates = tx.objectStore(STORE_ROOM_PLATES);
                 const dependencyIndex = nodes.index('sourceDependencyKeys');
                 const sourceIndex = nodes.index('sourceId');
                 const linkSourceIndex = links.index('sourceId');
@@ -523,6 +524,22 @@ export const MemoryNodeDB = {
                         collectLinks(linkSourceIndex.getAll(IDBKeyRange.only(id)));
                         collectLinks(linkTargetIndex.getAll(IDBKeyRange.only(id)));
                     }
+                    // RoomPlate facts are derived memories too. Update them in this same
+                    // transaction so a source edit cannot leave a stale always-on prompt fact.
+                    const invalidatedSet = new Set(invalidatedIds);
+                    const plateRequest = plates.getAll();
+                    plateRequest.onsuccess = () => {
+                        for (const plate of plateRequest.result as RoomPlate[]) {
+                            if (!changedCharacters.has(plate.charId)) continue;
+                            const entries = plate.entries.filter(entry =>
+                                !entry.sourceMemoryIds?.some(id => invalidatedSet.has(id)),
+                            );
+                            if (entries.length !== plate.entries.length) {
+                                plates.put({ ...plate, entries, updatedAt: supersededAt, version: plate.version + 1 });
+                            }
+                        }
+                    };
+                    plateRequest.onerror = fail;
                 };
                 const drain = () => {
                     while (queue.length > 0) {
@@ -2064,7 +2081,49 @@ export function plateId(charId: string, room: PlateRoom): string {
 }
 
 export const RoomPlateDB = {
-    save: (plate: RoomPlate) => put<RoomPlate>(STORE_ROOM_PLATES, plate),
+    /**
+     * Save a plate while validating every explicitly tracked source in the same
+     * IndexedDB transaction. This closes the stale-read race where a writer read
+     * a plate before source invalidation and attempted to put it back afterwards.
+     * Legacy entries without sourceMemoryIds remain untouched/unknown.
+     */
+    save: async (plate: RoomPlate): Promise<void> => {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            let tx: IDBTransaction;
+            try {
+                tx = db.transaction([STORE_ROOM_PLATES, STORE_MEMORY_NODES], 'readwrite');
+                const plateStore = tx.objectStore(STORE_ROOM_PLATES);
+                const nodeStore = tx.objectStore(STORE_MEMORY_NODES);
+                const sourceIds = [...new Set(plate.entries.flatMap(entry => entry.sourceMemoryIds || []))];
+                const validIds = new Set<string>();
+                let pending = sourceIds.length;
+                const commit = () => {
+                    const entries = plate.entries.filter(entry =>
+                        !entry.sourceMemoryIds?.length || entry.sourceMemoryIds.every(id => validIds.has(id)),
+                    );
+                    plateStore.put({ ...plate, entries });
+                };
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('保存门牌失败'));
+                tx.onabort = () => reject(tx.error || new Error('保存门牌事务已中止'));
+                if (pending === 0) {
+                    commit();
+                    return;
+                }
+                for (const id of sourceIds) {
+                    const request = nodeStore.get(id);
+                    request.onsuccess = () => {
+                        const node = request.result as MemoryNode | undefined;
+                        if (node && !node.supersededAt) validIds.add(id);
+                        pending -= 1;
+                        if (pending === 0) commit();
+                    };
+                    request.onerror = () => { try { tx.abort(); } catch {} };
+                }
+            } catch (error) { reject(error); }
+        });
+    },
 
     get: (charId: string, room: PlateRoom) =>
         getByKey<RoomPlate>(STORE_ROOM_PLATES, plateId(charId, room)),
