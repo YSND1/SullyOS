@@ -122,7 +122,7 @@ describe('story person graph foundations', () => {
             storyId: 'story-1',
             people: [
                 person('confirmed-person', 'main'),
-                person('confirmed-peer', 'main'),
+                { ...person('confirmed-peer', 'main'), sourceRefs: [], firstSeenRefs: [] },
                 { ...person('inferred-person', 'main'), reviewStatus: 'ai_inferred' },
                 { ...person('unproven-person', 'main'), reviewStatus: 'source_verified', sourceRefs: [], firstSeenRefs: [] },
             ],
