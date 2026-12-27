@@ -1154,3 +1154,34 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 6. 加测试：global Canon fork 后新增/编辑/废止不可泄漏；generation mismatch；manual no-source PersonGraph 在 fork 前可见、fork 后不可见；nested fork 不吸收 root 后续更新；source-backed facts 仍受 exact forkOriginKeys 限制；旧 branch 无 snapshot fail closed；backup round-trip。
 
 当前还未修改该快照数据模型或运行时代码；这是源码审计和实施设计阶段，不得将其描述为已实现。
+
+
+## 2026-12-27：fork-time 快照与共享 Round-Robin 已进入代码
+
+### 分支快照实现状态
+- Canon：branch metadata 保存自包含 fork snapshot，包含 recordId→version 与冻结 Canon records；嵌套分支从父 snapshot 继承并叠加父分支本地、允许继承且通过 fork prefix 的记录。
+- PersonGraph：branch metadata 保存不可变 PersonGraph projection，冻结人物、关系、跨世身份链接；嵌套分支继承父 projection 并叠加父分支本地且通过 prefix 的记录。
+- Fork snapshot 在 forkStoryBranch 的事务内与 fork-prefix 验证一起生成；不以 createdAt / updatedAt / 现实时间猜测历史。
+- StoryCanonPanel、Canon prompt selector、semantic vector search、StoryPersonGraphPanel 与 StoryTheaterSession character recall 均读取同一 branch effective snapshot。祖先快照只读；旧分支无 snapshot fail closed。
+- root-only personGraph / storyCanon 不再通过 parent spread 作为 stale archive 副本留在 child entry。
+- 回归覆盖包括 Canon 历史版本、global scope、nested fork、source prefix、legacy fail-closed、PersonGraph 手工无来源记录、source-backed 记录、跨世身份链接与 root archive 删除后 Canon snapshot 自包含。继续补齐 backup / restore 与所有删除路径测试。
+
+### Round-Robin 复用实现状态
+- 新增 utils/groupChat/roundRobinRunner.ts，GroupChat 轮询模式与 Story Theater 多演员路径均已接入同一 runner。
+- Runner 为每个 speaker 独立 prepare / request；orchestrator 只接收 drafts；callback 只收到对应 speaker 的私有 context；结果不暴露 context map；dispatch 由各业务调用方自行实现。
+- GroupChat 保留原有 API / orchestration / callback / dispatchMemberActions 行为；Story Theater 保留自己的 central message writer 和 witness / audience / origin metadata，不复用 GroupChat 专属 recall 或 dispatch。
+- utils/groupChat/roundRobinRunner.test.ts 已覆盖 private context isolation、callback speaker scope、draft failure、orchestration fallback、abort、duplicate member ID。
+- Story Theater 多演员逐个构建角色专属 compilePayload / history / affinity / actor context，独立生成草稿；导演只收到公开历史与草稿，不接收 actor context map。单演员路径保持原逻辑。
+
+### CI 状态记录
+- Run #636（52074104397）在 SHA d341710240d64d30146fba0e5c9932810bc475ce 完整成功，包含 TypeScript、上游脚本语法、分支 / 记忆回归测试和生产构建。
+- 后续 HEAD abed8d2e32cd8862cf60a7375fe287c4ad3e4702 的 Run #659（52075390098）曾因 apps/GroupChat.tsx:1858 TS1109 失败；原因是 URL trailing slash regex 双重转义。已在 a81621de530a33b6820188bfc3641394728e8bc 修复。
+- 当前修复提交之后的 CI 结论必须重新查询最新 PR HEAD / Actions；不得把 Run #636 的绿色结果外推到之后的提交。
+
+### 下一阶段顺序
+1. 先确保最新 PR HEAD CI 全绿；若失败按首个失败点修复。
+2. 审计 shared runner 的取消语义、draft/callback error、callback 视角范围、dispatch 顺序和两种业务的行为兼容。
+3. 深审 Story Theater central writer：witness / audience 必须由真实参与、实际目击、听见、私聊披露等来源决定；roster / 被提及 / 同场景不能自动赋予知情。
+4. 将 message edit / reroll / delete 的 revision 绑定到 MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 和 per-holder high-water mark；使用 revision / fingerprint + CAS，不回退整个角色高水位。
+5. 完成 fork snapshot 的 FullBackupData round-trip、restore、branch / root deletion、旧 schema normalization 与数据上限。
+6. 检查 Generation-wide / Story-wide Canon 的 generation mismatch、deactivate / delete / restore 与 nested inheritance。
