@@ -256,7 +256,7 @@ describe('Story Canon archive', () => {
     });
 
     it('revalidates inherited records against a shorter nested fork prefix', () => {
-        const inheritedFact = canon('inherited-floor-four', storyWide, 'source_verified', [source('story-1', 4)]);
+        const inheritedFact = canon('inherited-floor-four', storyWide, 'source_verified', [{ ...source('story-1', 4), originBranchId: 'story-1' }]);
         const parentSnapshot = createStoryCanonForkSnapshot(
             { ...createEmptyStoryCanonArchive('story-1', 70), records: [inheritedFact] },
             {
