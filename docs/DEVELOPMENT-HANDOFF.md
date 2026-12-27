@@ -1419,3 +1419,10 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 
 - `truncateStoryTheaterFrom()` now invalidates each deleted central `story_theater` floor after the central + mirror deletion commits, using the shared source lineage invalidation helper. Archive unpack/restore does not invalidate because it restores the same source floors rather than replacing them.
 - Added `utils/storyTheaterArchive.test.ts` to the CI regression command. The real-time companion tail-delete regression now seeds a direct sourceRefs MemoryNode and a sourceId descendant, deletes the floor tail, and verifies both nodes become superseded.
+
+
+### CI correction and superseded-lineage query efficiency
+
+- Run #828 exposed a missing explicit import for `invalidateStoryTheaterSource` in `storyTheaterArchive.ts`; added the import in commit `2aef6b7`. This was a TypeScript compile failure, not a behavioral test failure.
+- Since `supersedeBySourceRefs` now marks the complete descendant closure atomically, recall only needs to traverse descendants of still-stale source revisions (where best-effort invalidation has not completed), not rewalk every already-superseded root on every prompt. Pipeline, hybridSearch and final formatter were narrowed accordingly.
+- Run #823 (SHA `65d4aae`) completed successfully, including TypeScript, regression tests and production build; it predates the Story archive tail-delete regression. Run #828 failed on the missing import above. The corrected current HEAD must receive its own full CI.
