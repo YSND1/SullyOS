@@ -138,7 +138,7 @@ const MULTI_ACTOR_PUBLIC_DRAFT_GUARD = [
     '- 不输出内心独白、私密记忆、秘密缘由、幕后层、心象、未说出口的推测或只属于本角色的私人世界书内容。',
     '- 私人记忆可以影响角色的选择，但除非角色在场景中明确说出或做出可观察行为，不得把记忆内容写进草稿。',
     '- 这份草稿将交给总编排者整理公开剧情；不得把任何未披露的信息写成其他角色已经知道的事实。',
-].join('\\n');
+].join('\n');
 
 const StoryPagination: React.FC<{ page: number; pageCount: number; onChange: (page: number) => void; className?: string }> = ({ page, pageCount, onChange, className = '' }) => (
     <nav className={`${className} py-2 border-y border-slate-200 flex items-center justify-between`}>
@@ -1479,7 +1479,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             : '未标注知情范围的剧场正文（不得据此推定角色已知）';
                         return '[' + (message.role === 'user'
                             ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
-                            : assistantLabel) + ']\\n';
+                            : assistantLabel) + ']\n';
                     },
                 );
                 const worldbookHistory = historyMessages.map(message => ({ ...message, content: storyApiContentText(message.content) }));
@@ -1509,7 +1509,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             ? historyRecipientId
                                 ? affinityInputs.filter(item => item.characterId === historyRecipientId
                                     || (!item.characterId && item.characterName === characterNames[0]))
-                                    .map(item => buildStoryAffinityAwarenessReminder(item, characterNames[0] || '当前角色')).filter(Boolean).join('\\n\\n')
+                                    .map(item => buildStoryAffinityAwarenessReminder(item, characterNames[0] || '当前角色')).filter(Boolean).join('\n\n')
                                 : ''
                             : affinityAwarenessReminder;
                         const payloadBeforeTurn = [
