@@ -149,6 +149,38 @@ describe('audited EventBox relationship edits', () => {
         expect(history?.map(item => item.relationType).sort()).toEqual(['causal', 'person']);
     });
 
+    it('does not restore a removed relation after either endpoint leaves its recorded box', async () => {
+        const owner = charId();
+        const a = storedBox(`${owner}-a`, owner);
+        const b = storedBox(`${owner}-b`, owner);
+        const c = storedBox(`${owner}-c`, owner);
+        a.liveMemoryIds = [`${a.id}-source`];
+        b.liveMemoryIds = [`${b.id}-target`];
+        c.liveMemoryIds = [];
+        for (const box of [a, b, c]) await EventBoxDB.save(box);
+        const sourceNode = storedNode(a.liveMemoryIds[0], owner);
+        const targetNode = storedNode(b.liveMemoryIds[0], owner);
+        await MemoryNodeDB.saveMany([sourceNode, targetNode]);
+        await MemoryLinkDB.save({
+            id: `${owner}-moved-endpoint`,
+            sourceId: sourceNode.id,
+            targetId: targetNode.id,
+            type: 'person',
+            strength: 0.7,
+        });
+        const removed = await MemoryLinkDB.changeEventBoxRelation(owner, a.id, b.id, 'person', 'remove');
+        expect(removed.changed).toBe(true);
+
+        // Move the source endpoint from A to C after the relation was removed.
+        await EventBoxDB.save({ ...a, liveMemoryIds: [] });
+        await EventBoxDB.save({ ...c, liveMemoryIds: [sourceNode.id] });
+        await MemoryNodeDB.save({ ...sourceNode, eventBoxId: c.id });
+
+        const undone = await MemoryLinkDB.undoEventBoxRelation(owner, a.id, removed.audit!.id);
+        expect(undone).toMatchObject({ undone: true, restored: 0 });
+        expect(await MemoryLinkDB.getByNodeId(sourceNode.id)).toEqual([]);
+    });
+
     it('refuses to restore removed relations after the target EventBox was deleted', async () => {
         const owner = charId();
         const a = storedBox(`${owner}-a`, owner);
