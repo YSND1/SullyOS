@@ -366,16 +366,24 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const byId = new Map((familyEntries || []).map(item => [item.id, item]));
         const allowedBranchIds = [entry.id];
         const seen = new Set(allowedBranchIds);
+        const originLimits = new Map<string, number>();
         let current = byId.get(entry.id);
         while (current?.branch?.parentId) {
             const parentId = current.branch.parentId;
             if (seen.has(parentId)) break;
+            const verifiedLimits = current.branch.forkOriginLimits || [];
+            // Old branches without verifiable origin cutoffs do not inherit
+            // ancestor recall permission by guesswork.
+            if (!verifiedLimits.length) break;
             allowedBranchIds.push(parentId);
             seen.add(parentId);
+            for (const limit of verifiedLimits) {
+                const prior = originLimits.get(limit.originBranchId);
+                originLimits.set(limit.originBranchId, prior === undefined
+                    ? limit.maxOriginMessageId : Math.min(prior, limit.maxOriginMessageId));
+            }
             current = byId.get(parentId);
         }
-        const rootId = current?.branch?.rootId || entry.branch?.rootId;
-        if (rootId && !seen.has(rootId)) allowedBranchIds.push(rootId);
         return {
             storyId: identity.storyId,
             storyLabel: identity.storyLabel,
@@ -384,6 +392,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             branchId: entry.id,
             confidence: 'user_confirmed',
             allowedBranchIds,
+            ancestorOriginLimits: [...originLimits].map(([originBranchId, maxOriginMessageId]) => ({ originBranchId, maxOriginMessageId })),
             // Default to the current branch and its explicit ancestors. Sibling
             // branches and other generations are eligible only by user opt-in.
             sharedWorldlines: entry.memoryRecallMode === 'shared_story',
