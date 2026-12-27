@@ -50,6 +50,7 @@ function sameMemories(a: MemoryFragment[] | undefined, b: MemoryFragment[]): boo
         && item.mood === b[index].mood
         && item.summary === b[index].summary
         && item.palaceMemoryId === b[index].palaceMemoryId
+        && JSON.stringify(item.storySourceRefs || []) === JSON.stringify(b[index].storySourceRefs || [])
     ));
 }
 
@@ -139,7 +140,7 @@ export function buildConservativeRepairFragments(
 
     const occupiedDates = new Set(existing.map(memory => memory.date));
     const candidates = nodes.filter(node => {
-        if (node.origin !== 'extraction' || node.groupId || node.isBoxSummary || node.sourceId) return false;
+        if (node.origin !== 'extraction' || node.groupId || node.isBoxSummary || node.sourceId || node.supersededAt) return false;
         if (!node.content?.trim() || !Number.isFinite(node.createdAt)) return false;
         const date = localDate(node.createdAt);
         return date > lastPalaceDate && !occupiedDates.has(date);
