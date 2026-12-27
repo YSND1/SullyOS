@@ -1367,3 +1367,11 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 typecheck、回归测试（含
 - Automatic compression also passes archived IDs whose rows are missing or superseded, so the replacement summary's sourceRefs and the EventBox coverage list cannot continue claiming those stale sources.
 - Added a regression where an old summary combines one superseded source and one valid source. Regeneration produces a new active summary with only the valid source, drops the stale member from the box, and preserves the old superseded summary row.
 - Run #898 (SHA `8ad9ff0`) completed successfully before this EventBox partial-rebuild change. The new current HEAD must receive its own CI run.
+
+
+### Branch/story deletion lifecycle coverage
+
+- `deleteStoryTheaterData()` now invokes the shared source invalidation helper for the selected branch's central floors before deleting messages and branch data.
+- This supersedes character MemoryNodes derived from the deleted branch, removes their local vectors and MemoryLinks, applies the Daily Archive choice for palace-linked and neural-only snapshots, and leaves sibling-branch memories untouched.
+- Branch deletion continues to physically remove the branch-private Story Theater vector partition; character memories are retained as superseded audit records rather than being silently erased.
+- Added regression coverage proving selected-branch actor memories are superseded, local vectors and links are removed, the selected branch's private vector partition is deleted, and sibling branch memory/vector data remains active.
