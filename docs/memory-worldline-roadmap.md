@@ -1131,3 +1131,11 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 7. 参考 Bragi 的 scene-present 与 mentioned actors 区分、restrictive knowledge edge 优先规则；参考 Umwelt 的 per-holder Holding 与统一 read/search visibility gate。
 
 该阶段优先复用 SullyOS 原生 Round-Robin 与 Bragi / Umwelt 的成熟边界规则；不重新实现一套角色调度器，也不把 GroupChat 私聊召回直接混入 Story Theater。
+
+## 2026-12-27 CI 与 fork-time snapshot 下一阶段
+
+- PR #1 当前已核对 HEAD：`0d45fbfe0a46e57c85cdf9ee7e6cb883a9985069`。该 SHA 对应 Run #594（52071366217）完整成功：TypeScript、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建均 success；自动贴标签 run 亦 success。PR 保持 Draft / 未合并；CI 不是实机验收。
+- 祖先 branch-scoped PersonGraph 与 StoryCanon 已用 exact forkOriginKeys 做来源前缀校验；Story-wide / Generation-wide Canon 和无来源人工记录仍缺 fork-time snapshot / revision boundary。
+- 下一步必须先审计 root-only StoryCanonArchive / PersonGraph 的写入与 fork 生命周期，再选 per-ancestor baseVersion / immutable snapshot。禁止用墙钟时间、createdAt、updatedAt 或 AI scene_header 推断 fork 前后；禁止未经审计把 root-only archive 改为 branch-local copy。
+- 对 StoryCanonArchive 评估 archive-level revision/checkpoint；对 PersonGraph 评估 graph-level revision/checkpoint，并确保 create/update/delete、导入导出、fork、备份恢复、旧 schema 兼容均纳入迁移和测试。
+- 之后再抽取 SullyOS 原生 GroupChat Round-Robin 的通用 injectable runner，Story Theater 每个 actor 独立召回和生成；只复用 scheduler/orchestrator/timeline mechanics，不复用 group_chat 专属 recall 或 dispatch。
