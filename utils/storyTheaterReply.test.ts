@@ -209,6 +209,42 @@ describe('剧情重写上下文和保存', () => {
         expect((await DB.getCharacter(charId))?.memories).toEqual([]);
     });
 
+    it('persists and retries a Daily Archive choice when its first transaction fails', async () => {
+        const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: 'archive-choice-retry', characterIds: ['archive-choice-retry-character'] };
+        await DB.saveStoryTheater(entry);
+        const centralId = await DB.saveMessage({
+            charId: entry.id, role: 'assistant', type: 'text', content: '待处理的来源楼层',
+            timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
+        });
+        const charId = 'archive-choice-retry-character';
+        await DB.saveCharacter({
+            id: charId, name: '待重试角色',
+            memories: [{
+                id: 'retry-snapshot', date: '2026-12-27', summary: '待删除快照', mood: 'story',
+                storySourceRefs: [{ storyId: entry.id, branchId: entry.id, messageId: centralId, sourceRevision: 1 }],
+                storySourceGroupId: 'retry-group',
+            }],
+        } as CharacterProfile);
+
+        const memoryDb = await import('./memoryPalace/db');
+        const transaction = vi.spyOn(memoryDb, 'runMemoryTransaction').mockRejectedValue(new Error('simulated archive transaction failure'));
+        await invalidateStoryTheaterSource(
+            (await DB.getMessagesByCharId(entry.id, true))[0],
+            entry,
+            async () => 'delete',
+        );
+        transaction.mockRestore();
+
+        const savedEntry = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
+        expect(savedEntry.pendingSourceArchiveChoices).toHaveLength(1);
+        expect((await DB.getCharacter(charId))?.memories).toHaveLength(1);
+
+        const retry = await retryPendingStoryTheaterArchiveChoices(entry.id);
+        expect(retry).toEqual({ completed: 1, remaining: 0 });
+        expect((await DB.getCharacter(charId))?.memories).toEqual([]);
+        expect((await DB.getStoryTheaters()).find(item => item.id === entry.id)?.pendingSourceArchiveChoices).toEqual([]);
+    });
+
     it.each([
         ['keep', 'keep'],
         ['delete', 'delete'],
