@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryBranchWorldConfig, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -429,6 +429,49 @@ export async function saveStoryCanonArchiveAtomic(
             } catch (error) {
                 failure = error;
                 try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
+/**
+ * Apply a field-level branch-world patch against the latest IndexedDB record.
+ * Read/write transactions serialize concurrent callers, so edits to distinct fields
+ * (for example categoryId and tagIds) merge instead of replacing a stale whole branch.
+ */
+export async function patchStoryTheaterBranchWorld(
+    entryId: string,
+    patch: Partial<StoryBranchWorldConfig>,
+    createWorld?: StoryBranchWorldConfig,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(entryId);
+        let updated: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => updated ? resolve(updated) : reject(new Error('分支世界更新未写入'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('分支世界更新失败'));
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing?.branch) throw new Error('找不到分支世界，未执行更新');
+                const currentWorld = existing.branch.world || createWorld;
+                if (!currentWorld) throw new Error('这个分支尚无世界资料，无法应用局部更新');
+                updated = {
+                    ...existing,
+                    branch: {
+                        ...existing.branch,
+                        world: { ...currentWorld, ...patch },
+                    },
+                    updatedAt: Date.now(),
+                };
+                store.put(updated);
+            } catch (error) {
+                failure = error;
+                tx.abort();
             }
         };
     });

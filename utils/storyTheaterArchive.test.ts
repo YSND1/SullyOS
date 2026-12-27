@@ -15,6 +15,7 @@ import {
     restoreTrailingOrphanStoryMessages,
     runStoryAutoArchive,
     saveStoryTheaterPreservingArchives,
+    patchStoryTheaterBranchWorld,
     truncateStoryTheaterFrom,
     unpackLatestStoryArchive,
 } from './storyTheaterArchive';
@@ -456,6 +457,37 @@ describe('unpacking latest story archive and rewinding floors', () => {
   const merged = await saveStoryTheaterPreservingArchives(staleEditorDraft);
   expect(merged.premise).toBe('编辑器修改后的前提');
   expect(merged.archives.map(item => item.summary)).toEqual(['旧摘要里只有思考过程', '后台新盒子']);
+ });
+
+ it('merges concurrent branch-world field patches against the latest record', async () => {
+  const world = {
+   version: 1 as const, kind: 'compass' as const, worldName: '白塔', worldNameAuthor: 'user' as const,
+   creator: 'user' as const, settingAuthor: 'user' as const, setting: '', eraAuthor: 'user' as const,
+   era: '', sceneAuthor: 'user' as const, scene: '', rulesAuthor: 'user' as const, rules: '',
+   participants: [], allowMidCourseChanges: true,
+   allowedChanges: { cognition: false, hypnosis: false, appearance: false, personality: false, gender: false, compulsions: false, worldRules: false },
+   worldEditor: 'user' as const, endControl: 'user' as const, exitCarryover: 'none' as const,
+   entryRequest: '', entryRequestSent: true, status: 'active' as const,
+   categoryId: 'old-category', tagIds: ['old-tag'], createdAt: 10,
+  };
+  const branchEntry: StoryTheaterEntry = {
+   ...entry,
+   branch: { rootId: 'root', parentId: 'root', name: '白塔分支', forkFloor: 0, world },
+  };
+  await DB.saveStoryTheater(branchEntry);
+
+  await Promise.all([
+   patchStoryTheaterBranchWorld(entry.id, { categoryId: 'new-category' }),
+   patchStoryTheaterBranchWorld(entry.id, { tagIds: ['new-tag'] }),
+  ]);
+
+  const saved = await fresh();
+  expect(saved.branch?.world).toMatchObject({
+   worldName: '白塔',
+   categoryId: 'new-category',
+   tagIds: ['new-tag'],
+  });
+  expect(saved.archives).toEqual(branchEntry.archives);
  });
 
  it('leaves the database in a clean unpacked state if DB.deleteMessages fails during archive-tail truncation', async () => {
