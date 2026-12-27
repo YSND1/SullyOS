@@ -11,7 +11,10 @@ const staleAncestorId = 'formatter-stale-ancestor';
 const staleDescendantId = 'formatter-stale-descendant';
 const supersededAncestorId = 'formatter-superseded-ancestor';
 const supersededDescendantId = 'formatter-superseded-descendant';
+const siblingBranchAncestorId = 'formatter-sibling-branch-ancestor';
+const siblingBranchDescendantId = 'formatter-sibling-branch-descendant';
 let centralMessageId = 0;
+let siblingCentralMessageId = 0;
 
 const scope: MemoryStoryRecallScope = {
     storyId: 'story-root',
@@ -54,8 +57,12 @@ afterEach(async () => {
     await MemoryNodeDB.delete(staleDescendantId);
     await MemoryNodeDB.delete(supersededAncestorId);
     await MemoryNodeDB.delete(supersededDescendantId);
+    await MemoryNodeDB.delete(siblingBranchAncestorId);
+    await MemoryNodeDB.delete(siblingBranchDescendantId);
     if (centralMessageId) await DB.deleteMessages([centralMessageId]);
+    if (siblingCentralMessageId) await DB.deleteMessages([siblingCentralMessageId]);
     centralMessageId = 0;
+    siblingCentralMessageId = 0;
 });
 
 describe('final prompt formatter source revision gate', () => {
@@ -154,6 +161,49 @@ describe('final prompt formatter source revision gate', () => {
         }], charId);
         expect(formatted).toBe('');
         expect(formatted).not.toContain('后代');
+    });
+
+    it('does not let a superseded ancestor in another branch block an independent branch snapshot', async () => {
+        centralMessageId = await DB.saveMessage({
+            charId: 'story-theater:branch-a',
+            role: 'assistant',
+            type: 'text',
+            content: 'A 分支原始楼层。',
+            metadata: { source: 'story_theater', theaterId: 'branch-a', theaterRevision: 1 },
+        });
+        siblingCentralMessageId = await DB.saveMessage({
+            charId: 'story-theater:branch-b',
+            role: 'assistant',
+            type: 'text',
+            content: 'B 分支独立楼层。',
+            metadata: { source: 'story_theater', theaterId: 'branch-b', theaterRevision: 1 },
+        });
+        const ancestor: MemoryNode = {
+            ...makeNode(centralMessageId),
+            id: siblingBranchAncestorId,
+            content: 'A 分支已经作废的祖先记忆。',
+            supersededAt: 200,
+        };
+        const siblingScope: MemoryStoryRecallScope = { ...scope, branchId: 'branch-b' };
+        const descendant: MemoryNode = {
+            ...makeNode(siblingCentralMessageId),
+            id: siblingBranchDescendantId,
+            content: 'B 分支从独立快照产生的记忆。',
+            sourceId: siblingBranchAncestorId,
+            storyScope: siblingScope,
+        };
+        await MemoryNodeDB.saveMany([ancestor, descendant]);
+
+        const formatted = await expandAndFormat([{
+            node: descendant,
+            finalScore: 1,
+            similarity: 1,
+            bm25Score: 0,
+            roomScore: 1,
+        }], charId, [], undefined, 15, { storyScope: siblingScope });
+
+        expect(formatted).toContain('B 分支从独立快照产生的记忆');
+        expect(formatted).not.toContain('A 分支已经作废');
     });
 
     it('blocks a child whose sourceId ancestor is already superseded', async () => {
