@@ -1088,7 +1088,7 @@ export async function retrieveMemories(
         const beforeActivation = results.length;
         results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
         }
         if (recallOptions?.epistemicAccess) {
             results = results.filter(result => isEpistemicallyEligibleNode(result.node));
