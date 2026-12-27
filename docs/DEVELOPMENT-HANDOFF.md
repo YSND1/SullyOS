@@ -1443,3 +1443,11 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - EventBox regeneration now has a dedicated regression proving that if a source member is superseded while the LLM summary is being generated, `commitRegeneration` rejects the stale summary and preserves the previous summary/box state.
 - The shared source invalidation transaction is atomic with respect to MemoryNode writes. `commitGuarded`, `saveVectorizedMany`, generic `save/saveMany`, and EventBox regeneration now re-read the current row and preserve/reject superseded state rather than reactivating stale snapshots.
 - Regression suite additionally covers stale generic writes attempting to clear `supersededAt`, plus in-flight digestion and embedding attempts.
+
+
+### Remote vector cleanup and final ancestry hardening
+
+- After the local supersession transaction commits, configured remote vectors are deleted best-effort. Local active-node whitelisting remains authoritative if remote cleanup is delayed or fails.
+- Final formatter blocks a candidate if any sourceId ancestor is already marked superseded, even when that ancestor's central story revision would otherwise still look current. This also handles legacy partial closures without rewalking all already-superseded roots on every prompt.
+- Stale source revision roots still trigger indexed descendant traversal at the pipeline/hybrid/final boundaries; already-atomically-superseded closures are filtered directly by marker for normal recall efficiency.
+- Added formatter coverage for descendants whose ancestor is superseded but has no story provenance fields.
