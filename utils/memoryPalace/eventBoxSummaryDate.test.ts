@@ -330,7 +330,8 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         expect(recalledWithBroken).not.toContain('2026年12月10日');
 
         // 降级旧摘要被移出为独立记忆后，依然使用原事件区间而不是整理日
-        await unbindAllLiveMemories('box-primary');
+        const primaryBeforeUnbind = (await EventBoxDB.getById('box-primary'))!;
+        await unbindAllLiveMemories('box-primary', [...primaryBeforeUnbind.liveMemoryIds]);
         const standaloneDemoted = (await MemoryNodeDB.getById(oSum.id))!;
         const standaloneOut = await expandAndFormat(
             [{ node: standaloneDemoted, finalScore: 1, similarity: 1, bm25Score: 0, roomScore: 1 }],
