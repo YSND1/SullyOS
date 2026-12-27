@@ -1765,17 +1765,6 @@ export const downloadStoryPreset = async (preset: StoryTheaterPreset): Promise<'
         shareTitle: `剧情预设：${preset.name || '未命名'}`,
     })
 );
-, 'gi');
-        source = source.replace(unclosed, '');
-    }
-    return parseStoryDisplayBlocks(source)
-        .filter(block => block.kind === 'story' || block.kind === 'scene')
-        .map(block => block.text.trim())
-        .filter(Boolean)
-        .join('\\n\\n')
-        .trim();
-};
-
 export const formatActorRecentMessages = (
     char: CharacterProfile,
     messages: Message[],
