@@ -59,6 +59,7 @@ import {
     VR_ANNOTATIONS_UPDATED,
 } from './vrWorld/libraryAnnotations';
 import { ensureStoryTimelineRepair, invalidateStoryTimelineRepair } from './storyTheaterTimeline';
+import { withMemorySourceDependencyKeys } from './memoryPalace/sourceDependency';
 
 import { orderWorldEpisodes } from './worldHome/episodeOrder';
 import type { InstalledCustomApp, CustomAppDataRecord, CustomAppWriteRecord } from './customApps/types';
@@ -74,7 +75,7 @@ import {
     LifeSimState, HandbookEntry, Tracker, TrackerEntry, HotNewsSnapshot,
     LifeRecord, MedPlan, LifeRecordSettings, WorkoutRoutine, CharacterGroup,
     VRWorldNovel, VRLibraryCategory, VRNovelAnnotation, CustomCreatorPart, VRMusicRoomState, VRGuestbookState, VRScript, VRStagedPlay, VRLetter,
-    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask
+    WorldProfile, WorldEpisode, StoryTheaterEntry, StoryTheaterPreset, StoryTheaterMask, StoryCanonVector
 } from '../types';
 import { exportPostOfficeLocal, importPostOfficeLocal } from './vrWorld/postOffice';
 import { exportSignalLocal, importSignalLocal } from './vrWorld/signal';
@@ -110,7 +111,12 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 //      有的测试库在更早的版本号上就建了这两张表，所以建表和建索引都按「不存在才建」写，不看 oldVersion。
 // v80：自定义 App 的写入记录 custom_app_writes（每笔写入一行，按 appId 建索引，见 docs/custom-apps.md「写入记录与撤销」）。
 // v81：api_call_log 改成一次调用一行并加 usageDigest 索引；旧的整份记录 'log' 和 'usage-daily' 升级时直接删掉（见 docs/api-call-log.md「存储」）。
-const DB_VERSION = 81;
+// v82：新增独立 story_canon_vectors，用于剧情模式正式设定的派生向量索引；不复用普通 MemoryVector 生命周期。
+// v83：memory_nodes 增加 sourceDependencyKeys multiEntry 索引，并在升级事务中回填已有 sourceRefs。
+// v84：memory_nodes 增加 sourceId 索引，支持消化派生记忆的后代闭包查询。
+// v85：sourceDependencyKeys 纳入 generationId，避免不同世次复用 branchId 时发生碰撞。
+// v86：为 sourceDependencyKeys 增加 generation-agnostic alias，兼容缺少 generationId 的来源请求。
+const DB_VERSION = 86;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -168,6 +174,7 @@ const STORE_MED_PLANS = 'med_plans';              // 药盒计划（每天几点
 const STORE_LIFE_SETTINGS = 'life_record_settings'; // 生活记录设置单例（id='main'：周期长度/关注营养指标等）
 const STORE_WORKOUT_ROUTINES = 'workout_routines'; // 跟练动作本（视频抽帧/AI 拆解的动作清单与时长）
 const STORE_STORY_THEATERS = 'story_theaters';       // 见面·剧情条目（消息用 story-theater:${id}）
+const STORE_STORY_CANON_VECTORS = 'story_canon_vectors'; // Story Theater 正式设定的独立向量索引
 const STORE_STORY_THEATER_PRESETS = 'story_theater_presets'; // 糯米机原生剧情预设
 const STORE_STORY_THEATER_MASKS = 'story_theater_masks'; // 剧场原创人物面具
 const STORE_CUSTOM_APPS = 'custom_apps';           // 自定义 App：已安装的包（主键 id = manifest.id）
@@ -642,6 +649,16 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
       createStore(STORE_STORY_THEATERS, { keyPath: 'id' });
       createStore(STORE_STORY_THEATER_PRESETS, { keyPath: 'id' });
       createStore(STORE_STORY_THEATER_MASKS, { keyPath: 'id' });
+      // v82: Keep the Canon index isolated from MemoryNode / MemoryVector.
+      if (!db.objectStoreNames.contains(STORE_STORY_CANON_VECTORS)) {
+          const canonVectorStore = db.createObjectStore(STORE_STORY_CANON_VECTORS, { keyPath: 'id' });
+          canonVectorStore.createIndex('storyId', 'storyId', { unique: false });
+          canonVectorStore.createIndex('recordId', 'recordId', { unique: false });
+      } else {
+          const canonVectorStore = upgradeTransaction.objectStore(STORE_STORY_CANON_VECTORS);
+          if (!canonVectorStore.indexNames.contains('storyId')) canonVectorStore.createIndex('storyId', 'storyId', { unique: false });
+          if (!canonVectorStore.indexNames.contains('recordId')) canonVectorStore.createIndex('recordId', 'recordId', { unique: false });
+      }
       // v79: 自定义 App。数据表按复合主键存，按 App 取一段用 [appId] ~ [appId, []] 的键范围，不需要另建索引。
       createStore(STORE_CUSTOM_APPS, { keyPath: 'id' });
       createStore(STORE_CUSTOM_APP_DATA, { keyPath: ['appId', 'key'] });
@@ -663,12 +680,31 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           mnStore.createIndex('embedded', 'embedded', { unique: false });
           mnStore.createIndex('boxId', 'boxId', { unique: false }); // deprecated，保留索引兼容旧数据
           mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false });
+          mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
+          mnStore.createIndex('sourceId', 'sourceId', { unique: false });
       } else {
           // Migration: 为已有 memory_nodes 表补建 eventBoxId 索引（v47 新增）
           const mnStore = (event.target as IDBOpenDBRequest).transaction?.objectStore('memory_nodes');
           if (mnStore && !mnStore.indexNames.contains('eventBoxId')) {
               try { mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false }); }
               catch (e) { console.log('memory_nodes eventBoxId index migration skipped'); }
+          }
+          if (mnStore && !mnStore.indexNames.contains('sourceDependencyKeys')) {
+              mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
+          }
+          if (mnStore && !mnStore.indexNames.contains('sourceId')) {
+              mnStore.createIndex('sourceId', 'sourceId', { unique: false });
+          }
+          // v83 backfill is bounded to the one-time schema upgrade. Cursor updates remain
+          // inside the versionchange transaction; no per-character scan runs on startup.
+          if (mnStore && event.oldVersion < 86) {
+              const cursorRequest = mnStore.openCursor();
+              cursorRequest.onsuccess = () => {
+                  const cursor = cursorRequest.result;
+                  if (!cursor) return;
+                  cursor.update(withMemorySourceDependencyKeys(cursor.value));
+                  cursor.continue();
+              };
           }
       }
 
@@ -1276,6 +1312,29 @@ export const DB = {
     });
   },
 
+  /** Read only the exact central message rows referenced by a memory batch. */
+  getMessagesByIds: async (ids: number[]): Promise<Message[]> => {
+    const uniqueIds = [...new Set(ids.filter(id => Number.isSafeInteger(id) && id > 0))];
+    if (uniqueIds.length === 0) return [];
+    const db = await openDB();
+    if (!db.objectStoreNames.contains(STORE_MESSAGES)) return [];
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const store = transaction.objectStore(STORE_MESSAGES);
+      const rows: Message[] = [];
+      for (const id of uniqueIds) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          if (request.result) rows.push(request.result as Message);
+        };
+        request.onerror = () => reject(request.error || new Error('读取来源消息失败'));
+      }
+      transaction.oncomplete = () => resolve(rows);
+      transaction.onerror = () => reject(transaction.error || new Error('读取来源消息失败'));
+      transaction.onabort = () => reject(transaction.error || new Error('读取来源消息已中止'));
+    });
+  },
+
   /**
    * 按主键读一页消息：编号大于 afterId、小于 beforeId，最多 limit 条，升序。
    * 不看记忆水位线，表里有的都读出来。表不存在时返回空页。
@@ -1598,6 +1657,20 @@ export const DB = {
         const request = store.add({ ...payload, timestamp });
         request.onsuccess = () => {
             const id = request.result as number;
+            // Centralize first-origin stamping for every newly-authored Story Theater
+            // floor. UI callers may add extra metadata later, but provenance must not
+            // depend on which component happened to call DB.saveMessage().
+            if (msg.metadata?.source === 'story_theater'
+                && typeof msg.metadata.theaterId === 'string'
+                && msg.charId === `story-theater:${msg.metadata.theaterId}`) {
+                store.put({ ...payload, id, timestamp, metadata: {
+                    ...msg.metadata,
+                    theaterOriginMessageId: id,
+                    theaterOriginBranchId: msg.metadata.theaterId,
+                    theaterOriginConfidence: 'stable',
+                    theaterInheritedFloor: false,
+                } });
+            }
             clearStaleMemoryMirror(transaction, msg.charId, id);
             if (voice) putMessageVoice(transaction.objectStore(STORE_ASSETS), id, voice);
         };
@@ -3672,6 +3745,80 @@ export const DB = {
   },
 
   // --- 见面 · 剧情剧场 ---
+  getStoryCanonVectors: async (storyId: string): Promise<StoryCanonVector[]> => {
+      const db = await openDB();
+      if (!db.objectStoreNames.contains(STORE_STORY_CANON_VECTORS)) return [];
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_STORY_CANON_VECTORS, 'readonly')
+              .objectStore(STORE_STORY_CANON_VECTORS).index('storyId').getAll(IDBKeyRange.only(storyId));
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+      });
+  },
+
+  /** Replace all derived vector chunks for one Canon record in a single transaction. */
+  replaceStoryCanonVectors: async (
+      storyId: string,
+      recordId: string,
+      vectors: StoryCanonVector[],
+  ): Promise<void> => {
+      if (!storyId.trim() || !recordId.trim()) throw new Error('Story Canon 向量缺少故事或设定 ID');
+      for (const item of vectors) {
+          if (item.storyId !== storyId || item.recordId !== recordId
+              || !item.id || !item.model || !Number.isSafeInteger(item.dimensions) || item.dimensions <= 0
+              || item.vector.length !== item.dimensions || item.vector.some(value => !Number.isFinite(value))) {
+              throw new Error('Story Canon 向量数据无效，未写入索引');
+          }
+      }
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction(STORE_STORY_CANON_VECTORS, 'readwrite');
+          const store = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+          let failure: unknown;
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(failure || transaction.error);
+          transaction.onabort = () => reject(failure || transaction.error || new Error('Story Canon 向量写入已回滚'));
+          const request = store.index('recordId').openCursor(IDBKeyRange.only(recordId));
+          request.onerror = () => {
+              failure = request.error || new Error('读取旧 Story Canon 向量失败');
+              try { transaction.abort(); } catch { /* already aborting */ }
+          };
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (cursor) {
+                  if ((cursor.value as StoryCanonVector).storyId === storyId) cursor.delete();
+                  cursor.continue();
+                  return;
+              }
+              try {
+                  for (const item of vectors) store.put(item);
+              } catch (error) {
+                  failure = error;
+                  try { transaction.abort(); } catch { /* already aborting */ }
+              }
+          };
+      });
+  },
+
+  deleteStoryCanonVectorsForStory: async (storyId: string): Promise<void> => {
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction(STORE_STORY_CANON_VECTORS, 'readwrite');
+          const store = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error || new Error('Story Canon 向量删除已回滚'));
+          const request = store.index('storyId').openCursor(IDBKeyRange.only(storyId));
+          request.onerror = () => {
+              try { transaction.abort(); } catch { /* already aborting */ }
+          };
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (cursor) { cursor.delete(); cursor.continue(); }
+          };
+      });
+  },
+
   getStoryTheaters: async (): Promise<StoryTheaterEntry[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_STORY_THEATERS)) return [];
@@ -3695,8 +3842,14 @@ export const DB = {
 
   deleteStoryTheater: async (id: string): Promise<void> => {
       const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATERS, 'readwrite');
+      const transaction = db.transaction([STORE_STORY_THEATERS, STORE_STORY_CANON_VECTORS], 'readwrite');
       transaction.objectStore(STORE_STORY_THEATERS).delete(id);
+      const vectorStore = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+      const request = vectorStore.index('storyId').openCursor(IDBKeyRange.only(id));
+      request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) { cursor.delete(); cursor.continue(); }
+      };
       return new Promise((resolve, reject) => {
           transaction.oncomplete = () => resolve();
           transaction.onerror = () => reject(transaction.error);
@@ -4983,7 +5136,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, customAppWrites, workoutRoutines] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyCanonVectors, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings, customApps, customAppData, customAppWrites, workoutRoutines] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -5005,6 +5158,7 @@ export const DB = {
           getAllFromStore(STORE_GAMES),
           getAllFromStore(STORE_WORLDBOOKS),
           getAllFromStore(STORE_STORY_THEATERS),
+          getAllFromStore(STORE_STORY_CANON_VECTORS),
           getAllFromStore(STORE_STORY_THEATER_PRESETS),
           getAllFromStore(STORE_STORY_THEATER_MASKS),
           getAllFromStore(STORE_NOVELS),
@@ -5053,7 +5207,7 @@ export const DB = {
 
       filterBackupMirror(assets.find(row => row.id === 'ls_mirror_v1'));
       return {
-          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets: assets.map(withoutPetObservation), galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
+          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets: assets.map(withoutPetObservation), galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyCanonVectors, storyTheaterPresets, storyTheaterMasks, novels,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -5127,13 +5281,15 @@ export const DB = {
       } = {}
   ): Promise<void> => {
       const db = await openDB();
+      // Capture before the Story Theater restore section consumes data.storyTheaters.
+      const restoreStoryCanonVectors = data.storyCanonVectors !== undefined || data.storyTheaters !== undefined;
       invalidateStoryTimelineRepair(db);
       
       const availableStores = [
           STORE_CHARACTERS, STORE_CHAR_GROUPS, STORE_MESSAGES, STORE_THEMES, STORE_EMOJIS, STORE_EMOJI_CATEGORIES,
           STORE_ASSETS, STORE_GALLERY, STORE_USER, STORE_DIARIES,
           STORE_TASKS, STORE_ANNIVERSARIES, STORE_ROOM_TODOS, STORE_ROOM_NOTES,
-          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
+          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_CANON_VECTORS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_QUIZZES,
@@ -5409,7 +5565,13 @@ export const DB = {
               async function* arrayPages() {
                   for (let i = 0; i < records.length; i += 1024) yield records.slice(i, i + 1024);
               }
-              await restoreBackupTablePages(db, storeName, pages ? pages() : arrayPages(), pending?.orderedRows === true,
+              const sourcePages = pages ? pages() : arrayPages();
+              async function* normalizedPages() {
+                  for await (const page of sourcePages) {
+                      yield storeName === 'memory_nodes' ? page.map(withMemorySourceDependencyKeys) : page;
+                  }
+              }
+              await restoreBackupTablePages(db, storeName, normalizedPages(), pending?.orderedRows === true,
                   done => report(label, 'items', done, records.length));
               return;
           }
@@ -5690,6 +5852,13 @@ export const DB = {
           await clearAndAdd(STORE_STORY_THEATERS, data.storyTheaters, '剧情剧场', false);
           data.storyTheaters = undefined;
       }, data.storyTheaters?.length || 0);
+      // A legacy full backup may contain Story Theater entries but no Canon vector
+      // field. Replacing the story family must clear derived vectors as well, or
+      // orphaned vectors from a newer local backup could linger indefinitely.
+      await runSection('剧情正式设定向量', restoreStoryCanonVectors, async () => {
+          await clearAndAdd(STORE_STORY_CANON_VECTORS, data.storyCanonVectors || [], '剧情正式设定向量', false);
+          data.storyCanonVectors = undefined;
+      }, data.storyCanonVectors?.length || 0);
       await runSection('剧情预设', data.storyTheaterPresets !== undefined, async () => {
           await clearAndAdd(STORE_STORY_THEATER_PRESETS, data.storyTheaterPresets, '剧情预设', false);
           data.storyTheaterPresets = undefined;

@@ -24,6 +24,12 @@ describe('stripSensitiveCardFields', () => {
     expect(out).not.toHaveProperty('activeMsg2Config');
   });
 
+  it('角色卡导入 / 导出清洗保留用户定义的 tags', () => {
+    const card = { name: '苏予', description: '人物简介', tags: ['探花', '书生', '现代'] };
+    const out = stripSensitiveCardFields(card);
+    expect(out.tags).toEqual(['探花', '书生', '现代']);
+  });
+
   it('剥离美化 / 语言 / 运行时状态，保留角色本身', () => {
     const card = {
       name: '小红',

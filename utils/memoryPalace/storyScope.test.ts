@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest';
+import type { Message } from '../../types';
+import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
+import { canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+
+const firstLife: MemoryStoryScope = {
+    storyId: 'suyu-main',
+    generationId: 'first-life',
+    branchId: 'mainline',
+    generationLabel: '第一世',
+    confidence: 'user_confirmed',
+};
+const secondLife: MemoryStoryScope = {
+    storyId: 'suyu-main',
+    generationId: 'second-life',
+    branchId: 'mainline',
+    generationLabel: '第二世',
+    confidence: 'user_confirmed',
+};
+
+describe('story memory isolation scope', () => {
+    it('keeps First Life and Second Life separate even when they share one story continuity', () => {
+        expect(canShareMemoryStoryScope(firstLife, secondLife)).toBe(false);
+        expect(canGroupStoryScopedMemories([firstLife, secondLife])).toBe(false);
+    });
+
+    it('requires the same branch as well as the same generation', () => {
+        expect(canShareMemoryStoryScope(firstLife, { ...firstLife, branchId: 'white-tower' })).toBe(false);
+    });
+
+    it('does not silently mix scoped memories with legacy/unclassified memories', () => {
+        expect(canShareMemoryStoryScope(firstLife, undefined)).toBe(false);
+        expect(canShareMemoryStoryScope(undefined, secondLife)).toBe(false);
+        expect(canShareMemoryStoryScope(undefined, undefined)).toBe(true);
+    });
+
+    it('rejects incomplete scope keys', () => {
+        expect(canShareMemoryStoryScope({ ...firstLife, generationId: ' ' }, firstLife)).toBe(false);
+    });
+
+    it('allows grouping when every memory has the same complete scope', () => {
+        expect(canGroupStoryScopedMemories([firstLife, { ...firstLife }, { ...firstLife }])).toBe(true);
+    });
+
+    it('allows explicitly listed ancestors but rejects sibling branches in isolated recall mode', () => {
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            allowedBranchIds: ['mainline'],
+            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
+        };
+        const ancestorSource = [{
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        }];
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' }, ancestorSource)).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' }, [
+            { ...ancestorSource[0], originMessageId: 101 },
+        ])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(false);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
+        expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
+    });
+
+    it('checks EventBox container visibility separately from member source revisions', () => {
+        const current = {
+            ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'],
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 2 },
+        };
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'white-tower' })).toBe(true);
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'sibling' })).toBe(false);
+        expect(canRecallMemoryStoryContainerScope(current, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryContainerScope({ ...current, sharedWorldlines: true }, firstLife)).toBe(true);
+    });
+
+    it('rejects superseded source revisions while preserving the revision frozen in a child fork', () => {
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            allowedBranchIds: ['mainline'],
+            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 1 },
+        };
+        const ancestor = { ...secondLife, branchId: 'mainline' };
+        const source = {
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        };
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, sourceRevision: 1 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, sourceRevision: 2 }])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, ancestor, [source])).toBe(false);
+
+        // The child branch's copied floor still advertises revision 1 even if
+        // the parent branch later rerolls its own floor to revision 2.
+        const childSnapshotScope = {
+            ...current,
+            activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 1 },
+        };
+        expect(canRecallMemoryStoryScope(childSnapshotScope, ancestor, [{ ...source, sourceRevision: 1 }])).toBe(true);
+
+        const currentBranchSource = {
+            ...source, branchId: 'white-tower', messageId: 101,
+            originBranchId: 'white-tower', originMessageId: 101,
+        };
+        const currentBranchScope = {
+            ...secondLife, branchId: 'white-tower',
+            activeSourceRevisions: { [JSON.stringify(['white-tower', 101])]: 2 },
+        };
+        expect(canRecallMemoryStoryScope(currentBranchScope, currentBranchScope, [{ ...currentBranchSource, sourceRevision: 2 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(currentBranchScope, currentBranchScope, [{ ...currentBranchSource, sourceRevision: 1 }])).toBe(false);
+    });
+
+    it('does not let shared-story mode bypass a verified ancestor fork cutoff', () => {
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            sharedWorldlines: true,
+            allowedBranchIds: ['mainline'],
+            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 100])],
+        };
+        const ancestor = { ...secondLife, branchId: 'mainline' };
+        const source = {
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 101, originMessageId: 101, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        };
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, originMessageId: 100 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(current, ancestor, [source])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'sibling' })).toBe(true);
+    });
+
+    it('filters vectors by confirmed story scope before topK so sibling hits cannot crowd out the active branch', () => {
+        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'], ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])] };
+        const siblingNodes = Array.from({ length: 30 }, (_, index) => ({
+            id: `sibling-${index}`,
+            embedded: true,
+            archived: false,
+            storyScope: { ...secondLife, branchId: 'other-branch' },
+        }));
+        const siblingVectors: MemoryVector[] = siblingNodes.map(node => ({
+            memoryId: node.id,
+            charId: 'story-theater:char',
+            vector: new Float32Array([1, 0]),
+            dimensions: 2,
+        }));
+        const ancestorNode = {
+            id: 'allowed-ancestor',
+            embedded: true,
+            archived: false,
+            storyScope: { ...secondLife, branchId: 'mainline' },
+            sourceRefs: [{
+                kind: 'story_theater', storyId: 'suyu-main', generationId: 'second-life',
+                branchId: 'mainline', messageId: 90, originMessageId: 90, originBranchId: 'mainline',
+                originConfidence: 'stable', recordedAt: 1,
+            }],
+        };
+        const currentNode = {
+            id: 'current-branch-hit',
+            embedded: true,
+            archived: false,
+            storyScope: currentScope,
+        };
+        const vectors: MemoryVector[] = [
+            ...siblingVectors,
+            { memoryId: ancestorNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
+            { memoryId: currentNode.id, charId: 'story-theater:char', vector: new Float32Array([1, 0]), dimensions: 2 },
+        ];
+        const nodes = [...siblingNodes, ancestorNode, currentNode] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope' | 'sourceRefs'>[];
+
+        const eligible = filterMemoryVectorsForStoryRecallScope(vectors, nodes, currentScope);
+
+        expect(eligible.map(vector => vector.memoryId)).toEqual(['allowed-ancestor', 'current-branch-hit']);
+    });
+
+    it('excludes unclassified, archived, and unembedded vectors from scoped ranking', () => {
+        const requested = { ...secondLife, branchId: 'white-tower' };
+        const nodes = [
+            { id: 'valid', embedded: true, archived: false, storyScope: requested },
+            { id: 'legacy', embedded: true, archived: false, storyScope: undefined },
+            { id: 'archived', embedded: true, archived: true, storyScope: requested },
+            { id: 'not-embedded', embedded: false, archived: false, storyScope: requested },
+        ] as Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[];
+        const vectors: MemoryVector[] = nodes.map(node => ({
+            memoryId: node.id,
+            charId: 'story-theater:char',
+            vector: new Float32Array([1, 0]),
+            dimensions: 2,
+        }));
+
+        expect(filterMemoryVectorsForStoryRecallScope(vectors, nodes, requested).map(vector => vector.memoryId)).toEqual(['valid']);
+    });
+
+    it('recalls every confirmed generation and branch when shared-worldline mode is enabled', () => {
+        const current = { ...secondLife, branchId: 'white-tower', sharedWorldlines: true };
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'another-if' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, firstLife)).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...firstLife, branchId: 'first-life-if' })).toBe(true);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, storyId: 'another-story' })).toBe(false);
+        expect(canRecallMemoryStoryScope(current, undefined)).toBe(false);
+    });
+
+    it('splits extraction buffers at real-time companion generation boundaries without reordering messages', () => {
+        const message = (id: string, scope?: MemoryStoryScope) => ({
+            id,
+            metadata: scope ? { source: 'story_theater_memory', memoryStoryScope: scope } : { source: 'chat' },
+        });
+        const grouped = groupMessagesByMemoryStoryScope([
+            message('a1', firstLife),
+            message('a2', firstLife),
+            message('legacy'),
+            message('b1', secondLife),
+            message('b2', secondLife),
+        ]);
+        expect(grouped.map(group => group.map(row => row.id))).toEqual([
+            ['a1', 'a2'],
+            ['legacy'],
+            ['b1', 'b2'],
+        ]);
+    });
+
+    it('infers a scope only when an entire extraction batch contains the same confirmed Story Theater mirror scope', () => {
+        const mirror = (scope: MemoryStoryScope): Pick<Message, 'metadata'> => ({
+            metadata: { source: 'story_theater_memory', memoryStoryScope: scope },
+        });
+        expect(resolveMemoryStoryScopeFromMessages([mirror(secondLife), mirror({ ...secondLife })])).toEqual(secondLife);
+        expect(resolveMemoryStoryScopeFromMessages([mirror(firstLife), mirror(secondLife)])).toBeUndefined();
+        expect(resolveMemoryStoryScopeFromMessages([mirror(secondLife), { metadata: { source: 'chat' } }])).toBeUndefined();
+        expect(resolveMemoryStoryScopeFromMessages([{ metadata: { source: 'story_theater_memory' } }])).toBeUndefined();
+    });
+});

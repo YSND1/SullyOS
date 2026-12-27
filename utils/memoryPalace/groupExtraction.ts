@@ -14,6 +14,7 @@ import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
 import { safeParseJsonArray } from './jsonUtils';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 /** 群记忆草稿——尚未指派 charId（一份记忆稍后会复制给每个成员持久化） */
 export interface GroupMemoryDraft {
@@ -110,7 +111,8 @@ export async function extractGroupMemoriesFromBuffer(
     const conversationText = buildGroupConversationText(messages, speakerNameOf);
     const memberList = memberNames.join('、');
 
-    const systemPrompt = `你是【${groupName}】的群聊观察者，请从以下群聊记录中提取值得记住的群聊记忆。
+    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const systemPrompt = `${organizerRulesBlock}\n\n你是【${groupName}】的群聊观察者，请从以下群聊记录中提取值得记住的群聊记忆。
 群成员：${memberList}
 用户：${userLabel}
 

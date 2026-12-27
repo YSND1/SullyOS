@@ -3,6 +3,7 @@ import type { RemoteVectorConfig } from './memoryPalace/types';
 import { DB } from './db';
 import { storyTheaterMemoryRecipientIds, storyTheaterThreadId } from './storyTheater';
 import { deleteStoryVectorMemory, listStoryVectorMemories } from './storyTheaterVectorMemory';
+import { invalidateStoryTheaterSources } from './storyTheaterReply';
 
 export interface DeleteStoryTheaterResult {
     deletedMessageCount: number;
@@ -21,6 +22,8 @@ export async function deleteStoryTheaterData(
         Promise.all(recipientIds.map(id => DB.getMessagesByCharId(id, true))),
         listStoryVectorMemories(entry.id),
     ]);
+
+    await invalidateStoryTheaterSources(centralMessages, entry);
 
     const messageIds = new Set<number>();
     for (const message of centralMessages) {

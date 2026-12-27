@@ -12,6 +12,7 @@ import type { MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 export const EXTERNAL_MEMORY_MAX_CHARS = 50_000;
 export const EXTERNAL_MEMORY_CHUNK_CHARS = 3_000;
@@ -101,7 +102,7 @@ export function splitExternalMemoryText(
 
 export function buildExternalMemoryPrompt(charName: string, userName: string): string {
     const userLabel = userName || '用户';
-    return `你是“外部记忆搬家整理器”。这些文字来自别的应用、设备或记忆系统，要迁入 ${charName} 的记忆。
+    return `${readMemoryOrganizerPrompt()}\n\n你是“外部记忆搬家整理器”。这些文字来自别的应用、设备或记忆系统，要迁入 ${charName} 的记忆。
 
 你必须同时完成两个硬目标，缺一不可：
 A. 输出能被程序直接解析、字段符合下方定义的完整 JSON 数组。

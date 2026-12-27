@@ -33,6 +33,7 @@ import {
     reviveArchivedMemory,
     wipeAllMemoryPalace,
     exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile,
+    planMemoryPalaceOverwrite, loadMemoryPalaceOverwriteSnapshot, executeMemoryPalaceOverwrite,
     DigestReportDB, PLATE_TITLES,
     bootstrapPlatesFromHistory, markPlateBootstrapDone,
     getBootstrapResume, setBootstrapResume, clearBootstrapResume,
@@ -46,11 +47,18 @@ import {
     syncLinkedArchiveFragmentDates,
     batchUpdateMemoryDates,
 } from '../utils/memoryPalace';
-import type { Anticipation, MigrationProgress, DigestResult, MemoryLink, EventBox, DigestReport, PartialDateDraft } from '../utils/memoryPalace';
+import type { Anticipation, MigrationProgress, DigestResult, MemoryLink, EventBox, DigestReport, PartialDateDraft, MemorySourceRef } from '../utils/memoryPalace';
+import type { MemoryPalaceOverwriteScope } from '../utils/memoryPalace';
 import { confirmExportSafety } from '../utils/exportGuard';
-import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterlinePreset, Message } from '../types';
+import type { CharacterAccommodationPolicy, CharacterProfile, MemoryPalaceWaterlinePreset, Message, StoryTheaterEntry } from '../types';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import TokenImg from '../components/os/TokenImg';
+import MemoryOrganizerPanel from '../components/memoryPalace/MemoryOrganizerPanel';
+import MemoryOrganizerRulesPanel from '../components/memoryPalace/MemoryOrganizerRulesPanel';
+import StoryTimelinePanel from '../components/date/story/StoryTimelinePanel';
+import { getStoryBranchFamily } from '../utils/storyTheaterBranches';
+import { normalizeStoryTheater } from '../utils/storyTheater';
+import { deleteStoryTheaterData } from '../utils/storyTheaterDeletion';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {
     CONTEXT_RANGE_POLICY_VERSION,
@@ -80,9 +88,9 @@ import {
 const PixelHomeView = React.lazy(() => import('./pixelHome/PixelHomeView'));
 
 // 两个页签共用同一套浅色样式，pixel 只决定哪一页是选中态（像素家园的顶栏也跟着用浅色）
-function CharacterHomePages({pixel=false,onChange}:{pixel?:boolean;onChange:(page:'palace'|'pixelHome')=>void}) {
+function CharacterHomePages({pixel=false,onChange}:{pixel?:boolean;onChange:(page:'palace'|'pixelHome'|'organizer')=>void}) {
     return <nav aria-label="角色房间页面" style={{display:'flex',gap:4,padding:4,margin:'12px 0',borderRadius:14,background:'#f3f0fa'}}>
-        {([{id:'palace',label:'记忆房间'},{id:'pixelHome',label:'像素家园'}] as const).map(page=><button key={page.id} type="button" aria-pressed={(page.id==='pixelHome')===pixel} onClick={()=>onChange(page.id)} style={{flex:1,padding:'10px 8px',border:0,borderRadius:10,fontSize:12,fontWeight:600,cursor:'pointer',background:(page.id==='pixelHome')===pixel?'#fff':'transparent',color:'#715588'}}>{page.label}</button>)}
+        {([{id:'palace',label:'记忆房间'},{id:'pixelHome',label:'像素家园'},{id:'organizer',label:'剧情整理'}] as const).map(page=><button key={page.id} type="button" aria-pressed={(page.id==='pixelHome')===pixel && page.id!=='organizer'} onClick={()=>onChange(page.id)} style={{flex:1,padding:'10px 6px',border:0,borderRadius:10,fontSize:11,fontWeight:600,cursor:'pointer',background:(page.id==='pixelHome')===pixel && page.id!=='organizer'?'#fff':'transparent',color:'#715588'}}>{page.label}</button>)}
     </nav>;
 }
 
@@ -771,9 +779,30 @@ export default function MemoryPalaceApp() {
     const { activeCharacterId, characters, updateCharacter, setActiveCharacterId, closeApp, apiPresets, userProfile, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, updateRemoteVectorConfig, addToast, apiConfig, characterGroups, groups, realtimeConfig } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const char = characters.find(c => c.id === activeCharacterId);
+    const openOrganizerSource = async (source: MemorySourceRef) => {
+        try {
+            const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+            const entry = all.find(item => item.id === source.branchId);
+            if (!entry || entry.writesToCharacterMemory) {
+                addToast('找不到这条来源对应的虚构剧情分支', 'info');
+                return;
+            }
+            const family = getStoryBranchFamily(entry, all);
+            const rootId = entry.branch?.rootId || entry.id;
+            if (rootId !== source.storyId || !family.length) {
+                addToast('来源分支与故事家族不匹配，已停止跳转', 'info');
+                return;
+            }
+            setOrganizerTimelineState({ entry, entries: family, floorId: source.messageId });
+            setView('organizerTimeline');
+        } catch (error) {
+            addToast('打开原始剧情楼层失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        }
+    };
     const [selectGroupId, setSelectGroupId] = useState(GROUP_FILTER_ALL); // 选角色页的分组筛选
 
-    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
+    const [view, setView] = useState<'picker' | 'palace' | 'pixelHome' | 'room' | 'memory' | 'settings' | 'globalSettings' | 'all' | 'boxes' | 'organizer' | 'organizerRules' | 'organizerTimeline'>(() => guideStep === 1 ? 'globalSettings' : 'picker');
+    const [organizerTimelineState, setOrganizerTimelineState] = useState<{ entry: StoryTheaterEntry; entries: StoryTheaterEntry[]; floorId?: number } | null>(null);
     useEffect(() => {
         const reveal = () => {
             if (guideStep === 1) setView('globalSettings');
@@ -870,7 +899,7 @@ export default function MemoryPalaceApp() {
     const [allNodes, setAllNodes] = useState<MemoryNode[]>([]);
     const [allSortBy, setAllSortBy] = useState<'time' | 'importance'>('time');
     const [allSortDir, setAllSortDir] = useState<'desc' | 'asc'>('desc');
-    type MemoryListOriginView = 'palace' | 'room' | 'all' | 'boxes';
+    type MemoryListOriginView = 'palace' | 'room' | 'all' | 'boxes' | 'organizer';
     const [prevView, setPrevView] = useState<MemoryListOriginView>('room');
     const listScrollRef = useRef<HTMLDivElement | null>(null);
     const scrollPositionsRef = useRef<Record<MemoryListOriginView, number>>({
@@ -878,9 +907,10 @@ export default function MemoryPalaceApp() {
         room: 0,
         all: 0,
         boxes: 0,
+        organizer: 0,
     });
     useEffect(() => {
-        scrollPositionsRef.current = { palace: 0, room: 0, all: 0, boxes: 0 };
+        scrollPositionsRef.current = { palace: 0, room: 0, all: 0, boxes: 0, organizer: 0 };
     }, [char?.id]);
     // 列表与详情通过条件分支切换，进入详情会卸载列表 DOM；
     // 在绘制前恢复来源列表的 scrollTop，返回时停在刚才查看的位置。
@@ -954,6 +984,9 @@ export default function MemoryPalaceApp() {
     // 导入记忆
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState<string | null>(null);
+    const [importMode, setImportMode] = useState<'merge' | 'overwrite'>('merge');
+    const [overwriteScopeKey, setOverwriteScopeKey] = useState('character');
+    const [overwriteScopeOptions, setOverwriteScopeOptions] = useState<Array<{ key: string; label: string }>>([]);
     const importInputRef = React.useRef<HTMLInputElement>(null);
     // 从其它应用搬来的原始文本：同一次清洗结果双写向量宫殿与神经链接角色档案。
     const [externalMemoryText, setExternalMemoryText] = useState('');
@@ -964,6 +997,52 @@ export default function MemoryPalaceApp() {
         () => getExternalMemoryLengthInfo(externalMemoryText),
         [externalMemoryText],
     );
+    useEffect(() => {
+        let cancelled = false;
+        setOverwriteScopeKey('character');
+        if (!char?.id) {
+            setOverwriteScopeOptions([]);
+            return;
+        }
+        void Promise.all([
+            MemoryNodeDB.getByCharId(char.id),
+            DB.getStoryTheaters(),
+        ]).then(([nodes, storyEntries]) => {
+            if (cancelled) return;
+            const unique = new Map<string, { key: string; label: string }>();
+            const addScope = (scope?: { storyId?: string; storyLabel?: string; generationId?: string; generationLabel?: string; branchId?: string }, branchLabel?: string) => {
+                if (!scope?.storyId || !scope.generationId || !scope.branchId) return;
+                const key = JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
+                if (!unique.has(key)) {
+                    unique.set(key, {
+                        key,
+                        label: `${scope.generationLabel || scope.generationId} · ${scope.storyLabel || scope.storyId} · ${branchLabel || scope.branchId}`,
+                    });
+                }
+            };
+            // Existing stored memories retain their exact saved isolation key.
+            for (const node of nodes) addScope(node.storyScope);
+            // Also list explicitly user-confirmed Story Theater identities, so a clean
+            // target can receive one selected generation without first storing any nodes.
+            for (const entry of storyEntries) {
+                if (!entry.characterIds?.includes(char.id)) continue;
+                const identity = entry.memoryIdentity;
+                if (!identity || identity.confirmedBy !== 'user') continue;
+                addScope({
+                    storyId: identity.storyId,
+                    storyLabel: identity.storyLabel,
+                    generationId: identity.generationId,
+                    generationLabel: identity.generationLabel,
+                    branchId: entry.id,
+                }, entry.branch?.name || entry.title);
+            }
+            setOverwriteScopeOptions([...unique.values()].sort((a, b) => a.label.localeCompare(b.label)));
+        }).catch(reason => {
+            console.warn('[Memory Palace] failed to load overwrite scope options', reason);
+            if (!cancelled) setOverwriteScopeOptions([]);
+        });
+        return () => { cancelled = true; };
+    }, [char?.id]);
 
     // 关联记忆状态（记忆详情页展示 EventBox 兄弟 + 兼容展示遗留 causal link）
     const [linkedMemories, setLinkedMemories] = useState<LinkedMemoryUI[]>([]);
@@ -1484,7 +1563,7 @@ export default function MemoryPalaceApp() {
             title: '一键移出近期片段？',
             message: (
                 <span className="whitespace-pre-line">
-                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。`}
+                    {`把「${box.name || '未命名'}」里的 ${liveCount} 条近期片段全部移出？\n\n这些记忆不会被删除，只是脱离当前事件盒、变回普通独立记忆。整合回忆和已合入总结的旧片段保持不动。\n\n本次移出会留下逐条撤销记录，可在事件盒展开后的「成员操作历史」中按逆序恢复。`}
                 </span>
             ),
             confirmText: '全部移出',
@@ -1492,8 +1571,8 @@ export default function MemoryPalaceApp() {
         });
         if (!confirmed) return;
         try {
-            await unbindAllLiveMemories(box.id);
-            // 刷新 allBoxes + 展开态（盒可能已被整个删掉）
+            await unbindAllLiveMemories(box.id, [...box.liveMemoryIds]);
+            // 刷新 allBoxes + 展开态；即使盒已空，也会为撤销历史保留来源盒。
             const boxes = await EventBoxDB.getByCharId(char.id);
             boxes.sort((a, b) => b.updatedAt - a.updatedAt);
             setAllBoxes(boxes);
@@ -1514,6 +1593,26 @@ export default function MemoryPalaceApp() {
             loadStats();
         } catch (e: any) {
             addToast(`移出失败：${e?.message || e}`, 'error');
+        }
+    };
+
+    const handleUndoBoxMemberChange = async (box: EventBox, auditId: string) => {
+        if (!char) return;
+        try {
+            const result = await EventBoxDB.undoMemoryMove(char.id, box.id, auditId);
+            if (!result.undone) {
+                addToast('这条成员操作已经撤销或不存在', 'info');
+                return;
+            }
+            const refreshed = await EventBoxDB.getByCharId(char.id);
+            refreshed.sort((a, b) => b.updatedAt - a.updatedAt);
+            setAllBoxes(refreshed);
+            setExpandedBoxId(null);
+            setBoxMembers({});
+            await loadStats();
+            addToast('已恢复原事件盒成员关系', 'success');
+        } catch (error: any) {
+            addToast(`撤销失败：${error?.message || error}`, 'error');
         }
     };
 
@@ -2575,7 +2674,7 @@ export default function MemoryPalaceApp() {
     };
 
     /** 导出当前角色的记忆宫殿为 JSON 文件（接入外置记忆库）。
-     *  含记忆节点 / 事件盒 / 期盼，不含向量（向量与 embedding 模型强绑定，外置库无意义）。 */
+     *  含记忆节点 / 事件盒 / 关联边 / 期盼；向量可选（与 embedding 模型强绑定）。 */
     const handleExportMemories = async () => {
         if (!char) return;
         setExporting(true);
@@ -2603,8 +2702,9 @@ export default function MemoryPalaceApp() {
             }
             trackEvent('导出记忆宫殿备份');
             const vecPart = exportWithVectors ? `、${c.vectors} 条向量` : '';
+            const linkPart = `、${c.links || 0} 条关系边`;
             const destination = exportDisposition.kind === 'shared' ? '已交给系统分享，请在所选应用中完成保存：' : '已交给浏览器下载：';
-            setExportResult(`[ok]${destination}${nodeCount} 条记忆、${c.eventBoxes} 个事件盒、${c.anticipations} 个期盼${vecPart}`);
+            setExportResult(`[ok]${destination}${nodeCount} 条记忆、${c.eventBoxes} 个事件盒${linkPart}、${c.anticipations} 个期盼${vecPart}`);
         } catch (e: any) {
             setExportResult(`[err]导出失败：${e?.message || e}`);
         } finally {
@@ -2612,10 +2712,9 @@ export default function MemoryPalaceApp() {
         }
     };
 
-    /** 选了导入文件后：解析 JSON → 校验 → 合并进当前角色的记忆宫殿。 */
+    /** 解析 JSON；默认追加合并，也可先预览、备份后执行安全覆盖。 */
     const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const fileObj = e.target.files?.[0];
-        // 清空 input，方便重复选同一个文件也能再次触发 onChange
         if (importInputRef.current) importInputRef.current.value = '';
         if (!fileObj || !char) return;
         setImporting(true);
@@ -2627,27 +2726,129 @@ export default function MemoryPalaceApp() {
                 setImportResult('[err]这不是 SullyOS·糯米机 记忆宫殿导出文件');
                 return;
             }
-            const totalNodes = data.characters.reduce((s, c) => s + (c.nodes?.length || 0), 0);
+            const totalNodes = data.characters.reduce((sum, item) => sum + (item.nodes?.length || 0), 0);
             const hadVectors = data.includeVectors;
-            const confirmed = await requestConfirm({
-                title: `导入 ${totalNodes} 条记忆？`,
-                message: (
-                    <span className="whitespace-pre-line">
-                        {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n${hadVectors ? '· 文件含向量，将一并导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
-                    </span>
-                ),
-                confirmText: '导入合并',
+
+            if (importMode === 'merge') {
+                const confirmed = await requestConfirm({
+                    title: `导入 ${totalNodes} 条记忆？`,
+                    message: (
+                        <span className="whitespace-pre-line">
+                            {`即将把文件里的 ${totalNodes} 条记忆合并进【${char.name}】的记忆宫殿。\n\n· 不会覆盖现有记忆，是追加合并（重复导入会得到多份副本）。\n· 文件含 ${data.characters.reduce((sum, item) => sum + (item.links?.length || 0), 0)} 条关系边，将在两端节点均成功导入且属于相同剧情范围时恢复。\n· 事件盒会先校验成员完整性；若有跨世代成员、缺失成员或反向绑定冲突，则跳过整个盒子，但保留其中可独立导入的记忆正文。\n${hadVectors ? '· 文件含向量；仅当目标当前 Embedding 模型与来源模型完全一致且数值有效时才会复用，否则对应记忆以未向量化状态导入。' : '· 文件不含向量，导入后这些记忆需重建向量才能被语义检索。'}`}
+                        </span>
+                    ),
+                    confirmText: '导入合并',
+                    variant: 'warning',
+                });
+                if (!confirmed) return;
+                const result = await importMemoryPalace(data, char.id, {
+                    expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+                });
+                trackEvent('导入记忆宫殿备份');
+                const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
+                const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+                const linkPart = result.links > 0 ? `、${result.links} 条关系边` : '';
+                const skippedBoxPart = result.skippedEventBoxes > 0
+                    ? `；另有 ${result.skippedEventBoxes} 个事件盒因成员缺失、跨剧情范围或反向绑定冲突而跳过`
+                    : '';
+                const skippedLinkPart = result.skippedLinks > 0
+                    ? `；另有 ${result.skippedLinks} 条关系边因端点缺失、跨剧情范围或数据无效而跳过`
+                    : '';
+                const skippedVectorPart = result.skippedVectors > 0
+                    ? `；另有 ${result.skippedVectors} 条向量因模型不匹配或数值无效而未复用`
+                    : '';
+                setImportResult(
+                    `[ok]已合并导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒${linkPart}、${result.anticipations} 个期盼${vecPart}${platePart}`
+                    + skippedBoxPart
+                    + skippedLinkPart
+                    + skippedVectorPart
+                    + (hadVectors && result.skippedVectors === 0 ? '' : '（部分或全部记忆可能需要在目标模型下重新向量化）')
+                );
+                await loadStats();
+                return;
+            }
+
+            let scope: MemoryPalaceOverwriteScope;
+            if (overwriteScopeKey === 'character') {
+                scope = { mode: 'character' };
+            } else {
+                const [storyId, generationId, branchId] = JSON.parse(overwriteScopeKey) as [string, string, string];
+                scope = { mode: 'story_generation_branch', storyId, generationId, branchId };
+            }
+            const snapshot = await loadMemoryPalaceOverwriteSnapshot(char.id, char);
+            const plan = planMemoryPalaceOverwrite(data, char.id, scope, snapshot, {
+                expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+            });
+            if (plan.importNodes.length === 0) {
+                setImportResult('[warn]导入文件中没有与所选覆盖范围完全匹配、且来源关联完整的记忆。为避免误清空目标数据，本次不执行覆盖。');
+                return;
+            }
+            const scopeLabel = scope.mode === 'character'
+                ? `整个角色【${char.name}】`
+                : `${scope.generationId} / ${scope.branchId}`;
+            const previewLines = [
+                `覆盖范围：${scopeLabel}`,
+                '',
+                `将删除：${plan.counts.deleteNodes} 条旧记忆、${plan.counts.deleteVectors} 条旧向量、${plan.counts.deleteEventBoxes} 个事件盒、${plan.counts.deleteLinks} 条关联边。`,
+                `将导入：${plan.counts.importNodes} 条记忆、${plan.counts.importVectors} 条向量、${plan.counts.importEventBoxes} 个事件盒、${plan.counts.importLinks} 条关系边。`,
+                scope.mode === 'character'
+                    ? `全角色门牌替换 ${plan.counts.replaceRoomPlates} 块、期盼替换 ${plan.counts.replaceAnticipations} 条。`
+                    : '局部覆盖会保留所有 RoomPlate 和期盼（它们没有世代 / 分支范围字段）。',
+                `受保护并保留：${plan.protectedNodes.length} 条记忆、${plan.protectedEventBoxes.length} 个事件盒。`,
+                `来源不完整 / 不匹配而跳过：${plan.skippedIncoming.length} 项。`,
+                '',
+                ...plan.notes,
+                '',
+                '受保护项目示例：',
+                ...plan.protectedNodes.slice(0, 4).map(item => `· ${item.id}：${item.reason}`),
+                '跳过项目示例：',
+                ...plan.skippedIncoming.slice(0, 4).map(item => `· ${item.id}：${item.reason}`),
+            ];
+            const confirmedPreview = await requestConfirm({
+                title: '覆盖导入差异预览',
+                message: <span className="whitespace-pre-line">{previewLines.join('\n')}</span>,
+                confirmText: '下载完整备份',
                 variant: 'warning',
             });
-            if (!confirmed) return;
+            if (!confirmedPreview) return;
 
-            const result = await importMemoryPalace(data, char.id);
-            trackEvent('导入记忆宫殿备份');
-            const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
-            const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+            // Always download a full-character snapshot, even when only one generation is being replaced.
+            const backup = await exportMemoryPalace([{ id: char.id, name: char.name }], { includeVectors: true });
+            if (!isMemoryPalaceExportFile(backup) || backup.characters[0]?.charId !== char.id) {
+                throw new Error('覆盖前完整备份校验失败；已停止覆盖');
+            }
+            const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            const backupUrl = URL.createObjectURL(backupBlob);
+            const anchor = document.createElement('a');
+            anchor.href = backupUrl;
+            anchor.download = `SullyOS-MemoryPalace-Backup-before-overwrite-${char.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => URL.revokeObjectURL(backupUrl), 60_000);
+
+            const backupConfirmed = await requestConfirm({
+                title: '完整备份已生成',
+                message: (
+                    <span className="whitespace-pre-line">
+                        {'浏览器已发起完整目标角色备份下载（含向量）。请确认文件已保存到本机。\n\n只有保存好这份备份后，才继续执行刚才预览的覆盖。执行前系统还会再次核对目标数据指纹；若预览后记忆发生变化，会自动取消。'}
+                    </span>
+                ),
+                confirmText: '我已保存备份，继续覆盖',
+                variant: 'danger',
+            });
+            if (!backupConfirmed) return;
+
+            const result = await executeMemoryPalaceOverwrite({
+                targetCharId: char.id,
+                file: data,
+                scope,
+                expectedSnapshotFingerprint: plan.snapshotFingerprint,
+                expectedEmbeddingModel: memoryPalaceConfig.embedding?.model,
+            });
+            trackEvent('覆盖导入记忆宫殿备份');
             setImportResult(
-                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
-                + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
+                `[ok]覆盖完成：删除 ${result.deletedNodes} 条旧记忆、${result.deletedEventBoxes} 个事件盒和 ${result.deletedLinks} 条旧关系边；导入 ${result.importedNodes} 条记忆、${result.importedEventBoxes} 个事件盒、${result.importedLinks} 条关系边、${result.importedVectors} 条向量。另有 ${result.protectedNodes.length} 条旧记忆因来源 / 关联保护而保留，${result.skippedIncoming.length} 项新数据待核。`
             );
             await loadStats();
         } catch (err: any) {
@@ -3343,6 +3544,93 @@ export default function MemoryPalaceApp() {
         );
     }
 
+    if (view === 'organizer' && char) {
+        return <MemoryOrganizerPanel
+            key={char.id}
+            charId={char.id}
+            charName={char.name}
+            onBack={() => setView('palace')}
+            onOpenRules={() => setView('organizerRules')}
+            onOpenSource={source => void openOrganizerSource(source)}
+            onEdit={node => openMemory(node, 'organizer')}
+            activeRecallScope={char.memoryPalaceRecallScope}
+            onSaveRecallScope={async scope => {
+                try {
+                    await updateCharacter(char.id, { memoryPalaceRecallScope: scope });
+                    addToast(scope
+                        ? `记忆召回范围已锁定到「${scope.generationLabel || scope.generationId}」`
+                        : '记忆召回范围已恢复全局', 'success');
+                } catch (error) {
+                    addToast('记忆召回范围保存失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+                    throw error;
+                }
+            }}
+        />;
+    }
+
+    if (view === 'organizerRules' && char) {
+        return <MemoryOrganizerRulesPanel
+            value={memoryPalaceConfig.organizerPrompt}
+            onBack={() => setView('organizer')}
+            onSave={async value => {
+                updateMemoryPalaceConfig({ organizerPrompt: value });
+                addToast('记忆整理规范已保存，只作用于记忆宫殿整理任务', 'success');
+            }}
+        />;
+    }
+
+    if (view === 'organizerTimeline' && organizerTimelineState) {
+        return <StoryTimelinePanel
+            key={organizerTimelineState.entry.id}
+            entry={organizerTimelineState.entry}
+            entries={organizerTimelineState.entries}
+            initialFloorId={organizerTimelineState.floorId}
+            onBack={() => setView('organizer')}
+            onSwitch={async target => {
+                const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+                const fresh = all.find(item => item.id === target.id);
+                if (!fresh) throw new Error('找不到这个剧情分支');
+                setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
+            }}
+            onFork={async next => {
+                const all = await DB.getStoryTheaters();
+                const fresh = all.find(item => item.id === next.id) || next;
+                setOrganizerTimelineState({ entry: fresh, entries: getStoryBranchFamily(fresh, all) });
+            }}
+            onDelete={async target => {
+                if (!target.branch) return;
+                const confirmed = await requestConfirm({
+                    title: '删除这个分支？',
+                    message: `将删除分支「${target.branch.name}」的楼层、事件盒与本分支专属记忆。已经从它继续分出的其他支线会保留为独立记录。`,
+                    confirmText: '删除分支',
+                    variant: 'danger',
+                });
+                if (!confirmed) return;
+                try {
+                    const result = await deleteStoryTheaterData(target, remoteVectorConfig);
+                    const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+                    const parentId = target.branch.parentId || target.branch.rootId;
+                    const parent = all.find(item => item.id === parentId)
+                        || all.find(item => item.id === target.branch?.rootId);
+                    if (parent) {
+                        setOrganizerTimelineState({ entry: parent, entries: getStoryBranchFamily(parent, all) });
+                    } else {
+                        setOrganizerTimelineState(null);
+                        setView('organizer');
+                    }
+                    addToast(
+                        result.remoteVectorDeleteFailures > 0
+                            ? `分支已删除；${result.remoteVectorDeleteFailures} 条远端向量暂未同步，请检查网络`
+                            : '分支已删除',
+                        result.remoteVectorDeleteFailures > 0 ? 'info' : 'success',
+                    );
+                } catch (error) {
+                    addToast('删除分支失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+                }
+            }}
+        />;
+    }
+
     // The pixel home keeps its existing per-character IndexedDB records. Opening
     // it does not require enabling memory extraction or changing the active owner.
     if (view === 'pixelHome' && char) {
@@ -3355,7 +3643,7 @@ export default function MemoryPalaceApp() {
     // 走到这里时只有全局配置页可能没有 char（上面的 picker 分支兜住了其它 view），
     // 下面各个角色视图都带上 char 判断，免得从选人页直接进全局配置时读空角色崩掉
 
-    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings') {
+    if (char && !char.memoryPalaceEnabled && view !== 'globalSettings' && view !== 'organizer' && view !== 'organizerRules' && view !== 'organizerTimeline') {
         return (
             <div style={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 16, paddingTop: SAFE_PAD_TOP, maxHeight: '100%', overflowY: 'auto' }}>
                 <div style={{ marginBottom: 8 }}>
@@ -5230,8 +5518,33 @@ export default function MemoryPalaceApp() {
                     {/* 结构化导入：把本系统导出的 JSON 合并回当前角色（跨设备迁移 / 恢复） */}
                     <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid #dbeafe' }}>
                         <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 10, lineHeight: 1.6 }}>
-                            已经是 SullyOS·糯米机 记忆宫殿 JSON 的文件无需清洗，可直接合并进 <b>{char.name}</b>（追加，不覆盖）。
+                            已经是 SullyOS·糯米机 记忆宫殿 JSON 的文件无需清洗。默认使用合并导入；也可以先查看差异、下载完整备份，再覆盖整个角色或指定世代 / 分支范围。
                         </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7, marginBottom: 10 }}>
+                            <button type="button" onClick={() => setImportMode('merge')} disabled={importing}
+                                style={{ padding: '9px 8px', borderRadius: 10, border: importMode === 'merge' ? '1px solid #2563eb' : '1px solid #d1d5db', background: importMode === 'merge' ? '#eff6ff' : '#fff', color: importMode === 'merge' ? '#1d4ed8' : '#6b7280', fontSize: 11, fontWeight: 750 }}>
+                                合并导入（追加）
+                            </button>
+                            <button type="button" onClick={() => setImportMode('overwrite')} disabled={importing}
+                                style={{ padding: '9px 8px', borderRadius: 10, border: importMode === 'overwrite' ? '1px solid #dc2626' : '1px solid #d1d5db', background: importMode === 'overwrite' ? '#fef2f2' : '#fff', color: importMode === 'overwrite' ? '#b91c1c' : '#6b7280', fontSize: 11, fontWeight: 750 }}>
+                                覆盖导入（先备份）
+                            </button>
+                        </div>
+                        {importMode === 'overwrite' && (
+                            <div style={{ marginBottom: 10, padding: 11, borderRadius: 11, border: '1px solid #fecaca', background: '#fff7f7' }}>
+                                <label style={{ display: 'block', fontSize: 10, fontWeight: 750, color: '#991b1b', marginBottom: 5 }}>
+                                    选择覆盖范围
+                                </label>
+                                <select value={overwriteScopeKey} onChange={event => setOverwriteScopeKey(event.target.value)} disabled={importing}
+                                    style={{ width: '100%', padding: '9px 10px', borderRadius: 8, border: '1px solid #fca5a5', background: '#fff', color: '#7f1d1d', fontSize: 11 }}>
+                                    <option value="character">整个角色的记忆宫殿</option>
+                                    {overwriteScopeOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+                                </select>
+                                <div style={{ marginTop: 6, fontSize: 10, lineHeight: 1.6, color: '#991b1b' }}>
+                                    局部覆盖只处理 Story / Generation / Branch 完全匹配的数据；未分类旧记忆、范围外分支、角色级门牌和没有世代字段的期盼都会保留。任何来源链不完整或仍被其他范围引用的记录也会受到保护。
+                                </div>
+                            </div>
+                        )}
 
                         {importResult && (
                             <div style={{ fontSize: 12, marginBottom: 8, color: importResult.startsWith('[err]') ? '#dc2626' : importResult.startsWith('[warn]') ? '#d97706' : '#16a34a' }}>
@@ -5251,15 +5564,17 @@ export default function MemoryPalaceApp() {
                             disabled={importing}
                             style={{
                                 width: '100%', padding: '10px 0', borderRadius: 12,
-                                border: '1px solid #bfdbfe', fontWeight: 700, fontSize: 13,
-                                color: '#1d4ed8', background: 'white',
+                                border: importMode === 'overwrite' ? '1px solid #fca5a5' : '1px solid #bfdbfe',
+                                fontWeight: 700, fontSize: 13,
+                                color: importMode === 'overwrite' ? '#b91c1c' : '#1d4ed8',
+                                background: importMode === 'overwrite' ? '#fff7f7' : 'white',
                                 cursor: importing ? 'not-allowed' : 'pointer',
                             }}
                         >
                             {importing ? '导入中…' : (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                                     <Icon name="document" size={13} />
-                                    <span>从 SullyOS·糯米机 JSON 导入</span>
+                                    <span>{importMode === 'overwrite' ? '选择 JSON 文件并预览覆盖差异' : '从 SullyOS·糯米机 JSON 合并导入'}</span>
                                 </span>
                             )}
                         </button>
@@ -6025,6 +6340,13 @@ export default function MemoryPalaceApp() {
                     allBoxes.map(box => {
                         const expanded = expandedBoxId === box.id;
                         const members = boxMembers[box.id];
+                        const latestActiveMembershipAuditId = [...(box.membershipHistory || [])]
+                            .filter(audit => !audit.undoneAt)
+                            .sort((a, b) => b.at - a.at)[0]?.id;
+                        const visibleMembershipAudits = [
+                            ...[...(box.membershipHistory || [])].filter(audit => !audit.undoneAt).sort((a, b) => b.at - a.at),
+                            ...[...(box.membershipHistory || [])].filter(audit => audit.undoneAt).sort((a, b) => (b.undoneAt || b.at) - (a.undoneAt || a.at)),
+                        ].slice(0, 8);
                         return (
                             <div
                                 key={box.id}
@@ -6073,6 +6395,9 @@ export default function MemoryPalaceApp() {
                                     <div style={{ fontSize: 10, color: '#6b7280', marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                                         <span>近期 {box.liveMemoryIds.length}</span>
                                         <span>已合入总结 {box.archivedMemoryIds.length}</span>
+                                        {box.liveMemoryIds.length === 0 && box.archivedMemoryIds.length === 0 && !box.summaryNodeId
+                                            && box.membershipHistory?.some(audit => !audit.undoneAt)
+                                            && <span>已清空 · 保留撤销历史</span>}
                                         {box.compressionCount > 0 && <span>压缩 {box.compressionCount} 次</span>}
                                         <span>更新 {new Date(box.updatedAt).toLocaleDateString('zh-CN')}</span>
                                     </div>
@@ -6280,6 +6605,48 @@ export default function MemoryPalaceApp() {
                                         {!members.summary && members.live.length === 0 && members.archived.length === 0 && (
                                             <div style={{ fontSize: 11, color: '#c4c4c4', textAlign: 'center', padding: '12px 0' }}>
                                                 盒内暂无成员
+                                            </div>
+                                        )}
+                                        {(box.membershipHistory || []).length > 0 && (
+                                            <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #e0e7ff' }}>
+                                                <div style={{ fontSize: 11, fontWeight: 700, color: '#4338ca' }}>
+                                                    成员操作历史 · 最近 {Math.min(8, box.membershipHistory!.length)} 条
+                                                </div>
+                                                <div style={{ marginTop: 3, marginBottom: 7, fontSize: 9, color: '#94a3b8' }}>
+                                                    为防止覆盖后续变更，请从最新一条开始逆序撤销。
+                                                </div>
+                                                {visibleMembershipAudits.map(audit => (
+                                                    <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid #eef2ff' }}>
+                                                        <div style={{ flex: 1, minWidth: 0 }}>
+                                                            <div style={{ fontSize: 10, color: '#334155' }}>
+                                                                {audit.action === 'detach' ? '解除绑定' : `移动至 ${allBoxes.find(item => item.id === audit.targetBoxId)?.name || '目标事件'}`}
+                                                                {' '}· {audit.sourceCollection === 'archived' ? '原为已归档' : '原为活跃'}
+                                                            </div>
+                                                            <div style={{ marginTop: 2, fontSize: 9, color: '#94a3b8' }}>
+                                                                {new Date(audit.at).toLocaleString('zh-CN')} · {audit.memoryNodeId.slice(-10)}
+                                                                {audit.undoneAt ? ' · 已撤销' : ''}
+                                                            </div>
+                                                        </div>
+                                                        {!audit.undoneAt && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={audit.id !== latestActiveMembershipAuditId}
+                                                                onClick={event => {
+                                                                    event.stopPropagation();
+                                                                    void handleUndoBoxMemberChange(box, audit.id);
+                                                                }}
+                                                                title={audit.id === latestActiveMembershipAuditId ? '撤销最近一次成员操作' : '请先撤销更新的成员操作'}
+                                                                style={{
+                                                                    flexShrink: 0, border: '1px solid #c7d2fe', borderRadius: 7,
+                                                                    padding: '5px 8px', background: '#eef2ff', color: '#4338ca',
+                                                                    fontSize: 10, opacity: audit.id === latestActiveMembershipAuditId ? 1 : 0.45,
+                                                                }}
+                                                            >
+                                                                撤销
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                ))}
                                             </div>
                                         )}
                                     </div>
@@ -6709,7 +7076,7 @@ export default function MemoryPalaceApp() {
                                                     } else {
                                                         const confirmed = await requestConfirm({
                                                             title: '移出事件盒？',
-                                                            message: '确定把这条记忆移出事件盒吗？（记忆本身不删，会变回普通独立记忆）',
+                                                            message: '确定把这条记忆移出事件盒吗？（记忆本身不删，会变回普通独立记忆；本次操作可在成员历史中撤销）',
                                                             confirmText: '移出',
                                                             variant: 'warning',
                                                         });

@@ -47,6 +47,7 @@ export {
 export type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import { isPlateRoom, mergePlateEntries } from './roomPlateCore';
+import { readMemoryOrganizerPrompt } from './organizerRules';
 
 // ─── LLM 蒸馏调用 ─────────────────────────────────────
 
@@ -72,6 +73,7 @@ async function callPlateLLM(
         identityContext,
         plates: plates.map(p => ({ room: p.room, entries: p.entries.map(e => e.text) })),
         materials,
+        organizerRules: readMemoryOrganizerPrompt(),
     });
 
     const data = await safeFetchJson(

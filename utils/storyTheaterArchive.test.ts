@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../types';
+import type { MemoryNode } from './memoryPalace/types';
+import { MemoryNodeDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft, storyTheaterThreadId } from './storyTheater';
 import {
@@ -354,11 +356,26 @@ describe('unpacking latest story archive and rewinding floors', () => {
   const cOld = await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'user', type: 'text', content: '已归档中央层', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorOld } } });
   const cTail1 = await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'user', type: 'text', content: '未归档中央1', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorTail1 } } });
   await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'assistant', type: 'text', content: '未归档中央2', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorTail2 } } });
+  const direct: MemoryNode = {
+   id: `tail-source-${serial}`, charId: actorCharId, content: '被删除剧情楼层派生的记忆',
+   room: 'living_room', tags: [], importance: 6, mood: 'neutral', embedded: false,
+   createdAt: 100, lastAccessedAt: 100, accessCount: 0,
+   sourceRefs: [{
+    kind: 'story_theater', storyId: realId, branchId: realId, messageId: cTail1,
+    originMessageId: cTail1, originConfidence: 'legacy_fallback', recordedAt: 100,
+   }],
+  };
+  const derived: MemoryNode = {
+   ...direct, id: `tail-derived-${serial}`, content: '派生记忆的后代', sourceRefs: [], sourceId: direct.id,
+  };
+  await MemoryNodeDB.saveMany([direct, derived]);
 
   await expect(truncateStoryTheaterFrom(realId, { fromMessageId: cOld })).rejects.toThrow('已归档');
 
   const res = await truncateStoryTheaterFrom(realId, { fromMessageId: cTail1 });
   expect(res.deletedFloorCount).toBe(2);
+  expect((await MemoryNodeDB.getById(direct.id))?.supersededAt).toBeGreaterThan(0);
+  expect((await MemoryNodeDB.getById(derived.id))?.supersededAt).toBeGreaterThan(0);
   expect((await DB.getMessagesByCharId(storyTheaterThreadId(realId), true)).map(r => r.id)).toEqual([cOld]);
   expect((await DB.getMessagesByCharId(actorCharId, true)).map(r => r.id)).toEqual([mirrorOld]);
   localStorage.removeItem(`mp_lastMsgId_${actorCharId}`);
