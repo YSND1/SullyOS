@@ -1086,3 +1086,24 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 不能原样调用 GroupChat 的 recallForGroupMember：它固定使用 entryPoint='group_chat'，检索的是群聊历史与角色记忆回执；Story Theater 必须使用 retrieveMemories 的 Story / Generation / Branch scope 与 StoryEpistemic requester。正确复用边界是：复用 orchestrate.ts 的纯函数和时间线校验，复用 GroupChat request pipeline 的稳定/易变上下文分层与 API 请求模式；Story Theater 自己提供每个演员的 Epistemic 安全召回和 story-only history。
 
 目前只完成源码审计与适配边界确定，尚未把 Round-Robin 接入 Story Theater，也没有复制一套调度器。下一步应将 GroupChat 的共用 Round-Robin runner 抽成可注入 prepare/request/callback/dispatch 的共享函数，再由 GroupChat 与 Story Theater 共用，避免双份状态机。
+
+## 2026-12-27 实际复用落地：共享 Round-Robin 与分支快照
+
+### SullyOS 原生 Round-Robin runner
+- 已新增 utils/groupChat/roundRobinRunner.ts，并由 apps/GroupChat.tsx 与 components/date/story/StoryTheaterSession.tsx 两个生产调用方使用。
+- 共用机制只抽取调度外壳：独立 prepare/request、draft-only orchestration、speaker-targeted callback、caller-owned dispatch、abort gate。
+- GroupChat 保留自己的 requestMember、orchestrate prompt / parser、callback view / ops 和 dispatchMemberActions；没有改变群聊 DB 写入路径。
+- Story Theater 保留自己的 Story / Generation / Branch Epistemic recall、角色私有 history、独立 draft、central writer 和 witness / audience / origin metadata；没有调用 recallForGroupMember 或 dispatchMemberActions。
+- 新增 utils/groupChat/roundRobinRunner.test.ts，覆盖 context 不暴露给 orchestrator、callback 只获得指定角色 context、失败草稿跳过 callback、编排失败 fallback、中止阻止 dispatch、重复 member ID 预检。
+- 这是对 SullyOS 自身成熟实现的抽取复用，没有新增第三方 runtime 或依赖。
+
+### Fork-time snapshot
+- Canon 与 PersonGraph 仍保存在 root-owned archive，不新增平行数据库；branch metadata 持有自包含快照。
+- Canon 快照冻结记录版本与记录内容，避免依赖有限长度 revisions 或 root archive 后续存在；PersonGraph 快照冻结可见人物 / 关系 / 跨世身份链接。
+- nested fork 从 parent effective snapshot + parent-local records 生成；所有 evidence-backed records 仍通过 exact forkOriginKeys。人工无来源记录只能在 fork transaction 的快照捕获点纳入。
+- UI、prompt eligibility、semantic vector search、character recall 使用相同 effective branch snapshot；祖先快照只读，legacy branch 无快照 fail closed。
+- 此实现采用 SullyOS 原生 IndexedDB / branch metadata / storyLineage；借鉴 Umwelt 的 baseVersion / nested ancestor cutoff 思想与 Bragi 的 fail-closed visibility rules，没有复制其 Rust / SQLite 或 Python runtime。
+
+### 当前 CI 边界
+- Run #636 / SHA d341710240d64d30146fba0e5c9932810bc475ce 全绿，包含类型检查、脚本语法、剧情分支与记忆回归测试、生产构建。
+- 后续 Run #659 / SHA abed8d2e32cd8862cf60a7375fe287c4ad3e4702 暴露 GroupChat orchestrator URL regex 的 TS1109，已在 a81621de530a33b6820188bfc3641394728e8bc 修复。修复后 CI 需以最新 PR HEAD 再确认。
