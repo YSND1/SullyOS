@@ -1,3 +1,4 @@
+import { sourceRefsBelongToOriginKeySet } from './memoryPalace/storyLineage';
 import type {
     StoryCanonArchive,
     StoryCanonCategory,
@@ -208,6 +209,7 @@ export function canSeeStoryCanonRecord(
     record: StoryCanonRecord,
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
+    verifiedAncestorOriginKeys: readonly string[] = [],
 ): boolean {
     const scope = record.scope;
     if (!requested.storyId || scope.storyId !== requested.storyId) return false;
@@ -224,17 +226,22 @@ export function canSeeStoryCanonRecord(
 
     // An unclassified branch canon is not a wildcard and cannot leak into a
     // later-confirmed generation (or vice versa).
-    return (scope.generationId || undefined) === (requested.generationId || undefined);
+    if ((scope.generationId || undefined) !== (requested.generationId || undefined)) return false;
+    if (!inheritedBranch) return true;
+    return (scope.generationId || undefined) === (requested.generationId || undefined)
+        && record.sourceRefs.every(ref => (ref.generationId || undefined) === (scope.generationId || undefined))
+        && sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys);
 }
 
 export function selectVisibleStoryCanonRecords(
     archive: StoryCanonArchive,
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
+    verifiedAncestorOriginKeys: readonly string[] = [],
 ): StoryCanonRecord[] {
     if (archive.storyId !== requested.storyId) return [];
     return archive.records
-        .filter(record => canSeeStoryCanonRecord(record, requested, ancestorBranchIds))
+        .filter(record => canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys))
         .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -243,8 +250,9 @@ export function selectPromptEligibleStoryCanonRecords(
     archive: StoryCanonArchive,
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
+    verifiedAncestorOriginKeys: readonly string[] = [],
 ): StoryCanonRecord[] {
-    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds)
+    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds, verifiedAncestorOriginKeys)
         .filter(record => record.active && (
             record.reviewStatus === 'user_confirmed'
             || (record.reviewStatus === 'source_verified' && record.sourceRefs.length > 0)
