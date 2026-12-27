@@ -120,6 +120,13 @@ describe('Story Canon archive', () => {
             .toEqual(['fork-prefix']);
     });
 
+    it('uses the confirmed story identity namespace for root-scoped canon evidence', () => {
+        const record = canon('identity-keyed', branchScope, 'user_confirmed', [source('mainline')]);
+        const keys = [JSON.stringify(['confirmed-story-identity', 'mainline', 1])];
+        expect(canSeeStoryCanonRecord(record, branchRecall, ['mainline'], keys, 'confirmed-story-identity')).toBe(true);
+        expect(canSeeStoryCanonRecord(record, branchRecall, ['mainline'], keys)).toBe(false);
+    });
+
     it('drops malformed, duplicate and foreign-story records without guessing scope', () => {
         const valid = canon('valid', secondLife);
         const malformed = { ...valid, id: 'missing-scope', scope: { storyId: 'story-1', level: 'generation' } };
