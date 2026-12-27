@@ -380,6 +380,24 @@ const MATERIAL_LINE_MAX_CHARS = 160;
 /** sinceTs 窗口之前的老节点最多留几条高分锚点（防止每轮重复喂同一批高分老货） */
 const MATERIAL_ANCHOR_CAP = 5;
 
+/** Pair each extra material line with provenance before filtering blank lines. */
+export function normalizeExtraMaterialWithSources(
+    lines: string[],
+    sourceIdsByLine: string[][] = [],
+): { lines: string[]; sourceMemoryIdsByLine: string[][] } {
+    const pairs = lines.map((raw, index) => ({
+        line: raw.replace(/\s+/g, ' ').trim(),
+        sourceIds: [...new Set(sourceIdsByLine[index] || [])],
+    })).filter(pair => pair.line).map(pair => ({
+        ...pair,
+        line: pair.line.slice(0, MATERIAL_LINE_MAX_CHARS * 2),
+    }));
+    return {
+        lines: pairs.map(pair => pair.line),
+        sourceMemoryIdsByLine: pairs.map(pair => pair.sourceIds),
+    };
+}
+
 /**
  * 从房间里挑蒸馏原料，优先级：
  *   1. 盒子 summary（已是整合过的结论）
@@ -436,17 +454,16 @@ export async function consolidateAllPlates(
 ): Promise<{ updated: PlateRoom[]; cloudPending?: boolean }> {
     const allNodes = await MemoryNodeDB.getByCharId(charId);
     const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
-        const extra = (extraMaterial?.[room] || [])
-            .map(l => l.replace(/\s+/g, ' ').trim())
-            .filter(Boolean)
-            .map(l => l.slice(0, MATERIAL_LINE_MAX_CHARS * 2)); // 领悟全文可到 200 字，放宽截断
+        const normalizedExtra = normalizeExtraMaterialWithSources(
+            extraMaterial?.[room] || [],
+            extraMaterialSourceIds?.[room] || [],
+        );
         const picked = pickMaterialWithProvenance(allNodes, room, sinceTs);
-        const extraSources = extraMaterialSourceIds?.[room] || [];
         return {
             room,
-            lines: [...extra, ...picked.lines],
+            lines: [...normalizedExtra.lines, ...picked.lines],
             sourceMemoryIdsByLine: [
-                ...extra.map((_, index) => [...new Set(extraSources[index] || [])]),
+                ...normalizedExtra.sourceMemoryIdsByLine,
                 ...(picked.sourceMemoryIdsByLine || []),
             ],
         };
