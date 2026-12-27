@@ -53,7 +53,8 @@ export function readMemoryOrganizerPrompt(): string {
         if (!raw) return buildMemoryOrganizerPrompt();
         const parsed = JSON.parse(raw) as { organizerPrompt?: unknown } | null;
         return buildMemoryOrganizerPrompt(parsed?.organizerPrompt);
-    } catch {
+    } catch (error) {
+        console.warn('[MemoryPalace] failed to read organizer prompt from localStorage key os_memory_palace_config', error);
         return buildMemoryOrganizerPrompt();
     }
 }
