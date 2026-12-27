@@ -218,6 +218,7 @@ export function createStoryPersonGraphForkSnapshot(
         verifiedOriginKeys: readonly string[];
         originKeyStoryId: string;
         parentPrefixVerified: boolean;
+        includeUnreferencedManualRecords?: boolean;
     },
 ): StoryPersonGraph {
     const empty = createEmptyStoryPersonGraph(options.rootBranchId);
@@ -227,15 +228,20 @@ export function createStoryPersonGraphForkSnapshot(
     const inherited = !isRootFork && options.inheritedSnapshot
         ? normalizeStoryPersonGraph(options.inheritedSnapshot, options.rootBranchId)
         : empty;
-    const refsAllowed = (refs: StoryPersonEvidenceRef[]) => !refs.length || sourceRefsBelongToOriginKeySet(
-        refs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
-    );
+    const refsAllowed = (sourceRefs: StoryPersonEvidenceRef[], firstSeenRefs: StoryPersonEvidenceRef[] = []) => {
+        if (sourceRefs.length && !sourceRefsBelongToOriginKeySet(
+            sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+        )) return false;
+        if (firstSeenRefs.length && !sourceRefsBelongToOriginKeySet(
+            firstSeenRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+        )) return false;
+        return sourceRefs.length > 0 || firstSeenRefs.length > 0 || options.includeUnreferencedManualRecords === true;
+    };
 
     const peopleById = new Map(inherited.people.map(person => [person.id, person]));
     for (const person of graph.people) {
         if (person.scope.branchId !== options.parentBranchId
-            || !refsAllowed(person.sourceRefs)
-            || !refsAllowed(person.firstSeenRefs)) continue;
+            || !refsAllowed(person.sourceRefs, person.firstSeenRefs)) continue;
         peopleById.set(person.id, person);
     }
 
