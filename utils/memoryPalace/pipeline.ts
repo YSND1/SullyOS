@@ -1123,7 +1123,7 @@ export async function retrieveMemories(
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
         if (ruminatedNode
-            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope))
+            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope, ruminatedNode.sourceRefs))
             && isEpistemicallyEligibleNode(ruminatedNode)) {
             const avgScore = results.length > 0
                 ? results.reduce((s, r) => s + r.finalScore, 0) / results.length
@@ -1196,7 +1196,7 @@ export async function retrieveMemories(
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
                     const safeRerankPicks = rerankPicks.filter(p =>
-                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope))
+                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope, p.sm.node.sourceRefs))
                         && isEpistemicallyEligibleNode(p.sm.node)
                     );
                     results = [...results, ...safeRerankPicks.map(p => p.sm)];
@@ -1210,7 +1210,7 @@ export async function retrieveMemories(
         // Final hard boundary: every search path (main, fallback, date, entity and rerank)
         // must remain within the selected story generation.
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
         }
         if (recallOptions?.epistemicAccess) {
             results = results.filter(result => isEpistemicallyEligibleNode(result.node));
