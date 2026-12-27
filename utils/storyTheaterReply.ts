@@ -2,6 +2,7 @@ import type { CharacterProfile, Message, StoryTheaterEntry } from '../types';
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
+import type { MemorySourceRef } from './memoryPalace/types';
 
 /** 本剧情原文已有独立历史槽位，角色镜像不得重复注入或带回待重写回复。 */
 export async function loadStoryActorContext(char: CharacterProfile, theaterId: string, limit: number): Promise<Message[]> {
@@ -31,7 +32,28 @@ export async function replaceStoryTheaterReply(
         let failure: Error | undefined;
         let remainingReads = ids.length;
         const rows = new Map<number, Message | undefined>();
-        transaction.oncomplete = () => resolve();
+        transaction.oncomplete = () => {
+            if (!entry) { resolve(); return; }
+            const committedCentral = rows.get(original.id);
+            const sourceRef: MemorySourceRef = {
+                kind: 'story_theater',
+                storyId: entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id,
+                ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
+                branchId: entry.id,
+                messageId: original.id,
+                originMessageId: original.id,
+                originConfidence: 'legacy_fallback',
+                ...(Number.isSafeInteger(committedCentral?.metadata?.theaterRevision)
+                    ? { sourceRevision: Number(committedCentral?.metadata?.theaterRevision) - 1 } : {}),
+                recordedAt: Number.isFinite(original.timestamp) ? original.timestamp : Date.now(),
+            };
+            // Central replacement is already committed. Derived invalidation is best-effort;
+            // a cache failure must not report the successful edit/reroll as failed.
+            void import('./memoryPalace/db')
+                .then(({ MemoryNodeDB }) => MemoryNodeDB.supersedeBySourceRefs([sourceRef]))
+                .catch(error => console.error('[StoryTheater] source dependency invalidation failed after committed replacement', error))
+                .finally(resolve);
+        };
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(failure || transaction.error || new Error('重写保存失败，原回复已保留'));
 
