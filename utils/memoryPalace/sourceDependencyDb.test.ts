@@ -186,4 +186,20 @@ describe('MemoryNodeDB source dependency index', () => {
         expect((await MemoryNodeDB.getById(root.id))?.supersededAt).toBeGreaterThan(0);
         expect((await MemoryNodeDB.getById(siblingScopedChild.id))?.supersededAt).toBeUndefined();
     });
+
+    it('uses generation-aware direct lookup while conservatively including legacy refs without generation', async () => {
+        const generationA = makeRef('branch-shared', 901, 1, { generationId: 'generation-a' });
+        const generationB = makeRef('branch-shared', 901, 1, { generationId: 'generation-b' });
+        const legacy = makeRef('branch-shared', 901, 1, { generationId: undefined });
+        const nodeA = makeNode('generation-direct-a', generationA);
+        const nodeB = makeNode('generation-direct-b', generationB);
+        const legacyNode = makeNode('generation-direct-legacy', legacy);
+        await MemoryNodeDB.saveMany([nodeA, nodeB, legacyNode]);
+
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs([generationA]);
+        expect(invalidated.sort()).toEqual([nodeA.id, legacyNode.id].sort());
+        expect((await MemoryNodeDB.getById(nodeA.id))?.supersededAt).toBeGreaterThan(0);
+        expect((await MemoryNodeDB.getById(legacyNode.id))?.supersededAt).toBeGreaterThan(0);
+        expect((await MemoryNodeDB.getById(nodeB.id))?.supersededAt).toBeUndefined();
+    });
 });
