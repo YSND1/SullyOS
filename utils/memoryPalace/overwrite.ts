@@ -12,6 +12,7 @@ import { deleteVector } from './supabaseVector';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { PLATE_ENTRY_CAPS, PLATE_ROOMS } from './types';
+import { withMemorySourceDependencyKeys } from './sourceDependency';
 
 export type MemoryPalaceOverwriteScope =
     | { mode: 'character' }
@@ -773,7 +774,8 @@ export async function executeMemoryPalaceOverwrite(
             for (const item of plates) platesStore.delete(item.id);
         }
 
-        for (const node of plan.importNodes) nodesStore.put(node);
+        const normalizedImportNodes = plan.importNodes.map(withMemorySourceDependencyKeys);
+        for (const node of normalizedImportNodes) nodesStore.put(node);
         for (const vector of plan.importVectors) {
             vectorsStore.put({ ...vector, vector: vecForStorage(vector.vector) });
         }
@@ -781,7 +783,7 @@ export async function executeMemoryPalaceOverwrite(
         for (const link of plan.importLinks) linksStore.put(link);
         for (const anticipation of plan.importAnticipations) anticipationsStore.put(anticipation);
         for (const plate of plan.importRoomPlates) platesStore.put(plate);
-        savedNodes = plan.importNodes;
+        savedNodes = normalizedImportNodes;
 
         result = {
             deletedNodes: plan.deleteNodeIds.length,
