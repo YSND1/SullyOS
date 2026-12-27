@@ -19,6 +19,11 @@ https://github.com/YSND1/SullyOS/pull/2
 - 状态：Open / Draft / Unmerged
 - 该 SHA 的 PR 自动标签、记忆与剧情核心回归测试、类型检查均成功。
 
+PR #1（原始总集成参考 PR）：
+https://github.com/YSND1/SullyOS/pull/1
+- 分支：feat/memory-organizer → master；状态：Open / Draft / Unmerged；HEAD：a196ce7afbac667777881f5754b81332e249758c。
+- PR #1 仅作为原始总集成参考，不是本轮实际开发分支；当前代码工作以 PR #3 为准，PR #2 是其 Core 堆栈基线。
+
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
