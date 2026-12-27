@@ -57,7 +57,7 @@ describe('fictional story branches', () => {
         const { entry, ids } = await seed();
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '梦境' });
         const rows = await floors(fork);
-        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节', forkOriginLimits: [{ originBranchId: entry.id, maxOriginMessageId: ids[4] }] });
+        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, storyDate: '上元节', forkOriginKeys: [JSON.stringify([entry.id, entry.id, ids[0]]), JSON.stringify([entry.id, entry.id, ids[1]]), JSON.stringify([entry.id, entry.id, ids[2]]), JSON.stringify([entry.id, entry.id, ids[3]]), JSON.stringify([entry.id, entry.id, ids[4]])] });
         expect(rows.map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(rows.every(row => row.metadata.theaterId === fork.id && row.metadata.theaterInheritedFloor)).toBe(true);
         expect(rows[2].metadata).toMatchObject({
@@ -86,9 +86,7 @@ describe('fictional story branches', () => {
             afterMessageId: childRows.at(-1)!.id,
             name: '第二层分支',
         });
-        expect(grandchild.branch?.forkOriginLimits).toEqual([
-            { originBranchId: entry.id, maxOriginMessageId: ids[4] },
-        ]);
+        expect(grandchild.branch?.forkOriginKeys).toEqual(child.branch?.forkOriginKeys);
         await deleteStoryTheaterData(grandchild);
         await deleteStoryTheaterData(child);
         await deleteStoryTheaterData(entry);
