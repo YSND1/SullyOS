@@ -19,8 +19,11 @@ const source = (branchId: string, messageId = 1, generationId = 'life-1') => ({
     branchId,
     messageId,
     originMessageId: messageId,
-    originBranchId: branchId,
     recordedAt: 1000 + messageId,
+});
+const stableSource = (branchId: string, messageId = 1, generationId = 'life-1') => ({
+    ...source(branchId, messageId, generationId),
+    originBranchId: branchId,
 });
 
 const person = (id: string, branchId: string, generationId = 'life-1') => ({
@@ -179,14 +182,14 @@ describe('story person graph foundations', () => {
             storyId: 'story-1',
             people: [
                 person('root-person', 'main'),
-                { ...person('late-parent-person', 'main'), sourceRefs: [source('main', 99)], firstSeenRefs: [source('main', 99)] },
+                { ...person('late-parent-person', 'main'), sourceRefs: [stableSource('main', 99)], firstSeenRefs: [stableSource('main', 99)] },
                 { ...person('unproven-parent-person', 'main'), sourceRefs: [], firstSeenRefs: [] },
                 person('branch-a-person', 'branch-a'),
                 person('branch-b-person', 'branch-b'),
             ],
             relationships: [
                 { id: 'r-main', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
-                { id: 'r-main-future', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'enemy', direction: 'mutual', state: 'active', sourceRefs: [source('main', 99)], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
+                { id: 'r-main-future', scope: { storyId: 'story-1', branchId: 'main', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'root-person', type: 'enemy', direction: 'mutual', state: 'active', sourceRefs: [stableSource('main', 99)], reviewStatus: 'user_confirmed', createdAt: 1, updatedAt: 1 },
                 { id: 'r-a', scope: { storyId: 'story-1', branchId: 'branch-a', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-a-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
                 { id: 'r-b', scope: { storyId: 'story-1', branchId: 'branch-b', generationId: 'life-1' }, fromPersonId: 'root-person', toPersonId: 'branch-b-person', type: 'friend', direction: 'mutual', state: 'active', sourceRefs: [], reviewStatus: 'pending_review', createdAt: 1, updatedAt: 1 },
             ],
@@ -223,6 +226,8 @@ describe('story person graph foundations', () => {
     it('inherits a confirmed character mapping only when its source is inside the verified fork prefix', () => {
         const inherited = {
             ...person('parent-person', 'main'),
+            sourceRefs: [stableSource('main')],
+            firstSeenRefs: [stableSource('main')],
             characterProfileId: 'char-parent',
             characterProfileLinkStatus: 'user_confirmed' as const,
         };
@@ -242,7 +247,7 @@ describe('story person graph foundations', () => {
 
     it('uses the confirmed story identity namespace while validating root-scoped evidence', () => {
         const evidence = {
-            ...source('main'),
+            ...stableSource('main'),
             storyId: 'root-record-id',
         };
         const graph = normalizeStoryPersonGraph({
