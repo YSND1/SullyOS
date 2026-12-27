@@ -15,6 +15,7 @@ import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP }
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
+import { memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
 // ─── Store 名称常量 ────────────────────────────────────
@@ -269,7 +270,7 @@ export const MemoryNodeDB = {
                 if (check === 'content' && current.content !== edit.snapshot.content) return;
                 result.intactIds.add(current.id);
                 if (edit.patch) {
-                    const next: MemoryNode = { ...current, ...edit.patch, id: current.id, charId: current.charId };
+                    const next: MemoryNode = withMemorySourceDependencyKeys({ ...current, ...edit.patch, id: current.id, charId: current.charId });
                     nodes.put(next);
                     result.written.push(next);
                 }
@@ -277,9 +278,10 @@ export const MemoryNodeDB = {
             });
             for (const item of derived) {
                 if (!item.sourceIds.every(id => result.intactIds.has(id))) continue;
-                nodes.put(item.node);
+                const derivedNode = withMemorySourceDependencyKeys(item.node);
+                nodes.put(derivedNode);
                 if (item.vector) vectors.put({ ...item.vector, vector: vecForStorage(item.vector.vector) });
-                result.derived.push(item.node);
+                result.derived.push(derivedNode);
             }
         });
         const saved = [...result.written, ...result.derived];
@@ -295,6 +297,7 @@ export const MemoryNodeDB = {
     /** A vectorized batch is all-or-nothing: never expose new text with missing/old vectors. */
     saveVectorizedMany: async (entries: { node: MemoryNode; vector: MemoryVector }[]): Promise<void> => {
         if (!entries.length) return;
+        const normalizedEntries = entries.map(({ node, vector }) => ({ node: withMemorySourceDependencyKeys(node), vector }));
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readwrite');
@@ -302,28 +305,29 @@ export const MemoryNodeDB = {
             tx.onerror = () => reject(tx.error);
             tx.onabort = () => reject(tx.error || new Error('记忆和向量保存已回滚'));
             try {
-                for (const { node, vector } of entries) {
+                for (const { node, vector } of normalizedEntries) {
                     tx.objectStore(STORE_MEMORY_NODES).put(node);
                     tx.objectStore(STORE_MEMORY_VECTORS).put({ ...vector, vector: vecForStorage(vector.vector) });
                 }
             } catch (error) { tx.abort(); reject(error); }
         });
-        bm25Index.onNodesSaved(entries.map(entry => entry.node));
-        for (const charId of new Set(entries.map(entry => entry.node.charId))) notifyMemoryNodesChanged(charId);
+        bm25Index.onNodesSaved(normalizedEntries.map(entry => entry.node));
+        for (const charId of new Set(normalizedEntries.map(entry => entry.node.charId))) notifyMemoryNodesChanged(charId);
     },
     save: async (node: MemoryNode) => {
-        await put<MemoryNode>(STORE_MEMORY_NODES, node);
+        const normalizedNode = withMemorySourceDependencyKeys(node);
+        await put<MemoryNode>(STORE_MEMORY_NODES, normalizedNode);
         // 写入验证：确认数据真的持久化了
-        const verify = await getByKey<MemoryNode>(STORE_MEMORY_NODES, node.id);
+        const verify = await getByKey<MemoryNode>(STORE_MEMORY_NODES, normalizedNode.id);
         if (!verify) {
-            console.error(`❌ [MemoryNodeDB] WRITE VERIFICATION FAILED for ${node.id}`);
-            throw new Error(`Memory node write failed: ${node.id}`);
+            console.error(`❌ [MemoryNodeDB] WRITE VERIFICATION FAILED for ${normalizedNode.id}`);
+            throw new Error(`Memory node write failed: ${normalizedNode.id}`);
         }
         // BM25 倒排索引：内部按 contentSig 判断是否需要重新 tokenize，
         // touchAccess 之类只改 metadata 的写入会被自动跳过。
-        bm25Index.onNodeSaved(node);
-        syncNodeMetadataToRemote(node);
-        notifyMemoryNodesChanged(node.charId);
+        bm25Index.onNodeSaved(normalizedNode);
+        syncNodeMetadataToRemote(normalizedNode);
+        notifyMemoryNodesChanged(normalizedNode.charId);
     },
 
     getById: (id: string) => getByKey<MemoryNode>(STORE_MEMORY_NODES, id),
@@ -353,20 +357,27 @@ export const MemoryNodeDB = {
     getByEventBoxId: (eventBoxId: string) =>
         getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'eventBoxId', eventBoxId),
 
+    /** Exact source-floor lookup; the key deliberately spans all source revisions. */
+    getBySourceRef: (ref: Pick<MemorySourceRef, 'kind' | 'storyId' | 'branchId' | 'messageId'>): Promise<MemoryNode[]> => {
+        const key = memorySourceDependencyKey(ref);
+        return key ? getAllByIndex<MemoryNode>(STORE_MEMORY_NODES, 'sourceDependencyKeys', key) : Promise.resolve([]);
+    },
+
     /** 批量保存 */
     saveMany: async (nodes: MemoryNode[]): Promise<void> => {
+        const normalizedNodes = nodes.map(withMemorySourceDependencyKeys);
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction(STORE_MEMORY_NODES, 'readwrite');
             const store = tx.objectStore(STORE_MEMORY_NODES);
-            for (const node of nodes) {
+            for (const node of normalizedNodes) {
                 store.put(node);
             }
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
         });
-        bm25Index.onNodesSaved(nodes);
-        for (const charId of new Set(nodes.map(node => node.charId))) notifyMemoryNodesChanged(charId);
+        bm25Index.onNodesSaved(normalizedNodes);
+        for (const charId of new Set(normalizedNodes.map(node => node.charId))) notifyMemoryNodesChanged(charId);
     },
 
     /** 按最新本地节点+向量快照批量同步远程 metadata；节点快照只用于提供待同步 ID。 */
