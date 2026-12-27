@@ -1302,3 +1302,32 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 最新功能提交：`51cef774bc24da93ccd64e40b93c2e86c96c7bd1`；回归测试提交：`ede9ff9633a6cf073ae11dcb72b5bee851b658b5`。Run #751 验证 SHA `51cef774...`，最新测试提交还需对应后续 Actions run 验证。Run #746 的 TS2304 错误已修复；Run #747（SHA 9efb8c4...）已 success。Run #748 / #749 / #750 / #751 仍需按各自 SHA 核验最终结论。
 
 这一规则是 fail-closed 安全措施，不会自动补造旧来源。旧 EventBox summary / member provenance 不完整时，必须由后续受控重提取或用户审核修复，不能自动继承最新 revision。
+
+
+### 2026-12-27｜中央剧情 revision 权威核验与手动编辑修复
+
+#### 本轮实现
+
+- 在 `utils/db.ts` 新增 `DB.getMessagesByIds`：按 sourceRefs 中的精确中央消息 ID，在单个只读 IndexedDB transaction 中取回原始剧情消息；不按角色扫描、不依赖聊天 high-water mark。
+- 在 `storyProvenance.ts` 新增 `buildStorySourceRevisionSnapshot` 与 `isMemoryNodeSourceRevisionCurrent`。只有中央行仍存在、`metadata.source === 'story_theater'`、`theaterId` 与来源 branch 一致、且当前 `theaterRevision` 与记忆记录的 `sourceRevision` 完全相等时，节点才有效。缺行、缺 revision、错误分支、旧 revision、故事节点缺 sourceRefs 全部 fail closed。
+- Memory Palace 多路检索与冷启动 fallback 都在排序前建立权威 revision snapshot；BM25 / 本地向量候选先按有效 MemoryNode ID 过滤。若一开始选中了远程向量路径、之后才发现故事来源节点，则切换到本地向量表，避免远程 Top-K 在 revision gate 前截断。
+- 最终 formatter 再执行来源 revision gate，覆盖检索命中、置顶记忆和 EventBox 成员展开；rumination 候选也增加相同检查。检索阶段读取失败时使用空 snapshot，故事派生记忆不进入 prompt。
+- 修复手动编辑剧情楼层的 revision 漏洞：此前 `saveMessageEdit` 只调用 `DB.updateMessage` 修改正文，不递增 revision。现在复用 `replaceStoryTheaterReply` 的 CAS + 单 IndexedDB transaction 路径，revision 递增、旧镜像删除、新获准角色镜像重建；原有 audience/acquisition/teller 校验继续生效。
+- 新增中央消息 revision 回归测试，以及手动编辑后 revision / recipient mirrors 更新测试。
+
+#### 提交与 CI 记录
+
+- `d00bb3ac2bbc2c67bbf17bb0efcacc3c2dab6b81`：精确读取中央消息，构建权威 source revision snapshot，并将校验延伸到 Memory Palace 检索与最终 formatter。
+- `ce3638143c3c70591ce55985d5260e47336b55f4`：覆盖 fallback / rerank / rumination，并处理远程向量切换；Run #754/#755 暴露 `recallOptions` 可选参数赋值问题，已在后续修复。
+- `51bd62cb015b0ccb1227723b3f5876d9865bda2f`：初始化可选 `recallOptions`，Run #756（52080358592）对应 SHA 的 TypeScript、指定回归测试与生产构建均通过。
+- `cad26b3aed22da1e3a5ba3e2f1c0475c4dba79ee`：手动编辑改用原子 revision 替换；Run #757 TypeScript 通过，但测试因新测试 fixture 与既有测试共用 `actor-a` 而发生数据残留，不是产品逻辑失败。
+- `5ed16cc6d90f9696b8e002866f73e9edbb074645`：为手动编辑测试使用独立 recipient ID，避免跨测试共享假数据库数据。Run #758 正在验证该 SHA；只有此 SHA 的最终结果可作为本轮代码最终 CI 结论。
+- PR 继续 Open / Draft / Unmerged，不合并；桌面浏览器与 Android 实机验收仍按用户要求暂缓。
+
+#### P0 剩余边界
+
+- 当前实现是**召回时权威 revision 校验**，不是物理删除或完整派生记忆撤销。旧 MemoryNode / Vector / BM25 index / MemoryLink 仍留在存储中，但在来源 snapshot 无法证明当前时不能进入 prompt。
+- EventBox summary 已携带完整 sourceRefs；混合来源中任一 source revision 过期或成员来源不完整时整体 fail closed。尚未按有效来源局部重建。
+- RoomPlate 没有 sourceRefs，Story Theater actor / mask prompt 已禁用其注入；普通聊天 RoomPlate 的 revision-aware 生命周期仍未完成。
+- Daily Archive 必须沿用 `archiveChoice`：删除备份或保留快照并断开关联；不得因 reroll 静默删档。
+- 下一步：最终 formatter 的近注入时刻 snapshot refresh / 并发重投边界；再做 sourceRefs dependency index 与局部 supersession；最后处理 EventBox 局部重建、RoomPlate 和 Daily Archive。

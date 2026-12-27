@@ -1258,3 +1258,12 @@ CI 状态必须以最新 HEAD 对应的 Actions 为准：#746 因自动压缩变
 最新功能提交：`51cef774bc24da93ccd64e40b93c2e86c96c7bd1`；回归测试提交：`ede9ff9633a6cf073ae11dcb72b5bee851b658b5`。Run #751 验证 SHA `51cef774...`，最新测试提交还需对应后续 Actions run 验证。Run #746 的 TS2304 错误已修复；Run #747（SHA 9efb8c4...）已 success。Run #748 / #749 / #750 / #751 仍需按各自 SHA 核验最终结论。
 
 这一规则是 fail-closed 安全措施，不会自动补造旧来源。旧 EventBox summary / member provenance 不完整时，必须由后续受控重提取或用户审核修复，不能自动继承最新 revision。
+
+
+## 2026-12-27｜中央消息 revision 权威核验
+
+新增按 sourceRefs 精确读取中央 Story Theater 消息的 snapshot。MemoryNode 只有在中央消息仍存在、branch/theater 身份吻合、当前 theaterRevision 与 sourceRevision 相等时才可召回。多路检索、冷启动 fallback、BM25 / 本地向量候选、rumination 与最终 formatter 均有 revision gate；故事来源校验失败时 fail closed。手动编辑楼层已从单纯 updateMessage 改为复用原子化 CAS 替换，revision 递增并重新生成获准角色镜像。
+
+这仍是召回时拦截，不是存储层 supersession。MemoryNode / Vector / BM25 / MemoryLink 的物理失效、RoomPlate 来源追踪、Daily Archive archiveChoice、EventBox 多来源局部重建仍未完成。下一步应在最终 formatter 近注入时刻刷新 snapshot，以缩小检索与注入之间的并发窗口，再实现局部依赖失效；不回退全角色 high-water mark。
+
+提交：`d00bb3a`、`ce36381`、`51bd62c`、`cad26b3`、`5ed16cc`。Run #756 的完整绿灯对应 SHA `51bd62c...`；Run #757 对 SHA `cad26b3...` 的测试失败为 fixture recipient ID 冲突，已用独立 ID 修正并由 Run #758 验证。最新 HEAD 的最终状态以对应 Actions 结论为准。

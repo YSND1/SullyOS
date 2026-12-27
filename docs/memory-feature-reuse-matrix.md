@@ -1197,3 +1197,20 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 最新功能提交：`51cef774bc24da93ccd64e40b93c2e86c96c7bd1`；回归测试提交：`ede9ff9633a6cf073ae11dcb72b5bee851b658b5`。Run #751 验证 SHA `51cef774...`，最新测试提交还需对应后续 Actions run 验证。Run #746 的 TS2304 错误已修复；Run #747（SHA 9efb8c4...）已 success。Run #748 / #749 / #750 / #751 仍需按各自 SHA 核验最终结论。
 
 这一规则是 fail-closed 安全措施，不会自动补造旧来源。旧 EventBox summary / member provenance 不完整时，必须由后续受控重提取或用户审核修复，不能自动继承最新 revision。
+
+
+## 2026-12-27｜中央 revision 与手动编辑覆盖
+
+| 子系统 | 当前状态 | 说明 |
+|---|---|---|
+| 中央消息 revision snapshot | 已实现 | sourceRefs 精确 ID 查询；核对 source、theaterId、revision；缺失 fail closed |
+| 多路 / fallback 检索 | 已实现 | BM25 / 本地向量在排名前过滤；远程向量不能绕过 revision gate |
+| 最终 formatter / pinned / rumination | 已实现 | prompt 注入前按权威 snapshot 再过滤 |
+| 手动编辑剧情楼层 | 已修复 | 复用 CAS 原子替换，递增 revision，重新生成获准镜像 |
+| EventBox summary provenance | 已实现安全拦截 | 全部 sourceRefs 传播；任何来源不完整或过期则整段停用 |
+| MemoryNode / Vector / BM25 / MemoryLink 物理 supersession | 未完成 | 当前在召回时拦截，底层数据仍留存 |
+| RoomPlate | 部分隔离 | Story Theater actor / mask prompt 禁用无 provenance RoomPlate；普通聊天追踪未完成 |
+| Daily Archive | 未完成 | 需要 revision 依赖与 archiveChoice 决策 |
+| EventBox 多来源局部重建 | 未完成 | 当前整段 fail closed，尚未按有效成员局部重建 |
+
+Run #756 对 SHA `51bd62c...` 的类型检查、回归测试、生产构建通过；Run #757 暴露的是新增测试 fixture 共用角色 ID 的污染，已在 SHA `5ed16cc...` 改为独立 ID，Run #758 正在验证。
