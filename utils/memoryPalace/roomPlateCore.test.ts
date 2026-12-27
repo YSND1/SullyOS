@@ -237,6 +237,17 @@ describe('mergeCloudPlateEntries — 护住提交之后才出现的条目', () =
     expect(merged.filter(e => e.id.startsWith('pe_fresh'))).toHaveLength(cap);
   });
 
+  it('allows the next complete snapshot to consolidate temporary overflow back to the cap', () => {
+    const cap = PLATE_ENTRY_CAPS.user_room;
+    const current = Array.from({ length: cap + 3 }, (_, i) => entry(`pe_pending_${i}`, `待整理的第 ${i} 条`));
+    const snapshotIds = current.map(item => item.id);
+    const items = Array.from({ length: cap }, (_, i) => ({ text: `下一轮整理结果第 ${i} 条` }));
+
+    const merged = mergeCloudPlateEntries('user_room', current, items, snapshotIds, 30_000, 20_000);
+    expect(merged).toHaveLength(cap);
+    expect(merged.every(item => !item.id.startsWith('pe_pending'))).toBe(true);
+  });
+
   // 回归守卫：门牌面板是人工纠错的口子——蒸错的事实一旦常驻，角色会自信地重复很久。
   // 用户在等结果这几分钟里把一条改对了，而这份结果照着改之前那份快照生成：照常合并
   // 就是把刚纠正的那条又盖回旧说法，用户看着自己敲的字变回原样。
