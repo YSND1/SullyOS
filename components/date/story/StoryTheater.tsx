@@ -155,11 +155,6 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             const world = item.branch!.world!;
             const effectiveCategoryId = world.categoryId || world.kind;
             const categoryValid = effectiveCategoryId === 'unclassified' || validIds.has(effectiveCategoryId);
-            const nextWorld = {
-                ...world,
-                ...(!categoryValid ? { categoryId: 'unclassified' } : {}),
-                tagIds: normalizeBranchWorldTagIds(world.tagIds, normalized.tags || []),
-            };
             const next = await patchStoryTheaterBranchWorld(item.id, {
                 ...(!categoryValid ? { categoryId: 'unclassified' } : {}),
                 tagIds: normalizeBranchWorldTagIds(world.tagIds, normalized.tags || []),
