@@ -605,7 +605,7 @@ export function planMemoryPalaceOverwrite(
     const notes = [
         '覆盖仅作用于记忆宫殿导入数据；角色档案 memories、DigestReport、MemoryBatch、旧 TopicBox 和聊天水位线不会被清空。',
         scope.mode === 'story_generation_branch'
-            ? '局部覆盖会保留没有世代 / 分支元数据的旧记忆、所有 RoomPlate 和没有世代范围的期盼。'
+            ? `局部覆盖会保留没有世代 / 分支元数据的旧记忆和没有世代范围的期盼；RoomPlate 仍是角色级数据，但会逐条清理被删除节点的来源。预计更新 ${scopedPlateReconciliations.filter(item => item.changed).length} 块门牌，剔除 ${scopedPlateReconciliations.reduce((sum, item) => sum + item.prunedSourceIds, 0)} 个失效来源，删除 ${scopedPlateReconciliations.reduce((sum, item) => sum + item.removedEntries, 0)} 条失去全部来源的认知。`
             : '全角色覆盖仍会保护被角色档案引用、依赖链不完整或跨范围关联的记忆。',
         prepared.links.length
             ? `本次将导入 ${prepared.links.length} 条来源关联边；旧版备份若没有 links 字段，则无法恢复其原始关系图。`
