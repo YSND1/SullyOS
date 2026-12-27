@@ -969,7 +969,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return [core, buildStoryCharacterTagsContext(maskCharacter), formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)].filter(Boolean).join('\n\n').trim();
-    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, entry.personGraph]);
+    }, [actors, characters, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, storyPersonRootEntry.personGraph]);
 
     const independentRecall = useCallback(async (query: string, recent: Message[], activeEntry: StoryTheaterEntry = entry): Promise<string> => {
         if (activeEntry.writesToCharacterMemory || !activeEntry.archives.some(archive => archive.strategy === 'vector')) return '';
