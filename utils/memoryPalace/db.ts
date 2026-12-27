@@ -15,7 +15,7 @@ import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP }
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
-import { getMemoryNodeStoryScopes, memoryNodeMatchesStoryScopes, memorySourceDependencyKey, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
+import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyKey, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
 // ─── Store 名称常量 ────────────────────────────────────
@@ -410,23 +410,23 @@ export const MemoryNodeDB = {
                 const rootIds = new Set(roots);
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
-                const queue = [...roots];
+                const queue: Array<{ id: string; scopes: MemoryStorySourceScope[] }> = [];
                 const rootReads = roots.map(id => store.get(id));
-                const storyScopes: MemoryStorySourceScope[] = [];
                 let pendingRoots = rootReads.length;
                 const drain = () => {
                     while (queue.length > 0) {
-                        const sourceId = queue.shift()!;
-                        const request = sourceIndex.getAll(IDBKeyRange.only(sourceId));
+                        const parent = queue.shift()!;
+                        const request = sourceIndex.getAll(IDBKeyRange.only(parent.id));
                         request.onsuccess = () => {
                             for (const node of request.result as MemoryNode[]) {
                                 if (charId && node.charId !== charId) continue;
-                                if (!memoryNodeMatchesStoryScopes(node, storyScopes)) continue;
                                 if (rootIds.has(node.id) || descendants.has(node.id)) continue;
+                                const childScopes = intersectMemoryNodeStoryScopes(node, parent.scopes);
+                                if (childScopes === null) continue;
                                 descendants.set(node.id, node);
                                 if (!scheduled.has(node.id)) {
                                     scheduled.add(node.id);
-                                    queue.push(node.id);
+                                    queue.push({ id: node.id, scopes: childScopes });
                                 }
                             }
                             drain();
@@ -441,7 +441,10 @@ export const MemoryNodeDB = {
                 tx.onabort = () => reject(tx.error || new Error('读取记忆派生链已中止'));
                 rootReads.forEach(request => {
                     request.onsuccess = () => {
-                        storyScopes.push(...getMemoryNodeStoryScopes(request.result as MemoryNode | undefined));
+                        const root = request.result as MemoryNode | undefined;
+                        // Missing roots are not traversed: without their scope there is
+                        // no safe boundary for descendants that may share sourceId values.
+                        if (root) queue.push({ id, scopes: getMemoryNodeStoryScopes(root) });
                         pendingRoots -= 1;
                         if (pendingRoots === 0) drain();
                     };
@@ -489,7 +492,7 @@ export const MemoryNodeDB = {
                 const linkTargetIndex = links.index('targetId');
                 const nodeMap = new Map<string, MemoryNode>();
                 const scheduled = new Set<string>();
-                const queue: Array<{ id: string; charId: string }> = [];
+                const queue: Array<{ id: string; charId: string; scopes: MemoryStorySourceScope[] }> = [];
                 const linkIds = new Set<string>();
                 let directPending = keys.length;
                 let descendantPending = 0;
@@ -531,12 +534,13 @@ export const MemoryNodeDB = {
                         request.onsuccess = () => {
                             for (const child of request.result as MemoryNode[]) {
                                 if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
-                                if (!memoryNodeMatchesStoryScopes(child, invalidatedScopes)) continue;
+                                const childScopes = intersectMemoryNodeStoryScopes(child, parent.scopes);
+                                if (childScopes === null) continue;
                                 nodeMap.set(child.id, child);
                                 const childKey = JSON.stringify([child.id, child.charId]);
                                 if (!scheduled.has(childKey)) {
                                     scheduled.add(childKey);
-                                    queue.push({ id: child.id, charId: child.charId });
+                                    queue.push({ id: child.id, charId: child.charId, scopes: childScopes });
                                 }
                             }
                             descendantPending -= 1;
@@ -553,7 +557,7 @@ export const MemoryNodeDB = {
                         const key = JSON.stringify([node.id, node.charId]);
                         if (!scheduled.has(key)) {
                             scheduled.add(key);
-                            queue.push({ id: node.id, charId: node.charId });
+                            queue.push({ id: node.id, charId: node.charId, scopes: getMemoryNodeStoryScopes(node) });
                         }
                     }
                     drain();
