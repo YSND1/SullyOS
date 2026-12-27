@@ -1469,9 +1469,20 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 // request. The director receives only books mounted by every actor.
                 const promptBooks = selectStoryTheaterWorldbooksForPrompt(actors, selectedBooks, historyRecipientId);
                 const historyMessages = buildStoryHistory(historyRows, !promptEntry.writesToCharacterMemory).map(message => {
+                    const stamp = message.role === 'assistant' ? resolveStoryTheaterKnowledgeStamp(promptEntry, message.metadata) : undefined;
+                    const acquisitionLabel = stamp ? ({
+                        participant: '亲自参与', seen: '亲眼看见', heard: '亲耳听见',
+                        overheard: '旁听／偷听', reported: '被告知', inferred: '依据证据推断',
+                    } as const)[stamp.acquisition] : '';
+                    const tellerName = stamp?.tellerCharacterId
+                        ? memoryActors.find(actor => actor.id === stamp.tellerCharacterId)?.name || stamp.tellerCharacterId
+                        : '';
+                    const assistantLabel = stamp
+                        ? '知情记录（获取方式：' + acquisitionLabel + (tellerName ? '；告知者：' + tellerName : '') + '）'
+                        : '未标注知情范围的剧场正文（不得据此推定角色已知）';
                     const prefix = '[' + (message.role === 'user'
                         ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
-                        : historyRecipientId ? '已明确送达当前角色的剧情正文' : '公开或已有剧场正文') + ']\n';
+                        : assistantLabel) + ']\n';
                     return { ...message, content: Array.isArray(message.content)
                         ? [{ type: 'text', text: prefix }, ...message.content]
                         : prefix + message.content };
@@ -1633,7 +1644,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 generated = round.timeline;
                 if (!generated.trim()) throw new Error('本轮所有角色的独立草稿均未能生成，请检查角色模型配置后重试。');
             } else {
-                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), actors.length === 1 ? actors[0].id : undefined);
+                const singleRecipientId = actors.length === 1 ? actors[0].id : mask.characterId || undefined;
+                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), singleRecipientId, actors.length === 0 && !singleRecipientId);
                 promptTokenCount = estimateStoryTokens(single.payload.map(message => message.role + '\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\n'));
                 setContextTokens(promptTokenCount);
                 setContextTokensExact(false);
