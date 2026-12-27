@@ -215,28 +215,26 @@ describe('mergeCloudPlateEntries — 护住提交之后才出现的条目', () =
       .toEqual(['pe_fresh']);
   });
 
-  // 回归守卫：原先是 [...merged, ...born].slice(0, cap)——整理结果占满上限时 born 被整批
-  // 扔掉，日志还写着「下轮整理再收」。可它们的来源节点早就打过 digestedAt，不会再来第二
-  // 次，那批认知就这么永久没了，而门牌上看不出少了什么。
-  it('整理结果占满上限时也要给快照之后新增的条目留位子', () => {
+  // born entries were written after the cloud snapshot and are not part of the model's
+  // consolidation input. Preserve every one, even if the room temporarily exceeds its cap.
+  it('preserves every post-snapshot entry when the consolidated result fills the cap', () => {
     const cap = PLATE_ENTRY_CAPS.user_room;
     const current = [entry('pe_fresh', '刚沉淀的')];
     const items = Array.from({ length: cap }, (_, i) => ({ text: `整理出来的第 ${i} 条` }));
 
     const merged = mergeCloudPlateEntries('user_room', current, items, [], 20_000, 0);
-    expect(merged, '门牌不能被撑爆').toHaveLength(cap);
-    expect(merged.some(e => e.id === 'pe_fresh'), '来源已消化，挤掉就是永久丢').toBe(true);
+    expect(merged).toHaveLength(cap + 1);
+    expect(merged.some(e => e.id === 'pe_fresh')).toBe(true);
   });
 
-  it('新增的条目再多也不许把整理结果整块挤出去（一半封顶）', () => {
+  it('preserves all post-snapshot entries beyond the cap until a later full consolidation', () => {
     const cap = PLATE_ENTRY_CAPS.user_room;
     const current = Array.from({ length: cap }, (_, i) => entry(`pe_fresh_${i}`, `刚沉淀的第 ${i} 条`));
     const items = Array.from({ length: cap }, (_, i) => ({ text: `整理出来的第 ${i} 条` }));
 
     const merged = mergeCloudPlateEntries('user_room', current, items, [], 20_000, 0);
-    expect(merged).toHaveLength(cap);
-    expect(merged.filter(e => e.id.startsWith('pe_fresh')), '粗糙候选不该反客为主')
-      .toHaveLength(Math.floor(cap / 2));
+    expect(merged).toHaveLength(cap * 2);
+    expect(merged.filter(e => e.id.startsWith('pe_fresh'))).toHaveLength(cap);
   });
 
   // 回归守卫：门牌面板是人工纠错的口子——蒸错的事实一旦常驻，角色会自信地重复很久。

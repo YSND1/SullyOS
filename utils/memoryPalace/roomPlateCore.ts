@@ -321,23 +321,15 @@ export function mergeCloudPlateEntries(
     if (born.length === 0) return merged;
 
     const cap = PLATE_ENTRY_CAPS[room];
-    // 裁之前先给 born 留位子。直接 [...merged, ...born].slice(0, cap) 的话，整理结果占满
-    // 上限时 born 会被整批扔掉——而它们的来源节点早就打过 digestedAt，不会再有第二次，
-    // 「等下轮整理再收」是等不到的，那批认知就这么永久没了。
-    // 留一半封顶：born 是还没被整理过的粗糙条目，也不该把 LLM 刚排好的那份整块挤出去。
-    const bornQuota = Math.min(born.length, Math.max(1, Math.floor(cap / 2)));
-    const kept = [...merged.slice(0, cap - bornQuota), ...born].slice(0, cap);
+    // born 是快照之后写入的本地条目，可能包含用户刚编辑的内容或新提交的来源。
+    // 它们不属于这次 LLM 整理的输入，不能按容量配额淘汰；否则来源可能已经 digestedAt，
+    // 下一轮不会再出现，形成不可恢复的数据丢失。允许门牌暂时超过 cap，下一次完整整理
+    // 会把当前全部条目纳入新快照，再由 LLM 按 cap 重排。
+    const kept = [...merged, ...born];
+    if (kept.length > cap) {
+        console.warn(`🚪 [RoomPlate] 「${room}」暂时保留 ${kept.length - cap} 条快照后新增内容，待下一轮整理`);
+    }
 
-    const keptIds = new Set(kept.map(e => e.id));
-    const lostBorn = born.filter(e => !keptIds.has(e.id)).length;
-    const lostMerged = merged.filter(e => !keptIds.has(e.id)).length;
-    if (lostBorn > 0) {
-        console.warn(`🚪 [RoomPlate] 「${room}」快照之后新增的条目有 ${lostBorn} 条挤不进上限，已经丢掉（来源已消化，不会再来一次）`);
-    }
-    if (lostMerged > 0) {
-        console.warn(`🚪 [RoomPlate] 「${room}」整理结果有 ${lostMerged} 条挤不进上限，让位给快照之后新增的条目`);
-    }
-    return kept;
 }
 
 /**
