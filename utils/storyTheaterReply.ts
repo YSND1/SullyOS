@@ -37,14 +37,22 @@ export async function replaceStoryTheaterReply(
 
         const commitReplacement = () => {
             const current = rows.get(original.id);
-            if (!current || current.content !== original.content) {
+            const currentMirrorMap = (current?.metadata?.theaterMirrorIds || {}) as Record<string, number>;
+            const originalMirrorMapKey = JSON.stringify(Object.entries(oldMirrorIds).sort(([a], [b]) => a.localeCompare(b)));
+            const currentMirrorMapKey = JSON.stringify(Object.entries(currentMirrorMap).sort(([a], [b]) => a.localeCompare(b)));
+            if (!current || current.content !== original.content
+                || current.metadata?.theaterRevision !== original.metadata?.theaterRevision
+                || (entry && currentMirrorMapKey !== originalMirrorMapKey)) {
                 failure = new Error('这条回复已被修改或删除，请刷新后重试');
                 transaction.abort();
                 return;
             }
             for (const mirror of mirrorRows) {
                 const currentMirror = rows.get(mirror.id);
-                if (!currentMirror || currentMirror.content !== original.content) {
+                if (!currentMirror || currentMirror.content !== original.content
+                    || (entry && (currentMirror.metadata?.theaterCentralId !== original.id
+                        || currentMirror.metadata?.theaterKnowledgeHolderCharacterId !== mirror.characterId
+                        || currentMirror.metadata?.theaterRevision !== original.metadata?.theaterRevision))) {
                     failure = new Error('这条回复的角色镜像已被修改或删除，请刷新后重试');
                     transaction.abort();
                     return;
