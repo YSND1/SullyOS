@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CharacterProfile, MemoryFragment, Message, StoryTheaterEntry } from '../types';
 import type { MemoryNode } from './memoryPalace/types';
 import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft } from './storyTheater';
-import { invalidateStoryTheaterSource, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
+import { invalidateStoryTheaterSource, loadStoryActorContext, replaceStoryTheaterReply, retryPendingStoryTheaterArchiveChoices } from './storyTheaterReply';
 
 describe('剧情重写上下文和保存', () => {
     it('本剧情的用户/助手镜像都不回流，仍保留其他来源和剧情的可见原文', async () => {
