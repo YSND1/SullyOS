@@ -1414,15 +1414,21 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const multiAffinityGuide = affinityEnabled ? buildStoryMultiAffinityGuide(actors.map(actor => ({ id: actor.id, name: actor.name }))) : '';
             const affinityAwarenessReminder = affinityInputs.map(item => buildStoryAffinityAwarenessReminder(item, item.characterName || '当前角色')).filter(Boolean).join('\n\n');
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
-            const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
-            const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(modelInput, imageRefs) };
-            const worldbookPendingTurn = { role: 'user' as const, content: modelInput };
             const compilePayload = (
                 actorContext: string,
                 characterNames: string[],
                 historyRecipientId?: string,
                 publicHistoryOnly = false,
             ) => {
+                const scopedAffinityInputs = actors.length > 1
+                    ? historyRecipientId
+                        ? affinityInputs.filter(item => item.characterId === historyRecipientId
+                            || (!item.characterId && item.characterName === characterNames[0]))
+                        : []
+                    : affinityInputs;
+                const promptModelInput = appendStoryAffinityInputs(modelText, scopedAffinityInputs);
+                const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(promptModelInput, imageRefs) };
+                const worldbookPendingTurn = { role: 'user' as const, content: promptModelInput };
                 const historyRows = visibleHistory.filter(message => {
                     if (message.role !== 'assistant') return true;
                     const stamp = resolveStoryTheaterKnowledgeStamp(promptEntry, message.metadata);
