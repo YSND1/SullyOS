@@ -58,7 +58,8 @@ jobs:
           utils/storyBranchWorld.test.ts
           utils/storyTheaterBranches.test.ts
           utils/storyTheater.test.ts
-          utils/storyTheaterReply.test.ts
+          utils/storyTheaterReply.test.ts \
+          utils/storyTheaterArchive.test.ts
           utils/memoryPalace/storyProvenance.test.ts \
           utils/memoryPalace/sourceDependency.test.ts \
           utils/memoryPalace/sourceDependencyDb.test.ts \
