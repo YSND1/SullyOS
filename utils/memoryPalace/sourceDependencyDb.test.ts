@@ -38,6 +38,7 @@ describe('MemoryNodeDB source dependency index', () => {
         const siblingBranch = makeRef('branch-b', 101, 1);
         const first = makeNode('dependency-first', original);
         const second = makeNode('dependency-second', laterRevision);
+        const legacyGeneration = makeNode('dependency-legacy-generation', { ...makeRef('branch-a', 101, 5), generationId: undefined });
         const sibling = makeNode('dependency-sibling', siblingBranch);
         const otherGeneration = makeNode('dependency-other-generation', makeRef('branch-a', 101, 1, { generationId: 'generation-b' }));
         const legacyGeneration = makeNode('dependency-legacy-generation', makeRef('branch-a', 101, 1, { generationId: undefined }));
@@ -52,9 +53,11 @@ describe('MemoryNodeDB source dependency index', () => {
         await MemoryNodeDB.save({ ...first, sourceRefs: [makeRef('branch-a', 202, 1)] });
 
         expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id))
-            .toEqual(['dependency-second']);
+            .toEqual(['dependency-legacy-generation', 'dependency-second']);
         expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 202, 1))).map(node => node.id))
             .toEqual(['dependency-first']);
+        expect((await MemoryNodeDB.getBySourceRef({ ...makeRef('branch-a', 101, 1), generationId: undefined })).map(node => node.id))
+            .toEqual(['dependency-legacy-generation']);
         expect((await MemoryNodeDB.getBySourceRef(siblingBranch)).map(node => node.id))
             .toEqual(['dependency-sibling']);
     });
@@ -92,8 +95,8 @@ describe('MemoryNodeDB source dependency index', () => {
         const crossBranchChild = { ...makeNode('invalidate-cross-branch-child', makeRef('branch-b', 406, 1)), sourceId: direct.id };
         const otherGenerationChild = { ...makeNode('invalidate-other-generation-child', { ...makeRef('branch-a', 407, 1), generationId: 'generation-b' }), sourceId: direct.id };
         const unrelated = makeNode('invalidate-unrelated', makeRef('branch-b', 404, 1));
-        await MemoryNodeDB.saveMany([direct, child, grandchild, legacyChild, crossBranchChild, otherGenerationChild, unrelated]);
-        for (const node of [direct, child, grandchild, legacyChild, crossBranchChild, otherGenerationChild, unrelated]) {
+        await MemoryNodeDB.saveMany([direct, legacyGenerationDirect, child, grandchild, legacyChild, crossBranchChild, otherGenerationChild, unrelated]);
+        for (const node of [direct, legacyGenerationDirect, child, grandchild, legacyChild, crossBranchChild, otherGenerationChild, unrelated]) {
             await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
         }
         await MemoryLinkDB.saveMany([
@@ -105,7 +108,7 @@ describe('MemoryNodeDB source dependency index', () => {
 
         const at = 1_800_000_000_000;
         const invalidated = await MemoryNodeDB.supersedeBySourceRefs([source, source], at);
-        expect(invalidated.sort()).toEqual([direct.id, child.id, grandchild.id, legacyChild.id].sort());
+        expect(invalidated.sort()).toEqual([direct.id, legacyGenerationDirect.id, child.id, grandchild.id, legacyChild.id].sort());
         for (const id of invalidated) {
             expect((await MemoryNodeDB.getById(id))?.supersededAt).toBe(at);
             expect(await MemoryVectorDB.getByMemoryId(id)).toBeUndefined();
