@@ -1072,3 +1072,54 @@ E. 版本变更记录
 
 ### 新窗口交接执行要求
 接手后不要向用户重复询问已知原则，也不要每完成一步就停下来。先核对 GitHub 最新 PR HEAD、CI 和代码文件，再按上述顺序持续执行；只有出现无法从仓库 / 测试 / 已确认约束解决的实质歧义或外部阻塞才提问。每次项目交接都必须保留本文件的全部历史背景和长期需求，并更新当前 SHA、CI、PR 状态、完成情况和下一步。
+
+==============================
+2026-12-27 最新进度覆盖记录（二次更新，以本节为准）
+==============================
+
+### 最新 PR / CI
+- PR #1 仍为 Open / Draft / Unmerged，禁止合并；用户端浏览器 / Android 验收仍按约定暂缓。
+- 当前最新 PR HEAD：17a915e909b7a6de5745bf543726e407e37d6146。
+- 当前 HEAD 对应 Run #705（run ID 52076576470）正在排队 / 执行；必须等完整结果，不能提前说通过。
+- 最近完整成功的 Run #636 验证 SHA d341710240d64d30146fba0e5c9932810bc475ce，类型检查、上游脚本语法、分支 / 记忆回归、生产构建全部成功；这只证明该 SHA，不代表当前 HEAD。
+- 失败记录必须保留：Run #659（abed8d2e...）TS1109，GroupChat URL regex 双重转义，已修复；Run #678（98449471...）TS2304，StoryTheaterSession 使用未定义的 modelInput，当前代码已改用 promptModelInput；Run #690（832cd1e...）和 #695（ac4daa23...）TS1128 / TS1005，public-draft extractor 插入时产生截断代码，已重写为完整的 balanced-tag sanitizer。不可隐藏这些失败，也不可把它们描述成用户数据损坏。
+- Run #705 完成后，如果失败必须取 job logs，定位首个失败点，再修复并重新触发。不要把 #636 或任何旧 SHA 的绿色状态套用到当前 HEAD。
+
+### 多角色隐私隔离新增实现
+- Story Theater 多演员路径与 GroupChat 原生轮询模式共用 utils/groupChat/roundRobinRunner.ts。每个 actor 独立 prepare / request；orchestrator 只收到 drafts；callback 只拿对应 actor 的私有 context；结果不暴露 contexts；dispatch 由业务调用方实现。
+- Story Theater actor prompt 使用 actor 专属 private history、StoryEpistemic requester、actor memory 与 actor 自己挂载的 Worldbooks。总编排者只使用公开历史和草稿。
+- Worldbook 现在有两层 gate：
+  1. actor-specific prompt 只获得该 actor 自己挂载的书；
+  2. director/shared-stage prompt 只获得所有 active actors 均挂载、且 ID / title / content 完全一致的书。仅 ID 相同但内容不同的书不算共享。
+- 新增 selectSharedStoryTheaterWorldbooks 与 selectStoryTheaterWorldbooksForPrompt，并在 StoryTheaterSession compilePayload 中实际调用。测试覆盖 A 私有书不进入 B、B 私有书不进入 A、director 只收到共有书、同 ID 不同内容不得共享。
+- actor 的私有上下文生成后，不再把整份原始响应交给 director。新增 extractStoryTheaterPublicDraft：
+  - 仅保留可观察的 story / scene blocks；
+  - backstage、mind_weather、mini_theater、reply_choices、affinity_panel、worldline、secret / hidden、true_monologue、voice、关系分数 / 私密 affinity 等标签内容被剔除；
+  - 私有标签支持嵌套深度匹配；未闭合私有标签会 fail closed，丢弃该标签之后的全部文本；
+  - 如果 actor 只生成了私密 backstage 内容，返回空草稿，不交给 director。
+- 多演员 actor request 额外注入 MULTI_ACTOR_PUBLIC_DRAFT_GUARD，要求只输出可被其他在场者观察到的动作 / 台词；私密记忆可以影响行动，但不能被直接写进共享草稿。
+- 新增 StoryTheater tests：公开草稿过滤、嵌套 private tag、同名嵌套 private tag、未闭合 tag、只含 backstage 时空草稿、actor-private Worldbook 和 same-ID different-content shared-book gate。
+- 单演员路径保持原逻辑；Story Theater 仍使用自己的 central writer / metadata / mirror，不复用 GroupChat dispatchMemberActions。GroupChat 仍保留原生 dispatch 行为。
+
+### Runner 中止安全修正
+- runRoundRobinPipeline 在每个 actor/member 的 prepareMember 完成后重新检查 AbortSignal；用户在 memory / worldbook prepare 阶段停止时，不再启动新的模型请求。
+- 并行 draft Promise.all 若因 AbortSignal 拒绝，返回 aborted result，不执行 orchestrator / callbacks / dispatch。
+- 新增 runner 测试覆盖 prepare 阶段 abort，不发出任何 requestDraft，不 dispatch；既有测试继续覆盖 callback 只拿自己的 context、失败草稿跳过 callback、orchestration fallback、duplicate member IDs。
+
+### 本轮完整代码边界
+- Canon fork snapshot 自包含 recordId→version + 冻结 canonRecords；nested fork 继承 parent snapshot + parent-local allowed records；UI / prompt / semantic vector search 同一 effective projection；祖先记录只读。
+- PersonGraph fork snapshot 自包含人物 / 关系 / 跨世身份链接 projection；nested fork 继承 parent snapshot + prefix 允许的 parent-local records；character recall / UI 同一 projection；祖先记录只读。
+- forkStoryBranch 在同一 IndexedDB transaction 读取 parent / root / source prefix 并生成 snapshots；child 不保留 stale root-owned personGraph / storyCanon 副本。
+- 以上数据随 StoryTheaterEntry 进入既有 FullBackupData.storyTheaters，不新增平行数据库或 object store；仍需补充 backup round-trip / restore / deletion 生命周期测试。
+
+### 下一步执行顺序
+1. 先等 Run #705 对 SHA 17a915e... 的完整 CI。失败即读取 logs 修复；通过后仍须核对当前 PR HEAD 是否又向前移动。
+2. 审核 extractStoryTheaterPublicDraft 的所有 tag / malformed markup 边界；补充测试后，确认 director 的 payload 不含 actor private Worldbook、private history、backstage / mind-weather / affinity / mini-theater 内容。
+3. 审核 StoryTheater knowledge stamp UI：public_story / recipients / participant / seen / heard / overheard / reported / inferred 的含义、收件人校验与旧消息 fail-closed。不得把 actor roster、被提及或在场当作 witness。
+4. 审核 saveCentralAndMirrors / replaceStoryTheaterReply / archive pipeline 对 audience / witness / source / revision 的一致性，特别是 reroll / edit / delete 是否同步撤销旧镜像和派生记忆。
+5. 完成 fork snapshots 的 FullBackupData round-trip、restore、branch / root delete、旧 schema normalize 与 size bounds。
+6. 继续 revision-level invalidation：MemoryNode、EventBox、PersonGraph、Canon、vectors、indexes、source links、per-holder high-water marks；以 message revision / fingerprint 做 compare-and-swap，不回退整个角色高水位。
+7. 每次里程碑更新完整交接、路线图、复用矩阵和 PR body；PR 保持 Draft / Unmerged，实机验收仍暂缓。
+
+### 新窗口接手指令
+先获取 PR #1 最新 HEAD、Draft 状态和 Actions，再继续。不要以本文件内的 SHA 作为永远最新；本文件只提供最近核对时点。不要每做一步就询问用户；持续推进可由源码、现有测试和用户已确认约束决定的工作。只有真实阻塞或无法从仓库证据解决的产品歧义才询问。任何代码变更后都要用当前 HEAD 的 CI 结果验证，不得借用旧 SHA 的成功记录。
