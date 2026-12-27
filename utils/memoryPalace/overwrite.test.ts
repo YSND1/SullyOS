@@ -140,6 +140,30 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(plan.protectedEventBoxes.map(item => item.id)).toContain('box-protected');
     });
 
+    it('remaps RoomPlate source IDs to the imported node IDs', () => {
+        const source = node('source-for-plate', scopeA);
+        const incoming = sourceFile([source], [], {
+            roomPlates: [{
+                id: 'source-char:user_room',
+                charId: 'source-char',
+                room: 'user_room',
+                entries: [{
+                    id: 'source-entry',
+                    text: '有来源的门牌事实',
+                    firstLearnedAt: 1,
+                    updatedAt: 1,
+                    sourceCount: 1,
+                    sourceMemoryIds: [source.id],
+                }],
+                updatedAt: 1,
+                version: 1,
+            }],
+        });
+        const plan = planMemoryPalaceOverwrite(incoming, 'target-char', { mode: 'character' }, snapshot());
+        const importedSourceId = plan.importNodes[0].id;
+        expect(plan.replaceRoomPlates[0].entries[0].sourceMemoryIds).toEqual([importedSourceId]);
+    });
+
     it('protects the selected source chain when a selected derived node is protected', () => {
         const source = node('source-a', scopeA);
         const derived = node('derived-a', scopeA, { sourceId: source.id });
