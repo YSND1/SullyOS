@@ -1,4 +1,4 @@
-import type { CharacterProfile, Message, StoryTheaterEntry } from '../types';
+import type { CharacterProfile, Message, StoryTheaterEntry, StoryTheaterPendingArchiveChoice } from '../types';
 import { DB } from './db';
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
@@ -6,6 +6,31 @@ import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } fr
 import { storyArchiveRecipientIds } from './storySummaryBoxes';
 import type { MemorySourceRef } from './memoryPalace/types';
 import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED, storyArchiveSourceRefMatches } from './memoryPalace/linkedArchiveDeletion';
+const pendingArchiveChoiceKey = (item: StoryTheaterPendingArchiveChoice): string =>
+    JSON.stringify([item.charId, item.sourceKeys, item.nodeIds, item.choice]);
+
+async function persistPendingArchiveChoices(
+    entryId: string,
+    additions: StoryTheaterPendingArchiveChoice[],
+): Promise<void> {
+    const latest = (await DB.getStoryTheaters()).find(item => item.id === entryId);
+    if (!latest) throw new Error('剧情已不存在，无法保存待完成的日度记忆处理');
+    const pending = new Map((latest.pendingSourceArchiveChoices || []).map(item => [pendingArchiveChoiceKey(item), item]));
+    for (const item of additions) pending.set(pendingArchiveChoiceKey(item), item);
+    await DB.saveStoryTheater({ ...latest, pendingSourceArchiveChoices: [...pending.values()] });
+}
+
+async function removePendingArchiveChoices(
+    entryId: string,
+    completed: StoryTheaterPendingArchiveChoice[],
+): Promise<void> {
+    const completedKeys = new Set(completed.map(pendingArchiveChoiceKey));
+    const latest = (await DB.getStoryTheaters()).find(item => item.id === entryId);
+    if (!latest) return;
+    const pending = (latest.pendingSourceArchiveChoices || []).filter(item => !completedKeys.has(pendingArchiveChoiceKey(item)));
+    await DB.saveStoryTheater({ ...latest, pendingSourceArchiveChoices: pending });
+}
+
 /** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
 export async function invalidateStoryTheaterSources(
     messages: Message[],
@@ -27,6 +52,7 @@ export async function invalidateStoryTheaterSources(
             recordedAt: Number.isFinite(message.timestamp) ? message.timestamp : Date.now(),
         }));
     if (!sourceRefs.length) return;
+    let pendingChoices: StoryTheaterPendingArchiveChoice[] = [];
     try {
         const memoryDb = await import('./memoryPalace/db');
         let invalidatedIds: string[] = [];
@@ -77,6 +103,17 @@ export async function invalidateStoryTheaterSources(
             { delete: '是，删除备份', keep: '否，取消链接并保留原始快照', cancel: '保持不变' },
         );
         if (!choice) return;
+        pendingChoices = candidateCharacterIds.map(charId => ({
+            charId,
+            sourceKeys,
+            nodeIds: idsByCharacter.get(charId) || [],
+            choice,
+            createdAt: Date.now(),
+        }));
+        // Persist the user's choice before attempting the character-memory transaction.
+        // If IndexedDB aborts, the source floors are already gone; this record makes the
+        // exact cleanup decision retryable on the next Story Theater open.
+        await persistPendingArchiveChoices(entry.id, pendingChoices);
         const { runMemoryTransaction, txRequest } = memoryDb;
         const changedNodes: Array<{ charId: string; nodeId: string }> = [];
         const changedSourceCharacters = new Set<string>();
@@ -116,6 +153,7 @@ export async function invalidateStoryTheaterSources(
                 detail: { charId, sourceKeys, choice },
             }));
         }
+        if (pendingChoices.length) await removePendingArchiveChoices(entry.id, pendingChoices);
     } catch (error) {
         // The source revision gate remains authoritative for direct story memories.
         // Never turn a committed story edit/delete into a false transaction failure.
