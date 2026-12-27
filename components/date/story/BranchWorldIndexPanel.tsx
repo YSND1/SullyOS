@@ -32,8 +32,18 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
     const [query, setQuery] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('all');
     const roots = useMemo(() => entries.filter(entry => !entry.branch && !entry.writesToCharacterMemory), [entries]);
-    const [rootId, setRootId] = useState(activeEntryId && roots.some(entry => entry.id === activeEntryId) ? activeEntryId : roots[0]?.id || '');
+    const activeRootId = useMemo(() => {
+        const active = entries.find(entry => entry.id === activeEntryId);
+        if (active?.branch?.rootId) return active.branch.rootId;
+        if (activeEntryId && roots.some(entry => entry.id === activeEntryId)) return activeEntryId;
+        return roots[0]?.id || '';
+    }, [entries, activeEntryId, roots]);
+    const [rootId, setRootId] = useState(activeRootId);
     const root = roots.find(entry => entry.id === rootId) || roots[0];
+
+    useEffect(() => {
+        if (activeRootId && roots.some(entry => entry.id === activeRootId)) setRootId(activeRootId);
+    }, [activeRootId, roots]);
     const [config, setConfig] = useState<StoryBranchTriggerConfig>(() => createDefaultBranchWorldTriggerConfig());
     const [phrase, setPhrase] = useState('');
     const [phraseKind, setPhraseKind] = useState<StoryBranchWorldKind>('compass');
