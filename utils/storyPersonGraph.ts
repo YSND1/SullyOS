@@ -209,6 +209,7 @@ export function normalizeStoryPersonGraph(value: unknown, storyId: string, now =
  * facts whose evidence is inside the new verified prefix. Source-less manual facts
  * are admitted only as part of this atomic snapshot operation.
  */
+/** Source-less manual graph records are included only at the parent's tip; historical cuts need explicit message evidence. */
 export function createStoryPersonGraphForkSnapshot(
     graphValue: StoryPersonGraph | undefined,
     options: {
