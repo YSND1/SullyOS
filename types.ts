@@ -904,6 +904,8 @@ export interface MemoryFragment {
   palaceMemoryId?: string;
   /** Provenance for Story Theater-derived daily snapshots, including neural-only conversions. */
   storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>;
+  /** Stable identity of the single derived memory represented by this source-backed snapshot. */
+  storySourceGroupId?: string;
   /** 自定义 App 写进来的才有：哪个 App、哪个入口、哪一笔（utils/customApps/writes.ts）。 */
   initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;
 }
