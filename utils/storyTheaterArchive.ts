@@ -5,7 +5,7 @@ import { DB, openDB } from './db';
 import { getMemoryPalaceHighWaterMark } from './memoryPalace/pipeline';
 import type { VectorBatchCommit } from './memoryPalace/vectorStore';
 import { vecForStorage } from './memoryPalace/db';
-import { invalidateStoryTheaterSource } from './storyTheaterReply';
+import { invalidateStoryTheaterSources } from './storyTheaterReply';
 import { notifyStoryVectorsSaved } from './storyTheaterVectorMemory';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isOutputLimitReason, readFinishReason } from './outputLimit';
@@ -833,9 +833,10 @@ export async function truncateStoryTheaterFrom(
         const idsToDelete = collectStoryRelatedMessageIds(tailRows);
         if (idsToDelete.length > 0) {
             await DB.deleteMessages(idsToDelete);
-            await Promise.all(tailRows
-                .filter(row => row.metadata?.source === 'story_theater')
-                .map(row => invalidateStoryTheaterSource(row, updatedEntry)));
+            await invalidateStoryTheaterSources(
+                tailRows.filter(row => row.metadata?.source === 'story_theater'),
+                updatedEntry,
+            );
             if (!removedArchive) {
                 updatedEntry = await saveStoryTheaterPreservingArchives({
                     ...updatedEntry,
