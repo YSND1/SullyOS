@@ -460,6 +460,7 @@ export async function saveStoryTheaterPreservingArchives(next: StoryTheaterEntry
                     branch: existing.branch,
                     archives: existing.archives,
                     pendingArchiveReview: existing.pendingArchiveReview,
+                    pendingSourceArchiveChoices: existing.pendingSourceArchiveChoices,
                     // Settings saves must not overwrite a concurrently edited Canon archive.
                     storyCanon: existing.storyCanon,
                 } : next;
