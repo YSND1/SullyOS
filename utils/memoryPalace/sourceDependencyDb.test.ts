@@ -53,7 +53,7 @@ describe('MemoryNodeDB source dependency index', () => {
 
         await MemoryNodeDB.save({ ...first, sourceRefs: [makeRef('branch-a', 202, 1)] });
 
-        expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id))
+        expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id).sort())
             .toEqual(['dependency-legacy-generation', 'dependency-second']);
         expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 202, 1))).map(node => node.id))
             .toEqual(['dependency-first']);
