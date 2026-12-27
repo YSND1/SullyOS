@@ -174,6 +174,46 @@ describe('regenerateEventBoxSummary', () => {
         expect(recalled).not.toContain('同时覆盖 A 与 B 的摘要');
     });
 
+    it('从剩余有效成员局部重建过期摘要，并从盒子覆盖范围移除失效成员', async () => {
+        const staleRef = {
+            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
+            messageId: 201, originMessageId: 201, originConfidence: 'stable' as const,
+            sourceRevision: 1, recordedAt: 201,
+        };
+        const validRef = {
+            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
+            messageId: 202, originMessageId: 202, originConfidence: 'stable' as const,
+            sourceRevision: 2, recordedAt: 202,
+        };
+        await EventBoxDB.save({
+            ...box(),
+            archivedMemoryIds: ['archived-1'],
+            liveMemoryIds: ['live-1'],
+        });
+        await MemoryNodeDB.save(memory('archived-1', '来源已修订的旧原文', {
+            sourceRefs: [staleRef], supersededAt: 300,
+        }));
+        await MemoryNodeDB.save(memory('live-1', '仍然有效的原文', {
+            archived: false, sourceRefs: [validRef],
+        }));
+        await MemoryNodeDB.save(memory('summary-1', '包含旧来源的过期摘要', {
+            isBoxSummary: true, archived: false, supersededAt: 301,
+            sourceRefs: [staleRef, validRef],
+        }));
+        mocks.responses.push(completion('只根据仍有效的原文重新整合。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        const freshBox = await EventBoxDB.getById('box-1');
+
+        expect(result.summary.id).not.toBe('summary-1');
+        expect(result.summary.supersededAt).toBeUndefined();
+        expect(result.summary.sourceRefs?.map(ref => ref.messageId)).toEqual([202]);
+        expect((await MemoryNodeDB.getById('summary-1'))?.supersededAt).toBe(301);
+        expect(freshBox?.archivedMemoryIds).toEqual(['live-1']);
+        expect(freshBox?.liveMemoryIds).toEqual([]);
+        expect(freshBox?.summaryCoveredMemoryIds).not.toContain('archived-1');
+    });
+
     it('有任一故事成员缺少来源 refs 时，summary 不得生成部分 allow-list', async () => {
         const storyScope = {
             storyId: 'story-1', generationId: 'life-2', branchId: 'main',
