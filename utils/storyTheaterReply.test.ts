@@ -73,39 +73,39 @@ describe('剧情重写上下文和保存', () => {
             ...createStoryTheaterDraft(100),
             id: 'manual-edit-revision',
             writesToCharacterMemory: true,
-            characterIds: ['actor-a'],
+            characterIds: ['actor-manual-edit'],
         };
         const centralId = await DB.saveMessage({
             charId: entry.id, role: 'assistant', type: 'text', content: '原正文',
             metadata: {
                 source: 'story_theater', theaterId: entry.id, theaterRevision: 1,
                 theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'participant',
-                theaterKnowledgeRecipientCharacterIds: ['actor-a'], theaterMirrorIds: {},
+                theaterKnowledgeRecipientCharacterIds: ['actor-manual-edit'], theaterMirrorIds: {},
             },
         });
         const oldMirrorId = await DB.saveMessage({
-            charId: 'actor-a', role: 'assistant', type: 'text', content: '原正文',
+            charId: 'actor-manual-edit', role: 'assistant', type: 'text', content: '原正文',
             metadata: {
                 source: 'story_theater_memory', theaterId: entry.id, theaterCentralId: centralId,
-                theaterRevision: 1, theaterKnowledgeHolderCharacterId: 'actor-a',
+                theaterRevision: 1, theaterKnowledgeHolderCharacterId: 'actor-manual-edit',
             },
         });
-        await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-a': oldMirrorId } }));
+        await DB.updateMessageMetadata(centralId, current => ({ ...current, theaterMirrorIds: { 'actor-manual-edit': oldMirrorId } }));
         const original = (await DB.getMessagesByCharId(entry.id, true))[0];
 
         await replaceStoryTheaterReply(original, '手动修改后的正文', {}, entry);
 
         const central = (await DB.getMessagesByCharId(entry.id, true))[0];
-        const mirrors = await DB.getMessagesByCharId('actor-a', true);
+        const mirrors = await DB.getMessagesByCharId('actor-manual-edit', true);
         expect(central).toMatchObject({ content: '手动修改后的正文', metadata: {
             theaterRevision: 2,
             theaterKnowledgeAudience: 'recipients',
-            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+            theaterKnowledgeRecipientCharacterIds: ['actor-manual-edit'],
         } });
         expect(mirrors).toHaveLength(1);
         expect(mirrors[0].id).not.toBe(oldMirrorId);
         expect(mirrors[0]).toMatchObject({ content: '手动修改后的正文', metadata: {
-            theaterRevision: 2, theaterKnowledgeHolderCharacterId: 'actor-a',
+            theaterRevision: 2, theaterKnowledgeHolderCharacterId: 'actor-manual-edit',
         } });
     });
 
