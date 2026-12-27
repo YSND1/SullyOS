@@ -26,7 +26,6 @@ describe('memory source dependency keys', () => {
         expect(key).not.toBe(memorySourceDependencyKey(ref({ branchId: 'branch-b' })));
         expect(key).not.toBe(memorySourceDependencyKey(ref({ storyId: 'story-other' })));
         expect(key).not.toBe(memorySourceDependencyKey(ref({ generationId: 'generation-b' })));
-        expect(key).not.toBe(memorySourceDependencyKey(ref({ generationId: 'generation-b' })));
         expect(key).not.toBe(memorySourceDependencyKey(ref({ messageId: 43 })));
         expect(memorySourceDependencyKey(ref({ branchId: 'a:b', messageId: 4 })))
             .not.toBe(memorySourceDependencyKey(ref({ branchId: 'a', messageId: 4 })));
@@ -39,7 +38,10 @@ describe('memory source dependency keys', () => {
             memorySourceDependencyKey(explicit),
             memorySourceDependencyKey(legacy),
         ]);
-        expect(memorySourceDependencyLookupKeys(legacy)).toEqual([memorySourceDependencyKey(legacy)]);
+        expect(memorySourceDependencyLookupKeys(legacy)).toEqual([
+            JSON.stringify(['story_theater', 'story-root', '*', 'branch-a', 42]),
+            memorySourceDependencyKey(legacy),
+        ]);
     });
 
     it('drops malformed references and deduplicates keys deterministically', () => {
