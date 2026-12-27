@@ -156,7 +156,7 @@ import { findAppLock, readAppLocks, readAppLockSettings, subscribeAppLocks, writ
 import { isViewingChatWith } from '../utils/appLockChatVisibility';
 import { runLocalAwayMessages } from '../utils/awayMessage';
 import { mergePalaceFragmentsIntoMemories } from '../utils/memoryPalace/pipeline';
-import { applyLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, type LinkedArchiveDeletionDetail } from '../utils/memoryPalace/linkedArchiveDeletion';
+import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED, type LinkedArchiveDeletionDetail, type StorySourceArchiveUpdatedDetail } from '../utils/memoryPalace/linkedArchiveDeletion';
 import {
   MEMORY_AUTO_ARCHIVE_SYNC_EVENT,
   repairMissingAutoArchiveMemories,
@@ -3252,6 +3252,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }));
       };
       window.addEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
+      const storySourceArchiveUpdatedHandler = (event: Event) => {
+          const detail = (event as CustomEvent<StorySourceArchiveUpdatedDetail>).detail;
+          if (!detail?.charId || !detail.sourceKeys?.length || !['delete', 'keep'].includes(detail.choice)) return;
+          setCharacters(previous => previous.map(character => {
+              if (character.id !== detail.charId) return character;
+              const next = {
+                  ...character,
+                  memories: applyStorySourceArchiveChoice(character.memories || [], detail.sourceKeys, detail.choice),
+              };
+              markAmsgStateDirty({ char: next, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
+              return next;
+          }));
+      };
+      window.addEventListener(STORY_SOURCE_ARCHIVE_UPDATED, storySourceArchiveUpdatedHandler);
       window.addEventListener('char-music-profile-updated', musicProfileSyncHandler);
       window.addEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
       // 删除图书馆读书动态时，事务内会按条件回退角色在 vr_annotations 对应书目的书签；
@@ -3277,6 +3291,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener('amsg2-tasks-adopted', tasksAdoptedHandler);
           window.removeEventListener(SAR_MODULE_RUNTIME_CHANGED_EVENT, sarModuleRuntimeChangedHandler);
           window.removeEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
+          window.removeEventListener(STORY_SOURCE_ARCHIVE_UPDATED, storySourceArchiveUpdatedHandler);
           window.removeEventListener('char-music-profile-updated', musicProfileSyncHandler);
           window.removeEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
           window.removeEventListener(VR_BOOKMARKS_UPDATED, vrBookmarksUpdatedHandler);
