@@ -164,6 +164,10 @@ export function mergePlateEntries(
                         : sameText.sourceMemoryIds ? { sourceMemoryIds: [...sameText.sourceMemoryIds] } : {}),
                 });
             } else {
+                // New facts without a verified source cannot become durable RoomPlate
+                // entries. Legacy/source-unknown entries may only survive by explicit
+                // basedOn or exact-text preservation above.
+                if (!item.sourceMemoryIds?.length) continue;
                 merged.push({
                     id: generateEntryId(),
                     text,
