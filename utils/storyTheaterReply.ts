@@ -3,6 +3,7 @@ import { DB } from './db';
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
+import { storyArchiveRecipientIds } from './storySummaryBoxes';
 import type { MemorySourceRef } from './memoryPalace/types';
 import { applyLinkedArchiveDeletion, applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED, STORY_SOURCE_ARCHIVE_UPDATED, storyArchiveSourceRefMatches } from './memoryPalace/linkedArchiveDeletion';
 /** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
@@ -59,7 +60,7 @@ export async function invalidateStoryTheaterSources(
             // only applies this wildcard to those legacy fragments.
             JSON.stringify([ref.storyId, ref.generationId ? '*' : '**', ref.branchId, ref.messageId]),
         ]))];
-        const convertedCharacterIds = (entry.archives || []).flatMap(archive => Object.keys(archive.memoryConversions || {}));
+        const convertedCharacterIds = (entry.archives || []).flatMap(storyArchiveRecipientIds);
         const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...convertedCharacterIds, ...idsByCharacter.keys()])];
         const profiles = await Promise.all(candidateCharacterIds.map(charId => DB.getCharacter(charId)));
         const hasLinkedArchive = profiles.some(profile => {
