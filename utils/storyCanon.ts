@@ -79,6 +79,7 @@ export function createStoryCanonForkSnapshot(
         verifiedOriginKeys: readonly string[];
         originKeyStoryId: string;
         parentPrefixVerified: boolean;
+        includeUnreferencedManualRecords?: boolean;
     },
 ): import('../types').StoryCanonForkSnapshot {
     const archive = archiveValue ? normalizeStoryCanonArchive(archiveValue, options.rootBranchId) : createEmptyStoryCanonArchive(options.rootBranchId);
@@ -92,9 +93,9 @@ export function createStoryCanonForkSnapshot(
         for (const record of archive.records) {
             if (record.scope.level === 'branch'
                 && (record.scope.branchId !== options.parentBranchId || record.scope.inheritToDescendants !== true)) continue;
-            if (record.sourceRefs.length && !sourceRefsBelongToOriginKeySet(
-                record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
-            )) continue;
+            if (record.sourceRefs.length
+                ? !sourceRefsBelongToOriginKeySet(record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId)
+                : options.includeUnreferencedManualRecords !== true) continue;
             versions[record.id] = record.version;
             snapshotRecords.set(record.id, { ...record, revisions: [] });
         }
@@ -115,9 +116,9 @@ export function createStoryCanonForkSnapshot(
             if (!authoredHere) continue;
             if (record.scope.level === 'branch'
                 && (record.scope.branchId !== options.parentBranchId || record.scope.inheritToDescendants !== true)) continue;
-            if (record.sourceRefs.length && !sourceRefsBelongToOriginKeySet(
-                record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
-            )) continue;
+            if (record.sourceRefs.length
+                ? !sourceRefsBelongToOriginKeySet(record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId)
+                : options.includeUnreferencedManualRecords !== true) continue;
             versions[record.id] = record.version;
             snapshotRecords.set(record.id, record);
         }
