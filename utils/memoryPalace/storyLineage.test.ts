@@ -39,6 +39,36 @@ describe('verified Story Theater lineage', () => {
         }, prefix)).toBe(false);
     });
 
+    it('uses the confirmed story identity consistently when verifying a child prefix', () => {
+        const parent = {
+            ...root(),
+            memoryIdentity: {
+                storyId: 'user-confirmed-story-id',
+                storyLabel: '用户确认的故事',
+                generationId: 'first-life',
+                generationLabel: '第一世',
+                confirmedBy: 'user' as const,
+                updatedAt: 1,
+            },
+        };
+        const fork: StoryTheaterEntry = {
+            ...parent,
+            id: 'child',
+            branch: { rootId: 'root', parentId: 'root', name: 'IF', forkFloor: 2 },
+        };
+        const parentRows = [floor(parent, 1), floor(parent, 2)];
+        const childRows = [
+            floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+            floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable', theaterInheritedFloor: true }),
+        ];
+        const prefix = findVerifiedStoryCommonPrefix(parent, fork, parentRows, childRows);
+        expect(prefix.verified).toBe(true);
+        expect(prefix.originKeys).toEqual([
+            JSON.stringify(['user-confirmed-story-id', 'root', 1]),
+            JSON.stringify(['user-confirmed-story-id', 'root', 2]),
+        ]);
+    });
+
     it('recognizes newly created floors in a branch as stable origins for a later fork', () => {
         const parent = child();
         const grandchild: StoryTheaterEntry = {
