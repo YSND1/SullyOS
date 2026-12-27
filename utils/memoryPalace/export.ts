@@ -478,7 +478,6 @@ export async function importMemoryPalace(
             const cap = PLATE_ENTRY_CAPS[room];
             let added = 0;
             for (const entry of p.entries || []) {
-                if (target.entries.length >= cap) break;
                 const text = (entry.text || '').trim();
                 if (!text) continue;
                 const sourceIds = entry.sourceMemoryIds || [];
@@ -498,6 +497,7 @@ export async function importMemoryPalace(
                     }
                     continue;
                 }
+                if (target.entries.length >= cap) break;
                 seenTexts.add(text);
                 target.entries.push({
                     ...entry,
