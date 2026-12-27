@@ -1349,3 +1349,13 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Run #764（ID `52081472197`）对功能代码 SHA `258e1cb458212cada2d8ed624255560022a2f24c` **全部通过**：TypeScript、上游同步脚本语法、指定回归测试（含新增 `formatter.test.ts`）、生产构建。
 - 新增最终 formatter revision refresh 测试已纳入并通过 CI：检索阶段持有旧 revision snapshot，而中央消息已更新时，最终 prompt formatter 会重新读取中央行并拒绝旧记忆。
 - 该 CI 结果只证明代码 SHA `258e1cb...`。PR 当前文档 HEAD `7b32e96...` 的 Run #765 仍需按其自身 SHA 完成；不能把 #764 的成功自动转移给后续文档提交。
+
+
+## 2026-12-27 sourceRefs dependency index — current implementation
+
+- PR HEAD code now adds a stable IndexedDB multiEntry key, `sourceDependencyKeys`, derived from `[kind, storyId, branchId, messageId]`. Source revision is intentionally excluded so one source-floor lookup finds memories from every prior revision.
+- IndexedDB schema is v83. Existing `memory_nodes` rows are backfilled once inside the versionchange transaction; ordinary startup does not scan characters or memory rows.
+- `MemoryNodeDB.getBySourceRef()` performs an exact index lookup. MemoryNode save, batch save, vectorized save, guarded commit, EventBox membership writes, and paged backup restore normalize the derived keys.
+- Malformed / null refs are ignored, keys are deduplicated and sorted, and legacy nodes without refs get an empty key list. Tests are in `utils/memoryPalace/sourceDependency.test.ts` and added to the typecheck workflow regression list.
+- This is the dependency-index foundation, **not yet physical invalidation**. Remaining: sourceId descendant closure, local supersession, vector/BM25/MemoryLink invalidation, EventBox mixed-source rebuild, Daily Archive archiveChoice, and source-edit lifecycle wiring. The existing revision gate remains the safety net until those stages are complete.
+- Current implementation commits: `3001257` (v83 migration), `76338a5` (MemoryNode index-aware writes / lookup), `8062f3f` and `bf943c3` (EventBox direct write paths), `3944a98` (malformed legacy ref guard), `f282740` (null-ref regression case). Verify Actions against the latest PR HEAD; do not reuse an earlier SHA's green result.
