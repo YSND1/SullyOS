@@ -1115,3 +1115,19 @@
 - storyLineage.test.ts、storyPersonGraph.test.ts、storyCanon.test.ts 新增 root record ID 与 confirmed story identity 不同的回归测试。
 
 当前这项修正尚未 CI 验证。它避免因 ID 命名空间不同而误拒合法祖先来源；没有放宽 origin key membership，也没有将本地 messageId / Recorded Time 当作来源证明。
+## 下一阶段：复用原生 Round-Robin 接入逐角色 Story Theater
+
+本轮源码审计确认 SullyOS 已有完整的 GroupChat Round-Robin：apps/GroupChat.tsx 负责成员独立准备、并行草稿、编排、点名补话和按序落库；utils/groupChat/orchestrate.ts 提供 parseMemberDraft、fallbackTimeline、buildOrchestratorSystemPrompt、assembleTimeline、callback view / ops 等纯函数；utils/groupChat/requestPipeline.ts 提供稳定 / 易变上下文分层和消息组装。
+
+Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoint='group_chat'，会召回群聊私聊上下文而不是 Story-scoped 记忆。应复用 Round-Robin 编排与消息流程，逐角色调用 retrieveMemories，并传入各自 Story / Generation / Branch scope 与 StoryEpistemic requester；编排器只处理各角色已写出的草稿，不应拿到角色的私密回忆。
+
+实施顺序：
+1. 抽取 GroupChat 现有 Round-Robin runner 为可注入的共享 orchestrator，不改变现有 GroupChat 行为。
+2. Story Theater 单演员路径保持现状；多演员路径逐个构建独立 actor requester / memory recall / private history。
+3. 每个 actor 独立生成 MemberDraft；共享编排器只通过草稿 ref 排列，不代写角色台词。
+4. 点名补话只让被点名角色看到公开时间线和自己的私密上下文，不展示其他角色未公开草稿。
+5. 由 Story Theater 原有 central message writer 按序落库，继续写入 witness / audience / origin metadata；不要复用 GroupChat 的 dispatchMemberActions 直接写入群聊数据库。
+6. 为实际目击、提及但不在场、私聊消息、heard / overheard / reported、does_not_know 限制、角色缺失映射、角色顺序变化和中止 / 重试补齐测试。
+7. 参考 Bragi 的 scene-present 与 mentioned actors 区分、restrictive knowledge edge 优先规则；参考 Umwelt 的 per-holder Holding 与统一 read/search visibility gate。
+
+该阶段优先复用 SullyOS 原生 Round-Robin 与 Bragi / Umwelt 的成熟边界规则；不重新实现一套角色调度器，也不把 GroupChat 私聊召回直接混入 Story Theater。
