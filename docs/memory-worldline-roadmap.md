@@ -1456,3 +1456,13 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Formatter final ancestry validation now stops at an explicit branch/generation boundary, so a superseded parent-branch ancestor cannot suppress an independent child-branch snapshot. Missing/legacy ancestry remains fail closed.
 - Cognitive digestion now inherits a parent's `storyScope` and complete `sourceRefs` into newly derived memories. Conflicting explicit scopes reject the derived node rather than silently crossing branches; MemoryNode write normalization builds dependency keys for inherited refs.
 - Added regression coverage for same-branch descendants, legacy unscoped descendants, sibling-branch descendants, different-generation descendants, formatter sibling-branch recall, and lineage inheritance/conflict rejection.
+
+
+## 2026-12-27 v85 generation-aware source identity and scoped lineage traversal
+
+- IndexedDB schema is now v85. `sourceDependencyKeys` encodes `[kind, storyId, generationId, branchId, messageId]`; the one-time v85 upgrade backfills all existing MemoryNode rows so the multiEntry index uses the new key format.
+- `MemoryNodeDB.getBySourceRef()` and `supersedeBySourceRefs()` query the exact generation key plus the generation-less legacy key. Old provenance cannot prove its generation, so it is conservatively included rather than silently left active. New records from different generations remain isolated.
+- sourceId descendant traversal now carries Story/Generation/Branch scopes separately for each root path. Explicit sibling-branch scopes cannot bleed across roots in a batched lookup; legacy descendants without explicit scope inherit the parent boundary. Missing or foreign-character roots are not traversed.
+- Digestion descendants inherit the source lineage and reject conflicting story/generation/branch scope at creation time.
+- Added tests for generation-key isolation, legacy generation-less fallback, sibling branches in a multi-root closure, source invalidation not crossing sibling branches, and cross-character root rejection.
+- Run #943 (SHA `678e568`) failed at TypeScript because an intermediate root-read mapping did not retain the root ID; the subsequent fix explicitly pairs each root ID with its IndexedDB request. Run #947 covers the corrected v85 generation-aware implementation; Run #953 covers the additional character-root guard and its regression. Verify the latest run before claiming green.
