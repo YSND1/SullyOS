@@ -192,7 +192,7 @@ export function hasRunnableMemoryPalaceLlm(
  * - archived 节点也参与匹配（它们保留原事件的 createdAt）；命中后路由到其 EventBox 的 summary
  * - 每个 range 最多返回 5 条，整体去重
  */
-async function loadMemoriesByDateRanges(
+export async function loadMemoriesByDateRanges(
     charId: string,
     ranges: Array<{ start: number; end: number }>,
     isEligible: (node: MemoryNode) => boolean = () => true,
