@@ -7,6 +7,17 @@ export interface LinkedArchiveDeletionDetail { charId: string; nodeId: string; c
 export const STORY_SOURCE_ARCHIVE_UPDATED = 'sully:story-source-archive-updated';
 export interface StorySourceArchiveUpdatedDetail { charId: string; sourceKeys: string[]; choice: LinkedArchiveDeletionChoice }
 
+export function storyArchiveSourceRefMatches(
+    ref: { storyId: string; generationId?: string; branchId: string; messageId: number },
+    sourceKeys: readonly string[],
+): boolean {
+    const exact = JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
+    if (sourceKeys.includes(exact)) return true;
+    // Legacy fragments without generation identity use a wildcard key. A fragment
+    // with an explicit generation never matches another generation's invalidation.
+    return !ref.generationId && sourceKeys.includes(JSON.stringify([ref.storyId, '*', ref.branchId, ref.messageId]));
+}
+
 export function applyStorySourceArchiveChoice(
     memories: MemoryFragment[],
     sourceKeys: string[],
@@ -25,7 +36,7 @@ export function applyStorySourceArchiveChoice(
         // deleted safely. Legacy mixed-date snapshots are preserved rather than
         // deleting unrelated facts that cannot be split at bullet level.
         return !(memory.storySourceGroupId || (refs.length > 0 && refs.every(ref =>
-            keys.has(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+            storyArchiveSourceRefMatches(ref, [...keys]),
         )));
     });
     return memories.map(memory => {
