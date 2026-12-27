@@ -399,7 +399,17 @@ export function buildStoryEpistemicRecallContextForCharacter(
                 .map(item => item.id))
             : new Set(baseGraph.people.map(item => item.id));
     const candidateLinks = !baseGraph ? [] : forkSnapshotGraph
-        ? [...forkSnapshotGraph.identityLinks, ...(graph?.identityLinks || []).filter(link => link.createdInBranchId === target.branchId)]
+        ? [...new Map([
+            ...forkSnapshotGraph.identityLinks,
+            ...baseGraph.identityLinks.filter(link => {
+                const authoredInVisibleAncestor = link.createdInBranchId
+                    ? visibleAncestorBranchIds.includes(link.createdInBranchId)
+                    : link.sourceRefs.some(ref => visibleAncestorBranchIds.includes(ref.branchId));
+                return authoredInVisibleAncestor
+                    && sourceRefsBelongToOriginKeySet(link.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId);
+            }),
+            ...(graph?.identityLinks || []).filter(link => link.createdInBranchId === target.branchId),
+        ].map(link => [link.id, link])).values()]
         : visibleAncestorBranchIds.length
             ? baseGraph.identityLinks.filter(link => link.createdInBranchId === target.branchId
                 || sourceRefsBelongToOriginKeySet(link.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))
