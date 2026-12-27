@@ -106,6 +106,7 @@ export async function invalidateStoryTheaterSources(
         pendingChoices = candidateCharacterIds.map(charId => ({
             charId,
             sourceKeys,
+            sourceRefs: sourceRefs.map(ref => ({ ...ref })),
             nodeIds: idsByCharacter.get(charId) || [],
             choice,
             createdAt: Date.now(),
