@@ -113,6 +113,9 @@ describe('story box → character memory',()=>{
    messageId:second,recordedAt:recordedAt+60_000,
    storyTime:{label:'上元节',confidence:'inherited'},
   });
+  expect(saved?.sourceDependencyKeys).toHaveLength(2);
+  expect(await MemoryNodeDB.getBySourceRef({kind:'story_theater',storyId:entry.id,branchId:entry.id,messageId:first}))
+   .toHaveLength(1);
  });
 
  it('writes neural-only memories without embedding and does not merge or duplicate them on runtime sync',async()=>{
