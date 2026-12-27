@@ -1,3 +1,4 @@
+import type { MemorySourceRef } from './utils/memoryPalace/types';
 
 export enum AppID {
   Launcher = 'launcher',
@@ -2961,6 +2962,7 @@ export interface StoryCanonForkSnapshot {
 export interface StoryTheaterPendingArchiveChoice {
   charId: string;
   sourceKeys: string[];
+  sourceRefs: MemorySourceRef[];
   nodeIds: string[];
   choice: 'delete' | 'keep';
   createdAt: number;
