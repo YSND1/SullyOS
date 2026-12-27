@@ -61,11 +61,13 @@ describe('MemoryNodeDB source dependency index', () => {
         const grandchild = { ...makeNode('lineage-grandchild', makeRef('branch-a', 303, 1)), sourceId: child.id };
         const greatGrandchild = { ...makeNode('lineage-great-grandchild', makeRef('branch-a', 304, 1)), sourceId: grandchild.id };
         const sibling = { ...makeNode('lineage-sibling', makeRef('branch-b', 305, 1)), sourceId: 'another-root' };
+        const crossBranchChild = { ...makeNode('lineage-cross-branch-child', makeRef('branch-b', 307, 1)), sourceId: root.id };
+        const crossBranchGrandchild = { ...makeNode('lineage-cross-branch-grandchild', makeRef('branch-b', 308, 1)), sourceId: crossBranchChild.id };
         const foreignCharacter = { ...makeNode('lineage-foreign', makeRef('branch-a', 306, 1)), charId: 'another-character', sourceId: child.id };
         // Deliberately corrupt cycle: the root points back to its own descendant.
         const cyclicRoot = { ...root, sourceId: greatGrandchild.id };
 
-        await MemoryNodeDB.saveMany([cyclicRoot, child, grandchild, greatGrandchild, sibling, foreignCharacter]);
+        await MemoryNodeDB.saveMany([cyclicRoot, child, grandchild, greatGrandchild, sibling, crossBranchChild, crossBranchGrandchild, foreignCharacter]);
 
         const descendants = await MemoryNodeDB.getDescendantsBySourceIds([root.id, root.id], 'dependency-index-character');
         expect(descendants.map(node => node.id).sort()).toEqual([
@@ -80,28 +82,33 @@ describe('MemoryNodeDB source dependency index', () => {
         const direct = makeNode('invalidate-direct', source);
         const child = { ...makeNode('invalidate-child', makeRef('branch-a', 402, 1)), sourceId: direct.id };
         const grandchild = { ...makeNode('invalidate-grandchild', makeRef('branch-a', 403, 1)), sourceId: child.id };
+        const legacyChild = { ...makeNode('invalidate-legacy-child', makeRef('branch-a', 405, 1)), sourceRefs: undefined, sourceId: direct.id };
+        const crossBranchChild = { ...makeNode('invalidate-cross-branch-child', makeRef('branch-b', 406, 1)), sourceId: direct.id };
         const unrelated = makeNode('invalidate-unrelated', makeRef('branch-b', 404, 1));
-        await MemoryNodeDB.saveMany([direct, child, grandchild, unrelated]);
-        for (const node of [direct, child, grandchild, unrelated]) {
+        await MemoryNodeDB.saveMany([direct, child, grandchild, legacyChild, crossBranchChild, unrelated]);
+        for (const node of [direct, child, grandchild, legacyChild, crossBranchChild, unrelated]) {
             await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
         }
         await MemoryLinkDB.saveMany([
             { id: 'invalidate-edge-a', sourceId: child.id, targetId: unrelated.id, type: 'temporal', strength: 0.5 },
             { id: 'invalidate-edge-b', sourceId: unrelated.id, targetId: grandchild.id, type: 'causal', strength: 0.5 },
             { id: 'invalidate-edge-safe', sourceId: unrelated.id, targetId: 'unrelated-target', type: 'person', strength: 0.5 },
+            { id: 'invalidate-edge-cross-branch', sourceId: crossBranchChild.id, targetId: unrelated.id, type: 'person', strength: 0.5 },
         ]);
 
         const at = 1_800_000_000_000;
         const invalidated = await MemoryNodeDB.supersedeBySourceRefs([source, source], at);
-        expect(invalidated.sort()).toEqual([direct.id, child.id, grandchild.id].sort());
+        expect(invalidated.sort()).toEqual([direct.id, child.id, grandchild.id, legacyChild.id].sort());
         for (const id of invalidated) {
             expect((await MemoryNodeDB.getById(id))?.supersededAt).toBe(at);
             expect(await MemoryVectorDB.getByMemoryId(id)).toBeUndefined();
         }
         expect((await MemoryNodeDB.getById(unrelated.id))?.supersededAt).toBeUndefined();
+        expect((await MemoryNodeDB.getById(crossBranchChild.id))?.supersededAt).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(unrelated.id)).toBeDefined();
+        expect(await MemoryVectorDB.getByMemoryId(crossBranchChild.id)).toBeDefined();
         expect(await MemoryLinkDB.getByNodeIds([direct.id, child.id, grandchild.id])).toEqual([]);
-        expect((await MemoryLinkDB.getByNodeIds([unrelated.id])).map(link => link.id)).toEqual(['invalidate-edge-safe']);
+        expect((await MemoryLinkDB.getByNodeIds([unrelated.id])).map(link => link.id).sort()).toEqual(['invalidate-edge-cross-branch', 'invalidate-edge-safe']);
 
         // Stale generic save snapshots cannot clear the invalidation marker.
         await MemoryNodeDB.save({ ...direct, supersededAt: undefined });
