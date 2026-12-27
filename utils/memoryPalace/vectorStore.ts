@@ -54,7 +54,10 @@ export async function vectorizeAndStore(
         existingOnly?: boolean;
     } = {},
 ): Promise<VectorizeAndStoreResult> {
-    if (nodes.length === 0) return { stored: 0, skipped: 0, storedIds: [], skippedIds: [] };
+    const activeNodes = nodes.filter(node => !node.supersededAt);
+    const supersededIds = nodes.filter(node => node.supersededAt).map(node => node.id);
+    if (activeNodes.length === 0) return { stored: 0, skipped: supersededIds.length, storedIds: [], skippedIds: supersededIds };
+    nodes = activeNodes;
 
     // 1. 批量向量化
     const vectors = await getMemoryEmbeddings(nodes, embeddingConfig);
@@ -248,7 +251,7 @@ export async function rebuildAllVectors(
     remoteVectorConfig?: RemoteVectorConfig,
 ): Promise<{ rebuilt: number }> {
     const nodes = await MemoryNodeDB.getByCharId(charId);
-    const embeddedNodes = nodes.filter(n => n.embedded);
+    const embeddedNodes = nodes.filter(n => n.embedded && !n.supersededAt);
 
     if (embeddedNodes.length === 0) return { rebuilt: 0 };
 
