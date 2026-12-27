@@ -1335,3 +1335,11 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Manual edit integration regression now seeds a directly source-referenced MemoryNode, a sourceId-derived child, vectors and a MemoryLink; it verifies both nodes are superseded and local vector/link dependencies are removed after the edit.
 - Recall remains fail-closed if physical invalidation is delayed or fails: pipeline prefilters stale source nodes and their indexed sourceId descendants before entity routing; hybridSearch independently blocks descendants of stale/superseded roots, and the final formatter blocks superseded nodes and EventBox members.
 - Remaining lifecycle cases include abort/retry/restore/undo and any non-StoryTheater source edit paths. EventBox mixed-source summary regeneration and Daily Archive archiveChoice remain separate safeguards.
+
+
+### Atomic invalidation and final-boundary ancestry closure
+
+- Refined `supersedeBySourceRefs` so direct dependency lookup, transitive sourceId traversal, node supersession, local vector deletion, and MemoryLink deletion all occur inside one IndexedDB readwrite transaction. This closes the race where a digestion child could be written between a readonly closure lookup and the later invalidation transaction.
+- The transaction follows sourceId edges only within the same `charId`, preserving character isolation, and deduplicates/cycle-protects the closure.
+- The final formatter now follows sourceId ancestry for every candidate/pinned/EventBox member, validates story-bearing ancestors against current central message revisions, and blocks stale/orphaned/cyclic lineages immediately before prompt rendering.
+- Added formatter regression coverage where only a descendant is a direct hit, its stale Story Theater ancestor is not; the descendant is still rejected.
