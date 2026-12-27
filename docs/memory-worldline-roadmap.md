@@ -1065,3 +1065,10 @@
 4. 继续按已确认的 SullyOS GroupChat Round-Robin 机制设计 Story Theater per-speaker context；保留 Narrator 路径，不让一个角色看到其他角色的私有上下文。
 5. 完成消息 revision / deletion 对 MemoryNode、EventBox、PersonGraph、Canon、向量、索引和高水位的安全失效审计；不回退角色级 high-water mark，不级联删除混合来源或用户编辑记录。
 6. 更新唯一总册与完整交接命令；PR 继续保持 Open / Draft，不合并。
+
+## CI 运行状态补记｜2026-12-27
+
+- 已将 utils/storyEpistemic.test.ts 纳入 .github/workflows/typecheck.yml 的剧情 / 记忆回归测试命令。
+- 对应工作流提交 0d12d2926226c6e012a15b841fa9facdc8347fdb；PR 最新检查提交 54f05fd5e46339dc737eeacbd9673c97a7feac7f。
+- 类型检查工作流 Run 52069476095（Run #574）已触发，事件 pull_request，目标 SHA 54f05fd5e46339dc737eeacbd9673c97a7feac7f。最近一次轮询：job 已完成依赖安装，TypeScript 类型检查仍在运行；回归测试和生产构建尚未开始。不得宣称通过。
+- PR #1 仍 Open / Draft / 未合并。后续文档提交不改变本轮代码内容；CI 结果仍须核对其实际 checkout SHA 与所有步骤。
