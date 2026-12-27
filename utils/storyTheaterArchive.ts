@@ -832,6 +832,9 @@ export async function truncateStoryTheaterFrom(
         const idsToDelete = collectStoryRelatedMessageIds(tailRows);
         if (idsToDelete.length > 0) {
             await DB.deleteMessages(idsToDelete);
+            await Promise.all(tailRows
+                .filter(row => row.metadata?.source === 'story_theater')
+                .map(row => invalidateStoryTheaterSource(row, updatedEntry)));
             if (!removedArchive) {
                 updatedEntry = await saveStoryTheaterPreservingArchives({
                     ...updatedEntry,
