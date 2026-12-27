@@ -94,6 +94,28 @@ describe('shared Round-Robin pipeline', () => {
         expect(dispatch).not.toHaveBeenCalled();
     });
 
+    it('does not start a model request when cancellation happens during private context preparation', async () => {
+        const controller = new AbortController();
+        const requestDraft = vi.fn(async (member: { id: string }) => member.id);
+        const dispatch = vi.fn(async () => undefined);
+        const result = await runRoundRobinPipeline({
+            members: [{ id: 'a' }, { id: 'b' }],
+            getMemberId: member => member.id,
+            prepareMember: async member => {
+                if (member.id === 'a') controller.abort();
+                return { private: member.id };
+            },
+            requestDraft,
+            onDraftError: member => ({ id: member.id, skipped: true }),
+            fallbackTimeline: drafts => drafts,
+            dispatch,
+            signal: controller.signal,
+        });
+        expect(requestDraft).not.toHaveBeenCalled();
+        expect(result.aborted).toBe(true);
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
     it('rejects duplicate member IDs before preparing any private context', async () => {
         const prepareMember = vi.fn(async (member: { id: string }) => ({ id: member.id }));
         await expect(runRoundRobinPipeline({
