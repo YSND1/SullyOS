@@ -503,9 +503,11 @@ export function parsePlateLlmReply(
     const globalAllowed = isRoomMap ? new Set<string>() : new Set<string>(allowedSourceIds as Iterable<string> || []);
     const rows = safeParseJsonArray(reply || '') as Array<Record<string, unknown>>;
     return rows
-        .filter((item): item is Record<string, unknown> & { room: PlateRoom; text: string } =>
-            !!item && typeof item.text === 'string' && typeof item.room === 'string' && isPlateRoom(item.room),
-        )
+        .filter((item): item is Record<string, unknown> & { room: PlateRoom; text: string } => {
+            if (!item || typeof item.text !== 'string') return false;
+            const candidateRoom: unknown = item.room;
+            return typeof candidateRoom === 'string' && isPlateRoom(candidateRoom);
+        })
         .map(item => {
             const room = item.room;
             const roomMap = allowedSourceIds as Partial<Record<PlateRoom, string[]>> | undefined;
