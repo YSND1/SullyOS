@@ -366,22 +366,18 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const byId = new Map((familyEntries || []).map(item => [item.id, item]));
         const allowedBranchIds: string[] = [];
         const seen = new Set([entry.id]);
-        const originLimits = new Map<string, number>();
+        const ancestorOriginKeys = new Set<string>();
         let current = byId.get(entry.id);
         while (current?.branch?.parentId) {
             const parentId = current.branch.parentId;
             if (seen.has(parentId)) break;
-            const verifiedLimits = current.branch.forkOriginLimits || [];
-            // Old branches without verifiable origin cutoffs do not inherit
+            const verifiedOriginKeys = current.branch.forkOriginKeys || [];
+            // Old branches without verifiable origin identities do not inherit
             // ancestor recall permission by guesswork.
-            if (!verifiedLimits.length) break;
+            if (!verifiedOriginKeys.length) break;
             allowedBranchIds.push(parentId);
             seen.add(parentId);
-            for (const limit of verifiedLimits) {
-                const prior = originLimits.get(limit.originBranchId);
-                originLimits.set(limit.originBranchId, prior === undefined
-                    ? limit.maxOriginMessageId : Math.min(prior, limit.maxOriginMessageId));
-            }
+            verifiedOriginKeys.forEach(key => ancestorOriginKeys.add(key));
             current = byId.get(parentId);
         }
         return {
@@ -392,7 +388,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             branchId: entry.id,
             confidence: 'user_confirmed',
             allowedBranchIds,
-            ancestorOriginLimits: [...originLimits].map(([originBranchId, maxOriginMessageId]) => ({ originBranchId, maxOriginMessageId })),
+            ancestorOriginKeys: [...ancestorOriginKeys],
             // Default to the current branch and its explicit ancestors. Sibling
             // branches and other generations are eligible only by user opt-in.
             sharedWorldlines: entry.memoryRecallMode === 'shared_story',
