@@ -62,8 +62,9 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
         try {
             const id = options.getMemberId(member);
             const context = await options.prepareMember(member, index);
+            const draft = await options.requestDraft(member, context, index);
             contexts.set(id, context);
-            return await options.requestDraft(member, context, index);
+            return draft;
         } catch (error) {
             if (options.signal?.aborted) throw error;
             if (!options.onDraftError) throw error;
