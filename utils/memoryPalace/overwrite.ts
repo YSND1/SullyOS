@@ -13,6 +13,7 @@ import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { PLATE_ENTRY_CAPS, PLATE_ROOMS } from './types';
 import { withMemorySourceDependencyKeys } from './sourceDependency';
+import { reconcileRoomPlateProvenance } from './roomPlateProvenance';
 
 export type MemoryPalaceOverwriteScope =
     | { mode: 'character' }
@@ -64,6 +65,9 @@ export interface MemoryPalaceOverwritePlan {
         importLinks: number;
         importAnticipations: number;
         importRoomPlateEntries: number;
+        reconcileRoomPlates: number;
+        prunedRoomPlateSources: number;
+        removedRoomPlateEntries: number;
     };
     notes: string[];
 }
@@ -576,6 +580,11 @@ export function planMemoryPalaceOverwrite(
         && file.characters.every(item => Array.isArray(item.anticipations));
     const replaceRoomPlates = scope.mode === 'character'
         && file.characters.every(item => Array.isArray(item.roomPlates));
+    const scopedPlateReconciliations = replaceRoomPlates ? [] : snapshot.roomPlates
+        .filter(plate => plate.charId === targetCharId)
+        .map(plate => reconcileRoomPlateProvenance(plate.entries, {
+            invalidatedSourceIds: new Set(deleteNodeIds),
+        }));
     const notes = [
         '覆盖仅作用于记忆宫殿导入数据；角色档案 memories、DigestReport、MemoryBatch、旧 TopicBox 和聊天水位线不会被清空。',
         scope.mode === 'story_generation_branch'
@@ -619,6 +628,9 @@ export function planMemoryPalaceOverwrite(
             importLinks: prepared.links.length,
             importAnticipations: prepared.anticipations.length,
             importRoomPlateEntries: prepared.plates.reduce((sum, plate) => sum + plate.entries.length, 0),
+            reconcileRoomPlates: scopedPlateReconciliations.filter(item => item.changed).length,
+            prunedRoomPlateSources: scopedPlateReconciliations.reduce((sum, item) => sum + item.prunedSourceIds, 0),
+            removedRoomPlateEntries: scopedPlateReconciliations.reduce((sum, item) => sum + item.removedEntries, 0),
         },
         notes,
     };
@@ -717,6 +729,9 @@ export interface ExecuteMemoryPalaceOverwriteResult {
     protectedNodes: OverwriteProtectedItem[];
     protectedEventBoxes: OverwriteProtectedItem[];
     skippedIncoming: OverwriteProtectedItem[];
+    reconciledRoomPlates: number;
+    prunedRoomPlateSources: number;
+    removedRoomPlateEntries: number;
 }
 
 /** Execute only after a full backup has been exported and the user confirms the preview. */
@@ -727,6 +742,9 @@ export async function executeMemoryPalaceOverwrite(
     let result: ExecuteMemoryPalaceOverwriteResult | undefined;
     let deletedIds: string[] = [];
     let savedNodes: MemoryNode[] = [];
+    let changedPlateRooms = new Set<string>();
+    let prunedRoomPlateSources = 0;
+    let removedRoomPlateEntries = 0;
 
     await runMemoryTransaction([
         'memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes',
@@ -772,6 +790,22 @@ export async function executeMemoryPalaceOverwrite(
         }
         if (plan.replaceRoomPlates) {
             for (const item of plates) platesStore.delete(item.id);
+            for (const room of PLATE_ROOMS) changedPlateRooms.add(room);
+        } else {
+            const invalidatedSourceIds = new Set(plan.deleteNodeIds);
+            for (const plate of plates) {
+                const reconciled = reconcileRoomPlateProvenance(plate.entries, { invalidatedSourceIds });
+                if (!reconciled.changed) continue;
+                platesStore.put({
+                    ...plate,
+                    entries: reconciled.entries,
+                    updatedAt: Date.now(),
+                    version: plate.version + 1,
+                });
+                changedPlateRooms.add(plate.room);
+                prunedRoomPlateSources += reconciled.prunedSourceIds;
+                removedRoomPlateEntries += reconciled.removedEntries;
+            }
         }
 
         const normalizedImportNodes = plan.importNodes.map(withMemorySourceDependencyKeys);
@@ -798,15 +832,18 @@ export async function executeMemoryPalaceOverwrite(
             protectedNodes: plan.protectedNodes,
             protectedEventBoxes: plan.protectedEventBoxes,
             skippedIncoming: plan.skippedIncoming,
+            reconciledRoomPlates: changedPlateRooms.size,
+            prunedRoomPlateSources,
+            removedRoomPlateEntries,
         };
     });
 
     for (const id of deletedIds) bm25Index.onNodeDeleted(id);
     if (savedNodes.length) bm25Index.onNodesSaved(savedNodes);
     notifyMemoryNodesChanged(targetCharId);
-    if (scope.mode === 'character' && typeof window !== 'undefined') {
+    if (changedPlateRooms.size && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
-            detail: { charId: targetCharId, rooms: ['user_room', 'self_room', 'bedroom', 'study'] },
+            detail: { charId: targetCharId, rooms: [...changedPlateRooms] },
         }));
     }
 

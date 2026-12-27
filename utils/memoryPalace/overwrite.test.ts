@@ -155,6 +155,32 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(plan.protectedNodes.map(item => item.id)).toContain('source-a');
     });
 
+    it('previews partial RoomPlate provenance pruning for nodes deleted by scoped overwrite', () => {
+        const current = snapshot({
+            nodes: [node('old-a1', scopeA), node('old-a2', scopeA), node('safe-b', scopeB)],
+            roomPlates: [{
+                id: 'target:user_room',
+                charId: 'target',
+                room: 'user_room',
+                entries: [
+                    { id: 'mixed', text: '仍有其他来源支持', firstLearnedAt: 1, updatedAt: 1, sourceCount: 2, sourceMemoryIds: ['old-a1', 'safe-b'] },
+                    { id: 'only-old', text: '只由旧节点支持', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: ['old-a2'] },
+                ],
+                updatedAt: 1,
+                version: 1,
+            }],
+        });
+        const plan = planMemoryPalaceOverwrite(sourceFile([node('replacement', scopeA)]), 'target', {
+            mode: 'story_generation_branch',
+            storyId: 'story-a', generationId: 'life-2', branchId: 'branch-a',
+        }, current);
+
+        expect(plan.deleteNodeIds).toEqual(['old-a1', 'old-a2']);
+        expect(plan.counts.reconcileRoomPlates).toBe(1);
+        expect(plan.counts.prunedRoomPlateSources).toBe(2);
+        expect(plan.counts.removedRoomPlateEntries).toBe(1);
+    });
+
     it('only full-character overwrite may replace unscoped rows, anticipations, and RoomPlates', () => {
         const oldPlate: RoomPlate = {
             id: 'target:user_room', charId: 'target', room: 'user_room',
