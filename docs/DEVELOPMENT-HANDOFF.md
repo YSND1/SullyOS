@@ -1342,3 +1342,10 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - 新增 `utils/memoryPalace/formatter.test.ts`，模拟检索快照认为 revision=1，但中央消息已经是 revision=2，验证最终 formatter 重新读取中央消息并返回空结果。该测试已加入 `.github/workflows/typecheck.yml` 的指定回归测试列表。
 - 本轮提交：`59a930ffa8331257bedce13fb7578ce475f74b4a`（final snapshot refresh）、`8618c7178d7bc8e78a803a9d69deb1aae84aea14`（prompt candidates 改用当前 DB 行）、`5ac949d2c6866589d6e62e3c3a5cfd024521e408`（formatter 回归测试初版）、`76ab438c252675214b7aa40b3ef4a3b5c2a40a93` 与 `258e1cb458212cada2d8ed624255560022a2f24c`（修正 workflow 多行命令续行）。
 - Run #758（SHA `5ed16cc...`）已通过；Run #759 文档提交、Run #760/#761/#762/#763 的部分 job 已通过或仍在执行。Run #764 验证当前代码 SHA `258e1cb...`，其产品代码 job 最终结论尚待确认；文档提交后的 HEAD 也必须用自己的 run 验证。
+
+
+### 2026-12-27｜CI 最终核验补记
+
+- Run #764（ID `52081472197`）对功能代码 SHA `258e1cb458212cada2d8ed624255560022a2f24c` **全部通过**：TypeScript、上游同步脚本语法、指定回归测试（含新增 `formatter.test.ts`）、生产构建。
+- 新增最终 formatter revision refresh 测试已纳入并通过 CI：检索阶段持有旧 revision snapshot，而中央消息已更新时，最终 prompt formatter 会重新读取中央行并拒绝旧记忆。
+- 该 CI 结果只证明代码 SHA `258e1cb...`。PR 当前文档 HEAD `7b32e96...` 的 Run #765 仍需按其自身 SHA 完成；不能把 #764 的成功自动转移给后续文档提交。

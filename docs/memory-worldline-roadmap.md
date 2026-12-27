@@ -1274,3 +1274,8 @@ CI 状态必须以最新 HEAD 对应的 Actions 为准：#746 因自动压缩变
 在最终 formatter 阶段重新读取当前命中的中央剧情消息 revision，而不是完全依赖检索阶段 snapshot；同时重读当前 MemoryNode 行，过滤检索期间被删除或更新的节点。候选范围仅限命中、置顶和命中 EventBox 成员的来源 ID。新增 formatter 回归测试并纳入 CI。
 
 该步骤缩小了检索与注入之间的竞态窗口，但不能在整个 LLM 请求期间锁住用户数据；后续仍需以 revision CAS、局部 supersession 与撤销/重建处理并发写入。旧节点、向量、链接、RoomPlate 和 Daily Archive 的完整生命周期仍未完成。
+
+
+### CI 核验补记（2026-12-27）
+
+Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、指定回归测试（含 final formatter revision refresh test）与生产构建全部通过。后续文档 HEAD 的验证仍以它自己的 Actions run 为准。

@@ -1225,3 +1225,8 @@ Run #756 对 SHA `51bd62c...` 的类型检查、回归测试、生产构建通�
 | formatter 回归测试 | 已新增并加入 CI | 以检索 snapshot revision=1、中央 revision=2 验证最终 fail closed |
 | 物理 supersession / 向量与链接清理 | 未完成 | 当前以召回拦截为主，底层旧记录仍在 |
 | RoomPlate / Daily Archive revision lifecycle | 未完成 | 仍需来源追踪与 archiveChoice |
+
+
+### CI 核验补记（2026-12-27）
+
+Run #764（52081472197）对 SHA `258e1cb...` 的 typecheck、回归测试（含 formatter 最终 revision refresh）和生产构建全部通过。后续文档 HEAD 另行验证。
