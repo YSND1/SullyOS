@@ -401,7 +401,16 @@ function prepareIncoming(
                     ...plate,
                     id: `${targetCharId}:${plate.room}`,
                     charId: targetCharId,
-                    entries: (plate.entries || []).map(entry => ({ ...entry, id: makeId('pe') })),
+                    entries: (plate.entries || []).flatMap(entry => {
+                        const sourceIds = entry.sourceMemoryIds || [];
+                        if (!sourceIds.length) return [{ ...entry, id: makeId('pe') }];
+                        const remapped = sourceIds.map(id => nodeMap.get(id));
+                        if (remapped.some(id => !id)) {
+                            skipped.push({ id: entry.id, reason: '门牌事实引用的来源记忆未被导入；为避免保留失效事实而跳过' });
+                            return [];
+                        }
+                        return [{ ...entry, id: makeId('pe'), sourceMemoryIds: remapped as string[] }];
+                    }),
                 });
             }
         } else {
