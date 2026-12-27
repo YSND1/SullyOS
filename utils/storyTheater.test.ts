@@ -87,6 +87,15 @@ describe('Story Theater 多演员公开草稿过滤', () => {
         expect(unclosed).not.toContain('未闭合的秘密内容');
     });
 
+    it('removes nested same-name private blocks without exposing their trailing text', () => {
+        const draft = extractStoryTheaterPublicDraft('<story_text>开场。<secret>外层秘密<secret>内层秘密</secret>外层后半段</secret>公开结尾。</story_text>');
+        expect(draft).toContain('开场');
+        expect(draft).toContain('公开结尾');
+        expect(draft).not.toContain('外层秘密');
+        expect(draft).not.toContain('内层秘密');
+        expect(draft).not.toContain('外层后半段');
+    });
+
     it('returns no director draft when the actor produced only private backstage content', () => {
         expect(extractStoryTheaterPublicDraft('<backstage>未说出口的秘密。</backstage><mind_weather>心情。</mind_weather>')).toBe('');
     });
