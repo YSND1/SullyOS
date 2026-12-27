@@ -38,8 +38,9 @@ describe('MemoryNodeDB source dependency index', () => {
         const first = makeNode('dependency-first', original);
         const second = makeNode('dependency-second', laterRevision);
         const sibling = makeNode('dependency-sibling', siblingBranch);
+        const otherGeneration = makeNode('dependency-other-generation', makeRef('branch-a', 101, 1, { generationId: 'generation-b' }));
 
-        await MemoryNodeDB.saveMany([first, second, sibling]);
+        await MemoryNodeDB.saveMany([first, second, sibling, otherGeneration]);
 
         expect((await MemoryNodeDB.getBySourceRef(original)).map(node => node.id).sort())
             .toEqual(['dependency-first', 'dependency-second']);
