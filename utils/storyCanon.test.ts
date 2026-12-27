@@ -247,6 +247,12 @@ describe('Story Canon archive', () => {
             originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: true,
         });
         expect(snapshot.canonRecordVersions).toEqual({ 'root-fact': 1, 'parent-global': 1, 'parent-inherited-manual': 1 });
+        const historical = createStoryCanonForkSnapshot(archive, {
+            parentBranchId: 'parent-branch', rootBranchId: 'story-1',
+            inheritedRecordVersions: { 'root-fact': 1 }, verifiedOriginKeys: [],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: false,
+        });
+        expect(historical.canonRecordVersions).toEqual({ 'root-fact': 1 });
     });
 
     it('keeps source-backed parent facts behind exact prefix proof even when a snapshot is being created', () => {
@@ -259,6 +265,13 @@ describe('Story Canon archive', () => {
             originKeyStoryId: 'story-1', parentPrefixVerified: true,
         });
         expect(snapshot.canonRecordVersions).toEqual({ before: 1 });
+        const manual = canon('manual-no-source', { storyId: 'story-1', level: 'story' }, 'user_confirmed', []);
+        const historical = createStoryCanonForkSnapshot({ ...archive, records: [...archive.records, manual] }, {
+            parentBranchId: 'story-1', rootBranchId: 'story-1',
+            verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true, includeUnreferencedManualRecords: false,
+        });
+        expect(historical.canonRecordVersions).toEqual({ before: 1 });
     });
 
     it('preserves lifecycle fields in revision snapshots and allows story-time bounds to be cleared', () => {
