@@ -187,12 +187,12 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
                     const fire = renderFirePack(pack, day(11), '打声招呼');
 
                     const checks = [
-                        { text: JSON.stringify(chat.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
-                        { text: JSON.stringify(instant.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
-                        { text: JSON.stringify(peek.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: JSON.stringify(session.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: JSON.stringify(reroll.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: fire, showDates: true, showDistance: false, showGloss: annotate },
+                        { name: 'chat', text: JSON.stringify(chat.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
+                        { name: 'instant', text: JSON.stringify(instant.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
+                        { name: 'peek', text: JSON.stringify(peek.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'session', text: JSON.stringify(session.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'reroll', text: JSON.stringify(reroll.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'fire', text: fire, showDates: true, showDistance: false, showGloss: annotate },
                     ];
 
                     for (const item of checks) {
