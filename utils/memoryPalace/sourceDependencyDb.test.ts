@@ -163,7 +163,8 @@ describe('MemoryNodeDB source dependency index', () => {
         window.removeEventListener(ROOM_PLATES_UPDATED_EVENT, onPlateUpdate);
 
         const saved = await RoomPlateDB.get(charId, 'user_room');
-        expect(saved?.entries.map(entry => entry.id)).toEqual(['plate-safe', 'plate-legacy']);
+        expect(saved?.entries.map(entry => entry.id)).toEqual(['plate-invalid-mixed', 'plate-safe', 'plate-legacy']);
+        expect(saved?.entries.find(entry => entry.id === 'plate-invalid-mixed')?.sourceMemoryIds).toEqual([safeSource.id]);
         expect(saved?.version).toBe(4);
         expect(plateEvents).toEqual([{ charId, rooms: ['user_room'] }]);
 
@@ -171,7 +172,8 @@ describe('MemoryNodeDB source dependency index', () => {
         // RoomPlateDB.save revalidates every explicit source in the same transaction.
         await RoomPlateDB.save({ ...plate, version: 5, entries: plate.entries });
         const afterStaleWrite = await RoomPlateDB.get(charId, 'user_room');
-        expect(afterStaleWrite?.entries.map(entry => entry.id)).toEqual(['plate-safe', 'plate-legacy']);
+        expect(afterStaleWrite?.entries.map(entry => entry.id)).toEqual(['plate-invalid-mixed', 'plate-safe', 'plate-legacy']);
+        expect(afterStaleWrite?.entries.find(entry => entry.id === 'plate-invalid-mixed')?.sourceMemoryIds).toEqual([safeSource.id]);
     });
 
     it('rejects an in-flight digestion commit whose source was superseded after the snapshot', async () => {

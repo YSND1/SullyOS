@@ -11,6 +11,8 @@
 
 import type { CharacterProfile } from '../../types';
 import { MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
+import { ROOM_PLATES_UPDATED_EVENT } from './db';
+import { reconcileRoomPlateProvenance } from './roomPlateProvenance';
 import { bm25Index } from './bm25Index';
 import { detachFromEventBoxInTx } from './eventBox';
 import {
@@ -43,6 +45,7 @@ export async function deleteMemoryNode(
     let deleted = null as MemoryNode | null;
     let summary = null as MemoryNode | null;
     let archiveChanged = false;
+    const changedPlateRooms = new Set<string>();
 
     await runMemoryTransaction(
         ['memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes', 'characters', 'room_plates'],
@@ -75,9 +78,10 @@ export async function deleteMemoryNode(
             const allPlates = await txRequest<RoomPlate[]>(plates.getAll());
             for (const plate of allPlates) {
                 if (plate.charId !== node.charId) continue;
-                const entries = plate.entries.filter(entry => !entry.sourceMemoryIds?.includes(nodeId));
-                if (entries.length !== plate.entries.length) {
-                    plates.put({ ...plate, entries, updatedAt: Date.now(), version: plate.version + 1 });
+                const reconciled = reconcileRoomPlateProvenance(plate.entries, { invalidatedSourceIds: new Set([nodeId]) });
+                if (reconciled.changed) {
+                    plates.put({ ...plate, entries: reconciled.entries, updatedAt: Date.now(), version: plate.version + 1 });
+                    changedPlateRooms.add(plate.room);
                 }
             }
             nodes.delete(nodeId);
@@ -94,6 +98,11 @@ export async function deleteMemoryNode(
         }));
     }
     notifyMemoryNodesChanged(deleted.charId);
+    if (changedPlateRooms.size && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
+            detail: { charId: deleted.charId, rooms: [...changedPlateRooms] },
+        }));
+    }
     if (remoteVectorConfig?.enabled && remoteVectorConfig.initialized) {
         import('./supabaseVector')
             .then(({ deleteVector }) => deleteVector(remoteVectorConfig, nodeId))

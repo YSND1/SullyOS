@@ -16,6 +16,7 @@ import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
 import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
+import { reconcileRoomPlateProvenance } from './roomPlateProvenance';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
 // ─── Store 名称常量 ────────────────────────────────────
@@ -516,11 +517,9 @@ export const MemoryNodeDB = {
                     plateRequest.onsuccess = () => {
                         for (const plate of plateRequest.result as RoomPlate[]) {
                             if (!changedCharacters.has(plate.charId)) continue;
-                            const entries = plate.entries.filter(entry =>
-                                !entry.sourceMemoryIds?.some(id => invalidatedSet.has(id)),
-                            );
-                            if (entries.length !== plate.entries.length) {
-                                plates.put({ ...plate, entries, updatedAt: supersededAt, version: plate.version + 1 });
+                            const reconciled = reconcileRoomPlateProvenance(plate.entries, { invalidatedSourceIds: invalidatedSet });
+                            if (reconciled.changed) {
+                                plates.put({ ...plate, entries: reconciled.entries, updatedAt: supersededAt, version: plate.version + 1 });
                                 const rooms = changedPlateRooms.get(plate.charId) || new Set<PlateRoom>();
                                 rooms.add(plate.room);
                                 changedPlateRooms.set(plate.charId, rooms);
@@ -2106,10 +2105,8 @@ export const RoomPlateDB = {
                 const validIds = new Set<string>();
                 let pending = sourceIds.length;
                 const commit = () => {
-                    const entries = plate.entries.filter(entry =>
-                        !entry.sourceMemoryIds?.length || entry.sourceMemoryIds.every(id => validIds.has(id)),
-                    );
-                    plateStore.put({ ...plate, entries });
+                    const reconciled = reconcileRoomPlateProvenance(plate.entries, { validSourceIds: validIds });
+                    plateStore.put({ ...plate, entries: reconciled.entries });
                 };
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => reject(tx.error || new Error('保存门牌失败'));
