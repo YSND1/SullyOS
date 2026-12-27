@@ -1132,3 +1132,74 @@ E. 版本变更记录
 
 ### 新窗口接手指令
 先获取 PR #1 最新 HEAD、Draft 状态和 Actions，再继续。不要以本文件内的 SHA 作为永远最新；本文件只提供最近核对时点。不要每做一步就询问用户；持续推进可由源码、现有测试和用户已确认约束决定的工作。只有真实阻塞或无法从仓库证据解决的产品歧义才询问。任何代码变更后都要用当前 HEAD 的 CI 结果验证，不得借用旧 SHA 的成功记录。
+
+==============================
+十五、2026-12-27 最新续接：共享 Round-Robin、逐轮知情范围与 fork-tip 快照边界
+==============================
+
+### A. 共享 Round-Robin runner 已实现
+
+新增：
+- `utils/groupChat/roundRobinRunner.ts`
+- `utils/groupChat/roundRobinRunner.test.ts`
+
+核心契约：
+1. 每位成员单独 prepare 私有上下文，再独立生成 draft；所有成员请求并行，但 drafts 按成员顺序返回。
+2. Orchestrator 只接收 drafts，不接收内部 context map。
+3. Callback 阶段逐个回调；每个 callback 只接收对应 speaker 自己的 context。
+4. Dispatch 不接收 context map，由调用方持有持久化逻辑。
+5. Context map 不从 result 返回；成员 ID 必须唯一并规范化；abort 时不 dispatch。
+
+接入：
+- `apps/GroupChat.tsx` 已改用 shared runner，保留 SullyOS 原生 orchestrator、timeline parser、callback view/ops 和 `dispatchMemberActions`。
+- `components/date/story/StoryTheaterSession.tsx` 多角色模式已改为每个角色独立 prompt / private memory / private recent history，再由 director 仅依据公开历史、公共场景设定和 actor drafts 编排最终正文。Story Theater 的 central save / mirror 仍由原调用方负责。
+- Story Theater 单角色与无角色模式保留单请求路径；多角色模式为 N 个 actor drafts + 1 次 director orchestration。
+
+### B. Story Theater 角色知情边界
+
+- 每位 actor 使用自己的 `loadStoryActorContext`、自己的 PersonGraph requester context、自己的 memory palace recall 与角色专属 worldbook / tags。
+- 不再把多位 actor 的 private context 拼进一个共享 `actors` prompt slot。
+- 多角色模式的 mask memory 仅保留 shared-scene 可见内容，不向所有 actor 注入 mask 的 private worldbook / recent history。
+- actor prompt 的 affinity input / awareness reminder 只包含该 actor 自己的数据；director 不读取原始 affinity inputs。
+- actor transcript 只包含具有有效 message-level knowledge stamp 且 recipient 包含该 actor 的 assistant messages；director transcript 只包含 `public_story` assistant messages。
+- User messages 保留为 user-side prompt instructions，但显式标记为“不自动构成角色已知事实”。
+- 历史 assistant 消息的获取方式会注入 prompt：participant / seen / heard / overheard / reported / inferred；reported 必须有合法 cast teller。
+
+### C. 逐轮知情范围 UI / metadata
+
+Story Theater composer 新增「本轮角色知情范围」控制：
+- 未指定（默认，fail closed）；
+- 公开给全部角色；
+- 只给指定角色；
+- 获取方式：亲自参与、亲眼看见、亲耳听见、旁听/偷听、被告知、依据证据推断；
+- 被告知必须选择当前 story cast 内的告知者。
+
+范围写入 assistant reply metadata，并由 `resolveStoryTheaterKnowledgeStamp` 校验。未指定、收件人为空、reported teller 无效、仅被提及等情况均不得形成有效知情 stamp。当前范围按整条 assistant message 生效；混合受众的长回复后续需要事件级分段标记。
+
+新增纯选择器：
+- `selectStoryTheaterMessagesVisibleToCharacter`
+- `selectStoryTheaterPublicMessages`
+
+测试覆盖角色 A / B 的 transcript 隔离、public director history、unknown / mentioned fail closed 和无效 reported teller。
+
+### D. fork-tip 手工记录快照边界
+
+新增 `includeUnreferencedManualRecords` 选项，由 `forkStoryBranch` 的 `atTip` 计算结果传入 PersonGraph / StoryCanon snapshot builders。
+- Source-backed records：必须通过已验证的 origin key prefix。
+- Source-less manual records：仅当 fork floor 等于父分支 tip 时纳入 snapshot；从历史楼层分叉时排除，不用墙钟时间猜测其故事时间。
+- Nested fork：继承父分支已冻结的 snapshot；只对父分支自身新增的无来源记录应用 at-tip gate。
+- PersonGraph snapshot 在 root archive 删除后仍可作为 epistemic recall 的 base graph。
+
+新增测试：历史楼层排除无来源手工 PersonGraph / Canon；tip fork 可包含；nested historical fork 保留父快照但排除父分支后续无来源记录；root archive 删除后仍可从 PersonGraph snapshot 解析角色身份。
+
+### E. 当前 CI 与下一步
+
+当前 PR HEAD 与 Actions 状态必须以 GitHub 实时查询为准。最近已观察到的完整成功 Run #680（测试 SHA 早于本段全部后续改动）不代表当前 HEAD 通过；Run #700 的中间失败是重构时的 stale `modelInput` 引用，已在后续提交修正。最新 Run #705（run_id 52076576470，HEAD 17a915e909b7a6de5745bf543726e407e37d6146）最近轮询仍在安装依赖前阶段；后续代码 / 文档提交会触发更新 run。不要宣称当前 HEAD 绿色。
+
+下一步顺序：
+1. 轮询最新 HEAD 对应 Actions；如失败，先取日志定位首个失败并修复，不得放宽测试。
+2. 继续审计 Story Theater message-level scope 的持久化、reroll、branch fork 与 root deletion 生命周期。
+3. 为混合事件回复设计 event-level audience / acquisition segmentation，避免整条消息一个范围覆盖多种事件。
+4. 完成 Revision / edit / reroll / delete 对 MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 和 per-holder high-water mark 的一致性失效 / 重算。
+5. 完成 native GroupChat runner 的剩余回归测试与 Story Theater 多演员 prompt / persistence 测试。
+6. 按用户既定顺序，核心功能完成后再统一做浏览器与 Android 实机验收；PR 保持 Draft，不合并。
