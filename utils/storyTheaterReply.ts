@@ -46,7 +46,8 @@ export async function invalidateStoryTheaterSources(
             idsByCharacter.set(node.charId, ids);
         }
         const sourceKeys = [...new Set(sourceRefs.map(ref => JSON.stringify([ref.storyId, ref.branchId, ref.messageId])))];
-        const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...idsByCharacter.keys()])];
+        const convertedCharacterIds = (entry.archives || []).flatMap(archive => Object.keys(archive.memoryConversions || {}));
+        const candidateCharacterIds = [...new Set([...(entry.characterIds || []), ...convertedCharacterIds, ...idsByCharacter.keys()])];
         const profiles = await Promise.all(candidateCharacterIds.map(charId => DB.getCharacter(charId)));
         const hasLinkedArchive = profiles.some(profile => {
             if (!profile?.memories) return false;
