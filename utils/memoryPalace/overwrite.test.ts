@@ -227,6 +227,34 @@ describe('Memory Palace overwrite dry-run planner', () => {
         expect(scoped.importRoomPlates).toHaveLength(0);
     });
 
+    it('remaps accepted RoomPlate provenance and rejects entries with missing or unaccepted sources', () => {
+        const incomingPlate: RoomPlate = {
+            id: 'source:user_room',
+            charId: 'source',
+            room: 'user_room',
+            entries: [
+                { id: 'supported', text: '有明确来源的认知', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: ['plate-source'] },
+                { id: 'missing', text: '来源缺失的认知', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1, sourceMemoryIds: ['not-exported'] },
+                { id: 'legacy', text: '旧版来源未知认知', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+            ],
+            updatedAt: 1,
+            version: 1,
+        };
+        const plan = planMemoryPalaceOverwrite(sourceFile(
+            [node('plate-source')],
+            [],
+            { roomPlates: [incomingPlate] },
+        ), 'target', { mode: 'character' }, snapshot());
+
+        const importedSource = plan.importNodes[0];
+        const importedPlate = plan.importRoomPlates[0];
+        expect(importedPlate.entries.find(entry => entry.id !== 'missing' && entry.text === '有明确来源的认知')?.sourceMemoryIds)
+            .toEqual([importedSource.id]);
+        expect(importedPlate.entries.some(entry => entry.text === '来源缺失的认知')).toBe(false);
+        expect(importedPlate.entries.find(entry => entry.text === '旧版来源未知认知')?.sourceMemoryIds).toBeUndefined();
+        expect(plan.skippedIncoming.some(item => item.id === 'missing')).toBe(true);
+    });
+
     it('remaps only complete same-scope relationship edges to newly imported node IDs', () => {
         const incoming = sourceFile([
             node('edge-a', scopeA),

@@ -376,11 +376,28 @@ function prepareIncoming(
                 anticipations.push({ ...anticipation, id: makeId('ant'), charId: targetCharId });
             }
             for (const plate of source.roomPlates || []) {
+                const entries: RoomPlate['entries'] = [];
+                for (const entry of plate.entries || []) {
+                    let sourceMemoryIds: string[] | undefined;
+                    if (Array.isArray(entry.sourceMemoryIds)) {
+                        if (entry.sourceMemoryIds.length === 0
+                            || !entry.sourceMemoryIds.every(id => acceptedNodeIds.has(id) && nodeMap.has(id))) {
+                            skip(entry.id, '门牌认知的来源节点未完整纳入本次覆盖；为避免留下无证据正文而跳过');
+                            continue;
+                        }
+                        sourceMemoryIds = [...new Set(entry.sourceMemoryIds.map(id => nodeMap.get(id)!))];
+                    }
+                    entries.push({
+                        ...entry,
+                        id: makeId('pe'),
+                        ...(sourceMemoryIds ? { sourceMemoryIds } : {}),
+                    });
+                }
                 plates.push({
                     ...plate,
                     id: `${targetCharId}:${plate.room}`,
                     charId: targetCharId,
-                    entries: (plate.entries || []).map(entry => ({ ...entry, id: makeId('pe') })),
+                    entries,
                 });
             }
         } else {
