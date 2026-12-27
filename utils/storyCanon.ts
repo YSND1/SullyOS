@@ -210,6 +210,7 @@ export function canSeeStoryCanonRecord(
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = requested.storyId,
 ): boolean {
     const scope = record.scope;
     if (!requested.storyId || scope.storyId !== requested.storyId) return false;
@@ -230,7 +231,7 @@ export function canSeeStoryCanonRecord(
     if (!inheritedBranch) return true;
     return (scope.generationId || undefined) === (requested.generationId || undefined)
         && record.sourceRefs.every(ref => (ref.generationId || undefined) === (scope.generationId || undefined))
-        && sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys);
+        && sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys, originKeyStoryId);
 }
 
 export function selectVisibleStoryCanonRecords(
@@ -238,10 +239,11 @@ export function selectVisibleStoryCanonRecords(
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = requested.storyId,
 ): StoryCanonRecord[] {
     if (archive.storyId !== requested.storyId) return [];
     return archive.records
-        .filter(record => canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys))
+        .filter(record => canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId))
         .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -251,8 +253,9 @@ export function selectPromptEligibleStoryCanonRecords(
     requested: StoryCanonRecallScope,
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
+    originKeyStoryId: string = requested.storyId,
 ): StoryCanonRecord[] {
-    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds, verifiedAncestorOriginKeys)
+    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
         .filter(record => record.active && (
             record.reviewStatus === 'user_confirmed'
             || (record.reviewStatus === 'source_verified' && record.sourceRefs.length > 0)
