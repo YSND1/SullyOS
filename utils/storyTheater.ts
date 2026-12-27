@@ -1294,9 +1294,8 @@ export const resolveStoryTheaterKnowledgeStamp = (
     if (!validAcquisitions.includes(acquisition as StoryTheaterKnowledgeAcquisition)) return undefined;
     const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
         ? metadata.theaterKnowledgeTellerCharacterId.trim() : '';
-    if (acquisition === 'reported' && !tellerCharacterId) return undefined;
-
     const allowed = new Set(storyTheaterMemoryRecipientIds(entry));
+    if (acquisition === 'reported' && (!tellerCharacterId || !allowed.has(tellerCharacterId))) return undefined;
     let recipientCharacterIds: string[] = [];
     if (audience === 'public_story') {
         recipientCharacterIds = [...allowed];
