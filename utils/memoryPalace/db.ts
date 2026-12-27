@@ -264,7 +264,7 @@ export const MemoryNodeDB = {
             const fresh = await Promise.all(edits.map(edit => txRequest<MemoryNode | undefined>(nodes.get(edit.snapshot.id))));
             edits.forEach((edit, i) => {
                 const current = fresh[i];
-                if (!current || current.charId !== edit.snapshot.charId) return;
+                if (!current || current.supersededAt || current.charId !== edit.snapshot.charId) return;
                 const check = edit.check ?? 'edits';
                 if (check === 'edits' && memoryEditKey(current) !== memoryEditKey(edit.snapshot)) return;
                 if (check === 'content' && current.content !== edit.snapshot.content) return;
@@ -301,15 +301,35 @@ export const MemoryNodeDB = {
         const db = await openDB();
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS], 'readwrite');
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
             tx.onabort = () => reject(tx.error || new Error('记忆和向量保存已回滚'));
-            try {
-                for (const { node, vector } of normalizedEntries) {
-                    tx.objectStore(STORE_MEMORY_NODES).put(node);
-                    tx.objectStore(STORE_MEMORY_VECTORS).put({ ...vector, vector: vecForStorage(vector.vector) });
-                }
-            } catch (error) { tx.abort(); reject(error); }
+            const existing: Array<MemoryNode | undefined> = new Array(normalizedEntries.length);
+            let pending = normalizedEntries.length;
+            const commit = () => {
+                if (pending !== 0) return;
+                try {
+                    normalizedEntries.forEach(({ node, vector }, index) => {
+                        // An in-flight embedding must not resurrect a node superseded
+                        // while the embedding request was running.
+                        if (existing[index]?.supersededAt) return;
+                        nodes.put(node);
+                        vectors.put({ ...vector, vector: vecForStorage(vector.vector) });
+                    });
+                } catch (error) { tx.abort(); reject(error); }
+            };
+            if (normalizedEntries.length === 0) { commit(); return; }
+            normalizedEntries.forEach(({ node }, index) => {
+                const request = nodes.get(node.id);
+                request.onsuccess = () => {
+                    existing[index] = request.result as MemoryNode | undefined;
+                    pending -= 1;
+                    commit();
+                };
+                request.onerror = () => { try { tx.abort(); } catch {} };
+            });
         });
         bm25Index.onNodesSaved(normalizedEntries.map(entry => entry.node));
         for (const charId of new Set(normalizedEntries.map(entry => entry.node.charId))) notifyMemoryNodesChanged(charId);
