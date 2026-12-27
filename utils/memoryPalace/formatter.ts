@@ -121,6 +121,15 @@ export async function expandAndFormat(
             revisionCandidates.set(node.id, node);
         }
     }
+    // Some legacy/imported boxes have a valid summaryNodeId but the summary row's
+    // eventBoxId was never backfilled. Load that exact current row into the candidate
+    // snapshot, then run the same final eligibility checks below (never render hit.sample).
+    const hitBoxes = await EventBoxDB.getByCharId(charId);
+    for (const box of hitBoxes) {
+        if (!potentialHitBoxIds.has(box.id) || !box.summaryNodeId) continue;
+        const summary = currentNodeMap.get(box.summaryNodeId) || await MemoryNodeDB.getById(box.summaryNodeId);
+        if (summary && summary.charId === charId) revisionCandidates.set(summary.id, summary);
+    }
     const candidateNodes = [...revisionCandidates.values()];
     // Include the sourceId ancestry of every possible prompt candidate. A descendant
     // may have no sourceRefs of its own, so validating only direct render candidates
