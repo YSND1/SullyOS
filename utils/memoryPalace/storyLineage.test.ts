@@ -104,6 +104,25 @@ describe('verified Story Theater lineage', () => {
             .not.toBe(buildStorySourceBatchId(parent, parentRows));
     });
 
+    it('uses the confirmed story identity for source-window deduplication', () => {
+        const identity = {
+            storyId: 'user-confirmed-story-id',
+            storyLabel: '用户确认的故事',
+            generationId: 'first-life',
+            generationLabel: '第一世',
+            confirmedBy: 'user' as const,
+            updatedAt: 1,
+        };
+        const parent = { ...root(), memoryIdentity: identity };
+        const fork: StoryTheaterEntry = { ...child(), memoryIdentity: identity };
+        const parentRows = [floor(parent, 1), floor(parent, 2)];
+        const childRows = [
+            { ...floor(fork, 101, { theaterOriginMessageId: 1, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable' }), content: parentRows[0].content },
+            { ...floor(fork, 102, { theaterOriginMessageId: 2, theaterOriginBranchId: 'root', theaterOriginConfidence: 'stable' }), content: parentRows[1].content },
+        ];
+        expect(buildStorySourceBatchId(parent, parentRows)).toBe(buildStorySourceBatchId(fork, childRows));
+    });
+
     it('quarantines an old branch prefix without origin markers rather than guessing', () => {
         const parent = root();
         const fork = child();
