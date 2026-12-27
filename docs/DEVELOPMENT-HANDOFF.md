@@ -31,12 +31,12 @@ open
 draft=true
 merged=false
 
-最新已知 HEAD：
-8d15b8772e0772c134c8354c59b324af2623f424（本轮 fork-prefix 功能代码与回归测试；后续为 CI / 文档提交）
+最新已知功能代码 HEAD：
+eaf476bb8ba8e9dc90f92c986cee0750ba981abc（含 fork-prefix 与 story identity namespace 修正；后续为 CI / 文档提交）
 
 最新已知 CI：
 旧代码 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576，pull_request）完整成功：TypeScript 类型检查、上游同步脚本语法、剧情 / 记忆回归测试、生产构建均成功。
-本轮 fork-prefix 改动之后的最新功能代码 SHA 8d15b8772e0772c134c8354c59b324af2623f424，以及 CI workflow 更新 SHA f2f68228d4480e2762731e0a6a4f4ab3ef57a223，截至最近查询均没有关联的 Actions run（pull_request / push 均未返回）。因此本轮最新改动尚未 CI 验证；不能把旧 SHA 的绿色结果冒充新代码通过。
+本轮 fork-prefix 改动及 story identity namespace 修正之后的最新功能代码 SHA eaf476bb8ba8e9dc90f92c986cee0750ba981abc，以及 CI workflow 更新 SHA f2f68228d4480e2762731e0a6a4f4ab3ef57a223，截至最近查询均没有关联的 Actions run（pull_request / push 均未返回）。因此本轮最新改动尚未 CI 验证；不能把旧 SHA 的绿色结果冒充新代码通过。
 PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
 
 注意：
@@ -953,3 +953,10 @@ E. 版本变更记录
 - docs/third-party-license-obligations.md：记录 AGPL-3.0-only 与 MIT 的义务。
 - docs/DEVELOPMENT-HANDOFF.md：唯一完整、可复制的新窗口交接命令；保留本文件原有全部需求、历史、专属记忆边界和测试记录。
 - 不要用路线图摘要替代完整交接命令；每次继续开发时都更新本文件完整版本。
+### 2026-12-27 来源键命名空间修正
+- 进一步核对 storyLineage.ts 后确认 forkOriginKeys 的第一段使用 memoryIdentity.storyId（缺失时 root family ID），而 PersonGraph / StoryCanon 持久化对象的 storyId 使用 root entry ID；两者可能不同。
+- 新增 originKeyStoryId 独立参数贯穿来源 key helper、PersonGraph people / relationship selectors、CharacterProfile mapping、StoryEpistemic recall context、StoryCanon visible / prompt selectors 与 semantic vector search。
+- sourceRefs 仍必须匹配正确的 root storage storyId；仅构造 forkOriginKey 时使用 confirmed identity namespace。没有降低来源验证强度。
+- 新增测试：storyLineage.test.ts 覆盖存储 ID 与 origin key namespace 不同；storyPersonGraph.test.ts 覆盖祖先角色映射；storyCanon.test.ts 覆盖祖先 canon。
+- 相关提交：ac0f8c0a26b6ce142c5146e853788cc897c5dde1、7b132060c59cd0cc3cf81234957ff85c34811df8、4e8f6a43f9cdb2c8637d26f74cfa91f7d812b9ec、a028553ed5eeeb8deb58e96acfbb6227177453e2、7a6c9c05e1de38e71a4f16a1e3fc81aabe53293d、9aa5aa171741abbf30f2a5c12dbbc3a470e07677、df4f0da48fd6a321eba940093455ac7f6eaeb3f5、0394c282a5732af47b1e2e3c95db33468701f8b0、bf835e243b3902de341ebacc913b7bd5c0383cf2、eaf476bb8ba8e9dc90f92c986cee0750ba981abc。
+- 这些提交和当前 workflow 变更均尚未获得新 Actions run；当前状态必须以最新 PR HEAD 实时查询为准。
