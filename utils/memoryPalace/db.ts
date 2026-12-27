@@ -378,6 +378,7 @@ export const MemoryNodeDB = {
                 tx = db.transaction(STORE_MEMORY_NODES, 'readonly');
                 const store = tx.objectStore(STORE_MEMORY_NODES);
                 const sourceIndex = store.index('sourceId');
+                const rootIds = new Set(roots);
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
                 const queue = [...roots];
@@ -388,7 +389,7 @@ export const MemoryNodeDB = {
                         request.onsuccess = () => {
                             for (const node of request.result as MemoryNode[]) {
                                 if (charId && node.charId !== charId) continue;
-                                if (descendants.has(node.id)) continue;
+                                if (rootIds.has(node.id) || descendants.has(node.id)) continue;
                                 descendants.set(node.id, node);
                                 if (!scheduled.has(node.id)) {
                                     scheduled.add(node.id);
