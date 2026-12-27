@@ -123,9 +123,10 @@ export async function hybridSearch(
     //    不能先从角色全量向量里取 Top-K 再过滤：兄弟分支 / 其他世代的高相似向量
     //    会先占满候选名额，把当前世界线真正相关的记忆挤掉。
     const rawNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
+    const activeNodes = rawNodes.filter(node => !node.supersededAt);
     const revisionEligibleNodes = prefetch?.sourceRevisionSnapshot
-        ? rawNodes.filter(node => isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!))
-        : rawNodes;
+        ? activeNodes.filter(node => isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!))
+        : activeNodes;
     const allNodes = revisionEligibleNodes;
     const storyScopedNodes = prefetch?.storyScope
         ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope, node.sourceRefs))
