@@ -1,6 +1,6 @@
-> **本文即 SullyOS 项目的唯一长期交接总册与实施路线图。** 每轮开发完成后直接更新本文版本、当前状态、未完成任务和开发时间线；新窗口以本文最新版本为准，不另建一份压缩版交接文档。
+> **本文是 SullyOS 项目的长期实施路线图与架构规范。** 完整、可复制的新窗口交接命令以 `docs/DEVELOPMENT-HANDOFF.md` 为唯一载体；本路线图保留完整功能路线、架构边界和开发时间线，不替代完整交接命令。
 
-> **交接总册版本：v1.0.2｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
+> **路线图版本：v1.0.3｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
 
 # SullyOS Story Archive 1.0 — 记忆、世界线与人物关系系统路线图
 
@@ -1072,3 +1072,34 @@
 - 对应工作流提交 0d12d2926226c6e012a15b841fa9facdc8347fdb；PR 最新检查提交 54f05fd5e46339dc737eeacbd9673c97a7feac7f。
 - 类型检查工作流 Run 52069476095（Run #574）已触发，事件 pull_request，目标 SHA 54f05fd5e46339dc737eeacbd9673c97a7feac7f。最近一次轮询：job 已完成依赖安装，TypeScript 类型检查仍在运行；回归测试和生产构建尚未开始。不得宣称通过。
 - PR #1 仍 Open / Draft / 未合并。后续文档提交不改变本轮代码内容；CI 结果仍须核对其实际 checkout SHA 与所有步骤。
+
+## 2026-12-27：PersonGraph / StoryCanon 祖先 fork-prefix 过滤实现
+
+### 本轮复用决策
+
+本轮没有新造第二套时间线算法。直接复用 SullyOS 已有的 utils/memoryPalace/storyLineage.ts 和 forkStoryBranch() 在创建分支时生成的 branch.forkOriginKeys。该列表来自实际复制楼层的稳定来源身份；不能用本地 messageId、Recorded Time 或“属于祖先 branch”替代。
+
+### 已提交实现
+
+- utils/memoryPalace/storyLineage.ts：新增 sourceRefBelongsToOriginKeySet() 与 sourceRefsBelongToOriginKeySet()。只接受具有稳定 originBranchId / originMessageId 且精确存在于 fork-time origin key allow-list 的来源。空来源、旧来源缺少 originBranchId、混合来源中任一条超出 fork prefix，均不能授予祖先可见性。
+- utils/storyPersonGraph.ts：selectVisibleStoryPeople()、selectVisibleStoryRelationships() 接受已验证的 ancestor origin keys。当前 branch 自身记录仍按当前范围可见；祖先人物记录必须全部 sourceRefs 位于 fork prefix，firstSeenRefs 存在时也必须位于 prefix。祖先关系边必须有完整、可验证的 prefix 来源，且两个端点人物都已通过同一过滤。
+- CharacterProfile 映射：selectUserConfirmedPersonForCharacter() / buildStoryEpistemicRecallContextForCharacter() 可继承父分支的角色映射，但只在其证据位于精确 fork prefix 且映射为用户确认时。
+- utils/storyCanon.ts：只有显式 inheritToDescendants 的 branch-scope canon 才可能继承；仍需 Generation 精确匹配。继承记录必须有非空、完整、同 Generation 且全部位于 fork-time origin key 集合的 sourceRefs。
+- utils/storyCanonEmbedding.ts：语义向量检索在向量排名前使用同一可见性过滤，避免不可见祖先设定占据 Top-K。
+- UI / 调用链：StoryPersonGraphPanel.tsx、StoryCanonPanel.tsx 从当前分支读取 forkOriginKeys 并传入选择器；StoryCanonPanel 的语义检索同样传递 origin keys；StoryTheaterSession.tsx 单角色 Epistemic requester 的人物档案映射沿用 storyRecallScope.allowedBranchIds 与 ancestorOriginKeys。
+
+### 回归覆盖与 CI
+
+- utils/storyPersonGraph.test.ts：祖先分支 fork 后新人物、新关系不可泄漏；无来源或无 fork key 时不继承；用户确认的 CharacterProfile 映射只有在来源位于 prefix 时可继承。
+- utils/storyCanon.test.ts：祖先 canon 的后 fork 来源、缺少 originBranchId 的 legacy 来源、空 prefix allow-list 均拒绝；prefix 内来源可以继承。
+- .github/workflows/typecheck.yml 已纳入 utils/storyPersonGraph.test.ts 与 utils/memoryPalace/storyLineage.test.ts；原有 storyCanon.test.ts 与 storyCanonEmbedding.test.ts 保持在回归列表。
+- 本轮代码提交链：e7ca1c54287b3318a2c52241917647a371943856、4590e78f90770f012ef82bd9dc211c62becb80b6、71eb481a9bf41c3c8371fb92eed4e0c5f478bdea、6a1383deda647ba62e43959fc6b9f63e38e3a597、4123d2c7a66c889bf2c0cb53cc1dcc710b852b64、78fa8c6ad1bf052f88b357b85993de8f1b5dc82c、b303a1498b1311bf076527519cf87748c9cd121e、2497b034ebb7cf56aa03fd266b2ccdaf55c474df、4b8d6185052f7ba8b97d8973c1c7e16c64d92b31、8d15b8772e0772c134c8354c59b324af2623f424；CI 覆盖提交 f2f68228d4480e2762731e0a6a4f4ab3ef57a223。
+- 最近一次完整成功的 CI 是旧代码 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576，pull_request）。该 run 的 TypeScript、上游同步脚本语法、指定回归测试、生产构建全部成功。
+- 该 CI 早于本节 fork-prefix 改动；截至本节写入时，最新功能代码 SHA 8d15b8772e0772c134c8354c59b324af2623f424 和 workflow 更新尚无对应 Actions run。最新改动尚未获得 CI 验证，不能把旧 run 的绿色冒充新代码绿色。
+
+### 后续缺口
+
+1. Story-wide / Generation-wide Canon 的 fork-time snapshot 与 revision boundary，尤其是无 sourceRefs 的人工确认记录。
+2. PersonGraph / Canon 手工编辑记录的来源快照；无楼层来源时应通过分支创建时的快照/版本身份管理，不能用墙钟时间推断。
+3. 进一步为 mixed evidence、nested fork、child-of-child、ancestor chain 缺失、父分支在 fork 后编辑等场景补充端到端测试。
+4. 将同一 fork-prefix gate 扩展到任何尚未覆盖的来源型索引 / 搜索入口。
