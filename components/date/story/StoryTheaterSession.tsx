@@ -1882,6 +1882,45 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {memoryStatus && <div className='mb-2 flex items-center gap-2 text-[10px] text-violet-600'><SpinnerGap size={13} className='animate-spin' />{memoryStatus}</div>}
                 {!sending && !memoryStatus && !input.trim() && pendingRetryInput && <div className='mb-2 text-[10px] text-violet-600'>上次续写可能中断了，点击推进即可继续</div>}
                 {!sending && !memoryStatus && canWriteOpening && <div className='mb-2 text-[10px] text-violet-600'>准备好了，点击推进让故事写下第一幕</div>}
+                <div className='meeting-story-note mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/80'>
+                    <button type='button' aria-expanded={showKnowledgeScope} onClick={() => setShowKnowledgeScope(value => !value)} className='w-full px-3 py-2.5 flex items-center gap-2 text-left'>
+                        <span className='min-w-0 flex-1'><strong className='block text-[10px] text-slate-700'>本轮角色知情范围</strong><span className='block mt-0.5 truncate text-[9px] text-slate-500'>{knowledgeAudience === 'unknown' ? '未指定 · 不推定任何角色知情' : knowledgeAudience === 'public_story' ? '公开剧情 · 全部角色' : '指定角色 · ' + knowledgeRecipients.map(id => memoryActors.find(actor => actor.id === id)?.name).filter(Boolean).join('、') || '尚未选择收件人'}</span></span>
+                        <span className='text-[9px] font-bold text-slate-500'>{showKnowledgeScope ? '收起' : '设置'}</span>
+                    </button>
+                    {showKnowledgeScope && <div className='px-3 pb-3 border-t border-slate-200/70'>
+                        <div className='pt-3 grid grid-cols-2 gap-2'>
+                            <label className='block text-[9px] font-bold text-slate-500'>谁可以获得这条信息
+                                <select value={knowledgeAudience} disabled={sessionBusy} onChange={event => setKnowledgeAudience(event.target.value as 'unknown' | 'public_story' | 'recipients')} className='mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-medium text-slate-700'>
+                                    <option value='unknown'>未指定 · 不写入角色记忆</option>
+                                    <option value='public_story'>公开给全部角色</option>
+                                    <option value='recipients'>只给指定角色</option>
+                                </select>
+                            </label>
+                            <label className='block text-[9px] font-bold text-slate-500'>信息如何获得
+                                <select value={knowledgeAcquisition} disabled={sessionBusy || knowledgeAudience === 'unknown'} onChange={event => setKnowledgeAcquisition(event.target.value as 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred')} className='mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-medium text-slate-700'>
+                                    <option value='participant'>亲自参与</option>
+                                    <option value='seen'>亲眼看见</option>
+                                    <option value='heard'>亲耳听见</option>
+                                    <option value='overheard'>旁听／偷听</option>
+                                    <option value='reported'>被其他人告知</option>
+                                    <option value='inferred'>依据证据推断</option>
+                                </select>
+                            </label>
+                        </div>
+                        {knowledgeAudience === 'recipients' && <div className='mt-3 rounded-xl bg-slate-50 p-2.5'>
+                            <div className='mb-2 text-[9px] font-bold text-slate-600'>明确选择收件角色（不因在场或被提及而自动加入）</div>
+                            <div className='grid grid-cols-2 gap-2'>{memoryActors.map(actor => <label key={actor.id} className='flex min-w-0 items-center gap-2 text-[10px] text-slate-700'><input type='checkbox' disabled={sessionBusy} checked={knowledgeRecipients.includes(actor.id)} onChange={event => setKnowledgeRecipients(current => event.target.checked ? [...new Set([...current, actor.id])] : current.filter(id => id !== actor.id))} /><span className='truncate'>{actor.name}</span></label>)}</div>
+                            {knowledgeRecipients.length === 0 && <p className='mt-2 text-[9px] text-amber-700'>尚未选择收件角色；本轮不会创建角色知情镜像。</p>}
+                        </div>}
+                        {knowledgeAudience !== 'unknown' && knowledgeAcquisition === 'reported' && <label className='mt-3 block text-[9px] font-bold text-slate-500'>告知者（必填）
+                            <select value={knowledgeTellerId} disabled={sessionBusy} onChange={event => setKnowledgeTellerId(event.target.value)} className='mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-medium text-slate-700'>
+                                <option value=''>选择实际告知者</option>
+                                {memoryActors.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
+                            </select>
+                        </label>}
+                        <p className='mt-2 text-[9px] leading-4 text-slate-500'>在场、被提及、听说传闻不等于亲历或知情。未指定时，剧情原文仍会保存，但不会自动写入任何角色的个人记忆，也不会在后续角色上下文中当作已知事实。</p>
+                    </div>}
+                </div>
                 {affinityEnabled && <div className='meeting-story-note mb-2 overflow-hidden rounded-2xl border border-rose-200 bg-rose-50/70'>
                     <button type='button' aria-expanded={showAffinityInput} onClick={() => setShowAffinityInput(value => !value)} className='w-full px-3 py-2.5 flex items-center gap-2 text-left'>
                         <HeartStraight size={15} weight={filledAffinityActorIds.length > 0 ? 'fill' : 'regular'} className='text-rose-500' />
