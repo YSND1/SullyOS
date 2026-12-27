@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoryCanonArchive, StoryCanonRecord, StoryCanonScope } from '../types';
 import {
     canSeeStoryCanonRecord,
+    createStoryCanonForkSnapshot,
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
     normalizeStoryCanonArchive,
@@ -204,6 +205,48 @@ describe('Story Canon archive', () => {
         expect(edited.entityIds).toEqual(['north-gate']);
         expect(edited.revisions[0].personIds).toEqual(['person-1']);
         expect(edited.revisions[0].entityIds).toEqual(['white-tower']);
+    });
+
+    it('captures global Canon versions at fork and restores the historical revision after later edits', () => {
+        const original = canon('global-before-fork', storyWide);
+        const editedAfterFork = reviseStoryCanonRecord(original, { content: 'Edited after the branch fork.' }, 30);
+        const addedAfterFork = { ...canon('global-after-fork', storyWide), createdInBranchId: 'later-branch' };
+        const archive = { ...createEmptyStoryCanonArchive('story-1', 40), records: [editedAfterFork, addedAfterFork] };
+        const snapshot = { schema: 'sullyos.story-canon-fork-snapshot' as const, version: 1 as const, canonRecordVersions: { 'global-before-fork': 1 } };
+        const visible = selectVisibleStoryCanonRecords(archive, branchRecall, ['mainline'], [], 'story-1', snapshot.canonRecordVersions);
+        expect(visible.map(record => record.id)).toEqual(['global-before-fork']);
+        expect(visible[0].content).toBe(original.content);
+        expect(visible[0].version).toBe(1);
+    });
+
+    it('captures only parent-authored global facts and explicitly inherited branch facts for nested forks', () => {
+        const rootFact = canon('root-fact', storyWide);
+        const parentGlobal = { ...canon('parent-global', storyWide), createdInBranchId: 'parent-branch' };
+        const parentInheritedManual = canon('parent-inherited-manual', {
+            storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'parent-branch', inheritToDescendants: true,
+        });
+        const parentPrivate = canon('parent-private', {
+            storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'parent-branch', inheritToDescendants: false,
+        });
+        const siblingGlobal = { ...canon('sibling-global', storyWide), createdInBranchId: 'sibling-branch' };
+        const archive = { ...createEmptyStoryCanonArchive('story-1', 50), records: [rootFact, parentGlobal, parentInheritedManual, parentPrivate, siblingGlobal] };
+        const snapshot = createStoryCanonForkSnapshot(archive, {
+            parentBranchId: 'parent-branch', rootBranchId: 'story-1',
+            inheritedRecordVersions: { 'root-fact': 1 }, verifiedOriginKeys: [],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        expect(snapshot.canonRecordVersions).toEqual({ 'root-fact': 1, 'parent-global': 1, 'parent-inherited-manual': 1 });
+    });
+
+    it('keeps source-backed parent facts behind exact prefix proof even when a snapshot is being created', () => {
+        const before = canon('before', branchScope, 'user_confirmed', [source('mainline', 1)]);
+        const after = canon('after', branchScope, 'user_confirmed', [source('mainline', 9)]);
+        const archive = { ...createEmptyStoryCanonArchive('story-1', 60), records: [before, after] };
+        const snapshot = createStoryCanonForkSnapshot(archive, {
+            parentBranchId: 'mainline', rootBranchId: 'mainline', verifiedOriginKeys: [JSON.stringify(['story-1', 'mainline', 1])],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        expect(snapshot.canonRecordVersions).toEqual({ before: 1 });
     });
 
     it('preserves lifecycle fields in revision snapshots and allows story-time bounds to be cleared', () => {
