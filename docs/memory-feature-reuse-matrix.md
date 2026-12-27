@@ -1382,3 +1382,12 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 typecheck、回归测试（含
 - Added `utils/meetingGeneration.test.ts` covering stop idempotency, immediate rejection of `wait()` when a request is still pending, completed-generation stop rejection, and preventing an aborted generation from being reported as successful. The test is included in the PR regression workflow.
 - Run #902 (SHA `75776f9`) completed successfully, including EventBox surviving-source rebuild coverage and production build.
 - Current HEAD after the abort regression addition is validated by Run #912; its typecheck workflow is in progress and must be checked against the exact current SHA before reporting green.
+
+
+### CI checkpoint and branch-deletion follow-through (2026-12-27)
+
+- Run #896 (`455b608`) passed typecheck, upstream sync syntax, all selected memory/story regressions and production build after source-aware archive conversion was added.
+- Run #898 (`8ad9ff0`) passed the synchronized documentation head.
+- Run #908 (`0993db4`) passed the branch-deletion invalidation regression and production build.
+- Run #915 (`fcc32e4`) is the latest code-head check after clarifying the mixed-legacy archive prompt; verify its own full result before claiming the latest HEAD is green.
+- The PR remains Open / Draft / Unmerged.
