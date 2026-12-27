@@ -144,9 +144,9 @@ export async function expandAndFormat(
             parentId = parent.sourceId || undefined;
         }
     }
-    const sourceValidationNodes = [...new Map(
-        [...candidateNodes, ...lineageAncestors.values()].map(node => [node.id, node]),
-    ).values()];
+    const sourceValidationMap = new Map<string, MemoryNode>();
+    for (const node of [...candidateNodes, ...lineageAncestors.values()]) sourceValidationMap.set(node.id, node);
+    const sourceValidationNodes = [...sourceValidationMap.values()];
     if (sourceValidationNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
         try {
             const sourceIds = sourceValidationNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
