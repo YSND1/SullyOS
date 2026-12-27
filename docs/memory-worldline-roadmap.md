@@ -1514,3 +1514,19 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Historical forks exclude source-less MemoryNodes even when an old archive lists them; at-tip forks may retain explicitly selected source-less records.
 - Copied nodes rebase `sourceRefs` and `storyScope` to the child branch and mapped child message IDs, remap `sourceId` links, and rebuild `sourceDependencyKeys` including generation-aware and wildcard aliases. This keeps child snapshots independent when the parent branch is later deleted.
 - Regression coverage verifies source-less historical exclusion / at-tip inclusion, copied-prefix provenance, child-vs-parent source index lookup, and parent deletion not invalidating the child's independent snapshot.
+
+
+## RoomPlate provenance P0 — implementation in progress (2026-12-27)
+
+The initial end-to-end provenance path is now implemented on the integration branch:
+
+- Each PlateEntry can carry exact sourceMemoryIds; legacy entries without IDs remain explicitly unknown.
+- PlateMaterial carries per-line source IDs. Local prompt generation and Cloud Worker jobs use the same representation.
+- Per-room allowlists reject fabricated and cross-room IDs from LLM output. Cloud results return the whitelist so the client can independently validate it.
+- EventBox summaries, guarded digestion submissions, ordinary MemoryNode consolidation, and bootstrap materials now carry actual source IDs.
+- Story source invalidation removes dependent entries from room_plates in the same IndexedDB transaction; hard deletion removes directly dependent entries atomically.
+- Plate writes re-check referenced nodes in the same transaction, preventing stale snapshots from resurrecting invalid facts.
+
+Added regression coverage includes mixed-source invalidation (one invalid source removes only that dependent fact), unrelated and legacy entry preservation, stale-write protection, hard delete, whitelist enforcement, cloud round-trip and superseded input exclusion.
+
+Not yet complete: CI on the exact latest head; audit any direct plate writes outside mutatePlate; test user edits/undo/restore and all non-Story source types; verify final prompt assembly and cloud result replay under concurrent invalidation; confirm worker bundle and production build. Keep PRs Draft / Unmerged until all checks pass.
