@@ -70,7 +70,10 @@ describe('palace deletion archive choice', () => {
         expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', '*', 'branch-a', 10])], 'keep'))
             .toEqual([
                 { id: 'single-source', date: '2026-12-27', summary: '单条来源记忆', mood: 'story' },
-                { id: 'legacy-mixed', date: '2026-12-27', summary: '混合来源日度快照', mood: 'palace' },
+                {
+                    id: 'legacy-mixed', date: '2026-12-27', summary: '混合来源日度快照', mood: 'palace',
+                    storySourceRefs: [stillValid],
+                },
             ]);
     });
 
