@@ -82,6 +82,7 @@ import {
     resolveStoryTheaterKnowledgeStamp,
     selectStoryTheaterMessagesVisibleToCharacter,
     selectStoryTheaterWorldbooksForPrompt,
+    selectSharedStoryTheaterWorldbooks,
     selectStoryTheaterPublicMessages,
     storyTheaterThreadId,
     type StoryAffinityInput,
@@ -362,16 +363,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     }), [entry.presetOverride, preset]);
     const activeMiniTheater = useMemo(() => getActiveStoryMiniTheaterPrompt(effectivePreset.document), [effectivePreset.document]);
     const affinityEnabled = useMemo(() => effectivePreset.document.prompts.some(prompt => prompt.id === 'nmj-v65-affinity-control' && prompt.enabled), [effectivePreset.document]);
-    const selectedBooks = useMemo(() => {
-        if (actors.length === 0) return [];
-        // A book mounted by only one actor is private context, not a shared-stage setting.
-        // Require every active actor to have mounted the book before inserting it once globally.
-        const mounts = actors.map(actor => new Set((actor.mountedWorldbooks || []).map(book => book.id)));
-        const commonIds = new Set([...(mounts[0] || [])].filter(id => mounts.every(mounted => mounted.has(id))));
-        return dedupeTheaterWorldbooks(actors).filter(book =>
-            entry.selectedWorldbookIds.includes(book.id) && commonIds.has(book.id)
-        );
-    }, [actors, entry.selectedWorldbookIds]);
+    const selectedBooks = useMemo(
+        () => selectSharedStoryTheaterWorldbooks(actors, entry.selectedWorldbookIds),
+        [actors, entry.selectedWorldbookIds],
+    );
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const storyRecallScope = useMemo<MemoryStoryRecallScope | undefined>(() => {
         const identity = entry.memoryIdentity;
