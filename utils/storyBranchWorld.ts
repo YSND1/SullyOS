@@ -271,8 +271,8 @@ export function extractStoryWorldControl(content: string): { content: string; co
             if (parsed?.action === 'end') {
                 control = { action: 'end', ...(parsed.summary ? { summary: String(parsed.summary).trim().slice(0, 4000) } : {}) };
             }
-        } catch {
-            // Invalid control metadata never causes world state changes.
+        } catch (error) {
+            console.warn('[StoryBranchWorld] invalid STORY_WORLD_CONTROL metadata; state change ignored', error);
         }
         return '';
     }).trim();
@@ -304,8 +304,8 @@ export function extractBranchStateUpdates(content: string): { content: string; u
                 }).slice(0, 20)
                 : [];
             updates = { add: normalize(parsed?.add), resolve: normalize(parsed?.resolve) };
-        } catch {
-            // A malformed control block is removed from the visible reply but never applied.
+        } catch (error) {
+            console.warn('[StoryBranchWorld] invalid STORY_STATE_UPDATE metadata; state change ignored', error);
         }
         return '';
     }).trim();
