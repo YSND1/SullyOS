@@ -123,7 +123,21 @@ export async function hybridSearch(
     //    不能先从角色全量向量里取 Top-K 再过滤：兄弟分支 / 其他世代的高相似向量
     //    会先占满候选名额，把当前世界线真正相关的记忆挤掉。
     const rawNodes = prefetch?.allNodes ?? await MemoryNodeDB.getByCharId(charId);
-    const activeNodes = rawNodes.filter(node => !node.supersededAt);
+    const staleStoryRoots = prefetch?.sourceRevisionSnapshot
+        ? rawNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+            && !isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!)).map(node => node.id)
+        : [];
+    // A failed or delayed physical invalidation must still fail closed: descendants
+    // of a stale story node cannot survive merely because they lack sourceRefs.
+    const invalidRoots = [...new Set([
+        ...rawNodes.filter(node => node.supersededAt).map(node => node.id),
+        ...staleStoryRoots,
+    ])];
+    const invalidDescendants = invalidRoots.length
+        ? await MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId)
+        : [];
+    const blockedIds = new Set([...invalidRoots, ...invalidDescendants.map(node => node.id)]);
+    const activeNodes = rawNodes.filter(node => !node.supersededAt && !blockedIds.has(node.id));
     const revisionEligibleNodes = prefetch?.sourceRevisionSnapshot
         ? activeNodes.filter(node => isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!))
         : activeNodes;
