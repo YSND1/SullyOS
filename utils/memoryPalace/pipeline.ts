@@ -713,7 +713,7 @@ export async function retrieveMemories(
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
             const storyScopedNodes = recallOptions?.storyScope
-                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope))
+                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope, node.sourceRefs))
                 : allNodes;
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBox summaries do not yet carry holder-level epistemic provenance.
@@ -1067,7 +1067,7 @@ export async function retrieveMemories(
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
         if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope));
+            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
         }
         if (recallOptions?.epistemicAccess) {
             results = results.filter(result => isEpistemicallyEligibleNode(result.node));
