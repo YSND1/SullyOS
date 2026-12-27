@@ -118,6 +118,8 @@ export interface MemoryStoryRecallScope extends MemoryStoryScope {
     allowedBranchIds?: string[];
     /** Exact source-origin keys proven to be inside each ancestor's inherited prefix. */
     ancestorOriginKeys?: string[];
+    /** Current revision for each visible origin floor, keyed by JSON [originBranchId, originMessageId]. */
+    activeSourceRevisions?: Record<string, number>;
     /**
      * When true, recall all confirmed memories from this story continuity,
      * regardless of generation or branch. Event-box membership remains
