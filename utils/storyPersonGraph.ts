@@ -364,13 +364,24 @@ export function buildStoryEpistemicRecallContextForCharacter(
     visibleAncestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = target.storyId,
+    forkSnapshotGraph?: StoryPersonGraph,
 ): StoryEpistemicRecallContext {
     const person = graph
-        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
+        ? selectUserConfirmedPersonForCharacter(graph, characterProfileId, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph)
         : undefined;
-    const identityLinks: StoryEpistemicIdentityLink[] = person && graph
-        ? graph.identityLinks
-            .filter(link => link.fromPersonId === person.id || link.toPersonId === person.id)
+    const visiblePersonIds = graph
+        ? new Set(selectVisibleStoryPeople(graph, target, visibleAncestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotGraph).map(item => item.id))
+        : new Set<string>();
+    const candidateLinks = !graph ? [] : forkSnapshotGraph
+        ? [...forkSnapshotGraph.identityLinks, ...graph.identityLinks.filter(link => link.createdInBranchId === target.branchId)]
+        : visibleAncestorBranchIds.length
+            ? graph.identityLinks.filter(link => link.createdInBranchId === target.branchId
+                || sourceRefsBelongToOriginKeySet(link.sourceRefs, target.storyId, verifiedAncestorOriginKeys, originKeyStoryId))
+            : graph.identityLinks;
+    const identityLinks: StoryEpistemicIdentityLink[] = person
+        ? candidateLinks
+            .filter(link => (link.fromPersonId === person.id || link.toPersonId === person.id)
+                && visiblePersonIds.has(link.fromPersonId) && visiblePersonIds.has(link.toPersonId))
             .map(link => ({
                 fromPersonId: link.fromPersonId,
                 toPersonId: link.toPersonId,
