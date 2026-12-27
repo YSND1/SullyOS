@@ -1,6 +1,7 @@
 import type { Message, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { runMemoryTransaction, txRequest as read } from './memoryPalace/db';
 import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
+import { withMemorySourceDependencyKeys } from './memoryPalace/sourceDependency';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
 import { currentStoryAnchor } from './storyChronology';
 import { findVerifiedStoryCommonPrefix } from './memoryPalace/storyLineage';
@@ -164,7 +165,7 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
             relativeTimeAnchor: anchor && { ...anchor, messageId: messages.get(anchor.messageId ?? 0) },
             ...(sourceRefs ? { sourceRefs } : {}),
         };
-        nodes.add(next);
+        nodes.add(withMemorySourceDependencyKeys(next));
         if (hasVector) vectors.add({ ...vector, charId: targetThread, memoryId: id });
         const outgoing: MemoryLink[] = await read(links.index('sourceId').getAll(node.id));
         for (const link of outgoing) {
