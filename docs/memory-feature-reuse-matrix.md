@@ -1107,3 +1107,15 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 ### 当前 CI 边界
 - Run #636 / SHA d341710240d64d30146fba0e5c9932810bc475ce 全绿，包含类型检查、脚本语法、剧情分支与记忆回归测试、生产构建。
 - 后续 Run #659 / SHA abed8d2e32cd8862cf60a7375fe287c4ad3e4702 暴露 GroupChat orchestrator URL regex 的 TS1109，已在 a81621de530a33b6820188bfc3641394728e8bc 修复。修复后 CI 需以最新 PR HEAD 再确认。
+
+
+## Story Theater 多演员：draft visibility 与 Worldbook audience 二次 gate
+
+- 共享 Round-Robin runner 只负责 per-speaker prepare/request、draft-only orchestration、speaker-targeted callbacks 和 caller-owned dispatch；Story Theater / GroupChat 保留各自 retrieval 与 persistence。
+- actor-specific Worldbooks 只注入该 actor 自己的请求；director/shared-stage Worldbooks 必须由所有 active actors 共同挂载，且 ID、title、content 完全一致。不能只按 ID 判定相同。
+- actor 原始响应不直接交给 director。先经 extractStoryTheaterPublicDraft 过滤，只保留可观察 story / scene blocks；backstage、mind_weather、mini_theater、reply_choices、affinity、secret / hidden、true_monologue、voice、关系指标等 private blocks 不跨 speaker 传递。
+- private tag 清理采用嵌套深度扫描；未闭合 private tag 从开口处截断后续内容。只包含私密 block 的 actor 不向 director 提供 draft。
+- actor prompt 另有 public-draft guard，要求只输出可观察动作 / 台词；私有记忆只能影响行为，不得被直接叙述为共享事实。
+- runner 在 context prepare 后检查 AbortSignal；取消期间不发起新的 actor request，abort 后不执行 orchestration / callbacks / dispatch。
+- 这些改动是对 SullyOS 原生 Story Theater / GroupChat 的安全适配，不引入第三方 scheduler、memory engine 或 Worldbook store。回归测试加入 utils/storyTheater.test.ts 与 utils/groupChat/roundRobinRunner.test.ts。
+- CI 失败记录：Run #690 / SHA 832cd1e... 与 Run #695 / SHA ac4daa2... 暴露 extractor 插入代码的截断语法错误，已重写为完整 balanced-tag sanitizer；当前最新 HEAD 的 CI 必须重新验证，不得以旧 run 结果代替。
