@@ -405,11 +405,24 @@ async function compressEventBox(
     const previousSummaryRow = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
     const previousSummary = previousSummaryRow && !previousSummaryRow.supersededAt ? previousSummaryRow : undefined;
     const oldSummaryContent = previousSummary?.content ?? null;
+    // If the previous summary was invalidated, its surviving archived members are
+    // still valid source material. Feed those nodes back into the replacement summary
+    // rather than silently keeping them archived but omitting their content.
+    const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
+    const archivedNodeMap = new Map<string, MemoryNode>();
+    for (const node of archivedNodeList) {
+        if (node && !node.supersededAt) archivedNodeMap.set(node.id, node);
+    }
+    const archivedNodes = [...archivedNodeMap.values()]
+        .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
+    const compressionInputNodes = previousSummary
+        ? liveNodes
+        : [...archivedNodes, ...liveNodes].sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
 
     // 3. LLM 整合
-    const result = await callCompressionLLM(box, oldSummaryContent, liveNodes, llmConfig, charName, userName);
+    const result = await callCompressionLLM(box, oldSummaryContent, compressionInputNodes, llmConfig, charName, userName);
     if (!result) {
         console.error(`🗜️ [Compression] ${box.id} "${box.name}" LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
         return false;
@@ -419,11 +432,6 @@ async function compressEventBox(
     const now = Date.now();
     const liveIds = box.liveMemoryIds.slice();
     const liveRange = computeNodesDateRange(liveNodes);
-    const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
-    const archivedNodeMap = new Map<string, MemoryNode>();
-    for (const node of archivedNodeList) {
-        if (node && !node.supersededAt) archivedNodeMap.set(node.id, node);
-    }
     const postArchiveMap = new Map(archivedNodeMap);
     for (const node of liveNodes) postArchiveMap.set(node.id, node);
     const nextArchivedIds = [...new Set([...box.archivedMemoryIds, ...liveIds])];
