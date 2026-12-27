@@ -1152,3 +1152,9 @@ forkOriginKeys 的 key namespace 使用用户确认的 memoryIdentity.storyId（
 
 - 新增 `roundRobinRunner.test.ts`、Story Theater transcript selector 测试、historical-floor manual record 排除测试、root-deletion PersonGraph recall 测试。
 - 最新 PR HEAD 与 CI 结果以 GitHub Actions 为准；Run #705 对 17a915e... 仍处于 in_progress，之后代码 / 文档提交触发的 run 必须重新核验。
+
+
+### Extractor 实现与 CI 纠错记录
+- Public-draft sanitizer 已采用 balanced-depth token scanner，正确处理同名嵌套 private tags；未闭合 private tag 会截断剩余内容。
+- Run #690 / #695 / #705 暴露了 extractor 插入过程残留的孤立代码尾巴（TS1128 / TS1005）；已在 be8f5e6... 清理，并确认只有一个 extractor 定义、没有残留旧代码尾巴。
+- Run #710 正在验证修复后的代码和新增的 private-tag / Worldbook / Round-Robin abort 测试。未完成前不标记 CI 通过。
