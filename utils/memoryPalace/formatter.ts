@@ -14,7 +14,8 @@
 
 import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
 import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
-import { isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import { buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import { DB } from '../db';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
@@ -77,18 +78,47 @@ export async function expandAndFormat(
         ).allowed);
     const isStoryScopeEligibleNode = (node: MemoryNode): boolean => !options?.storyScope
         || canRecallMemoryStoryScope(options.storyScope, node.storyScope, node.sourceRefs);
+    // The pipeline snapshot filters ranking candidates. Refresh the exact source rows
+    // immediately before prompt rendering as rerolls/edits may complete while ranking runs.
+    let activeSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
     const isSourceRevisionEligibleNode = (node: MemoryNode): boolean => {
         if (!node.storyScope && !node.sourceRefs?.length) return true;
-        return Boolean(options?.sourceRevisionSnapshot
-            && isMemoryNodeSourceRevisionCurrent(node, options.sourceRevisionSnapshot));
+        return Boolean(activeSourceRevisionSnapshot
+            && isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot));
     };
     const isPromptEligibleNode = (node: MemoryNode): boolean =>
         isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
-    const safeResults = results.filter(result => isPromptEligibleNode(result.node));
-    // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）。
-    //    Epistemic 模式下只加载有 holder / audience / evidence 记录且当前 speaker 可见的节点。
+
+    // Load once, then build a small candidate set containing hits, pinned nodes, and
+    // every member of a hit EventBox. This is the complete set that can reach the prompt.
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+    const pinnedCandidates = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
+    const potentialHitBoxIds = new Set(results
+        .filter(result => isEpistemicallyEligibleNode(result.node) && isStoryScopeEligibleNode(result.node))
+        .map(result => result.node.eventBoxId)
+        .filter((id): id is string => Boolean(id)));
+    const revisionCandidates = new Map<string, MemoryNode>();
+    for (const node of results.map(result => result.node)) revisionCandidates.set(node.id, node);
+    for (const node of pinnedCandidates) revisionCandidates.set(node.id, node);
+    for (const node of allCharNodes) {
+        if (node.eventBoxId && potentialHitBoxIds.has(node.eventBoxId)) revisionCandidates.set(node.id, node);
+    }
+    const candidateNodes = [...revisionCandidates.values()];
+    if (candidateNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+        try {
+            const sourceIds = candidateNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+            const centralMessages = await DB.getMessagesByIds(sourceIds);
+            activeSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(candidateNodes, centralMessages);
+        } catch (error) {
+            console.warn('[MemoryPalace] final source revision refresh failed; story memories fail closed', error);
+            activeSourceRevisionSnapshot = new Map();
+        }
+    } else {
+        activeSourceRevisionSnapshot = options?.sourceRevisionSnapshot;
+    }
+
+    const safeResults = results.filter(result => isPromptEligibleNode(result.node));
     const safeCharNodes = allCharNodes.filter(isPromptEligibleNode);
     const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
