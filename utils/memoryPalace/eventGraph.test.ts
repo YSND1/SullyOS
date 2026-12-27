@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
@@ -66,6 +66,26 @@ describe('audited EventBox relationship edits', () => {
     const storedNode = (id: string, owner: string): MemoryNode => ({
         id, charId: owner, content: id, room: 'living_room', tags: [], importance: 5,
         mood: 'neutral', embedded: false, createdAt: 1, lastAccessedAt: 1, accessCount: 0,
+    });
+
+    it('keeps new membership when the wall clock moves behind the box revision', async () => {
+        const owner = charId();
+        const box = storedBox(`${owner}-box`);
+        box.updatedAt = 5_000;
+        const existing = storedNode(`${owner}-existing`, owner);
+        existing.eventBoxId = box.id;
+        const incoming = storedNode(`${owner}-incoming`, owner);
+        box.liveMemoryIds = [existing.id];
+        await EventBoxDB.save(box);
+        await MemoryNodeDB.saveMany([existing, incoming]);
+
+        vi.spyOn(Date, 'now').mockReturnValue(1_000);
+        await manuallyBindMemories(owner, incoming.id, existing.id);
+        const saved = (await EventBoxDB.getById(box.id))!;
+        expect(saved.liveMemoryIds).toEqual([existing.id, incoming.id]);
+        expect(saved.updatedAt).toBeGreaterThan(5_000);
+        expect((await MemoryNodeDB.getById(incoming.id))?.eventBoxId).toBe(box.id);
+        vi.restoreAllMocks();
     });
 
     it('stores an added directed relation and undo removes only that relation', async () => {
