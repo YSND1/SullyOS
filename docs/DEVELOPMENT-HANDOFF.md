@@ -1467,3 +1467,13 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - The source-edit archive prompt now uses context-specific labels: delete invalidated backup, unlink and preserve original snapshot, or leave unchanged. The existing single-node delete flow retains its original labels.
 - The batch invalidation helper accepts an injected choice callback for deterministic tests while production defaults to the shared dialog.
 - Added the linkedArchiveDeletion UI test to the CI regression command, covering custom labels and cancel semantics. StoryTheaterReply integration tests cover delete / keep / cancel effects on actual CharacterProfile memory fragments.
+
+
+### Neural-only Daily Archive provenance and conversion race safety
+
+- `MemoryFragment` now retains `storySourceRefs` and a per-derived-memory `storySourceGroupId`. Story Theater archive conversion writes these fields for both palace-linked and neural-only memories; the source invalidation helper can therefore discover and prompt on linked snapshots even when no MemoryNode exists.
+- Source-backed auto-archive fragments are stored individually by derived memory rather than merged into a same-day aggregate. This makes later archiveChoice precise and prevents deleting unrelated daily bullets. Legacy mixed-source snapshots without an individual group are conservatively preserved on a delete choice; keep/unlink still preserves their text while dropping source links.
+- OSContext listens for the story-source archive update event so neural-only snapshots refresh in memory after the database transaction.
+- Story archive conversion now includes the central `messages` store in its commit transaction and validates every source row's `theaterId`, `theaterRevision`, Story ID and generation identity before writing any node/vector/character fragment/receipt. A source edit racing with conversion either commits first and is then invalidated, or wins first and causes the conversion transaction to abort.
+- Story archive conversion writes MemoryNodes through `withMemorySourceDependencyKeys`, and reuse excludes superseded or revision-incomplete nodes. Added regression coverage for source revision changes during embedding and source-index lookup after conversion.
+- Added tests for neural-only archive choices with no MemoryNode rows, per-memory story archive grouping, mixed legacy snapshot preservation, and Daily Archive custom labels.
