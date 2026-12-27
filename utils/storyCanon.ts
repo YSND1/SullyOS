@@ -23,6 +23,85 @@ export interface StoryCanonRecallScope {
     generationId?: string;
 }
 
+export function normalizeStoryCanonForkSnapshot(value: unknown): import('../types').StoryCanonForkSnapshot | undefined {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const raw = value as Record<string, unknown>;
+    if (raw.schema !== 'sullyos.story-canon-fork-snapshot' || raw.version !== 1
+        || !raw.canonRecordVersions || typeof raw.canonRecordVersions !== 'object' || Array.isArray(raw.canonRecordVersions)) return undefined;
+    const versions: Record<string, number> = {};
+    for (const [id, version] of Object.entries(raw.canonRecordVersions as Record<string, unknown>).slice(0, 20000)) {
+        if (!id.trim() || !Number.isSafeInteger(version) || Number(version) < 1) continue;
+        versions[id.slice(0, 160)] = Number(version);
+    }
+    return { schema: 'sullyos.story-canon-fork-snapshot', version: 1, canonRecordVersions: versions };
+}
+
+/** Resolve the exact immutable record revision captured by a branch snapshot. */
+export function storyCanonRecordAtVersion(record: StoryCanonRecord, version: number): StoryCanonRecord | undefined {
+    if (!Number.isSafeInteger(version) || version < 1) return undefined;
+    if (record.version === version) return record;
+    const revision = record.revisions.find(item => item.version === version);
+    if (!revision) return undefined;
+    return {
+        ...revision,
+        id: record.id,
+        createdAt: record.createdAt,
+        ...(record.createdInBranchId ? { createdInBranchId: record.createdInBranchId } : {}),
+        revisions: record.revisions.filter(item => item.version < version),
+    };
+}
+
+/**
+ * Capture only facts the parent branch is entitled to pass on. For nested forks,
+ * carry forward its previous snapshot and add facts authored on the parent branch.
+ * Source-backed additions still need exact origin-prefix proof; source-less manual
+ * facts are admitted only because this snapshot is captured inside the fork transaction.
+ */
+export function createStoryCanonForkSnapshot(
+    archiveValue: StoryCanonArchive | undefined,
+    options: {
+        parentBranchId: string;
+        rootBranchId: string;
+        inheritedRecordVersions?: Record<string, number>;
+        verifiedOriginKeys: readonly string[];
+        originKeyStoryId: string;
+        parentPrefixVerified: boolean;
+    },
+): import('../types').StoryCanonForkSnapshot {
+    const archive = archiveValue ? normalizeStoryCanonArchive(archiveValue, options.rootBranchId) : createEmptyStoryCanonArchive(options.rootBranchId);
+    const versions: Record<string, number> = {};
+    const byId = new Map(archive.records.map(record => [record.id, record]));
+    const isRootFork = options.parentBranchId === options.rootBranchId;
+
+    if (isRootFork) {
+        for (const record of archive.records) {
+            if (record.scope.level === 'branch'
+                && (record.scope.branchId !== options.parentBranchId || record.scope.inheritToDescendants !== true)) continue;
+            if (record.sourceRefs.length && !sourceRefsBelongToOriginKeySet(
+                record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+            )) continue;
+            versions[record.id] = record.version;
+        }
+    } else if (options.parentPrefixVerified) {
+        for (const [id, version] of Object.entries(options.inheritedRecordVersions || {})) {
+            const current = byId.get(id);
+            if (current && storyCanonRecordAtVersion(current, version)) versions[id] = version;
+        }
+        for (const record of archive.records) {
+            const authoredHere = record.createdInBranchId === options.parentBranchId
+                || (record.scope.level === 'branch' && record.scope.branchId === options.parentBranchId);
+            if (!authoredHere) continue;
+            if (record.scope.level === 'branch'
+                && (record.scope.branchId !== options.parentBranchId || record.scope.inheritToDescendants !== true)) continue;
+            if (record.sourceRefs.length && !sourceRefsBelongToOriginKeySet(
+                record.sourceRefs, options.rootBranchId, options.verifiedOriginKeys, options.originKeyStoryId,
+            )) continue;
+            versions[record.id] = record.version;
+        }
+    }
+    return { schema: 'sullyos.story-canon-fork-snapshot', version: 1, canonRecordVersions: versions };
+}
+
 export function createEmptyStoryCanonArchive(storyId: string, now: number = Date.now()): StoryCanonArchive {
     return {
         schema: 'sullyos.story-canon',
@@ -191,6 +270,7 @@ export function normalizeStoryCanonArchive(
             ...revision,
             id,
             createdAt: safeTimestamp(item.createdAt, now),
+            ...(nonEmptyString(item.createdInBranchId) ? { createdInBranchId: nonEmptyString(item.createdInBranchId) } : {}),
             revisions,
         });
     }
@@ -211,19 +291,29 @@ export function canSeeStoryCanonRecord(
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = requested.storyId,
+    forkSnapshotRecordVersions?: Record<string, number>,
 ): boolean {
     const scope = record.scope;
     if (!requested.storyId || scope.storyId !== requested.storyId) return false;
 
-    if (scope.level === 'story') return true;
+    if (scope.level === 'story') {
+        return forkSnapshotRecordVersions === undefined
+            || Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
+            || record.createdInBranchId === requested.branchId;
+    }
 
     if (scope.level === 'generation') {
-        return Boolean(requested.generationId && scope.generationId === requested.generationId);
+        return Boolean(requested.generationId && scope.generationId === requested.generationId)
+            && (forkSnapshotRecordVersions === undefined
+                || Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
+                || record.createdInBranchId === requested.branchId);
     }
 
     const sameBranch = scope.branchId === requested.branchId;
     const inheritedBranch = scope.inheritToDescendants === true && Boolean(scope.branchId) && ancestorBranchIds.includes(scope.branchId!);
     if (!sameBranch && !inheritedBranch) return false;
+    if (!sameBranch && forkSnapshotRecordVersions !== undefined
+        && !Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)) return false;
 
     // An unclassified branch canon is not a wildcard and cannot leak into a
     // later-confirmed generation (or vice versa).
@@ -231,7 +321,9 @@ export function canSeeStoryCanonRecord(
     if (!inheritedBranch) return true;
     return (scope.generationId || undefined) === (requested.generationId || undefined)
         && record.sourceRefs.every(ref => (ref.generationId || undefined) === (scope.generationId || undefined))
-        && sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys, originKeyStoryId);
+        && (record.sourceRefs.length === 0
+            ? forkSnapshotRecordVersions !== undefined && Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
+            : sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys, originKeyStoryId));
 }
 
 export function selectVisibleStoryCanonRecords(
@@ -240,11 +332,17 @@ export function selectVisibleStoryCanonRecords(
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = requested.storyId,
+    forkSnapshotRecordVersions?: Record<string, number>,
 ): StoryCanonRecord[] {
     if (archive.storyId !== requested.storyId) return [];
-    return archive.records
-        .filter(record => canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId))
-        .sort((a, b) => b.updatedAt - a.updatedAt);
+    return archive.records.flatMap(record => {
+        if (!canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions)) return [];
+        const isCurrentBranchRecord = record.createdInBranchId === requested.branchId
+            || (record.scope.level === 'branch' && record.scope.branchId === requested.branchId);
+        const snapshotVersion = !isCurrentBranchRecord ? forkSnapshotRecordVersions?.[record.id] : undefined;
+        const visibleRecord = snapshotVersion === undefined ? record : storyCanonRecordAtVersion(record, snapshotVersion);
+        return visibleRecord ? [visibleRecord] : [];
+    }).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 /** Only user-confirmed or evidence-backed, active canon can enter the prompt. */
@@ -254,8 +352,9 @@ export function selectPromptEligibleStoryCanonRecords(
     ancestorBranchIds: string[] = [],
     verifiedAncestorOriginKeys: readonly string[] = [],
     originKeyStoryId: string = requested.storyId,
+    forkSnapshotRecordVersions?: Record<string, number>,
 ): StoryCanonRecord[] {
-    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId)
+    return selectVisibleStoryCanonRecords(archive, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions)
         .filter(record => record.active && (
             record.reviewStatus === 'user_confirmed'
             || (record.reviewStatus === 'source_verified' && record.sourceRefs.length > 0)
@@ -322,7 +421,7 @@ export function reviseStoryCanonRecord(
 }
 
 export function createStoryCanonRecord(
-    input: Omit<StoryCanonRevision, 'version' | 'updatedAt' | 'active'> & { id: string; active?: boolean },
+    input: Omit<StoryCanonRevision, 'version' | 'updatedAt' | 'active'> & { id: string; active?: boolean; createdInBranchId?: string },
     now: number = Date.now(),
 ): StoryCanonRecord {
     return {
@@ -330,6 +429,7 @@ export function createStoryCanonRecord(
         version: 1,
         updatedAt: now,
         createdAt: now,
+        ...(input.createdInBranchId ? { createdInBranchId: input.createdInBranchId } : {}),
         revisions: [],
         active: input.active !== false,
     };
