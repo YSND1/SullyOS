@@ -11,6 +11,7 @@ import { forkStoryBranch, getStoryBranchFamily } from './storyTheaterBranches';
 import { deleteStoryTheaterData } from './storyTheaterDeletion';
 import { remapIndependentUser } from './independentUserImport';
 import { currentStoryAnchor } from './storyChronology';
+import { createEmptyStoryCanonArchive, createStoryCanonRecord, reviseStoryCanonRecord, selectVisibleStoryCanonRecords } from './storyCanon';
 
 async function seed(legacy = false) {
     const entry = createStoryTheaterDraft();
@@ -75,6 +76,35 @@ describe('fictional story branches', () => {
         await deleteStoryTheaterData(entry);
         expect((await floors(fork)).length).toBe(5);
         expect((await MemoryNodeDB.getById(nodes[0].id))?.content).toBe('shared');
+    });
+
+    it('captures root Canon versions at fork and does not copy root-owned archives onto the child', async () => {
+        const { entry, ids } = await seed();
+        const record = createStoryCanonRecord({
+            id: 'manual-global', title: 'Global rule', category: 'world_rule', content: 'Rule at fork time.',
+            tags: [], scope: { storyId: entry.id, level: 'story' }, reviewStatus: 'user_confirmed', sourceRefs: [],
+            createdInBranchId: entry.id,
+        }, 10);
+        entry.storyCanon = { ...createEmptyStoryCanonArchive(entry.id, 10), records: [record] };
+        entry.personGraph = {
+            schema: 'sullyos.story-person-graph', version: 1, storyId: entry.id,
+            people: [], relationships: [], identityLinks: [], updatedAt: 10,
+        };
+        await DB.saveStoryTheater(entry);
+
+        const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[3], name: '快照分支' });
+        expect(fork.branch?.forkSnapshot?.canonRecordVersions).toEqual({ 'manual-global': 1 });
+        expect(fork.storyCanon).toBeUndefined();
+        expect(fork.personGraph).toBeUndefined();
+
+        const edited = reviseStoryCanonRecord(record, { content: 'Changed after the fork.' }, 30);
+        const latestRoot = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
+        await DB.saveStoryTheater({ ...latestRoot, storyCanon: { ...latestRoot.storyCanon!, records: [edited], updatedAt: 30 } });
+        const archive = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!.storyCanon!;
+        const visible = selectVisibleStoryCanonRecords(archive, { storyId: entry.id, branchId: fork.id }, [entry.id], [], entry.id,
+            fork.branch!.forkSnapshot!.canonRecordVersions);
+        expect(visible).toHaveLength(1);
+        expect(visible[0].content).toBe('Rule at fork time.');
     });
 
     it('carries verified original-floor cutoffs through nested forks', async () => {
