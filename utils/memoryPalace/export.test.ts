@@ -442,11 +442,20 @@ describe('记忆宫殿导出 / 导入', () => {
             ...box,
             archivedMemoryIds: ['n3', 'deleted-archived-a', 'n4', 'deleted-archived-b'],
         });
+        // A second real-backup pattern has a missing summary; it must still be rejected.
+        await EventBoxDB.save({
+            ...box,
+            id: 'box_missing_summary',
+            name: '缺失摘要的事件盒',
+            summaryNodeId: 'deleted-summary',
+            liveMemoryIds: ['deleted-live'],
+            archivedMemoryIds: [],
+        });
 
         const file = await exportMemoryPalace([{ id: src, name: 'full-backup-fixture' }]);
         const result = await importMemoryPalace(file, dst);
         expect(result.eventBoxes).toBe(1);
-        expect(result.skippedEventBoxes).toBe(0);
+        expect(result.skippedEventBoxes).toBe(1);
         expect(result.prunedEventBoxReferences).toBe(2);
 
         const importedNodes = await MemoryNodeDB.getByCharId(dst);
