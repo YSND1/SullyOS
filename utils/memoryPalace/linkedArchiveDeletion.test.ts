@@ -4,7 +4,7 @@ import { DB } from '../db';
 import { MemoryNodeDB } from './db';
 import type { CharacterProfile, MemoryFragment } from '../../types';
 import type { MemoryNode } from './types';
-import { askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
+import { applyStorySourceArchiveChoice, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
 import { deleteMemoryNode } from './deleteMemoryNode';
 
 afterEach(() => { vi.restoreAllMocks(); document.querySelectorAll('dialog').forEach(dialog => dialog.remove()); });
