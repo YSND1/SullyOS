@@ -163,10 +163,7 @@ export async function expandAndFormat(
         ? sourceValidationNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
             && !isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot!)).map(node => node.id)
         : [];
-    const invalidRoots = [...new Set([
-        ...allCharNodes.filter(node => node.supersededAt).map(node => node.id),
-        ...staleStoryRoots,
-    ])];
+    const invalidRoots = [...new Set(staleStoryRoots)];
     const invalidDescendants = invalidRoots.length
         ? await MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId)
         : [];
