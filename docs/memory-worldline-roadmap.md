@@ -1466,3 +1466,11 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - Digestion descendants inherit the source lineage and reject conflicting story/generation/branch scope at creation time.
 - Added tests for generation-key isolation, legacy generation-less fallback, sibling branches in a multi-root closure, source invalidation not crossing sibling branches, and cross-character root rejection.
 - Run #943 (SHA `678e568`) failed at TypeScript because an intermediate root-read mapping did not retain the root ID; the subsequent fix explicitly pairs each root ID with its IndexedDB request. Run #947 covers the corrected v85 generation-aware implementation; Run #953 covers the additional character-root guard and its regression. Verify the latest run before claiming green.
+
+
+### Generation-aware source dependency keys (schema v85)
+
+- Source dependency identity now includes `kind + storyId + generationId + branchId + messageId`; sourceRevision remains excluded so all historical revisions of one floor remain findable.
+- `memorySourceDependencyLookupKeys()` also checks legacy rows whose generationId was absent when the source has an explicit generation. Schema v85 performs a one-time cursor backfill so old MemoryNode rows receive the new key format.
+- Daily Archive `storySourceRefs` now retain generationId. Archive-choice matching is exact for explicit generations; only legacy fragments without generation metadata use the conservative wildcard. Explicit generation-B snapshots cannot be deleted by generation-A source edits.
+- Regression coverage now includes generation-aware dependency lookup, legacy generation-less direct dependencies, and Daily Archive generation mismatch isolation.
