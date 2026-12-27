@@ -66,7 +66,7 @@ describe('story memory isolation scope', () => {
     });
 
     it('filters vectors by confirmed story scope before topK so sibling hits cannot crowd out the active branch', () => {
-        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['white-tower', 'mainline'] };
+        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'], ancestorOriginLimits: [{ originBranchId: 'mainline', maxOriginMessageId: 100 }] };
         const siblingNodes = Array.from({ length: 30 }, (_, index) => ({
             id: `sibling-${index}`,
             embedded: true,
