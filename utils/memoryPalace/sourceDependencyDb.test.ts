@@ -38,7 +38,6 @@ describe('MemoryNodeDB source dependency index', () => {
         const siblingBranch = makeRef('branch-b', 101, 1);
         const first = makeNode('dependency-first', original);
         const second = makeNode('dependency-second', laterRevision);
-        const legacyGeneration = makeNode('dependency-legacy-generation', { ...makeRef('branch-a', 101, 5), generationId: undefined });
         const sibling = makeNode('dependency-sibling', siblingBranch);
         const otherGeneration = makeNode('dependency-other-generation', makeRef('branch-a', 101, 1, { generationId: 'generation-b' }));
         const legacyGeneration = makeNode('dependency-legacy-generation', makeRef('branch-a', 101, 1, { generationId: undefined }));
@@ -59,7 +58,7 @@ describe('MemoryNodeDB source dependency index', () => {
         expect((await MemoryNodeDB.getBySourceRef(makeRef('branch-a', 202, 1))).map(node => node.id))
             .toEqual(['dependency-first']);
         expect((await MemoryNodeDB.getBySourceRef({ ...makeRef('branch-a', 101, 1), generationId: undefined })).map(node => node.id))
-            .toEqual(['dependency-legacy-generation']);
+            .toEqual(['dependency-legacy-generation', 'dependency-other-generation', 'dependency-second']);
         expect((await MemoryNodeDB.getBySourceRef(siblingBranch)).map(node => node.id))
             .toEqual(['dependency-sibling']);
     });
@@ -91,6 +90,7 @@ describe('MemoryNodeDB source dependency index', () => {
     it('supersedes direct and transitive descendants while removing only their vectors and links', async () => {
         const source = makeRef('branch-a', 401, 1);
         const direct = makeNode('invalidate-direct', source);
+        const legacyGenerationDirect = makeNode('invalidate-legacy-generation-direct', { ...makeRef('branch-a', 401, 1), generationId: undefined });
         const child = { ...makeNode('invalidate-child', makeRef('branch-a', 402, 1)), sourceId: direct.id };
         const grandchild = { ...makeNode('invalidate-grandchild', makeRef('branch-a', 403, 1)), sourceId: child.id };
         const legacyChild = { ...makeNode('invalidate-legacy-child', makeRef('branch-a', 405, 1)), sourceRefs: undefined, sourceId: direct.id };
