@@ -1366,3 +1366,10 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - EventBox compression/regeneration commit validation rejects superseded source members and superseded previous summaries. This closes the analogous LLM-summary race.
 - Added IndexedDB regressions for in-flight digestion, in-flight vectorized save, and stale generic save/saveMany attempts to clear a supersession marker.
 - Run #832 (SHA `0f4c7a7`) completed successfully, including the archive-tail test and fixed helper import. The latest changes in this section require their own CI.
+
+
+### EventBox and in-flight write regression coverage
+
+- EventBox regeneration now has a dedicated regression proving that if a source member is superseded while the LLM summary is being generated, `commitRegeneration` rejects the stale summary and preserves the previous summary/box state.
+- The shared source invalidation transaction is atomic with respect to MemoryNode writes. `commitGuarded`, `saveVectorizedMany`, generic `save/saveMany`, and EventBox regeneration now re-read the current row and preserve/reject superseded state rather than reactivating stale snapshots.
+- Regression suite additionally covers stale generic writes attempting to clear `supersededAt`, plus in-flight digestion and embedding attempts.
