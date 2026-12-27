@@ -473,6 +473,7 @@ export const MemoryNodeDB = {
         if (keys.length === 0) return [];
         const db = await openDB();
         const changedCharacters = new Set<string>();
+        const changedPlateRooms = new Map<string, Set<PlateRoom>>();
         let invalidatedIds: string[] = [];
         await new Promise<void>((resolve, reject) => {
             let tx: IDBTransaction;
@@ -520,6 +521,9 @@ export const MemoryNodeDB = {
                             );
                             if (entries.length !== plate.entries.length) {
                                 plates.put({ ...plate, entries, updatedAt: supersededAt, version: plate.version + 1 });
+                                const rooms = changedPlateRooms.get(plate.charId) || new Set<PlateRoom>();
+                                rooms.add(plate.room);
+                                changedPlateRooms.set(plate.charId, rooms);
                             }
                         }
                     };
@@ -594,6 +598,11 @@ export const MemoryNodeDB = {
         });
         for (const id of invalidatedIds) bm25Index.onNodeDeleted(id);
         for (const charId of changedCharacters) notifyMemoryNodesChanged(charId);
+        if (typeof window !== 'undefined') {
+            for (const [charId, rooms] of changedPlateRooms) {
+                window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, { detail: { charId, rooms: [...rooms] } }));
+            }
+        }
         const remoteConfig = getRemoteVectorConfig();
         if (remoteConfig?.enabled && remoteConfig.initialized && invalidatedIds.length) {
             // Local invalidation is authoritative and already committed. Remote cleanup
