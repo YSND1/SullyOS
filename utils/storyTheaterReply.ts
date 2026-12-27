@@ -3,6 +3,30 @@ import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
 import type { MemorySourceRef } from './memoryPalace/types';
+/** Best-effort invalidation after a central Story Theater source floor is edited, rerolled or deleted. */
+export async function invalidateStoryTheaterSource(message: Message, entry: StoryTheaterEntry): Promise<void> {
+    const sourceRef: MemorySourceRef = {
+        kind: 'story_theater',
+        storyId: entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id,
+        ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
+        branchId: entry.id,
+        messageId: message.id,
+        originMessageId: message.id,
+        originConfidence: 'legacy_fallback',
+        ...(Number.isSafeInteger(message.metadata?.theaterRevision)
+            ? { sourceRevision: Number(message.metadata.theaterRevision) } : {}),
+        recordedAt: Number.isFinite(message.timestamp) ? message.timestamp : Date.now(),
+    };
+    try {
+        const { MemoryNodeDB } = await import('./memoryPalace/db');
+        await MemoryNodeDB.supersedeBySourceRefs([sourceRef]);
+    } catch (error) {
+        // The source revision gate remains authoritative for direct story memories.
+        // Do not turn a committed story edit/delete into a false transaction failure.
+        console.error('[StoryTheater] source dependency invalidation failed after committed source change', error);
+    }
+}
+
 
 /** 本剧情原文已有独立历史槽位，角色镜像不得重复注入或带回待重写回复。 */
 export async function loadStoryActorContext(char: CharacterProfile, theaterId: string, limit: number): Promise<Message[]> {
@@ -34,25 +58,7 @@ export async function replaceStoryTheaterReply(
         const rows = new Map<number, Message | undefined>();
         transaction.oncomplete = () => {
             if (!entry) { resolve(); return; }
-            const committedCentral = rows.get(original.id);
-            const sourceRef: MemorySourceRef = {
-                kind: 'story_theater',
-                storyId: entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id,
-                ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
-                branchId: entry.id,
-                messageId: original.id,
-                originMessageId: original.id,
-                originConfidence: 'legacy_fallback',
-                ...(Number.isSafeInteger(committedCentral?.metadata?.theaterRevision)
-                    ? { sourceRevision: Number(committedCentral?.metadata?.theaterRevision) - 1 } : {}),
-                recordedAt: Number.isFinite(original.timestamp) ? original.timestamp : Date.now(),
-            };
-            // Central replacement is already committed. Derived invalidation is best-effort;
-            // a cache failure must not report the successful edit/reroll as failed.
-            void import('./memoryPalace/db')
-                .then(({ MemoryNodeDB }) => MemoryNodeDB.supersedeBySourceRefs([sourceRef]))
-                .catch(error => console.error('[StoryTheater] source dependency invalidation failed after committed replacement', error))
-                .finally(resolve);
+            void invalidateStoryTheaterSource(original, entry).finally(resolve);
         };
         transaction.onerror = () => reject(transaction.error);
         transaction.onabort = () => reject(failure || transaction.error || new Error('重写保存失败，原回复已保留'));
