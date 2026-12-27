@@ -1576,3 +1576,11 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Run #990 (`4b04297`) passed the fork snapshot source-boundary implementation and its regression suite.
 - Run #995 (`9153f2c`) passed the synchronized docs HEAD: TypeScript, upstream sync syntax, selected memory/story regressions (including source index, branch-scoped lineage, source-less fork boundaries and archive generation matching), and production build.
 - RoomPlate remains the next provenance gap for ordinary chat. `PlateEntry` currently stores room/text/importance/lastUpdated only; `consolidatePlates`, `consolidateAllPlates` and `bootstrapPlatesFromHistory` pass plain text lines without stable source MemoryNode IDs. Before wiring invalidation, audit `extraMaterial` callers and preserve per-entry sourceMemoryIds; then mark affected entries stale transactionally and exclude them from prompt context until rebuilt from active sources. Avoid deleting unrelated facts from a mixed room plate.
+
+
+### Fork snapshot source-boundary enforcement
+
+- `copyMemories()` only copies source-backed nodes when every sourceRef belongs to the parent Story/Branch, matches the node Generation scope, and points to a message inside the verified copied prefix. Mixed or out-of-prefix provenance rejects the entire node rather than partially stripping its dependencies.
+- Historical forks exclude source-less MemoryNodes even when an old archive lists them; at-tip forks may retain explicitly selected source-less records.
+- Copied nodes rebase `sourceRefs` and `storyScope` to the child branch and mapped child message IDs, remap `sourceId` links, and rebuild `sourceDependencyKeys` including generation-aware and wildcard aliases. This keeps child snapshots independent when the parent branch is later deleted.
+- Regression coverage verifies source-less historical exclusion / at-tip inclusion, copied-prefix provenance, child-vs-parent source index lookup, and parent deletion not invalidating the child's independent snapshot.
