@@ -1,300 +1,855 @@
-# SullyOS 二改项目｜完整交接命令
-
-> **交接文档版本：v1.0.0｜更新日期：2026-12-27**
-> 本文是可直接交给新 ChatGPT 窗口执行的完整项目交接命令。每次开发批次结束后，必须整体更新本文，保留全部长期需求、历史决策、代码状态、CI、未完成事项和下一步。不要只追加零散摘要，也不要要求用户手动合并旧版本。
-
-你现在接手的是一个正在进行中的 SullyOS Fork 二改项目。请把以下内容视为完整项目背景、长期需求、技术约束、历史决策和当前工作状态。你不是在重新规划新项目，而是在继续既有 GitHub Fork、分支和 PR。先核对最新远端状态，再继续开发。
-
----
-
-## 一、项目身份、仓库和开发纪律
-
-- 仓库 / 用户 Fork：https://github.com/YSND1/SullyOS
-- 当前分支：`feat/memory-organizer`
-- 当前 PR：https://github.com/YSND1/SullyOS/pull/1
-- PR 标题：Draft: SullyOS Story Archive 1.0 — 分支世界、记忆整理与人物关系
-- Base：`master`
-- PR 状态：Open / Draft / 未合并
-- 最新已核验 HEAD：`519e2fd89bf7911650bc7c70c3a78d80e22b5add`
-- 最近核验时间：2026-12-27（UTC）
-- PR 当前 mergeable 字段为 true，但这不代表应当合并；用户没有授权合并。
-
-### 当前 CI（必须以 HEAD 匹配为准）
-
-HEAD `519e2fd89bf7911650bc7c70c3a78d80e22b5add` 对应 Pull Request 事件：
-- 类型检查 Run ID：`52065444503`，Run #532，completed / success。
-- PR 自动打标签 Run ID：`52065444540`，Run #532，completed / success。
-
-这两个结果是该 SHA 当前可确认的工作流结果。仍需检查工作流实际覆盖范围；CI 通过不等于完整功能验收，也不等于浏览器或 Android 实机验收。后续每次提交都必须重新核对新 HEAD 对应的 Actions，不能沿用旧 SHA 的绿色状态。
-
-开发纪律：
-- 只在用户 Fork 的 `feat/memory-organizer` 分支继续工作。
-- 不向上游仓库推送，不擅自更换分支。
-- 不擅自合并 PR，不把 Draft 改成 Ready。
-- 不因 mergeable=true 就合并。
-- 不把 CI 通过描述成浏览器 / Android 验收通过。
-- 不只做分析；在工具权限允许时，直接完成源码审查、实现、测试、提交和 CI 复核。
-- 不承诺后台工作或要求用户等待未来结果；每次汇报实际完成状态。
-- 用户本机 Windows 项目路径历史上为 `D:\Projects\SullyOS`，但当前不能假定本地环境或开发服务器正在运行。
-- 用户暂缓浏览器和 Android 实机验收：先完成核心功能，再统一验收；期间继续自动化测试、类型检查、构建和 CI。
-
-## 二、产品目标与完整功能要求
-
-这是一个基于 SullyOS 的剧情与记忆管理系统二改项目。目标是让复杂剧情、主线、分支世界、不同人生世代、人物身份、记忆来源、时间线、事件关系和跨世界记忆能够安全地组织、检索、导入、编辑、追踪和管理。不是单纯的世界生成器，也不是只增加几个标签。
-
-### 2.1 分支世界索引与造梦罗盘
-
-- 管理主线、分支、平行世界、临时角色扮演、梦境线和其他世界。
-- 触发词命中后先询问用户是否进入新分支；普通提及“梦境”“罗盘”等词不得自动触发。
-- 记录稳定 rootId、forkFloor、分支身份、父子来源、分支起点和承接关系。
-- 支持浏览、搜索、筛选、查看、选择、进入、返回、暂停、管理和删除已有世界。
-- **造梦罗盘有两个同等重要的核心功能：导航现有世界线，以及创建 / 配置新世界。** 创建配置需涵盖世界观、身份、参与者、记忆权限、角色视角、世界权限、结束权和返回主线规则。
-- 罗盘不是独立世界生成器；优先复用现有 CompassWizard 和分支创建服务。
-- 世界分类与标签分离：一个世界一个主要分类，可有多个标签。分类由用户增删改，预设分类仅作初始值；分类不能改变 `world.kind`。
-
-### 2.2 剧情搜索、时间轴和分支树
+```text
+
+你现在接手的是一个正在进行中的 SullyOS 二改项目。请把以下内容视为完整项目背景、长期需求、技术约束、历史决策和当前工作状态。
 
-- 搜索应覆盖当前故事家族主线和分支原文，可按关键词、人物、世界、状态等筛选。
-- 搜索结果必须跳回准确原文楼层，保留分支来源。
-- 时间必须区分 Recorded Time（现实记录时间）、Story Time（剧情发生时间）、Story Order（故事内部先后）和 Branch Fork / Continuation。
-- 现实聊天时间是剧情输入先后的重要核验锚点，但不能直接当成剧情日期；不能只依赖 AI scene_header。
-- 事件盒成员、摘要覆盖关系和实际 ownership 必须分开；摘要覆盖引用不能成为第二个 owner。
-- 分支树要能表达分支形成、承接、返回和汇合，不得混淆世代或兄弟分支。
-
-### 2.3 人物关系与人物知情隔离
-
-- 人物关系图支持稳定人物 ID、别名、关系边、身份链接、用户编辑、审核、合并和拆分。
-- 同名人物默认独立；不能因为姓名、外貌、关系相似就合并。
-- 关系类型至少区分 same_person、reincarnation_of、parallel_version_of、same_name_only。
-- Generation assignment 不等于角色知道。
-- Knowledge / Belief / Observation / Awareness / Witness / Disclosure 必须区分；记录获取方式、来源证据、audience、可见范围和审核状态。
-- cast roster、同地点、关系边、branch membership 均不能自动证明目击或知情。
-- 无来源必须 fail-closed。
-- 私密记忆共享需用户确认的身份授权及逐条 audience；平行版本和仅同名不得自动共享。
-
-### 2.4 Memory Palace 整理与导入
-
-- Memory Organizer 有独立整理规则设置区：内置规则、自定义、保存、预览、恢复预置。
-- 角色 / 故事专属事实与通用规则隔离；自定义 Prompt 不能关闭代码层来源、时间、范围、隐私和审核硬约束。
-- 整理规则不得进入普通聊天或 Story Theater 普通请求。
-- 导入支持追加合并和安全覆盖；覆盖前 dry-run，展示删除、导入、保护、跳过项目和原因。
-- 覆盖前完整备份；用户确认备份已保存后才可执行；执行时重新核对 fingerprint，发现变化必须拒绝。
-- 保护角色档案引用、跨范围 MemoryLinks、依赖来源链、混合范围 EventBox、缺失成员、未分类旧记忆和不完整来源链。
-- 不得猜测世代、来源、楼层、时间或人物身份。
-- 关系边导出 / 导入必须重映射 ID、检查端点和范围，不能跨 Story / Generation / Branch。
-- EventBox 的 ownership 成员与 summaryCoveredMemoryIds 必须始终分离。
-
-### 2.5 记忆检索、审核和多角色上下文
-
-- 复用 SullyOS 原生 Embedding、BM25、倒排索引、IndexedDB、Story / Generation / Branch 范围过滤和现有图形栈，不另造第二套 RAG / 数据库 / 图形引擎。
-- 人物知情过滤必须在 BM25 / vector ranking 前执行，并按当前 speaker 投影。
-- Story Theater narrator context 与 actor POV 分离；不能把所有演员私有 Worldbook 汇总到同一个共享 Prompt。
-- 复用 SullyOS GroupChat Round-Robin 已有的 per-member 生成管线，不写第二个 scheduler。
-- 统一审核中心需要覆盖记忆提取候选、事件盒成员、摘要、范围、人物关系、Canon 等；审核前不得作为已确认事实进入角色 Prompt。
-- 重生成 / revision 必须只撤销旧 revision 派生状态，不回滚无关后续消息。
-- 每条祖先分支召回应按对应 forkFloor 截断，父分支 fork 后新增内容不得泄漏给旧子分支。
-
-## 三、用户对开发过程和交付的要求
-
-- 优先复用成熟实现：先盘点 SullyOS 原生能力，再审计其他分支 / 开源项目的真实源码、测试、依赖、commit、许可证和适配性；能移植就移植，部分适配就部分移植，只有真实缺口才新写。
-- 用户明确表示其 Fork 二改具备相关代码复用授权。不得仅因 GPL / AGPL / Copyleft 标签或未发现 LICENSE 自动拒绝研究；仍须记录来源、上游 revision、具体文件、授权范围 / 条件、NOTICE、归属和兼容义务。用户授权不能擅自扩展到第三方依赖。
-- 不要重复建设已有组件，不要为了兼容单个项目引入并行数据库、向量引擎、图形库或调度器。
-- 代码实现必须检查实际调用链、并发、事务、生命周期、备份恢复、UserSpace 隔离和删除级联。
-- 最终苏予记忆交付只需要 SullyOS JSON；必须 `includeVectors=false`、`vectors=0`、`embeddingModels=[]`。其他修订说明和审计日志以聊天文字表达，不额外打包交付文件。
-- 每次开发批次结束后，更新本文件完整版本、HEAD、CI、已完成 / 未完成、风险和下一步；新窗口只需读取本文件最新版本和实时 PR / CI。
-
-## 四、已实现的代码基础（不是全部完成）
-
-### 4.1 分支世界、罗盘与剧情检索
-
-已存在的主要模块包括：
-- `components/date/story/BranchWorldIndexPanel.tsx`
-- `components/date/story/CompassWizard.tsx`
-- `components/date/story/StoryBranchGraph.tsx`
-- `components/date/story/StoryTheater.tsx`
-- `components/date/story/StoryTheaterSession.tsx`
-- `utils/storyBranchWorld.ts`
-- `utils/storyTheaterBranches.ts`
-- `utils/storyTextSearch.ts`
-
-已有基础：世界列表、搜索、分类、标签、状态、触发词、分支创建、分支树、剧情原文搜索和楼层跳转。罗盘创建入口和导航能力应作为同等重要功能维护，并继续检查实际端到端交互。剧情搜索分页、更多过滤、反向来源跳转仍需完善。
-
-### 4.2 Memory Organizer 规则
-
-已存在：
-- `utils/memoryPalace/organizerRules.ts`
-- `utils/memoryPalace/organizerRules.test.ts`
-- `components/memoryPalace/MemoryOrganizerRulesPanel.tsx`
-
-已有独立规则编辑、默认规则、自定义规则、保存、预览和硬规则拼装。规则已接入 extraction、digestion、EventBox compression、external memory、migration、group extraction、room plate 等部分入口。仍需逐入口审计覆盖率、故事专属规则隔离，并确保不进入普通聊天 / Story Theater。
-
-### 4.3 Generation 识别与范围补标
-
-已存在：
-- `utils/memoryPalace/generationRecognition.ts`
-- `utils/memoryPalace/generationRecognition.test.ts`
-
-已有注册表候选、别称归一、歧义保留、sourceRefs 解析和 EventBox 全成员范围一致性检查。重点未完成项：审计 `autoResolveStoredMemoryGenerations` 等自动写回调用点，确保旧记忆不会绕过用户确认；不能从姓名相似、日期相近、剧情相似推断。
-
-### 4.4 安全覆盖导入
-
-已存在：
-- `utils/memoryPalace/overwrite.ts`
-- `utils/memoryPalace/overwrite.test.ts`
-
-已有 overwrite / append 区分、范围选择、dry-run 差异计划、保护项、快照 fingerprint、覆盖前备份、用户确认、事务执行和测试。仍需全生命周期验证：大档案、旧格式、失败回滚、苏予副本专项、向量模型兼容、删除级联和并发变化。
-
-### 4.5 EventBox / MemoryLink
-
-已有 EventBox / MemoryLink 图、事务化移动和解绑、撤销、摘要覆盖保护、关系边导入导出和 ID remap。必须坚持：
-- `summaryCoveredMemoryIds` 是摘要覆盖引用，不是 owner。
-- owner 只由实际 live / archived / summary node ownership 规则决定。
-- summaryCovered 与 live overlap 可以合法；live/archive 冲突不合法。
-- 不明确或冲突时不猜，不自动转移 owner。
-
-### 4.6 StoryPersonGraph 与 Epistemic
-
-已有 StoryPersonGraph 数据模型、稳定人物 ID、关系边、身份链接、范围过滤、prompt-safe selector、Cytoscape 面板和手工维护 UI。已有 Epistemic contract、获取方式 / audience / 状态 / 审核状态及访问判定基础；Memory Palace 检索已接入过滤，Story Theater 多角色上下文仍需完善逐角色隔离。
-
-尚缺：AI 候选和原文证据跳转、人物合并 / 拆分、关系历史 diff、逐角色 Round-Robin 完整接线、写入时 witness / audience stamping、知情审核 UI 和知识历史管理。
-
-### 4.7 Story Canon / 图片 / 消息同步 / 数据
-
-- Story Canon 有档案、审核状态、版本快照、范围可见性、独立 vector store、手动索引和语义候选检索；候选不自动注入角色 Prompt。原文楼层选择、人物 / 实体选择、混合召回、预算选择、AI 提取审核和 Prompt 集成待做。
-- 普通聊天与剧情模式已有文字和用户图片受控双向追加、稳定 deliveryId 幂等和 BlobRef 复用；语音、表情包等特殊消息未完整支持。
-- 图片楼层已有 BlobRef 和多模态映射基础；刷新 / 重试 / 多图 / 重新生成 / Vision 路由仍需统一验收。
-- IndexedDB v82、Memory Palace JSON 往返和 V2 分片备份格式已有基础。新增审核 / 知情数据必须同步审计 migration、backup、restore、UserSpace 隔离和删除级联。
-- Unified Review Inbox 目前设计已完成，运行时队列、UI、写入闸门和统一接入未完成。
-- Extras 独立工作区仍是设计阶段；不能混同普通 Branch / IF。
-- revision 派生状态回滚尚未覆盖所有模块。
-
-## 五、必须遵循的 P0–P5 实施顺序
-
-### P0：安全基础（当前最高优先级）
-
-1. **Fork-floor / ancestor cutoff**：只有 fork 时已存在且来源可验证的父分支内容可被子分支读取；父分支 fork 后新内容不能泄漏给旧子分支。不能只靠 ancestor branch ID allow-list，也不能另造 numeric floor 推断器。
-2. **Turn revision 派生状态回滚**：重生成只撤销旧 revision 派生记忆、EventBox 摘要、Epistemic、PersonGraph、Canon、branch status，不回滚无关后续消息；覆盖异步 LLM、用户编辑、并发冲突和旧 revision 恢复。
-3. **逐角色私有上下文**：复用 GroupChat Round-Robin per-member 管线；shared scene 多角色单请求只允许 public-only 信息，角色 POV 独立投影。
-4. **写入时 witness / audience**：记录稳定人物 ID、实际 participant / seen / heard / overheard / reported / told、来源和 audience。cast roster、同地点、关系边不是知情证据；无来源 fail-closed。
-5. **IndexedDB 生命周期审计**：覆盖 v82 migration、FullBackupData、分片导出、availableStores、restore、UserSpace、删除级联。禁止 localStorage 作为 authoritative review store；readwrite transaction 内不等待 LLM / 网络。
-
-### P1：Unified Review Inbox
-
-- 所有提取入口统一 pending candidate；审核前不得作为已确认事实进入角色 Prompt。
-- 内容、来源、scope、EventBox membership、摘要 / 归档分别审核。
-- Recorded Time immutable；Story Time 仅显式证据 / 用户确认；Story Order 单独表达。
-- 处理水位线与隐藏聊天原文水位线分离。
-- 审核、用户纠错 / 锁定可审计，不能被 AI 静默覆写。
-- Story 专属规则隔离，覆盖所有提取 / 归档入口，并提供最终 Prompt preview；代码硬约束不可被自定义 Prompt 关闭。
-
-### P2：EventBox 审核与事务
-
-- 自动绑定、合并、拆分、移动、解绑先 dry-run，展示全部成员、范围冲突、summary coverage IDs、前后 diff。
-- 摘要仅为 draft，用户批准后才替换 active summary / archive 原成员。
-- 提交时重读 fingerprint；过期则拒绝。
-- 支持安全拆盒、合盒、错误绑定解除、撤销和审计。
-- 无摘要覆盖成员记录时不得猜测。
-
-### P3：历史记忆关联
-
-- H0：审计旧记忆筛选、Story / Generation / Branch registry、Story Theater 原文查询、branch origin mapping、EventBox membership / summary coverage、自动 Generation 写回路径。
-- H1：纯函数范围验证、source resolver、fingerprint / stale preview tests，不写 DB。
-- H2：pending-association 队列；用户从真实注册表选择 Story / Generation / Branch；完整 tuple 用户确认后才能写 storyScope。
-- scope 与 sourceRefs 分开：确认 scope 后再从真实 Story Theater floor 找原文；只有 message ID、origin message ID、source batch、branch ancestry、immutable Recorded Time 可验证才写 sourceRefs。失败时保留 scope、sourceRefs 缺省，显示“已确认世界线归属 / 无可验证原文来源”；不造 placeholder。
-- H3：安全批量，仅用户明确选择同一有效 tuple，逐条 audit。
-- H4：EventBox 仅当全部成员完整 scope tuple 一致且 verified 才允许继承；缺失 / 冲突 / 异范围阻止；不根据摘要、box name、majority、newest、oldest 推断；不自动拆盒 / 合盒 / 移动 / 重写摘要 / 归档。
-- H5：Epistemic 独立审核；scope 不推断知道、目击、听说、相信、记得或被告知。
-- 操作只更新 scope / verified source / audit metadata；正文、标签、重要性、情绪、时间、向量、EventBox membership、summary、archive 不变。
-- 写入前重读 node / registry / branch ancestry / source floor；fingerprint 变化拒绝 stale commit。
-- backup / restore / UserSpace / deletion cascade 覆盖关联 metadata / audit。
-
-### P4：Extras
-
-- 独立 Extra workspace，不是普通 Branch / IF。
-- extra_only 默认不进入主线 Canon Prompt。
-- 支持 keep as extra / selective promotion / create branch；进入正史前需 evidence / target scope / conflict / diff。
-- 复用现有 CompassWizard / branch creation。
-- 纳入 migration / backup / restore / UserSpace / deletion。
-
-### P5：Canon 完整集成
-
-- Story Theater 原文楼层选择、来源跳转、证据摘录。
-- 从人物 / 实体目录选择稳定 ID；无 ID 保持未关联，不按姓名猜。
-- keyword / exact / BM25 / entity / date / semantic / rerank 混合检索；建立中文长剧情 gold set 测 Precision / Recall、误召回、漏召回、成本和延迟；不能把 cosine score 当正确率。
-- 按角色知情和 token budget 选择条目。
-- 只有用户确认 / 原文核实且视角权限允许的 Canon 才进入对应角色 Prompt；shared narrator / actor POV 分离。
-- AI 候选、证据、Review Inbox、版本差异、撤销、忘记 / 恢复联动。
-- Embedding model 重建、失败恢复、v81→v82、旧备份和大规模向量性能测试。
-
-## 六、第三方项目复用审计规则与结论
-
-优先复用成熟实现，但必须逐项记录上游仓库、commit / release、具体文件、License、授权范围、NOTICE / attribution、修改情况和 SullyOS 兼容性。
-
-已研究的候选包括 Luker、Kallamo、Serene Pub、ChungusHub、Bragi、Gamentic、Janus、Grimoire、MemForks、Saga、Timeline Memory、Living Storybook、Kataki、Smart Memory、Noveler、Quillgon、Lorekeeper、Pyre、Aventuras、Chronicler、LettuceAI、Dunoon Daemon、Vibe Tavern 等。
-
-关键结论：
-- Bragi MIT：窄范围确定性知识边界 / 检索前 speaker gate 候选；聚合 allow-list 不可直接注入共享 Prompt，必须按 speaker 投影。
-- Gamentic MIT：写入时 witness / private audience 行为和测试基准；不能照搬“同地点即 witness”。
-- Kallamo：Knowledge / Belief / Observation、质量门、revision draft rollback 的行为规格参考；需按 SullyOS 原生数据契约实现。
-- Luker AGPL：Memory Graph / Workbench / Lens / schema editor 值得做模块级移植审计；其 SillyTavern FloorState、seqTo、swipeId、chat-state commit log 不能直接等同 SullyOS Story / Generation / Branch。
-- Serene Pub / Smart Memory：知识可见性、秘密、关系私密性、多视图工作区参考。
-- ChungusHub：消息 DAG / Story Map 行为参考；消息级树与世界线 Story Branch 分层。
-- Grimoire：World / Campaign / Scene / Chronicle 及 three-way sync 设计参考，不整套移植。
-- MemForks：immutable commit DAG 思路参考；许可证 metadata 不一致时不复制。
-- Pyre：双指纹 checkpoint、reroll orphan、异步 hash snapshot 行为参考；AGPL 源码不复制。
-- Chronicler：ACL 反例；top-k 后过滤、fail-open、global audience 风险需避免。
-- Aventuras：许可证文本证据未完全核实，只作行为参考。
-- 不要宣称完成第三方桌面安装实测，除非实际完成。
-
-## 七、苏予 / 谢寻记忆整理专属硬边界
-
-这些是特定记忆资料事实，不得塞入通用 Organizer 默认 Prompt；整理苏予资料时必须遵守：
-- 第一世、第二世、第三世必须分开；IF、梦境、独立 branch 与主线分开，明确承接主线的 branch 不得强行标为 IF。
-- 白塔造梦体验属于苏予第三世，不属于第二世。
-- “1218 是第一世正式收为发妻 / 相府结婚日期”是 AI 编造；不得作为婚礼日期或纪念日，必须从事实记忆剔除。
-- 谢寻没有虐待过苏予，不得编造或暗示虐待。
-- 百花宴与谢府宴是同一事件；苏予饮酒后误入谢寻房间并发生关系。没有依据说下药、找太医，不得擅自补充。
-- 第一世婚礼为八月；第二世融合后的正式大婚为七月。第二世早期小书童 / 影子身份参加的婚礼，与完整融合后的正式大婚不是同一事件。
-- 教坊司为废弃设定，相关记忆删除；夏亦临内容删除，不得复活。
-- 现实聊天时间是重要核验锚点，必须结合故事内部时间和事件承接顺序；不得只依赖 AI scene_header，也不得把现实发送日期直接当剧情日期。
-- 不伪造楼层、messageId、sourceRefs、timestamp；不把推测说成用户确认；不确定则保留待审核。
-
-历史记忆 JSON baseline v96 的历史 SHA：`802afabc92a8ffdd7fde133a27657bc15cfdb622a47862fc4c16ff25d51d0257`。这是历史版本信息，不得假定它就是当前最新文件。
-
-## 八、历史实现与 CI 风险提示
-
-历史 CI 曾发现并修复：
-- MemoryPalaceApp addScope 可能 undefined 的类型问题；
-- db.ts 中 MemoryLinkDB.saveMany 重复定义；
-- overwrite scoped mode 对不匹配 / 未分类来源节点未记录 skippedIncoming 的测试失败；
-- 多轮 UI 导入、弹窗类型、分支和世界分类问题。
-
-历史绿色 SHA 不代表当前代码状态。最新核验 SHA 是 `519e2fd89bf7911650bc7c70c3a78d80e22b5add`，其 Run #532 类型检查和自动打标签均成功。后续任何修改都必须重新查询最新 HEAD 和 CI。
-
-## 九、下一步必须实际执行的工作
-
-1. 先重新读取本文件、PR #1、分支 HEAD、PR changed files 和最新 Actions。
-2. 进入 P0，优先审计 fork-floor / ancestor cutoff：定位 PersonGraph、Canon、Story Theater、Memory Palace 的 ancestor selectors；确认每条 ancestor edge 的 forkFloor / origin mapping 是否参与过滤；补父线 fork 后新内容不可泄漏给旧子线的回归测试。
-3. 审计 turn revision 的派生状态：追踪 source message + revision ID 到 MemoryNode、EventBox、Epistemic、PersonGraph、Canon、branch status 的所有写入路径；设计可撤销、可恢复、不会回滚无关后续消息的事务边界。
-4. 复用 GroupChat Round-Robin per-member pipeline，实现 Story Theater 逐角色上下文隔离；shared scene narrator 只取 public-only；禁止将 actor-private Worldbook 汇总到共享请求。
-5. 审计写入时 witness / audience：真实 participant / seen / heard / overheard / reported / told 和来源证据；无来源 fail-closed；不能从 roster / location 推断。
-6. 审计 IndexedDB v82 的 migration、FullBackupData、分片备份、restore、UserSpace、删除级联；任何新 store 必须完整纳入全生命周期，不得只做 CRUD。
-7. P0 稳定后实现 Unified Review Inbox，再做 EventBox 审核事务，再做历史记忆关联，再做 Extras，最后 Canon 完整集成。不要随意改变 P0–P5 顺序。
-8. 每一批次都要写测试、类型检查、生产构建、核对 CI；失败时读取 job logs，修真正因，不用 `as any` 或强制断言掩盖错误。
-9. 持续复用审计，确认第三方实现是否真正兼容后才移植。
-10. 功能完成后统一进行浏览器与 Android 实机验收；在此之前 PR 保持 Draft / Open / 未合并。
-
-## 十、每轮更新和交接规则
-
-每轮开发批次结束后，直接更新 GitHub 上的本文件完整内容：
-- 递增交接文档版本号；
-- 更新日期、PR 状态、最新 HEAD SHA；
-- 更新 CI Run ID、workflow、job 状态和覆盖范围；
-- 记录本轮代码修改、测试、修复、风险；
-- 保留全部长期需求、历史决策和专属记忆边界；
-- 更新 P0–P5 的完成 / 未完成状态和下一步；
-- 在末尾追加开发时间线（commit SHA、日期、修改内容、CI 结果）。
-
-不要把本文件改成只有摘要的 checklist；不要另建平行交接总册；不要只写增量。新窗口必须能够仅凭最新完整版本理解项目并直接继续工作。
-
-**当前交接起点：** 仓库 `YSND1/SullyOS`，分支 `feat/memory-organizer`，PR #1 仍为 Draft / Open / 未合并；最新已核验 HEAD 为 `519e2fd89bf7911650bc7c70c3a78d80e22b5add`；该 SHA 的 Run #532 类型检查与 PR 自动打标签均 success。下一步先重新核验实时远端状态，再从 P0 fork-floor / ancestor cutoff 开始实际开发。
+你不是在重新规划一个新项目，而是在继续已经存在的 GitHub Fork、分支和 PR 上开发。必须先核对最新远端状态，再继续写代码。
+
+==============================
+一、项目身份、仓库和开发纪律
+==============================
+
+仓库：
+https://github.com/YSND1/SullyOS
+
+用户的 Fork：
+YSND1/SullyOS
+
+当前工作分支：
+feat/memory-organizer
+
+当前 PR：
+https://github.com/YSND1/SullyOS/pull/1
+
+PR 标题：
+Draft: SullyOS Story Archive 1.0 — 分支世界、记忆整理与人物关系
+
+Base：
+master
+
+PR 状态：
+open
+draft=true
+merged=false
+
+最新已知 HEAD：
+e34c019033a034c8daa56986485b8f1c8abbfd35
+
+最新已知 CI：
+Run ID：51979590924
+Run number：522
+工作流：类型检查
+
+最后一次查询时：
+- GitHub Actions 已成功检出代码；
+- pnpm 安装成功；
+- Node 安装成功；
+- 依赖安装成功；
+- TypeScript 类型检查仍在运行；
+- 上游同步脚本语法检查尚未开始；
+- 剧情分支和记忆来源回归测试尚未开始；
+- 生产构建尚未开始。
+
+PR 自动贴标签工作流 Run 51979591006 已成功。
+
+注意：
+最新 SHA 不能被描述为已通过完整 CI。
+之前 SHA f63d81ed... 的全套检查通过，不代表后来提交也通过。
+必须以当前最新 HEAD 对应的 Actions 结果为准。
+
+用户的 Fork 才是唯一开发目标：
+- 不要把改动推到上游仓库；
+- 不要擅自更换分支；
+- 不要擅自合并 PR；
+- 不要把 PR 从 Draft 改成 Ready；
+- 不要因为某个旧 SHA 曾经绿色，就宣称最新版本已经稳定；
+- 不要只做分析，应该尽可能直接执行代码修改、提交、检查和修复。
+
+所有开发通过 GitHub 分支完成。
+用户本机 D 盘可能安装了 Git，但本窗口没有确认本地项目路径，也没有修改用户本地目录。
+没有做浏览器实机验收，也没有做 Android 实机验收。
+用户此前明确要求：先完成计划中的核心功能，之后统一做浏览器和 Android 验收。
+
+不要承诺后台工作，不要让用户等待未来结果。每次回应都应说明当前实际完成状态。
+
+==============================
+二、最高优先级：用户真正要做的产品
+==============================
+
+这是一个基于 SullyOS 的剧情与记忆管理系统二改项目。
+
+核心目的：
+让复杂剧情、主线、分支世界、不同人生世代、人物身份、记忆来源、时间线、事件关系和跨世界记忆能够安全地组织、检索、导入、编辑、追踪和管理。
+
+不是单纯做一个世界生成器，也不是简单地增加几个标签。
+
+用户最重要的需求包括：
+
+1. 分支世界索引：
+   - 识别用户设置的剧情转场关键词；
+   - 命中后先提示用户是否进入新的分支世界；
+   - 不能仅因为普通提到“梦境”“罗盘”等词就自动触发；
+   - 分开管理主线、分支、平行世界、临时角色扮演和其他世界；
+   - 记录分支从哪条主线、哪一层、哪个剧情位置分出；
+   - 能查看、进入、返回、暂停、管理和删除分支；
+   - 分支需要保留稳定的 rootId、forkFloor、分支身份等关系。
+
+2. 造梦罗盘：
+   - 它本质上是一个世界导航器。
+   - 既要能查看、搜索、筛选、选择、进入和管理已有世界；
+   - 也要能主动创建和配置新世界；
+   - 创建时支持世界观、世界名称、身份、参与者、记忆权限、身份生成方式、角色视角、世界权限、结束权和返回主线规则；
+   - 不能把罗盘设计成单纯生成世界的向导；
+   - 需要复用现有成熟功能，不要重复造一套平行实现。
+
+3. 剧情关键词搜索：
+   - 可以跨主线和分支定位剧情；
+   - 能根据关键词、人物、世界、状态等信息筛选；
+   - 搜索结果必须能跳回相应剧情原文；
+   - 不能让跨分支搜索错误地混淆来源。
+
+4. 状态栏与人物状态：
+   - 状态变化能够追踪；
+   - 支持用户添加、编辑、移除状态标签；
+   - 保留状态变化历史；
+   - 人物状态与分支世界关联，不应误写入主线。
+
+5. 时间体系：
+   必须把以下几种时间分开：
+   - Recorded Time：聊天内容被现实记录的时间；
+   - Story Time：剧情中事件发生的时间；
+   - Story Order：故事内部的先后顺序；
+   - Branch Fork / Continuation：分支从主线切出的时间和承接顺序。
+
+   不能简单用现实聊天时间覆盖故事内部时间。
+   现实聊天时间是重要的核验锚点，但必须和剧情内部时间、分支承接关系一起判断。
+   不能只看 AI scene_header。
+
+6. 事件盒、时间轴和分支树：
+   - 事件盒应当记录明确的成员和关系；
+   - 时间轴应该能够定位原文；
+   - 分支树应能够查看不同分支如何形成、承接和汇合；
+   - 不同人生世代和分支不能混合；
+   - 事件盒的摘要覆盖关系与节点实际归属关系必须分开；
+   - 事件盒合并、拆分、重整、删除和重新生成摘要需要可靠的来源和成员约束。
+
+7. 人物关系图：
+   - 支持人物关系展示；
+   - 支持跨人生世代的身份关系；
+   - 支持用户编辑、合并、拆分、审查关系；
+   - 支持关系来源和历史；
+   - 不能因为两个人同名就自动合并；
+   - 不能因为人物关系相似，就默认允许私密记忆共享。
+
+8. 记忆宫殿导入：
+   - 通过时间轴和分支树选择导入范围；
+   - 支持按 Story / Generation / Branch 筛选；
+   - 支持合并导入和安全覆盖导入；
+   - 覆盖前必须进行 dry-run；
+   - 必须展示将删除、将导入、受保护、跳过的内容；
+   - 覆盖之前必须下载完整角色备份；
+   - 用户确认已保存后才能执行；
+   - 执行时必须再次核验数据库指纹；
+   - 发现预览后数据变化必须取消；
+   - 不完整来源链、未分类旧数据、跨世代事件盒、角色档案引用和关联边需要保护；
+   - 不得猜测世代、来源、楼层或时间。
+
+9. 优先复用成熟项目：
+   - 搜索 GitHub、SillyTavern、已有插件和其他开源项目；
+   - 先判断能否直接复用或适配；
+   - 检查代码质量、类型、接口、依赖、许可证和与 SullyOS 的实际兼容性；
+   - 尽量减少重复造轮子；
+   - 但不能把不兼容的代码硬接进来；
+   - 引入后必须检查实际调用路径、数据结构和错误处理。
+
+10. 最终验收：
+   - 功能完整后统一做浏览器和 Android 实机测试；
+   - 目前没有做任何浏览器/Android 实机验收；
+   - 不要把 CI 通过等同于真实用户流程验收。
+
+==============================
+三、用户对开发过程的要求
+==============================
+
+用户明确要求：
+
+- 每次项目输出都必须附上一份完整、整合后的最新版交接命令；
+- 不可以只给增量补充；
+- 不可以告诉用户自己去把新内容合并到旧交接文档；
+- 交接命令必须包含全部长期需求、项目目标、历史决策、当前代码状态、PR、SHA、CI、完成事项、未完成事项和下一步；
+- 用户要求可以直接把整段内容复制到新窗口；
+- 不要只输出“本轮改了什么”；
+- 其他技术工作和修订说明用聊天文字表达；
+- 用户最终要求的苏予记忆导入文件只有 SullyOS JSON 文件，不应附加其他无关文件；
+- 当前二改阶段不应擅自生成无关的 JSON、PDF、文档、压缩包等；
+- 用户希望先完成项目功能，之后统一做实机验收；
+- 用户允许使用已有开源项目的代码，但仍需记录来源、版本、授权条件、NOTICE 和许可证义务；
+- 不要以许可证名称本身作为拒绝理由，但也不要省略法律合规检查。
+
+沟通上：
+- 中文；
+- 温和、直接；
+- 不要让用户重复已经说明过的事情；
+- 说明不确定性；
+- 不要把未完成说成完成。
+
+==============================
+四、当前已经完成的主要功能
+==============================
+
+A. 分支世界基础系统
+
+已开发或接入的主要文件包括：
+
+- components/date/story/BranchWorldIndexPanel.tsx
+- components/date/story/CompassWizard.tsx
+- components/date/story/StoryBranchGraph.tsx
+- components/date/story/StoryPersonGraphPanel.tsx
+- components/date/story/StoryTheater.tsx
+- components/date/story/StoryTheaterEditor.tsx
+- components/date/story/StoryTheaterSession.tsx
+- utils/storyBranchWorld.ts
+- utils/storyTheaterBranches.ts
+- utils/storyTheater.ts
+- utils/storyPersonGraph.ts
+- utils/storyTheaterArchive.ts
+- utils/storyTheaterMemoryConversion.ts
+- utils/storyTheaterSync.ts
+
+已有功能包括：
+- 分支世界触发词配置；
+- 命中后弹出确认；
+- 触发词分类型；
+- 分支世界索引；
+- 世界分类；
+- 世界标签；
+- 世界搜索；
+- 分支状态；
+- 分支树；
+- 人物关系图；
+- 主线、分支和分支家族管理；
+- 通过 forkStoryBranch 建立分支；
+- 保护分支原文和历史归档；
+- 分支来源和楼层关系；
+- 返回主线的确认流程；
+- 分支状态更新；
+- 角色记忆隔离和来源约束。
+
+本轮新增的重要改动：
+
+BranchWorldIndexPanel.tsx 增加：
+- `onCreateWorld(root)` 回调；
+- 世界档案区新增“新建世界”按钮；
+- 可以选择主线后主动创建新世界。
+
+StoryTheater.tsx 增加：
+- `openCompassForEntryId` 状态；
+- 点击索引中的“新建世界”后选择对应主线；
+- 切换到 Session；
+- 将需要自动打开罗盘的状态传给 Session；
+- 离开 Session 清理 pending state。
+
+StoryTheaterSession.tsx 增加：
+- `openCompassWizardOnMount` 可选属性；
+- `onCompassWizardOpened` 回调；
+- `showCompassCreator` 状态；
+- 当从索引主动进入主线 Session 时，打开 CompassWizard；
+- 成功创建后调用已有 createCompassBranch；
+- createCompassBranch 使用现有 forkStoryBranch；
+- 成功后关闭向导并进入新分支；
+- 用户取消时关闭向导。
+
+这项新增功能直接复用已有 CompassWizard，不创建第二套世界创建器。
+
+仍需检查：
+- CI 是否完整通过；
+- TypeScript 对新增 Props 是否验证成功；
+- 浏览器端主动新建世界交互；
+- 取消、创建失败、创建成功和快速重复点击；
+- 从世界索引进入主线和分支时是否正确；
+- Android 端弹窗和键盘布局。
+
+B. 记忆整理 Prompt 系统
+
+新增：
+- utils/memoryPalace/organizerRules.ts
+- utils/memoryPalace/organizerRules.test.ts
+- components/memoryPalace/MemoryOrganizerRulesPanel.tsx
+
+功能：
+- 独立编辑页；
+- 默认整理规则；
+- 用户自定义规则；
+- 保存、恢复预置、预览最终 System Prompt；
+- 限制最大 30000 字符；
+- 硬性安全规则由代码生成，不可被用户自定义文本覆盖。
+
+硬性规则包括：
+- 不得虚构 sourceRefs；
+- 不得虚构楼层、messageId、originMessageId；
+- 不得虚构现实时间和剧情时间；
+- Recorded Time / Story Time / Story Order 必须分开；
+- Story / Generation / Branch 必须严格隔离；
+- 模型推断不能升级成用户确认；
+- 不完整来源链保留待核；
+- 破坏性导入必须 dry-run、备份和二次确认；
+- 通用规范不能写入苏予/谢寻特定剧情事实。
+
+已接入这些逻辑：
+- extraction.ts
+- eventBoxCompression.ts
+- externalMemory.ts
+- migration.ts
+- digestion.ts
+- groupExtraction.ts
+- roomPlates.ts
+- roomPlateCloud.ts
+- roomPlateCore.ts
+- amsgPlateJob.ts
+
+云端 Worker 任务会携带提交时的 Prompt 快照，避免后台任务使用错误的 Prompt。
+
+配置保存在 memoryPalaceConfig，localStorage key 为 `os_memory_palace_config` 对应配置，OSContext 默认值、标准化和 backup format 已调整。
+
+C. Generation / 人生世代识别
+
+新增：
+- utils/memoryPalace/generationRecognition.ts
+- utils/memoryPalace/generationRecognition.test.ts
+
+调整：
+- StoryTheaterEditor.tsx
+- MemoryOrganizerPanel.tsx
+
+规则：
+- 根据用户已确认的 StoryTheater memoryIdentity 规范化 Generation；
+- ID、别名去重；
+- 中文“第X世”排序；
+- 同一标签对应不同 ID 时，保留歧义，不自动任选；
+- 只用稳定 sourceRefs、同一 branch、有效 messageId/originMessageId、confirmedBy=user 的 StoryTheater identity 自动补 storyScope；
+- 不按姓名相似、日期相近和剧情相似推测；
+- 不覆盖已有 storyScope；
+- EventBox 只有在成员全部存在并拥有同一 Story / Generation / Branch 范围时才能自动补标；
+- 混世代、无来源、缺失成员的 EventBox 保留不动；
+- StoryTheater editor 已有 Generation 选择器；
+- Memory Organizer reload 可安全补标遗留记忆。
+
+D. 安全覆盖导入
+
+新增：
+- utils/memoryPalace/overwrite.ts
+- utils/memoryPalace/overwrite.test.ts
+
+调整：
+- utils/memoryPalace/index.ts
+- apps/MemoryPalaceApp.tsx
+
+界面提供：
+- 合并导入（默认追加，不覆盖）；
+- 覆盖导入；
+- 覆盖前差异预览；
+- 完整目标角色备份下载；
+- 用户确认备份已保存；
+- 二次确认执行；
+- 覆盖范围支持整个角色，或精确 Story / Generation / Branch。
+
+范围选择器：
+- 读取目标角色已有记忆；
+- 读取用户已确认的 StoryTheater entries；
+- 空目标角色也可以选择某一世或某一 branch；
+- 切换 character 时自动重置 scope，防止旧角色范围残留。
+
+保护机制：
+- 角色档案 palaceMemoryId 引用；
+- 跨 scope MemoryLinks；
+- 其他世代派生节点仍依赖的 source node；
+- 混合 scope EventBox；
+- EventBox 缺失成员；
+- 未分类旧记忆；
+- 不完整来源链；
+- 局部覆盖保留无世代字段的 Anticipation 和角色级 RoomPlate；
+- 老备份缺少 anticipations / roomPlates 字段时，不清空目标数据；
+- 不清理 DigestReport / MemoryBatch / TopicBox / chat waterline / character archive；
+- 入库 nodes/boxes 必须范围匹配且依赖完整；
+- 保护条件在 source chain / links / eventbox membership 间传播；
+- 向量模型必须和目标模型严格一致、维度正确、Float32 有效；
+- 完整 EventBox 检查；
+- 预览后执行会重新读库、校验 fingerprint；
+- 不一致就取消；
+- 同一 IndexedDB readwrite transaction 中执行本地删除与写入；
+- BM25、node changed、RoomPlate event 等更新；
+- 远程向量清理使用并发批次 20，失败不影响本地数据库权威状态。
+
+Fingerprint：
+- 覆盖 MemoryNodes；
+- EventBoxes；
+- 向量实际字节；
+- MemoryLinks；
+- Anticipations；
+- RoomPlates；
+- character palaceMemoryId refs；
+- 128-bit combined checksum（非密码学哈希，只作为预览陈旧状态守卫）。
+
+E. MemoryLink 关联边的导出与导入
+
+本轮重点修复：
+- 备份原先没有完整导出 MemoryLink；
+- 覆盖删除旧节点时会一并删除旧关联；
+- 所以如果不导出关系边，导回节点后关系图会丢失。
+
+现在：
+- 新版导出有可选 `links`；
+- 老版文件没有 links 也能兼容；
+- 导出时只导出两端都属于该角色的边；
+- 导入时两端 ID 重新映射；
+- 创建新的 link ID；
+- 验证链接类型、强度、自环；
+- 不能跨 Story / Generation / Branch；
+- 端点未导入就跳过；
+- 重复边去重；
+- UI 会报告恢复数量和跳过原因。
+
+F. EventBox 成员与前后继覆盖语义
+
+必须理解：
+EventBox 的 `summaryCoveredMemoryIds` 是摘要覆盖引用，不是这个 EventBox 的实际所有权成员。
+
+它可能：
+- 包含 live node（节点被复活但仍被摘要覆盖）；
+- 包含 archived node；
+- 指向前序 EventBox 中实际拥有的节点；
+- 多个后继摘要可以覆盖同一早期事实。
+
+不能将 summaryCovered 当成第二个 owner。
+不能因后继摘要引用前序节点，就把它的 eventBoxId 转移到后继盒子。
+
+现有函数：
+- `nodeIdsInBox(box)` 包含 live、archived、summaryNode、summaryCovered；
+- `ownedNodeIdsInBox(box)` 只包含 live、archived、summaryNode；
+- `hasMalformedEventBoxMembership(box)` 检查空 ID、单个列表重复、live/archive 冲突，允许 summaryCovered 与 live/archive 合法重叠。
+
+覆盖导入和普通合并导入都已区分 ownership vs coverage。
+老事件盒若唯一成员列表可以确定归属，允许补齐缺失的 eventBoxId。
+不明确或冲突时不猜。
+
+测试覆盖：
+- 关系边 remap；
+- 跨世代 link 拒绝；
+- legacy missing eventBoxId 补齐；
+- conflicting membership 拒绝；
+- summaryCovered 与 live overlap 合法；
+- live/archive overlap 不合法；
+- Float32 向量溢出拒绝；
+- EventBox 前后继；
+- successor summary covers predecessor-owned nodes；
+- predecessorBoxId remap；
+- summaryCoveredMemoryIds remap；
+- 保留正确 owner 的 eventBoxId。
+
+G. 普通合并导入的向量安全
+
+普通 `importMemoryPalace()` 增加：
+`options: { expectedEmbeddingModel?: string }`
+
+仅在以下全部条件满足时复用向量：
+- 目标有明确 embedding model；
+- 来源模型名存在；
+- 来源和目标模型字符串完全相同；
+- dimensions 为整数且大于 0；
+- vector length 与 dimensions 匹配；
+- 每个值 Number.isFinite；
+- 每个值 Math.fround 后仍是有限数。
+
+否则正文照常导入，但 `embedded=false`，不保存向量，并计入 skippedVectors。
+
+apps/MemoryPalaceApp.tsx 会传入 `memoryPalaceConfig.embedding?.model`。
+结果会向用户说明有多少向量没复用，需要重新向量化。
+
+H. 覆盖导入的未分类记忆透明度（最新修复）
+
+原先 scoped overwrite 会把未分类、无 StoryScope 或不属于选择范围的节点静默过滤。
+现已修复：
+
+在 `prepareIncoming()` 中：
+- scoped mode 下，凡是源节点不符合 scope 的；
+- 加入 skippedIncoming；
+- 明确说明没有与所选 Story / Generation / Branch 完全匹配的范围标记；
+- 为避免猜世代或混入其他剧情，不导入。
+
+测试之前失败的就是这一点：
+`overwrite.test.ts` line 111:
+`plan.skippedIncoming.some(item => item.id === 'new-legacy')`
+现在最新提交 `e34c019...` 已补上对应记录。
+
+覆盖预览原本已有：
+- 来源不完整 / 不匹配跳过数量；
+- 受保护节点及原因；
+- 跳过项目及原因；
+因此无需再造 UI，只要让新增 skip reason 正确进入即可。
+
+==============================
+五、StoryTheater / Person Graph 后续规划
+==============================
+
+当前 StoryPersonGraph 是初步实现，未来需要继续完善：
+
+- 人物身份关系；
+- 同一人物跨世代身份链接；
+- identity links 需用户确认；
+- relation 类型必须清楚区分：
+  same_person
+  reincarnation_of
+  parallel_version_of
+  same_name_only
+
+只有 same_person / reincarnation_of 且经过用户确认后，才允许按明确规则共享身份关联的私密记忆。
+parallel_version_of 和 same_name_only 不允许自动共享私密记忆。
+
+人物的 Epistemic State：
+- Knowledge
+- Belief
+- Observation
+- Awareness
+
+需要根据说话者、实际目击、剧情日期、分支边界进行可见性限制。
+不能把 cast roster 当作 actual witness。
+写入阶段记录 audience/witness。
+召回阶段在向量召回前进行 speaker visibility gate。
+不能把某角色私人 Worldbook 全部拼进旁白 Prompt。
+不能把旁白回复复制给所有演员。
+
+Branch ancestor recall：
+必须按每一层 ancestor branch 的 forkFloor 截断记忆，避免子分支读取父分支分叉之后的未来。
+
+后续应考虑：
+- 人物关系历史；
+- AI 提取候选供用户审查；
+- 人物关系 merge/split；
+- 跨世代身份编辑；
+- identity auditor；
+- 人物知识状态历史；
+- 证据和 sourceRef 审计；
+- 记忆派生节点撤销和分支回滚。
+
+==============================
+六、旧代码复用与许可证审计
+==============================
+
+用户明确允许使用已有开源代码，尤其 GitHub 和 SillyTavern 相关项目。
+
+用户授权是项目提供的许可信号，但不能代替正式许可证审查。
+
+PR 中已有：
+- docs/third-party-license-obligations.md
+- docs/memory-feature-reuse-matrix.md
+
+复用时记录：
+- 上游仓库；
+- commit / release；
+- 具体复用文件；
+- License；
+- 用户提供的修改许可；
+- NOTICE / attribution；
+- 对二次分发的义务；
+- 是否修改过；
+- 与 SullyOS API、schema、类型是否兼容。
+
+已有调研结论：
+- Luker AGPL：包含图编辑、schema、Lens、Workbench 等概念，但它强依赖 ST sequence / swipeId / FloorState；不是直接替换方案。
+- Grimoire：World/Campaign copy-on-create 和 three-way conflict 的思路有参考意义；仓库根目录 LICENSE 不明确，未直接复制。
+- MemForks：不可变 commit DAG 思路可借鉴；许可证兼容性限制，未复制。
+- Bragi MIT：可研究作为 pre-ranking speaker visibility gate。
+- Gamentic MIT：可研究作为 write-time witness baseline。
+- Kallamo v2.0.3、Serene、ChungusHub、Kataki、Pyre、Chronicler 等需要继续检查，不要仅因名字或 README 宣称就引入。
+- 当前已有 Cytoscape.js 3.26 + Dagre + Cytoscape-Dagre MIT 的图可视化栈及许可证 notices。
+
+用户希望能直接复用就复用，但每次引入都必须审查是否真正适配现有 SullyOS 架构。
+
+==============================
+七、苏予 / 谢寻的记忆整理硬边界
+==============================
+
+以下内容属于特定记忆数据，不要塞入通用 Prompt 默认规则，但整理苏予资料时必须遵守。
+
+1. 人生世代必须明确分开：
+   - 不得把第一世、第二世、第三世混在一起；
+   - IF 线、梦境线、独立 branch 和主线分开；
+   - 能明确承接回主线的 branch 不应被强行标为 IF。
+
+2. “造梦罗盘骑士”不是简单 IF：
+   - 它是一条能承接回主线的分支；
+   - 需要保留分支承接关系。
+
+3. 白塔造梦体验：
+   - 明确属于苏予第三世；
+   - 不属于第二世。
+
+4. 错误的 1218 日期：
+   - “1218 是第一世正式收为发妻 / 相府结婚日期”是 AI 编造；
+   - 必须删除；
+   - 不能作为纪念日或婚礼日期；
+   - 不得在之后输出中继续引用。
+
+5. 谢寻没有虐待过苏予：
+   - 不得编造虐待行为；
+   - 不得将错误摘要当事实。
+
+6. 百花宴和谢府宴：
+   - 是同一个事件；
+   - 苏予饮酒后误入谢寻房间，并发生关系；
+   - 没有依据说下药；
+   - 没有依据说找太医；
+   - 不得擅自补充。
+
+7. 婚礼时间：
+   - 第一世婚礼是八月；
+   - 第二世正式融合后的大婚是七月；
+   - 第二世早期小书童 / 影子身份参加的婚礼，与完整融合后的正式大婚不是同一事件。
+
+8. 废弃设定：
+   - 教坊司相关记忆删除；
+   - 夏亦临内容删除；
+   - 不要复活废弃设定。
+
+9. 时间核验：
+   - 现实聊天时间是重要核验锚；
+   - 同时结合故事内部时间和事件承接顺序；
+   - 不得只依赖 AI scene_header；
+   - 不得把现实发送日期直接当成剧情日期。
+
+10. 来源约束：
+    - 不伪造楼层；
+    - 不伪造 messageId；
+    - 不伪造 sourceRefs；
+    - 不伪造 timestamp；
+    - 不把推测说成用户确认；
+    - 事实不确定则保留待审核。
+
+用户对苏予记忆 JSON 的最终交付要求：
+只交 SullyOS JSON 文件。
+修订说明、审计日志、工作进度用聊天文字表达，不要另外打包成多个文件。
+
+==============================
+八、当前 CI 历史和需要准确区分的失败
+==============================
+
+旧 CI：
+
+1. Run 51975423966，SHA 3e941dce...：
+   - TypeScript 报错：
+     apps/MemoryPalaceApp.tsx 某个 addScope 把可能 undefined 的 scope 传给要求对象的函数；
+   - 已修复：addScope 接受可选 scope 并做可选链判断。
+
+2. Run 51977558011，SHA 879b590...：
+   - db.ts duplicate property，MemoryLinkDB.saveMany 重复定义；
+   - 查明已有 saveMany；
+   - 删除重复新增版本，保留已有经过 compactMemoryLink 的方法。
+
+3. Run 51977835864，SHA 87c7d62...：
+   - 类型检查、上游脚本语法、旧的回归测试通过；
+   - 后来一次查询尚在生产构建步骤；
+   - 不用此记录替代更后面的完整 CI。
+
+4. Run 51978897860，SHA f63d81...：
+   - 类型检查成功；
+   - 上游同步脚本语法成功；
+   - 当时的回归测试成功；
+   - 生产构建成功。
+   - 这是最近一次可确认的全套绿色运行，但它没有包含后来加入的工作流测试范围、索引主动新建罗盘入口和最新 skip reason 修复。
+
+5. 扩展 test list 后的失败：
+   - Run 51979015438；
+   - 类型检查 success；
+   - upstream sync syntax success；
+   - 20 个 test files，273 tests，272 passed、1 failed；
+   - 唯一失败：
+     `utils/memoryPalace/overwrite.test.ts`
+     `replaces only the exact Story / Generation / Branch and preserves unclassified / sibling rows`
+     断言 new-legacy 应出现在 skippedIncoming。
+   - 最新提交 e34c019... 已补上这条行为。
+
+6. 当前最新：
+   - SHA e34c019033a034c8daa56986485b8f1c8abbfd35
+   - Run 51979590924
+   - 最后查询状态：TypeScript typecheck in_progress。
+   - 其余步骤 pending。
+   - 不能假称当前全套 CI 已通过。
+
+CI 的回归测试文件当前包括：
+- utils/storyBranchWorld.test.ts
+- utils/storyTheaterBranches.test.ts
+- utils/storyTheater.test.ts
+- utils/memoryPalace/storyProvenance.test.ts
+- utils/memoryPalace/storyScope.test.ts
+- utils/memoryPalace/eventGraph.test.ts
+- utils/memoryPalace/deleteMemoryNode.test.ts
+- utils/memoryPalace/eventBoxRegeneration.test.ts
+- utils/memoryPalace/export.test.ts
+- utils/memoryPalace/overwrite.test.ts
+- utils/memoryPalace/organizerRules.test.ts
+- utils/memoryPalace/generationRecognition.test.ts
+- utils/backupFormat.test.ts
+- utils/storyTheaterMemoryConversion.test.ts
+- utils/storyCanon.test.ts
+- utils/storyTextSearch.test.ts
+- utils/storyCanonStore.test.ts
+- utils/storyCanonVectorStore.test.ts
+- utils/storyCanonEmbedding.test.ts
+- utils/db.storyTheater.test.ts
+
+==============================
+九、当前必须继续执行的下一步
+==============================
+
+1. 立即重新查询 PR #1 和最新 HEAD。
+2. 重新查询 SHA e34c019... 对应的 GitHub Actions Run 51979590924。
+3. 继续获取 job 状态：
+   - TypeScript typecheck；
+   - upstream sync script syntax；
+   - targeted regression tests；
+   - production build。
+4. 若失败：
+   - fetch workflow job logs；
+   - 找到第一个真实失败点；
+   - 不要用简单 `as any`、强制断言掩盖错误；
+   - 直接修正生产代码或测试；
+   - 提交到 feat/memory-organizer；
+   - 以新 HEAD 再跑 CI。
+5. 尤其确认本轮新增内容是否通过：
+   - overwrite.test.ts；
+   - export.test.ts；
+   - organizerRules.test.ts；
+   - generationRecognition.test.ts；
+   - backupFormat.test.ts；
+   - BranchWorldIndexPanel / StoryTheater / StoryTheaterSession 的新建世界接线。
+6. 如果类型检查通过，等待指定测试和生产构建结束。
+7. CI 绿后再做代码审查：
+   - 普通合并和覆盖合并的边界是否一致；
+   - EventBox summaryCovered 和 ownership 是否始终分开；
+   - 关联边是否跨世代泄漏；
+   - 旧备份兼容性；
+   - 向量是否错误复用；
+   - 删除操作是否保护角色档案引用和来源链；
+   - UI 是否清楚报告保护和跳过原因。
+8. 继续推进尚未完成的产品路线：
+   - 人物 Epistemic State / 说话者可见性；
+   - write-time witness / audience；
+   - branch ancestor forkFloor recall；
+   - timeline/tree 与 memory import 更深入的筛选编辑；
+   - 人物关系图历史、提取审查、merge/split；
+   - fork/rollback 的派生记忆处理；
+   - 继续审查成熟开源项目与许可。
+9. 不要把所有功能尚未完成就合并 PR。
+10. 完成功能后统一进行浏览器和 Android 实机验收。
+11. 用户没有授权合并 PR；除非另有明确指示，否则始终保持 Draft / open。
+
+==============================
+十、每次交接必须遵守的要求
+==============================
+
+每次 SullyOS 项目回应之后，都必须附上：
+一份完整、整合后的最新版交接命令。
+
+内容要更新：
+- 仓库；
+- 分支；
+- PR；
+- 最新 HEAD SHA；
+- CI run ID；
+- CI 每个步骤真实状态；
+- 本轮完成改造；
+- 历史失败和修复；
+- 所有长期目标；
+- 还没有完成的项目；
+- 用户限制；
+- 下一步明确执行事项；
+- 苏予/谢寻专属记忆边界；
+- 最终交付规范。
+
+不要只输出“这次比上次多了什么”。
+不要要求用户自己把新内容拼到旧交接命令里。
+必须让一个全新的 ChatGPT 窗口拿到这段文本后，就能直接理解项目并继续开发。
+
+当前窗口交接时最重要的一句：
+最新代码已推到 YSND1/SullyOS 的 feat/memory-organizer，PR #1 仍为 Draft。最新 HEAD 是 e34c019033a034c8daa56986485b8f1c8abbfd35，最新 CI Run 51979590924 仍在 TypeScript 检查阶段。继续先核验这轮 CI，绝不可把旧 SHA 的绿色结果当成当前结果。
+
+==============================
+十一、2026-12-27 后续开发状态更新（交接版本 v1.1.0）
+==============================
+
+本节是原始交接命令之后的增量事实更新。前面第一至第十节为用户提供的原始完整交接底稿，保留其历史上下文、实现细节、失败记录、测试清单和长期要求；不得因本节存在而删除或压缩前文。若前文中的“当前状态”与本节冲突，以本节最新核验状态为准；前文 CI 历史仍作为历史记录保留，不得覆盖或改写成当前状态。
+
+A. 当前 GitHub 状态（2026-12-27 最新核验）
+
+仓库：YSND1/SullyOS
+分支：feat/memory-organizer
+PR：https://github.com/YSND1/SullyOS/pull/1
+PR 状态：open / draft=true / merged=false
+Base：master
+最新 HEAD：bd418f0c1f81ffd724dc666444d00dffea51ae16
+本轮提交说明：docs: add full copy-ready development handoff
+PR changed files：106
+没有合并 PR，没有把 Draft 改成 Ready。
+
+本轮最新 HEAD 对应 Actions：
+- PR 自动打标签：Run ID 52065792162，Run #533，completed / success。
+- 类型检查：Run ID 52065792172，Run #533，in_progress，尚无 conclusion。
+- 因类型检查仍在运行，不能宣称本轮 CI 全部通过。
+- 必须继续检查 Run 52065792172 的各 job 和 logs；只有该 SHA 的全部必需 job 结束且成功，才可报告完整 CI 通过。
+- 之前 HEAD 519e2fd89bf7911650bc7c70c3a78d80e22b5add 的 Run #532 类型检查和自动打标签成功，是旧 HEAD 结果，不可代替当前 bd418f0... 的 CI。
+
+B. 交接文档的正确载体与版本维护约定
+
+用户明确要求的交接方式，是把“完整、可直接复制到新 ChatGPT 窗口执行的 Markdown 交接命令”保存到 GitHub，并在每轮开发后更新完整版本。不是把路线图压缩成摘要，也不是只记录 PR 和下一步。
+
+当前完整交接文件：
+docs/DEVELOPMENT-HANDOFF.md
+链接：https://github.com/YSND1/SullyOS/blob/feat/memory-organizer/docs/DEVELOPMENT-HANDOFF.md
+
+本文件的版本：v1.1.0（本轮重建完整底稿后的版本）
+维护规则：
+1. 必须以用户原始交接 Markdown 为底稿，完整保留既有章节、功能细节、源码路径、测试名、失败修复、历史 CI、用户约束、专属记忆边界和执行步骤。
+2. 每轮只在完整底稿基础上更新真实过时的“当前状态”，并在后部追加版本变更记录；历史记录不能被删除或冒充当前状态。
+3. 不得为了缩短文档而把细节归纳成几个 bullet；完整交接命令的目标是让新窗口无需依赖聊天历史即可接手。
+4. 不得把 docs/memory-worldline-roadmap.md 当成交接命令的替代品。它仍是详细功能路线和架构规范；DEVELOPMENT-HANDOFF.md 是完整可执行交接命令。
+5. 新窗口首先阅读本文件，再核对 PR、HEAD、CI 和源代码；若文档状态与远端不符，以实时远端事实为准，并立即更新文档。
+6. 每次更新必须写入新的文档版本、commit SHA、当前 PR HEAD、Actions Run ID 和真实状态。
+
+C. 本轮实际改动范围
+
+本轮只修改了文档，没有新增产品功能代码。
+- 新建 docs/DEVELOPMENT-HANDOFF.md，提交 bd418f0c1f81ffd724dc666444d00dffea51ae16。
+- 文档已重新以用户原始 773 行 Markdown 交接命令为完整底稿，并保留原有细节，再增加本节当前状态更新。
+- 不得将本轮文档提交误报为 P0 功能已经实现。
+- docs/memory-worldline-roadmap.md 仍为独立的路线图与架构规范文件。
+
+D. 下一步必须执行的具体事项
+
+1. 首先检查当前 HEAD bd418f0c1f81ffd724dc666444d00dffea51ae16 的 Run 52065792172：
+   - 获取全部 jobs；
+   - 等待 TypeScript typecheck 及 workflow 中其余步骤结束；
+   - 若失败，读取失败 job logs，定位首个真实错误；
+   - 修复后提交到 feat/memory-organizer，并重新核验新 SHA 的完整 CI。
+2. 检查 PR #1 最新状态、changed files、HEAD 与文档版本一致性；PR 保持 Draft / Open / 未合并。
+3. 回到产品开发，不要继续只做文档：
+   - 从 P0 fork-floor / ancestor cutoff 开始；
+   - 审计每条 ancestor edge 的 forkFloor / origin mapping 是否实际参与召回过滤；
+   - 补充“父分支 fork 后新内容不可泄漏给旧子分支”的回归测试；
+   - 再推进 revision 派生状态回滚、逐角色私有上下文、写入时 witness/audience 和 IndexedDB 生命周期审计。
+4. 继续遵循原文第五节及其后 P0–P5 的优先顺序、原文全部测试清单和长期约束。
+5. 每个开发批次结束后更新本文件完整版本，不得再生成缩水版或平行摘要。
+
+E. 版本变更记录
+
+- v1.0.0：首次建立 GitHub 交接文件；该版未充分保留用户原始交接底稿，已判定不合格，不作为后续内容基准。
+- v1.1.0：根据用户上传的原始完整 Markdown 重建；保留原始交接命令全部章节和详细内容，追加 2026-12-27 当前 PR / HEAD / CI 状态、文档职责和下一步执行清单。
+- 本次代码提交：bd418f0c1f81ffd724dc666444d00dffea51ae16。
+- 本次 PR HEAD：bd418f0c1f81ffd724dc666444d00dffea51ae16。
+- 本次 CI：Run 52065792162 自动打标签 success；Run 52065792172 类型检查 in_progress（截至更新时）。
+
+==============================
+新窗口接手时的最高优先级指令
+==============================
+
+先读取本文件全部内容。不要只读本节摘要。随后立即查询 YSND1/SullyOS PR #1、feat/memory-organizer 最新 HEAD 和该 SHA 的 GitHub Actions。确认 CI 结果后，继续 P0 fork-floor / ancestor cutoff 的真实源码审计和实现。不要合并 PR，不要结束 Draft，不要把文档工作说成功能工作。所有原有用户要求、技术边界、历史事实、测试清单和苏予 / 谢寻记忆约束均继续有效。
+
+```
