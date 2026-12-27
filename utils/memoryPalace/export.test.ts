@@ -375,10 +375,11 @@ describe('记忆宫殿导出 / 导入', () => {
     it('房间门牌随导出走、导入按合并语义并入目标角色（去重 + 容量上限 + 重生成条目 ID）', async () => {
         const src = 'char_src_plate';
         await seedChar(src);
+        const sourceNodes = await MemoryNodeDB.getByCharId(src);
         const srcPlate: RoomPlate = {
             id: plateId(src, 'user_room'), charId: src, room: 'user_room',
             entries: [
-                { id: 'pe_a', text: '父母离异，和男友同居', tag: '家庭', firstLearnedAt: 500, updatedAt: 900, sourceCount: 3 },
+                { id: 'pe_a', text: '父母离异，和男友同居', tag: '家庭', firstLearnedAt: 500, updatedAt: 900, sourceCount: 3, sourceMemoryIds: [sourceNodes[0].id] },
                 { id: 'pe_b', text: '做设计相关的工作', tag: '工作', firstLearnedAt: 600, updatedAt: 900, sourceCount: 1 },
             ],
             updatedAt: 900, version: 2,
@@ -410,6 +411,9 @@ describe('记忆宫殿导出 / 导入', () => {
         const dup = merged.entries.find(e => e.text === '父母离异，和男友同居')!;
         expect(dup.id).toBe('pe_x');
         expect(dup.sourceCount).toBe(5);
+        expect(dup.sourceMemoryIds).toHaveLength(1);
+        const remappedSource = await MemoryNodeDB.getById(dup.sourceMemoryIds![0]);
+        expect(remappedSource?.charId).toBe(dst);
         // 新并入的条目重生成了 ID，但 firstLearnedAt/sourceCount/tag 原样带过来
         const added = merged.entries.find(e => e.text === '做设计相关的工作')!;
         expect(added.id).not.toBe('pe_b');
