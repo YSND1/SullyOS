@@ -34,9 +34,11 @@ export async function invalidateStoryTheaterSources(messages: Message[], entry: 
             idsByCharacter.set(node.charId, ids);
         }
         const profiles = await Promise.all([...idsByCharacter.keys()].map(charId => DB.getCharacter(charId)));
-        const hasLinkedArchive = profiles.some(profile => profile?.memories?.some(memory =>
-            memory.palaceMemoryId && idsByCharacter.get(profile.id)?.includes(memory.palaceMemoryId),
-        ));
+        const hasLinkedArchive = profiles.some(profile => {
+            if (!profile?.memories) return false;
+            const nodeIds = idsByCharacter.get(profile.id) || [];
+            return profile.memories.some(memory => Boolean(memory.palaceMemoryId && nodeIds.includes(memory.palaceMemoryId)));
+        });
         if (!hasLinkedArchive) return;
         const choice = await askLinkedArchiveDeletion(
             '这次剧情修改影响了已关联到日度记忆的内容，是否同步处理这些备份？',
@@ -46,17 +48,23 @@ export async function invalidateStoryTheaterSources(messages: Message[], entry: 
         const changed: Array<{ charId: string; nodeId: string }> = [];
         await runMemoryTransaction(['characters'], async tx => {
             const store = tx.objectStore('characters');
-            for (const [charId, nodeIds] of idsByCharacter) {
-                const profile = await txRequest<CharacterProfile | undefined>(store.get(charId));
-                if (!profile?.memories?.length) continue;
+            const rows = await Promise.all([...idsByCharacter.keys()].map(charId =>
+                txRequest<CharacterProfile | undefined>(store.get(charId)),
+            ));
+            rows.forEach((profile, index) => {
+                if (!profile?.memories?.length) return;
+                const charId = profile.id;
+                const nodeIds = idsByCharacter.get(charId) || [];
                 let memories = profile.memories;
+                let profileChanged = false;
                 for (const nodeId of nodeIds) {
                     if (!memories.some(memory => memory.palaceMemoryId === nodeId)) continue;
                     memories = applyLinkedArchiveDeletion(memories, nodeId, choice);
                     changed.push({ charId, nodeId });
+                    profileChanged = true;
                 }
-                if (changed.some(item => item.charId === charId)) store.put({ ...profile, memories });
-            }
+                if (profileChanged) store.put({ ...profile, memories });
+            });
         });
         if (typeof window !== 'undefined') {
             for (const item of changed) window.dispatchEvent(new CustomEvent(LINKED_ARCHIVE_DELETED, {
