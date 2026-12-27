@@ -1317,6 +1317,26 @@ export const resolveStoryTheaterKnowledgeStamp = (
     };
 };
 
+/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User messages remain prompt instructions, not proof of in-world knowledge. */
+export const selectStoryTheaterMessagesVisibleToCharacter = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+    characterId: string,
+): Message[] => rows.filter(row => {
+    if (row.role !== 'assistant') return true;
+    const stamp = resolveStoryTheaterKnowledgeStamp(entry, row.metadata);
+    return !!stamp && stamp.recipientCharacterIds.includes(characterId);
+});
+
+/** The director sees public story history only; recipient-scoped and unknown assistant turns stay private. */
+export const selectStoryTheaterPublicMessages = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+): Message[] => rows.filter(row => {
+    if (row.role !== 'assistant') return true;
+    return resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story';
+});
+
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
     if (entry.mask?.type === 'character') ids.add(entry.mask.id);
