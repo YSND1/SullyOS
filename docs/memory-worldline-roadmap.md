@@ -1220,3 +1220,8 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 - 多角色 Story Theater 使用 N 个 actor draft + 1 个 director call，成本高于单次生成；应继续评估并发限制、token 统计和失败降级，不得为了省请求重新合并 private contexts。
 - Source-less manual records 在历史 floor fork 时不纳入新快照；如用户未来需要在任意历史楼层准确定位人工事实，必须为它们增加明确 revision / branch baseVersion，而不是用 createdAt / wall clock 猜测。
 - 当前 PR HEAD 的完整 CI 尚待最新 Actions 结论；浏览器 / Android 实机验收仍按用户决定暂缓。
+
+
+### CI 纠错补记（2026-12-27）
+- Run #705 / SHA 17a915e... 发现 utils/storyTheater.ts 仍残留旧 extractor 代码尾巴，导致 TS1128 / TS1005；已由 be8f5e6... 删除，并核验只保留一份 balanced-tag extractor。
+- Run #710 / SHA be8f5e6... 正在执行；只有该 run 全部通过后，才能将本轮多角色公开草稿与 Worldbook 隔离标为 CI 通过。
