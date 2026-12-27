@@ -262,3 +262,10 @@ Chronicler 的 `visible_to` ACL 应作为一条反例：权限过滤必须发生
 Verified design: `pathHash` represents message ID + selected variant path; `contentHash` represents the covered messages' ID / kind / selected text / variant / greeting visibility. Both are captured before async LLM generation. A reroll makes the previous checkpoint an orphan on the new path without deleting it; returning to the original path can make it valid again. Editing a covered message in place changes contentHash and invalidates the stale checkpoint even if ID and selected variant do not change. Party Mode uses a joint prompt containing all roster cards, so it is not a safe pattern for per-character secret isolation.
 
 Decision: evaluate direct reuse / TypeScript port of the path fingerprint, content freshness, orphan retention / restore, and pre-await snapshot implementation. Keep full Epistemic / derived-fact transaction rollback separate from summary-checkpoint validity; do not import the Flutter runtime.
+
+## 2026-12-27 新增审计项目
+
+| 项目 | 核验版本 / 许可证 | 本轮处理 | 后续义务 / 决策 |
+|---|---|---|---|
+| Kallamo / Umwelt | 审计代码树 45c07bf6ce88b6aece7441a271d1ba963cae8cd6；AGPL-3.0-only；LICENSE blob be3f7b28e564e7dd05eaf59d64adba1a4065ac0e | 只审计 timeline visibility、per-holder witness、Fact/Holding 分离、conformance；未复制代码 | 当前不移植 Rust/SQLite runtime。若未来复制或改编其代码，需按 AGPL-3.0-only 评估衍生作品、分发和网络交互源码提供义务，并保留版权、许可证与修改声明。用户授权不能免除许可证条件。 |
+| Bragi | 审计源码版本 4cf204bd98500cf786cd226033a9fff6b0545edf；MIT；LICENSE blob 02f5a0a2891da9c05dd94cf65da2cb287ee68401 | 审计 knowledge_boundary.py 与测试；未复制代码 | 若未来复制或改编实质代码，必须保留 MIT copyright / permission notice；同时记录源 commit、复制文件、适配 diff 和 SullyOS 依赖。 |
