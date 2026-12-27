@@ -906,6 +906,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     storyPersonScope,
                     storyRecallScope?.allowedBranchIds || [],
                     storyRecallScope?.ancestorOriginKeys || [],
+                    storyRecallScope?.storyId || storyPersonScope.storyId,
                 );
             let recalled = '';
             const embedding = memoryPalaceConfig.embedding;
