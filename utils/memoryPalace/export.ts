@@ -169,6 +169,7 @@ export interface ImportResult {
     links: number;
     skippedLinks: number;
     skippedVectors: number;
+    skippedPlateEntries: number;
     anticipations: number;
     vectors: number;
     /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
@@ -262,6 +263,7 @@ export async function importMemoryPalace(
     let skippedEventBoxes = 0;
     let skippedLinks = 0;
     let skippedVectors = 0;
+    let skippedPlateEntries = 0;
     const antsToSave: Anticipation[] = [];
 
     const remapId = (map: Map<string, string>, old?: string | null): string | undefined =>
@@ -479,9 +481,20 @@ export async function importMemoryPalace(
                 if (target.entries.length >= cap) break;
                 const text = (entry.text || '').trim();
                 if (!text || seenTexts.has(text)) continue;
+                const sourceIds = entry.sourceMemoryIds || [];
+                let mappedSourceIds: string[] | undefined;
+                if (sourceIds.length) {
+                    const mapped = sourceIds.map(id => nodeIdMap.get(id));
+                    if (mapped.some(id => !id)) {
+                        skippedPlateEntries += 1;
+                        continue;
+                    }
+                    mappedSourceIds = mapped as string[];
+                }
                 seenTexts.add(text);
                 target.entries.push({
                     ...entry,
+                    ...(mappedSourceIds ? { sourceMemoryIds: mappedSourceIds } : {}),
                     text,
                     id: `pe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
                 });
@@ -510,6 +523,7 @@ export async function importMemoryPalace(
         links: linksToSave.length,
         skippedLinks,
         skippedVectors,
+        skippedPlateEntries,
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
