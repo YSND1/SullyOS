@@ -13,7 +13,7 @@ export type {
 } from './types';
 
 export { buildStoryMemorySourceRefs } from './storyProvenance';
-export { memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
+export { getMemoryNodeStoryScopes, inheritMemorySourceLineage, memoryNodeMatchesStoryScopes, memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
 
 export { ROOM_CONFIGS, ROOM_LABELS, getRoomLabel, PERSONALITY_WEIGHTS, EVENT_BOX_COMPRESSION_THRESHOLD, PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS } from './types';
 
