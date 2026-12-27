@@ -507,6 +507,7 @@ export const applyPlateConsolidateResult = async (
 
   const now = Date.now();
   const updated: PlateRoom[] = [];
+  let provenanceRejectedRooms = 0;
   // 在飞记号只挡 30 分钟，结果却允许晚到一周；下一轮整理可能已经清掉或覆盖了记号。
   // 结果必须能带回自己的快照时间，否则提交前的历史改写也会被误认成提交后的编辑。
   // 旧 Worker 未回传时仍可用同 job 的本地记号；两边都没有才保守保护，不能借用新 job 的时间。
@@ -553,6 +554,7 @@ export const applyPlateConsolidateResult = async (
       continue;
     }
     if (allProvenanceRejected) {
+      provenanceRejectedRooms++;
       console.warn(`${HEADER} 「${room}」的云端输出没有任何可验证来源，门牌保持不动`);
       continue;
     }
@@ -563,19 +565,11 @@ export const applyPlateConsolidateResult = async (
 
   // 如果所有有内容的房间都因来源校验失败而未能落地，不能销账；下次补收仍可重试。
   // 若部分房间已成功，则按现有 job 粒度完成，避免重放已成功房间导致 sourceCount 虚增。
-  if (updated.length === 0 && result.rooms.some(({ room }) => items.some(item => item.room === room))) {
-    // Only treat this as provenance rejection when at least one room reached the rejection guard.
-    // allDeleted / empty-output rooms remain the existing conservative no-op behavior.
-    const provenanceRejected = result.rooms.some(({ room, entryIds }) => {
-      const roomItems = items.filter(item => item.room === room);
-      return roomItems.length > 0 && entryIds.length > 0;
-    });
-    if (provenanceRejected) {
-      console.warn(`${HEADER} 本次没有任何房间通过来源校验，任务保留待重试（job ${result.jobId}）`);
-      settle(false);
-      releaseGate();
-      return false;
-    }
+  if (updated.length === 0 && provenanceRejectedRooms > 0) {
+    console.warn(`${HEADER} 本次没有任何房间通过来源校验，任务保留待重试（job ${result.jobId}）`);
+    settle(false);
+    releaseGate();
+    return false;
   }
 
   // 记「这份落过地了」和放闸都留到**落库全部走完**。提前做的话，中途某一块存不进去
