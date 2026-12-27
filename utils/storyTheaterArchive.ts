@@ -456,7 +456,12 @@ export async function saveStoryTheaterPreservingArchives(next: StoryTheaterEntry
                     throw new Error('请先确认或放弃本分支的归档草稿，再切换归档方式');
                 }
                 merged = existing ? {
-                    ...next, branch: existing.branch, archives: existing.archives, pendingArchiveReview: existing.pendingArchiveReview,
+                    ...next,
+                    branch: existing.branch,
+                    archives: existing.archives,
+                    pendingArchiveReview: existing.pendingArchiveReview,
+                    // Settings saves must not overwrite a concurrently edited Canon archive.
+                    storyCanon: existing.storyCanon,
                 } : next;
                 if (existing && !existing.writesToCharacterMemory && next.writesToCharacterMemory) {
                     // Forking and changing modes in another tab must not orphan a fictional family.
