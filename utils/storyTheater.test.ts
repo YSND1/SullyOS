@@ -30,6 +30,7 @@ import {
     createStoryTheaterMirrorMessage,
     hasStoryTheaterParticipant,
     dedupeTheaterWorldbooks,
+    extractStoryTheaterPublicDraft,
     describeEmptyStoryCompletion,
     describeStoryApiError,
     getStoryPresetPromptGroups,
@@ -57,6 +58,30 @@ import {
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater 多演员公开草稿过滤', () => {
+    it('passes only observable scene and story blocks to the shared director', () => {
+        const content = [
+            '<scene_header>地点：大厅</scene_header>',
+            '<story_text>她走到门边，开口问：“你找我？”</story_text>',
+            '<backstage>她想起了只有自己知道的旧事。</backstage>',
+            '<mind_weather>她其实很害怕。</mind_weather>',
+            '<mini_theater><mt_ai>私人心声</mt_ai></mini_theater>',
+            '<reply_choices>选项 A</reply_choices>',
+        ].join('\\n');
+        const draft = extractStoryTheaterPublicDraft(content);
+        expect(draft).toContain('地点：大厅');
+        expect(draft).toContain('她走到门边');
+        expect(draft).not.toContain('只有自己知道');
+        expect(draft).not.toContain('其实很害怕');
+        expect(draft).not.toContain('私人心声');
+        expect(draft).not.toContain('选项 A');
+    });
+
+    it('returns no director draft when the actor produced only private backstage content', () => {
+        expect(extractStoryTheaterPublicDraft('<backstage>未说出口的秘密。</backstage><mind_weather>心情。</mind_weather>')).toBe('');
+    });
+});
 
 describe('Story Theater 多演员 Worldbook 隔离', () => {
     it('gives each speaker their own private books while shared-stage orchestration gets only common books', () => {
