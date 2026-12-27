@@ -3,7 +3,7 @@ import { runMemoryTransaction, txRequest as read } from './memoryPalace/db';
 import { notifyMemoryNodesChanged } from './memoryPalace/nodeChanges';
 import type { EventBox, MemoryLink, MemoryNode, MemoryVector } from './memoryPalace/types';
 import { currentStoryAnchor } from './storyChronology';
-import { getStoryFloorOrigin, storyFloorOriginKey } from './memoryPalace/storyLineage';
+import { findVerifiedStoryCommonPrefix } from './memoryPalace/storyLineage';
 import { makeStoryTheaterId, storyTheaterThreadId } from './storyTheater';
 import { startStepTrace, type StepTraceWriter } from './taskTrace';
 
@@ -204,19 +204,6 @@ export async function forkStoryBranch(options: {
         if (options.afterMessageId && !end) throw new Error('分叉点已经发生变化，请重新选择楼层');
         const prefix = story.slice(0, end);
         const atTip = end === story.length;
-        // Record a provenance-based cutoff for every original branch represented
-        // in the copied prefix. Message IDs are not interchangeable with floor
-        // indexes, and legacy origins are deliberately omitted (fail closed).
-        const forkOriginKeys = new Set<string>();
-        const prefixRows: Message[] = await Promise.all(prefix.map(messageId =>
-            read(tx.objectStore('messages').get(messageId))));
-        for (const row of prefixRows) {
-            const origin = getStoryFloorOrigin(row, parent);
-            if (origin.confidence !== 'stable' || !origin.originBranchId
-                || !Number.isSafeInteger(origin.originMessageId) || origin.originMessageId <= 0) continue;
-            const key = storyFloorOriginKey(parent.memoryIdentity?.storyId || familyId(parent), origin);
-            if (key) forkOriginKeys.add(key);
-        }
         const id = makeStoryTheaterId();
         const shared = sharedArchives(parent, prefix, atTip);
         const floors = await copyFloors(tx, prefix, parent, id, shared[shared.length - 1]?.toMessageId ?? 0, progress);
@@ -229,7 +216,7 @@ export async function forkStoryBranch(options: {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
             openingMode: options.world ? 'assistant' : parent.openingMode,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
-                forkOriginKeys: [...forkOriginKeys],
+                forkOriginKeys: [],
                 ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
                 ...(options.world ? { world: options.world } : {}),
             },
@@ -241,6 +228,14 @@ export async function forkStoryBranch(options: {
             })),
         };
         delete child.pendingArchiveReview;
+        // Verify the actual copied parent/child prefix with the existing lineage
+        // verifier. Similar prose or legacy IDs never grant inherited recall.
+        const prefixRows: Message[] = await Promise.all(prefix.map(messageId =>
+            read(tx.objectStore('messages').get(messageId))));
+        const childRows: Message[] = await Promise.all(prefix.map(messageId =>
+            read(tx.objectStore('messages').get(messages.get(messageId)!))));
+        const verifiedPrefix = findVerifiedStoryCommonPrefix(parent, child, prefixRows, childRows);
+        child.branch!.forkOriginKeys = verifiedPrefix.verified ? verifiedPrefix.originKeys : [];
         stories.add(child);
     }).finally(() => trace?.clear());
     // New partition: its text index is built lazily on first recall from durable nodes.
