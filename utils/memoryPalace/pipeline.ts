@@ -25,7 +25,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
 
 import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
-import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
+import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
 import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
@@ -2127,6 +2127,8 @@ async function extractAndStoreMemories(
                                 id: node.id,
                                 room: node.room,
                                 content: (node.content || '').slice(0, 100),
+                                ...(node.storyScope ? { storyScope: { ...node.storyScope } } : {}),
+                                ...(Array.isArray(node.sourceRefs) ? { sourceRefs: node.sourceRefs.map(ref => ({ ...ref })) } : {}),
                             });
                         }
                         if (receiptRefs.length > 0) {
@@ -2148,7 +2150,12 @@ async function extractAndStoreMemories(
         const allCharNodes = await MemoryNodeDB.getByCharId(charId);
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
             .filter(n => n.pinnedUntil && n.pinnedUntil > now)
-            .map(n => ({ id: n.id, content: n.content.slice(0, 80) }));
+            .map(n => ({
+                id: n.id,
+                content: n.content.slice(0, 80),
+                ...(n.storyScope ? { storyScope: { ...n.storyScope } } : {}),
+                ...(Array.isArray(n.sourceRefs) ? { sourceRefs: n.sourceRefs.map(ref => ({ ...ref })) } : {}),
+            }));
 
         // 7. LLM 提取记忆 — 大缓冲区分批处理（每批 ~250 条消息）
         //    避免一次喂太多消息导致 LLM 偷懒只提取几条
@@ -2163,8 +2170,8 @@ async function extractAndStoreMemories(
         const allMemories: import('./types').MemoryNode[] = [];
         const allCrossTimeLinks: { newMemoryId: string; existingMemoryId: string }[] = [];
         const allEventBoxHints: import('./extraction').EventBoxHint[] = [];
-        const allCorrections: { targetId: string; note: string }[] = [];
-        const allUnpinIds = new Set<string>();
+        const allCorrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[] = [];
+        const allUnpinIds = new Map<string, { storyScope?: MemoryStoryScope; conflicted: boolean }>();
         const batchResults: PipelineResult['batches'] = [];
 
         for (let ci = 0; ci < chunks.length; ci++) {
@@ -2180,7 +2187,19 @@ async function extractAndStoreMemories(
                 allCrossTimeLinks.push(...extractionResult.crossTimeLinks);
                 allEventBoxHints.push(...extractionResult.eventBoxHints);
                 allCorrections.push(...extractionResult.corrections);
-                extractionResult.unpinIds.forEach(id => allUnpinIds.add(id));
+                for (const request of extractionResult.unpinIds) {
+                    const existing = allUnpinIds.get(request.id);
+                    if (!existing) {
+                        allUnpinIds.set(request.id, {
+                            ...(request.storyScope ? { storyScope: { ...request.storyScope } } : {}),
+                            conflicted: false,
+                        });
+                    } else {
+                        const sameScope = (!existing.storyScope && !request.storyScope)
+                            || (!!existing.storyScope && !!request.storyScope && canShareMemoryStoryScope(existing.storyScope, request.storyScope));
+                        if (!sameScope) existing.conflicted = true;
+                    }
+                }
                 batchResults.push({ index: ci + 1, total: chunks.length, extracted: extractionResult.memories.length, ok: true });
             } catch (e: any) {
                 if (storyCommit) throw new Error(`剧情记忆提取失败（第 ${ci + 1}/${chunks.length} 批）：${e?.message || e}`);
@@ -2204,10 +2223,17 @@ async function extractAndStoreMemories(
 
         // 所有需要保留的批次均提取成功后再摘除便利贴；严格模式下避免半成功副作用。
         // allCharNodes 是提取开始前读的：写回时重读，期间被删的不复活、被用户改过（含重新置顶）的不动，只改 pinnedUntil。
-        const unpin = () => MemoryNodeDB.commitGuarded([...allUnpinIds]
-            .map(id => allCharNodes.find(n => n.id === id))
-            .filter((node): node is NonNullable<typeof node> => Boolean(node))
-            .map(node => ({ snapshot: node, patch: { pinnedUntil: null } })));
+        const unpin = () => MemoryNodeDB.commitGuarded([...allUnpinIds.entries()]
+            .filter(([, request]) => !request.conflicted)
+            .map(([id, request]) => {
+                const node = allCharNodes.find(item => item.id === id);
+                if (!node) return null;
+                const scopeMatches = request.storyScope
+                    ? canShareMemoryStoryScope(request.storyScope, node.storyScope)
+                    : !node.storyScope;
+                return scopeMatches ? { snapshot: node, patch: { pinnedUntil: null } } : null;
+            })
+            .filter((item): item is NonNullable<typeof item> => Boolean(item)));
         if (!storyCommit && allUnpinIds.size > 0) {
             await unpin();
             console.log(`📌 [Pipeline] 摘除 ${allUnpinIds.size} 条便利贴`);
@@ -2335,19 +2361,40 @@ async function applyMemorySideEffects(
         if (corrections.length > 0) {
             try {
                 // 同一目标多次纠正：合并成一条多分号 note，避免追加多次
-                const merged = new Map<string, string[]>();
+                const merged = new Map<string, { notes: string[]; storyScope?: MemoryStoryScope; conflicted: boolean }>();
                 for (const c of corrections) {
-                    const arr = merged.get(c.targetId) || [];
-                    arr.push(c.note);
-                    merged.set(c.targetId, arr);
+                    const existing = merged.get(c.targetId);
+                    if (!existing) {
+                        merged.set(c.targetId, {
+                            notes: [c.note],
+                            ...(c.storyScope ? { storyScope: { ...c.storyScope } } : {}),
+                            conflicted: false,
+                        });
+                        continue;
+                    }
+                    const sameScope = (!existing.storyScope && !c.storyScope)
+                        || (!!existing.storyScope && !!c.storyScope && canShareMemoryStoryScope(existing.storyScope, c.storyScope));
+                    if (!sameScope) existing.conflicted = true;
+                    existing.notes.push(c.note);
                 }
 
                 const dateStr = getLocalDateKey();
                 const toRevectorize: import('./types').MemoryNode[] = [];
-                for (const [targetId, notes] of merged) {
+                for (const [targetId, request] of merged) {
+                    if (request.conflicted) {
+                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 来自冲突世界线，跳过`);
+                        continue;
+                    }
                     const node = await MemoryNodeDB.getById(targetId);
                     if (!node) {
                         console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已不存在，跳过`);
+                        continue;
+                    }
+                    const scopeMatches = request.storyScope
+                        ? canShareMemoryStoryScope(request.storyScope, node.storyScope)
+                        : !node.storyScope;
+                    if (!scopeMatches) {
+                        console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已不属于提取来源世界线，跳过`);
                         continue;
                     }
                     if (node.archived) {
@@ -2355,7 +2402,7 @@ async function applyMemorySideEffects(
                         console.warn(`✏️ [Pipeline] 纠正目标 ${targetId} 已归档，跳过`);
                         continue;
                     }
-                    const noteText = notes.map(n => n.trim()).filter(Boolean).join('；');
+                    const noteText = request.notes.map(n => n.trim()).filter(Boolean).join('；');
                     if (!noteText) continue;
                     const nextContent = `${node.content}\n（${dateStr} 纠正：${noteText}）`;
                     const { written } = await MemoryNodeDB.commitGuarded([{
