@@ -310,7 +310,7 @@ export function buildAutoArchiveFragments(
         byDate.set(date, bullets);
     }
 
-    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }> = [...storyBackedFragments];
+    const fragments: Array<{ id: string; date: string; summary: string; mood: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }> = [...storyBackedFragments];
     for (const [date, bullets] of byDate) {
         fragments.push({
             id: `mp_auto_${date}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -336,7 +336,7 @@ export function buildAutoArchiveFragments(
  */
 export function mergePalaceFragmentsIntoMemories(
     existing: import('../../types').MemoryFragment[],
-    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[],
+    incoming: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[],
 ): import('../../types').MemoryFragment[] {
     if (incoming.length === 0) return existing;
 
@@ -358,7 +358,7 @@ export function mergePalaceFragmentsIntoMemories(
                 const old = result[existingLinkIndex];
                 const refs = new Map<string, NonNullable<typeof frag.storySourceRefs>[number]>();
                 for (const ref of [...(old.storySourceRefs || []), ...frag.storySourceRefs]) {
-                    refs.set(JSON.stringify([ref.storyId, ref.branchId, ref.messageId]), ref);
+                    refs.set(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]), ref);
                 }
                 result[existingLinkIndex] = { ...old, storySourceRefs: [...refs.values()], storySourceGroupId: old.storySourceGroupId || frag.storySourceGroupId };
             }
@@ -2008,7 +2008,7 @@ export interface PipelineResult {
      */
     autoArchive?: {
         /** 按日期切好的新 MemoryFragment 列表，id 已生成，mood='palace' */
-        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[];
+        fragments: { id: string; date: string; summary: string; mood: string; palaceMemoryId?: string; storySourceRefs?: Array<{ storyId: string; generationId?: string; branchId: string; messageId: number; sourceRevision?: number }>; storySourceGroupId?: string }[];
         /** 这一批 buffer 处理完后的水位线（= 最后一条被处理 Message.id），应设到 char.hideBeforeMessageId */
         hideBeforeMessageId: number;
     } | null;
