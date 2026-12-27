@@ -381,14 +381,14 @@ async function buildBoxItem(
     if (box.summaryNodeId) {
         const s = localNodeMap.get(box.summaryNodeId)
             || (!requireScopedSnapshot ? (await MemoryNodeDB.getById(box.summaryNodeId)) || null : null);
-        if (s) summary = s;
+        if (s && !s.supersededAt) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = localNodeMap.get(id)
             || (!requireScopedSnapshot ? await MemoryNodeDB.getById(id) : undefined);
-        if (n && !n.archived) liveNodes.push(n);
+        if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
