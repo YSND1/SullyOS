@@ -47,7 +47,10 @@ describe('memory source dependency keys', () => {
             sourceRefs: [ref(), ref({ sourceRevision: 2 }), ref({ messageId: 0 }), null as unknown as MemorySourceRef],
             id: 'node-a',
         });
-        expect(node.sourceDependencyKeys).toEqual([memorySourceDependencyKey(ref())]);
+        expect(node.sourceDependencyKeys).toEqual([
+            memorySourceDependencyKey(ref()),
+            JSON.stringify(['story_theater', 'story-root', '*', 'branch-a', 42]),
+        ].sort());
     });
 
     it('returns an empty key list for legacy nodes without source refs', () => {
