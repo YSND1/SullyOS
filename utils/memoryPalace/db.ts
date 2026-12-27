@@ -338,18 +338,25 @@ export const MemoryNodeDB = {
     },
     save: async (node: MemoryNode) => {
         const normalizedNode = withMemorySourceDependencyKeys(node);
-        await put<MemoryNode>(STORE_MEMORY_NODES, normalizedNode);
-        // 写入验证：确认数据真的持久化了
-        const verify = await getByKey<MemoryNode>(STORE_MEMORY_NODES, normalizedNode.id);
+        let savedNode = normalizedNode;
+        await runMemoryTransaction([STORE_MEMORY_NODES], async tx => {
+            const store = tx.objectStore(STORE_MEMORY_NODES);
+            const current = await txRequest<MemoryNode | undefined>(store.get(normalizedNode.id));
+            // A generic stale snapshot write may update metadata, but it may never
+            // clear a supersession marker established by source invalidation.
+            if (current?.supersededAt && !savedNode.supersededAt) {
+                savedNode = { ...savedNode, supersededAt: current.supersededAt };
+            }
+            store.put(savedNode);
+        });
+        const verify = await getByKey<MemoryNode>(STORE_MEMORY_NODES, savedNode.id);
         if (!verify) {
-            console.error(`❌ [MemoryNodeDB] WRITE VERIFICATION FAILED for ${normalizedNode.id}`);
-            throw new Error(`Memory node write failed: ${normalizedNode.id}`);
+            console.error(`❌ [MemoryNodeDB] WRITE VERIFICATION FAILED for ${savedNode.id}`);
+            throw new Error(`Memory node write failed: ${savedNode.id}`);
         }
-        // BM25 倒排索引：内部按 contentSig 判断是否需要重新 tokenize，
-        // touchAccess 之类只改 metadata 的写入会被自动跳过。
-        bm25Index.onNodeSaved(normalizedNode);
-        if (!normalizedNode.supersededAt) syncNodeMetadataToRemote(normalizedNode);
-        notifyMemoryNodesChanged(normalizedNode.charId);
+        bm25Index.onNodeSaved(savedNode);
+        if (!savedNode.supersededAt) syncNodeMetadataToRemote(savedNode);
+        notifyMemoryNodesChanged(savedNode.charId);
     },
 
     getById: (id: string) => getByKey<MemoryNode>(STORE_MEMORY_NODES, id),
@@ -559,18 +566,23 @@ export const MemoryNodeDB = {
     /** 批量保存 */
     saveMany: async (nodes: MemoryNode[]): Promise<void> => {
         const normalizedNodes = nodes.map(withMemorySourceDependencyKeys);
-        const db = await openDB();
-        await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction(STORE_MEMORY_NODES, 'readwrite');
+        const savedNodes: MemoryNode[] = [];
+        await runMemoryTransaction([STORE_MEMORY_NODES], async tx => {
             const store = tx.objectStore(STORE_MEMORY_NODES);
-            for (const node of normalizedNodes) {
-                store.put(node);
-            }
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
+            const currentRows = await Promise.all(normalizedNodes.map(node =>
+                txRequest<MemoryNode | undefined>(store.get(node.id)),
+            ));
+            normalizedNodes.forEach((node, index) => {
+                const current = currentRows[index];
+                const saved = current?.supersededAt && !node.supersededAt
+                    ? { ...node, supersededAt: current.supersededAt }
+                    : node;
+                store.put(saved);
+                savedNodes.push(saved);
+            });
         });
-        bm25Index.onNodesSaved(normalizedNodes);
-        for (const charId of new Set(normalizedNodes.map(node => node.charId))) notifyMemoryNodesChanged(charId);
+        bm25Index.onNodesSaved(savedNodes);
+        for (const charId of new Set(savedNodes.map(node => node.charId))) notifyMemoryNodesChanged(charId);
     },
 
     /** 按最新本地节点+向量快照批量同步远程 metadata；节点快照只用于提供待同步 ID。 */
@@ -1522,12 +1534,12 @@ export const EventBoxDB = {
                     }
                     const members = new Set([...fresh.archivedMemoryIds, ...fresh.liveMemoryIds]);
                     const current = reads.map(read => read.result as MemoryNode | undefined);
-                    if (!sources.length || current.some((node, i) => !node || node.isBoxSummary
+                    if (!sources.length || current.some((node, i) => !node || node.supersededAt || node.isBoxSummary
                         || !members.has(node.id) || memoryEditKey(node) !== memoryEditKey(sources[i]))) {
                         throw new MemoryCommitConflictError('原始记忆已被修改、移出或删除，请重新整合；原总结已保留');
                     }
                     const summaryNow = summaryRequest?.result as MemoryNode | undefined;
-                    if (previousSummary && (!summaryNow || memoryEditKey(summaryNow) !== memoryEditKey(previousSummary))) {
+                    if (previousSummary && (!summaryNow || summaryNow.supersededAt || memoryEditKey(summaryNow) !== memoryEditKey(previousSummary))) {
                         throw new MemoryCommitConflictError('原总结已被修改或删除，本次整合未保存');
                     }
                     const included = new Set(sources.map(source => source.id));
