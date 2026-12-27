@@ -1686,7 +1686,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             };
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
-                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata);
+                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata, promptEntry);
             } else {
                 await saveCentralAndMirrors('assistant', content, replyMetadata);
             }
