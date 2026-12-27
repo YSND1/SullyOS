@@ -11,6 +11,7 @@ const ENTRY_A = 'story-delete-a';
 const ENTRY_B = 'story-delete-b';
 const ACTOR_ID = 'story-delete-char';
 const NODE_A = 'story-node-a';
+const NODE_A_MEMORY = 'story-character-memory-a';
 const NODE_B = 'story-node-b';
 const LINK_A = 'story-link-a';
 
@@ -59,8 +60,10 @@ describe('删除整个剧情', () => {
         await Promise.all([
             MemoryLinkDB.delete(LINK_A),
             MemoryVectorDB.delete(NODE_A),
+            MemoryVectorDB.delete(NODE_A_MEMORY),
             MemoryVectorDB.delete(NODE_B),
             MemoryNodeDB.delete(NODE_A),
+            MemoryNodeDB.delete(NODE_A_MEMORY),
             MemoryNodeDB.delete(NODE_B),
         ]);
     });
@@ -81,6 +84,7 @@ describe('删除整个剧情', () => {
         await MemoryNodeDB.save(node(NODE_A_MEMORY, entryA.id, centralA, ACTOR_ID));
         await MemoryNodeDB.save(node(NODE_B, entryB.id, centralB));
         await MemoryVectorDB.save({ memoryId: NODE_A, charId: storyTheaterThreadId(entryA.id), vector: [0.1], dimensions: 1, model: 'test' });
+        await MemoryVectorDB.save({ memoryId: NODE_A_MEMORY, charId: ACTOR_ID, vector: [0.15], dimensions: 1, model: 'test' });
         await MemoryVectorDB.save({ memoryId: NODE_B, charId: storyTheaterThreadId(entryB.id), vector: [0.2], dimensions: 1, model: 'test' });
         await MemoryLinkDB.save({ id: LINK_A, sourceId: NODE_A, targetId: NODE_B, type: 'temporal', strength: 0.5 });
 
@@ -96,6 +100,7 @@ describe('删除整个剧情', () => {
         expect(await listStoryVectorMemories(entryB.id)).toHaveLength(1);
         expect(await MemoryLinkDB.getByNodeId(NODE_B)).toHaveLength(0);
         expect(await MemoryVectorDB.getByMemoryId(NODE_A)).toBeUndefined();
+        expect((await MemoryNodeDB.getById(NODE_A_MEMORY))?.supersededAt).toBeGreaterThan(0);
         expect(await MemoryVectorDB.getByMemoryId(NODE_A_MEMORY)).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(NODE_B)).toBeDefined();
         expect((await MemoryNodeDB.getById(NODE_B))?.supersededAt).toBeUndefined();
