@@ -360,6 +360,35 @@ describe('story person graph foundations', () => {
         })).toBeUndefined();
     });
 
+    it('keeps explicitly confirmed cross-generation identity links inside a branch snapshot', () => {
+        const first = {
+            id: 'first-life-person', scope: { storyId: 'story-1', branchId: 'story-1', generationId: 'life-1' },
+            name: 'First life', aliases: [], state: 'active' as const, firstSeenRefs: [], sourceRefs: [],
+            reviewStatus: 'user_confirmed' as const, characterProfileId: 'char-1', characterProfileLinkStatus: 'user_confirmed' as const,
+            createdAt: 1, updatedAt: 1,
+        };
+        const second = {
+            id: 'second-life-person', scope: { storyId: 'story-1', branchId: 'story-1', generationId: 'life-2' },
+            name: 'Second life', aliases: [], state: 'active' as const, firstSeenRefs: [], sourceRefs: [],
+            reviewStatus: 'user_confirmed' as const, createdAt: 1, updatedAt: 1,
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph', version: 1, storyId: 'story-1', people: [first, second],
+            identityLinks: [{ id: 'reincarnation', fromPersonId: first.id, toPersonId: second.id, type: 'reincarnation_of',
+                sourceRefs: [], reviewStatus: 'user_confirmed', createdInBranchId: 'story-1', createdAt: 1, updatedAt: 1 }],
+        }, 'story-1', 20);
+        const snapshot = createStoryPersonGraphForkSnapshot(graph, {
+            parentBranchId: 'story-1', rootBranchId: 'story-1', verifiedOriginKeys: [],
+            originKeyStoryId: 'story-1', parentPrefixVerified: true,
+        });
+        const context = buildStoryEpistemicRecallContextForCharacter(
+            graph, 'char-1', { storyId: 'story-1', branchId: 'child', generationId: 'life-1' },
+            ['story-1'], [], 'story-1', snapshot,
+        );
+        expect(context.requester.personId).toBe(first.id);
+        expect(context.identityLinks.map(link => link.type)).toEqual(['reincarnation_of']);
+    });
+
     it('does not expose inferred cross-world identity mappings as confirmed identity', () => {
         const graph = normalizeStoryPersonGraph({
             schema: 'sullyos.story-person-graph',
