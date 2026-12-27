@@ -481,15 +481,15 @@ describe('story person graph foundations', () => {
         };
         const parentPerson = {
             ...person('parent-person', 'parent-branch'),
-            sourceRefs: [source('parent-branch')],
-            firstSeenRefs: [source('parent-branch')],
+            sourceRefs: [stableSource('parent-branch')],
+            firstSeenRefs: [stableSource('parent-branch')],
         };
         const identityLink = {
             id: 'verified-parent-identity',
             fromPersonId: rootPerson.id,
             toPersonId: parentPerson.id,
             type: 'same_person' as const,
-            sourceRefs: [source('parent-branch')],
+            sourceRefs: [stableSource('parent-branch')],
             reviewStatus: 'source_verified' as const,
             createdInBranchId: 'parent-branch',
             createdAt: 1,
