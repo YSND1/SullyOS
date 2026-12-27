@@ -2947,8 +2947,8 @@ export interface StoryTheaterEntry {
         parentId: string;
         name: string;
         forkFloor: number;
-        /** Stable original-floor cutoffs for every source branch represented in this copied prefix. Missing/legacy origins are intentionally not granted ancestor recall. */
-        forkOriginLimits?: Array<{ originBranchId: string; maxOriginMessageId: number }>;
+        /** Exact stable origin keys proven to belong to this branch's inherited prefix. */
+        forkOriginKeys?: string[];
         storyDate?: string;
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
