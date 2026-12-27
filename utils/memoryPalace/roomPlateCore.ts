@@ -334,7 +334,7 @@ export function mergeCloudPlateEntries(
     if (kept.length > cap) {
         console.warn(`🚪 [RoomPlate] 「${room}」暂时保留 ${kept.length - cap} 条快照后新增内容，待下一轮整理`);
     }
-
+    return kept;
 }
 
 /**
