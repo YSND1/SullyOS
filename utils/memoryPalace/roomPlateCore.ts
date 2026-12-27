@@ -347,6 +347,7 @@ export function mergeSubmissionsIntoEntries(
     existing: PlateEntry[],
     lines: string[],
     now: number,
+    sourceMemoryIdsByLine?: string[][],
 ): PlateEntry[] | null {
     const entries = [...existing];
     const seen = new Set(entries.map(e => e.text));
@@ -365,6 +366,9 @@ export function mergeSubmissionsIntoEntries(
             firstLearnedAt: now,
             updatedAt: now,
             sourceCount: 1,
+            ...(sourceMemoryIdsByLine?.[lines.indexOf(line)]?.length
+                ? { sourceMemoryIds: [...new Set(sourceMemoryIdsByLine[lines.indexOf(line)])] }
+                : {}),
         });
         added++;
     }
