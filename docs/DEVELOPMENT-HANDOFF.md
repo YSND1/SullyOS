@@ -1569,3 +1569,10 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - Historical forks exclude source-less MemoryNodes even when an old archive lists them. At-tip forks may retain explicitly selected source-less records. This matches the source-less snapshot boundary already used by Canon/PersonGraph fork snapshots.
 - When a safe node is copied, its sourceRefs and storyScope are rebased to the child branch and copied message IDs, its sourceId links are remapped, and `withMemorySourceDependencyKeys()` recomputes the child-branch dependency index instead of retaining the parent's keys.
 - Regression coverage verifies source-less historical exclusion / at-tip inclusion, copied-prefix provenance, child-vs-parent source index lookup, and that deleting the parent branch does not invalidate the child's independent snapshot.
+
+
+### Current CI and next provenance gap
+
+- Run #990 (`4b04297`) passed the fork snapshot source-boundary implementation and its regression suite.
+- Run #995 (`9153f2c`) passed the synchronized docs HEAD: TypeScript, upstream sync syntax, selected memory/story regressions (including source index, branch-scoped lineage, source-less fork boundaries and archive generation matching), and production build.
+- RoomPlate remains the next provenance gap for ordinary chat. `PlateEntry` currently stores room/text/importance/lastUpdated only; `consolidatePlates`, `consolidateAllPlates` and `bootstrapPlatesFromHistory` pass plain text lines without stable source MemoryNode IDs. Before wiring invalidation, audit `extraMaterial` callers and preserve per-entry sourceMemoryIds; then mark affected entries stale transactionally and exclude them from prompt context until rebuilt from active sources. Avoid deleting unrelated facts from a mixed room plate.
