@@ -1535,7 +1535,7 @@ export const parseStoryDisplayBlocks = (content: string): StoryDisplayBlock[] =>
  */
 const PRIVATE_STORY_DRAFT_TAGS = [
     'backstage', 'mind_weather', 'mini_theater', 'reply_choices', 'affinity_panel', 'shot_debts',
-    'worldline', 'world_line', 'secret', 'hidden', 'true_monologue', 'voice',
+    'worldline', 'world_line', 'secret', 'hidden', 'true_monologue', 'voice', 'mt_ai', 'mt_user', 'mt_system',
     'u_note', 'u_score', 'u_delta', 'u_affinity', 'c_note', 'c_score', 'c_delta',
     'relation_note', 'relation_fragment', 'character_id', 'character_name',
     'c_to_u_score', 'c_to_u_delta', 'c_to_u_note', 'u_to_c_score', 'u_to_c_delta', 'u_to_c_note',
