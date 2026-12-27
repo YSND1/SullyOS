@@ -167,6 +167,33 @@ export function buildStorySourceBatchId(entry: StoryTheaterEntry, messages: Mess
     return `story-window-v1-${hash(2166136261)}${hash(0x9e3779b9)}`;
 }
 
+/**
+ * True only when a persisted evidence reference points at an exact stable
+ * origin floor retained by the branch at fork time. Legacy refs without an
+ * origin branch are deliberately rejected; local message IDs are not comparable
+ * across copied branches.
+ */
+export function sourceRefBelongsToOriginKeySet(
+    source: { storyId: string; originBranchId?: string; originMessageId: number },
+    allowedOriginKeys: readonly string[],
+): boolean {
+    if (!source.storyId || !source.originBranchId?.trim() || !validOriginId(source.originMessageId)) return false;
+    return allowedOriginKeys.includes(JSON.stringify([
+        source.storyId, source.originBranchId.trim(), source.originMessageId,
+    ]));
+}
+
+/** Empty, incomplete, or mixed-prefix evidence never grants inherited visibility. */
+export function sourceRefsBelongToOriginKeySet(
+    sourceRefs: Array<{ storyId: string; originBranchId?: string; originMessageId: number }> | undefined,
+    storyId: string,
+    allowedOriginKeys: readonly string[],
+): boolean {
+    return Array.isArray(sourceRefs) && sourceRefs.length > 0
+        && sourceRefs.every(source => source.storyId === storyId
+            && sourceRefBelongsToOriginKeySet(source, allowedOriginKeys));
+}
+
 /** True only when the source reference belongs to a proven shared prefix. */
 export function sourceRefBelongsToVerifiedPrefix(
     source: { storyId: string; originBranchId?: string; originMessageId: number; originConfidence: 'stable' | 'legacy_fallback' },
