@@ -68,7 +68,7 @@ describe('Story Theater 多演员公开草稿过滤', () => {
             '<mind_weather>她其实很害怕。</mind_weather>',
             '<mini_theater><mt_ai>私人心声</mt_ai></mini_theater>',
             '<reply_choices>选项 A</reply_choices>',
-        ].join('\\n');
+        ].join('\n');
         const draft = extractStoryTheaterPublicDraft(content);
         expect(draft).toContain('地点：大厅');
         expect(draft).toContain('她走到门边');
