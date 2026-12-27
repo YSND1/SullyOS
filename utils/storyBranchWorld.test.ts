@@ -9,6 +9,7 @@ import {
     normalizeBranchWorldTriggerConfig,
     normalizeBranchWorldTagIds,
     extractBranchStateUpdates,
+    filterStoryBranchesByRoot,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
 
@@ -61,6 +62,17 @@ const world = (): StoryBranchWorldConfig => ({
 });
 
 describe('branch world creation and status protocol', () => {
+    it('isolates Branch World Index entries by their owning root', () => {
+        const entries = [
+            { id: 'root-a', title: '主线 A' },
+            { id: 'root-b', title: '主线 B' },
+            { id: 'branch-a', title: 'A 的分支', branch: { rootId: 'root-a', parentId: 'root-a', name: 'A 分支', forkFloor: 1 } },
+            { id: 'branch-b', title: 'B 的分支', branch: { rootId: 'root-b', parentId: 'root-b', name: 'B 分支', forkFloor: 1 } },
+        ] as any;
+        expect(filterStoryBranchesByRoot(entries, 'root-a').map(entry => entry.id)).toEqual(['branch-a']);
+        expect(filterStoryBranchesByRoot(entries, 'root-b').map(entry => entry.id)).toEqual(['branch-b']);
+        expect(filterStoryBranchesByRoot(entries, undefined)).toEqual([]);
+    });
     it('uses precise defaults and does not treat a generic dream mention as a branch trigger', () => {
         const config = createDefaultBranchWorldTriggerConfig();
         expect(matchBranchWorldTrigger('我们来聊聊造梦罗盘的来历。', config)).toBeUndefined();

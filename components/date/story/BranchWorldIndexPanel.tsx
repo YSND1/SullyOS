@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryBranchWorldTag, StoryTheaterEntry } from '../../../types';
-import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, filterStoryBranchesByRoot, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
     entries: StoryTheaterEntry[];
@@ -51,7 +51,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
     const worldTags = config.tags || [];
     const branches = useMemo(() => {
         const needle = query.trim().toLocaleLowerCase();
-        return entries.filter(entry => !!entry.branch)
+        return filterStoryBranchesByRoot(entries, root?.id)
             .filter(entry => categoryFilter === 'all'
                 || (categoryFilter === 'unclassified' ? !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' : (entry.branch?.world?.categoryId || entry.branch?.world?.kind) === categoryFilter))
             .filter(entry => tagFilter === 'all' || (entry.branch?.world?.tagIds || []).includes(tagFilter))
@@ -67,7 +67,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                 return haystack.includes(needle);
             })
             .sort((a, b) => b.updatedAt - a.updatedAt);
-    }, [entries, query, categoryFilter, tagFilter, worldTags]);
+    }, [entries, root?.id, query, categoryFilter, tagFilter, worldTags]);
 
     const grouped = useMemo(() => {
         const groups = categories.map(category => ({
