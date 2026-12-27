@@ -537,7 +537,7 @@ async function executeActions(
 
     // 保存新衍生节点前用于查重的全量快照（同房间内容近似的就跳过 save）。
     // 现在只剩 self_confuse / worry 还新建节点（阁楼困惑是状态机的合法输入）。
-    const existingNodes = await MemoryNodeDB.getByCharId(charId);
+    const existingNodes = (await MemoryNodeDB.getByCharId(charId)).filter(node => !node.supersededAt);
 
     for (const action of actions) {
         try {
