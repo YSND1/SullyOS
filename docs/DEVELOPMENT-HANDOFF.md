@@ -1203,3 +1203,14 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 4. 完成 Revision / edit / reroll / delete 对 MemoryNode、EventBox、PersonGraph、Canon、vector、index、source link 和 per-holder high-water mark 的一致性失效 / 重算。
 5. 完成 native GroupChat runner 的剩余回归测试与 Story Theater 多演员 prompt / persistence 测试。
 6. 按用户既定顺序，核心功能完成后再统一做浏览器与 Android 实机验收；PR 保持 Draft，不合并。
+
+
+==============================
+2026-12-27 CI 纠错与最新核验（覆盖上一节的 Run #705 状态）
+==============================
+
+- Run #705（52076576470）验证 SHA 17a915e... 失败：utils/storyTheater.ts 仍残留一段旧 extractor 代码尾巴（在 downloadStoryPreset 之后出现孤立的逗号、gi 正则尾巴与 return block），不是 balanced scanner 本身的设计错误。
+- 已在提交 be8f5e6ea889c59fb117affd621d49ffd9f1b22b 删除孤立尾巴，并核对当前文件只有一个 extractStoryTheaterPublicDraft 定义、没有 source.replace(unclosed) 孤立片段。
+- 该修复后的代码 SHA be8f5e6... 对应 Run #710（52076725826），目前正在类型检查；需要等待完整步骤结论。
+- 当前 PR HEAD 后续增加了交接 / 路线图 / 复用矩阵文档提交，最新 PR HEAD 请重新查询；文档-only HEAD 可引用 Run #710 对应的代码 SHA，但不得声称新 HEAD 有新的代码 CI。
+- Run #710 应覆盖本轮的 balanced private-tag scanner、同名嵌套 tag 测试、私有 Worldbook exact-content gate、public draft filtering、runner prepare-abort tests。若失败读取 logs，修复首个失败点后重新验证。
