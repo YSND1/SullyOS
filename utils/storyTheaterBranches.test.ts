@@ -122,6 +122,40 @@ describe('fictional story branches', () => {
         expect(childMatches.map(node => node.id)).toEqual([childNode.id]);
     });
 
+    it('keeps source-less memory records out of historical forks but allows an at-tip snapshot', async () => {
+        const { entry, ids } = await seed();
+        const manualId = 'source-less-manual-memory-at-tip';
+        await MemoryNodeDB.save({
+            id: manualId,
+            charId: storyTheaterThreadId(entry.id),
+            room: 'living_room',
+            content: '用户手工记录，没有原始楼层来源。',
+            importance: 5,
+            tags: [],
+            mood: 'neutral',
+            embedded: false,
+            createdAt: 100,
+            lastAccessedAt: 100,
+            accessCount: 0,
+        });
+        entry.archives = entry.archives.map((archive, index) => index === 1
+            ? { ...archive, memoryNodeIds: [...(archive.memoryNodeIds || []), manualId] }
+            : archive);
+        await DB.saveStoryTheater(entry);
+
+        const historical = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '不带无来源记忆' });
+        const historicalNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(historical.id));
+        expect(historicalNodes.some(node => node.content === '用户手工记录，没有原始楼层来源。')).toBe(false);
+
+        const atTip = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids.at(-1)!, name: '保留当前手工记忆' });
+        const atTipNodes = await MemoryNodeDB.getByCharId(storyTheaterThreadId(atTip.id));
+        expect(atTipNodes.some(node => node.content === '用户手工记录，没有原始楼层来源。')).toBe(true);
+
+        await deleteStoryTheaterData(historical);
+        await deleteStoryTheaterData(atTip);
+        await deleteStoryTheaterData(entry);
+    });
+
     it('captures root Canon versions at fork and does not copy root-owned archives onto the child', async () => {
         const { entry, ids } = await seed();
         const sourceRef = {
