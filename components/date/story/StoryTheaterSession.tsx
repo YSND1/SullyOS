@@ -883,52 +883,47 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return centralId;
     }, [entry, memoryActors, threadId, addToast]);
 
-    const buildActorContexts = useCallback(async (query: string): Promise<string> => {
-        const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
-        const blocks: string[] = [];
-        for (const actor of actors) {
-            const branchMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === actor.id)?.memoryMode;
-            const carryActorMemory = branchMemoryMode ? branchMemoryMode === 'retain' : entry.carryCharacterMemory;
-            if (!carryActorMemory) {
-                blocks.push(buildBareTheaterActorContext(actor));
-                continue;
-            }
-            const limit = Math.max(0, Math.min(500, entry.characterContextLimits[actor.id] ?? 100));
-            // A single combined multi-actor prompt cannot safely carry each actor's private
-            // chat history. Until Round-Robin per-speaker generation is wired in, omit those
-            // histories and permit only explicitly public epistemic memories in shared context.
-            const recent = actors.length > 1 ? [] : await loadStoryActorContext(actor, entry.id, limit);
-            const epistemicAccess = actors.length > 1
-                ? sharedSceneEpistemicAccess
-                : buildStoryEpistemicRecallContextForCharacter(
-                    storyPersonRootEntry.personGraph,
-                    actor.id,
-                    storyPersonScope,
-                    storyRecallScope?.allowedBranchIds || [],
-                    storyRecallScope?.ancestorOriginKeys || [],
-                    storyRecallScope?.storyId || storyPersonRootEntry.memoryIdentity?.storyId || storyPersonScope.storyId,
-                    entry.branch?.personGraphSnapshot,
-                );
-            let recalled = '';
-            const embedding = memoryPalaceConfig.embedding;
-            if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
-                const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false, storyScope: storyRecallScope || actor.memoryPalaceRecallScope, epistemicAccess });
-                recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
-            }
-            const theaterActor = {
-                ...actor,
-                memoryPalaceInjection: recalled,
-                ...(actors.length > 1 ? { roomPlatesInjection: '' } : {}),
-            };
-            const core = (await ContextBuilder.buildCoreContext(theaterActor, userProfile, true, recalled, {
-                skipUserProfile: true,
-                skipWorldbookIds: allBookIds,
-                headerOverride: `[剧情角色：${actor.name}]`,
-            }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
-            blocks.push([core, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)].filter(Boolean).join('\n\n').trim());
+    const buildActorContext = useCallback(async (actor: Character, query: string): Promise<string> => {
+        const allBookIds = new Set(actors.flatMap(item => (item.mountedWorldbooks || []).map(book => book.id)));
+        const branchMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === actor.id)?.memoryMode;
+        const carryActorMemory = branchMemoryMode ? branchMemoryMode === 'retain' : entry.carryCharacterMemory;
+        if (!carryActorMemory) return buildBareTheaterActorContext(actor);
+
+        const limit = Math.max(0, Math.min(500, entry.characterContextLimits[actor.id] ?? 100));
+        // Each actor receives only their own private chat history and holder-scoped memories.
+        const recent = await loadStoryActorContext(actor, entry.id, limit);
+        const epistemicAccess = buildStoryEpistemicRecallContextForCharacter(
+            storyPersonRootEntry.personGraph,
+            actor.id,
+            storyPersonScope,
+            storyRecallScope?.allowedBranchIds || [],
+            storyRecallScope?.ancestorOriginKeys || [],
+            storyRecallScope?.storyId || storyPersonRootEntry.memoryIdentity?.storyId || storyPersonScope.storyId,
+            entry.branch?.personGraphSnapshot,
+        );
+        let recalled = '';
+        const embedding = memoryPalaceConfig.embedding;
+        if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
+            const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false, storyScope: storyRecallScope || actor.memoryPalaceRecallScope, epistemicAccess });
+            recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
         }
-        return blocks.join('\n\n---\n\n');
-    }, [actors, entry.id, entry.branch?.world?.participants, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, sharedSceneEpistemicAccess, storyPersonScope, storyPersonRootEntry.personGraph, entry.branch?.personGraphSnapshot]);
+        const theaterActor = {
+            ...actor,
+            memoryPalaceInjection: recalled,
+            ...(actors.length > 1 ? { roomPlatesInjection: '' } : {}),
+        };
+        const core = (await ContextBuilder.buildCoreContext(theaterActor, userProfile, true, recalled, {
+            skipUserProfile: true,
+            skipWorldbookIds: allBookIds,
+            headerOverride: `[剧情角色：${actor.name}]`,
+        }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
+        return [core, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)].filter(Boolean).join('\n\n').trim();
+    }, [actors, entry.id, entry.branch?.world?.participants, entry.branch?.personGraphSnapshot, entry.carryCharacterMemory, entry.characterContextLimits, entry.writesToCharacterMemory, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile, storyRecallScope, storyPersonScope, storyPersonRootEntry.personGraph]);
+
+    const buildActorContexts = useCallback(async (query: string): Promise<string> => {
+        const blocks = await Promise.all(actors.map(actor => buildActorContext(actor, query)));
+        return blocks.filter(Boolean).join('\n\n---\n\n');
+    }, [actors, buildActorContext]);
 
     const buildMaskMemoryContext = useCallback(async (query: string): Promise<string> => {
         const userMemoryMode = entry.branch?.world?.participants.find(person => person.participantId === 'user')?.memoryMode;
