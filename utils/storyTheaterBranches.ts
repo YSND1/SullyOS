@@ -123,13 +123,14 @@ async function copyMemories(tx: IDBTransaction, sourceThread: string, targetThre
     const sourceBranchId = sourceThread.startsWith('story-theater:')
         ? sourceThread.slice('story-theater:'.length) : sourceThread;
     const safeSourceNodes = sourceNodes.filter(node => {
-        if (node.storyScope && (node.storyScope.storyId !== sourceStoryId || node.storyScope.branchId !== sourceBranchId
-            || (sourceGenerationId ? Boolean(node.storyScope.generationId && node.storyScope.generationId !== sourceGenerationId) : Boolean(node.storyScope.generationId)))) return false;
+        const nodeGenerationId = node.storyScope?.generationId || node.sourceRefs?.find(source => source.generationId)?.generationId;
+        if (node.storyScope && (node.storyScope.storyId !== sourceStoryId || node.storyScope.branchId !== sourceBranchId)) return false;
+        if (sourceGenerationId && nodeGenerationId && nodeGenerationId !== sourceGenerationId) return false;
         if (!node.sourceRefs?.length) return atTip;
         return node.sourceRefs.every(source => source.kind === 'story_theater'
             && source.storyId === sourceStoryId && source.branchId === sourceBranchId
             && messages.has(source.messageId)
-            && (sourceGenerationId ? (!source.generationId || source.generationId === sourceGenerationId) : !source.generationId));
+            && (nodeGenerationId ? (!source.generationId || source.generationId === nodeGenerationId) : !source.generationId));
     });
     const byId = new Map(safeSourceNodes.map(node => [node.id, node]));
     const selected = safeSourceNodes.filter(node => !node.isBoxSummary && (legacyTip || sharedIds.has(node.id)));
