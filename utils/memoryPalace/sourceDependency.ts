@@ -33,6 +33,29 @@ export interface MemoryStorySourceScope {
     generationId?: string;
 }
 
+/** Copy a parent's Story provenance to a newly derived MemoryNode without crossing scopes. */
+export function inheritMemorySourceLineage<T extends Pick<MemoryNode, 'sourceRefs' | 'storyScope'>>(
+    child: T,
+    parent: Pick<MemoryNode, 'sourceRefs' | 'storyScope'>,
+): T | null {
+    const parentScopes = getMemoryNodeStoryScopes(parent);
+    const childScopes = getMemoryNodeStoryScopes(child);
+    if (parentScopes.length && childScopes.length && !memoryNodeMatchesStoryScopes(child, parentScopes)) return null;
+
+    const refs = new Map<string, MemorySourceRef>();
+    for (const ref of [...(parent.sourceRefs || []), ...(child.sourceRefs || [])]) {
+        if (!ref || typeof ref !== 'object') continue;
+        const key = JSON.stringify([ref.kind, ref.storyId, ref.branchId, ref.messageId, ref.sourceRevision ?? null]);
+        refs.set(key, ref);
+    }
+    const storyScope = child.storyScope || parent.storyScope;
+    return {
+        ...child,
+        ...(storyScope ? { storyScope } : {}),
+        ...(refs.size ? { sourceRefs: [...refs.values()] } : {}),
+    };
+}
+
 /** Read explicit Story/Generation/Branch provenance from a node and its source refs. */
 export function getMemoryNodeStoryScopes(
     node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'> | null | undefined,
