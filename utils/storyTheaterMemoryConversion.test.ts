@@ -113,7 +113,7 @@ describe('story box → character memory',()=>{
    messageId:second,recordedAt:recordedAt+60_000,
    storyTime:{label:'上元节',confidence:'inherited'},
   });
-  expect(saved?.sourceDependencyKeys).toHaveLength(2);
+  expect(saved?.sourceDependencyKeys).toHaveLength(4);
   expect(await MemoryNodeDB.getBySourceRef({kind:'story_theater',storyId:entry.id,branchId:entry.id,messageId:first}))
    .toHaveLength(1);
  });
