@@ -94,6 +94,8 @@ describe('删除整个剧情', () => {
         expect(await listStoryVectorMemories(entryA.id)).toHaveLength(0);
         expect(await listStoryVectorMemories(entryB.id)).toHaveLength(1);
         expect(await MemoryLinkDB.getByNodeId(NODE_B)).toHaveLength(0);
+        expect(await MemoryVectorDB.getByMemoryId(NODE_A)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(NODE_B)).toBeDefined();
         expect((await MemoryNodeDB.getById(NODE_A))?.supersededAt).toBeGreaterThan(0);
         expect((await MemoryNodeDB.getById(NODE_B))?.supersededAt).toBeUndefined();
     });
