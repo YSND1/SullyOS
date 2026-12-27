@@ -297,7 +297,8 @@ function prepareIncoming(
             const exportedVector = incomingVectors.get(node.id);
             // A vector is reusable only when the destination has an explicit model
             // and the export records the exact same model + a consistent dimension.
-            const vectorCompatible = !!exportedVector
+            let vectorSkipReason: string | undefined;
+            let vectorCompatible = !!exportedVector
                 && !!expectedEmbeddingModel
                 && !!exportedVector.model
                 && exportedVector.model === expectedEmbeddingModel
@@ -315,10 +316,8 @@ function prepareIncoming(
                     // The exported readable text was edited: preserve the edit, but do
                     // not keep its old relative-time anchor or a vector for other text.
                     delete rest.relativeTimeAnchor;
-                    if (vectorCompatible) skipped.push({
-                        id: node.id,
-                        reason: '导出后的可读正文已编辑；保留编辑文本但不复用旧向量，需重新向量化',
-                    });
+                    vectorCompatible = false;
+                    vectorSkipReason = '导出后的可读正文已编辑；保留编辑文本但不复用旧向量，需重新向量化';
                 }
             }
             nodes.push({
@@ -329,8 +328,7 @@ function prepareIncoming(
                 eventBoxId: (node.eventBoxId || membershipBoxByNodeId.get(node.id))
                     ? boxMap.get((node.eventBoxId || membershipBoxByNodeId.get(node.id))!)
                     : undefined,
-                embedded: vectorCompatible && !relativeTimeExport || vectorCompatible && typeof relativeTimeExport?.originalContent === 'string'
-                    && rest.content === relativeTimeExport.originalContent,
+                embedded: vectorCompatible,
             });
             if (vectorCompatible && exportedVector) {
                 vectors.push({
@@ -341,7 +339,10 @@ function prepareIncoming(
                     model: exportedVector.model,
                 });
             } else if (exportedVector) {
-                skipped.push({ id: node.id, reason: '向量模型 / 维度与当前配置不匹配；已导入正文但不沿用该向量，需重新向量化' });
+                skipped.push({
+                    id: node.id,
+                    reason: vectorSkipReason || '向量模型 / 维度与当前配置不匹配；已导入正文但不沿用该向量，需重新向量化',
+                });
             }
         }
 
