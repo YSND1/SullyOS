@@ -1884,7 +1884,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {!sending && !memoryStatus && canWriteOpening && <div className='mb-2 text-[10px] text-violet-600'>准备好了，点击推进让故事写下第一幕</div>}
                 <div className='meeting-story-note mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/80'>
                     <button type='button' aria-expanded={showKnowledgeScope} onClick={() => setShowKnowledgeScope(value => !value)} className='w-full px-3 py-2.5 flex items-center gap-2 text-left'>
-                        <span className='min-w-0 flex-1'><strong className='block text-[10px] text-slate-700'>本轮角色知情范围</strong><span className='block mt-0.5 truncate text-[9px] text-slate-500'>{knowledgeAudience === 'unknown' ? '未指定 · 不推定任何角色知情' : knowledgeAudience === 'public_story' ? '公开剧情 · 全部角色' : '指定角色 · ' + knowledgeRecipients.map(id => memoryActors.find(actor => actor.id === id)?.name).filter(Boolean).join('、') || '尚未选择收件人'}</span></span>
+                        <span className='min-w-0 flex-1'><strong className='block text-[10px] text-slate-700'>本轮角色知情范围</strong><span className='block mt-0.5 truncate text-[9px] text-slate-500'>{knowledgeAudience === 'unknown' ? '未指定 · 不推定任何角色知情' : knowledgeAudience === 'public_story' ? '公开剧情 · 全部角色' : '指定角色 · ' + (knowledgeRecipients.length ? knowledgeRecipients.map(id => memoryActors.find(actor => actor.id === id)?.name).filter(Boolean).join('、') : '尚未选择收件人')}</span></span>
                         <span className='text-[9px] font-bold text-slate-500'>{showKnowledgeScope ? '收起' : '设置'}</span>
                     </button>
                     {showKnowledgeScope && <div className='px-3 pb-3 border-t border-slate-200/70'>
@@ -1918,6 +1918,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 {memoryActors.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
                             </select>
                         </label>}
+                        {knowledgeAudience !== 'unknown' && knowledgeAcquisition === 'reported' && !knowledgeTellerId && <p className='mt-2 text-[9px] text-amber-700'>请先选择实际告知者，否则不会建立“被告知”的知情记录。</p>}
                         <p className='mt-2 text-[9px] leading-4 text-slate-500'>在场、被提及、听说传闻不等于亲历或知情。未指定时，剧情原文仍会保存，但不会自动写入任何角色的个人记忆，也不会在后续角色上下文中当作已知事实。</p>
                     </div>}
                 </div>
