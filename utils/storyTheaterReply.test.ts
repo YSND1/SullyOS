@@ -187,6 +187,7 @@ describe('剧情重写上下文和保存', () => {
     });
     it('applies Daily Archive choices to neural-only story snapshots when no palace nodes exist', async () => {
         const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: 'neural-only-story-entry', characterIds: ['neural-only-story-character'] };
+        await DB.saveStoryTheater(entry);
         const centralId = await DB.saveMessage({
             charId: entry.id, role: 'assistant', type: 'text', content: '神经链接关闭时的故事楼层',
             timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
@@ -251,6 +252,7 @@ describe('剧情重写上下文和保存', () => {
         ['cancel', null],
     ] as const)('source invalidation honors the Daily Archive %s choice', async (_label, choice) => {
         const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: `archive-choice-${_label}` };
+        await DB.saveStoryTheater(entry);
         const centralId = await DB.saveMessage({
             charId: entry.id, role: 'assistant', type: 'text', content: '被修改的原始楼层',
             timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
