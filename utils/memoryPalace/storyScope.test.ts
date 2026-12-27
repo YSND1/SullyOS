@@ -47,7 +47,7 @@ describe('story memory isolation scope', () => {
             ...secondLife,
             branchId: 'white-tower',
             allowedBranchIds: ['mainline'],
-            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 100])],
+            ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
         };
         const ancestorSource = [{
             kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
@@ -85,7 +85,7 @@ describe('story memory isolation scope', () => {
     });
 
     it('filters vectors by confirmed story scope before topK so sibling hits cannot crowd out the active branch', () => {
-        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'], ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 100])] };
+        const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'], ancestorOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])] };
         const siblingNodes = Array.from({ length: 30 }, (_, index) => ({
             id: `sibling-${index}`,
             embedded: true,
