@@ -357,7 +357,19 @@ export function mergeSubmissionsIntoEntries(
         if (entries.length >= PLATE_ENTRY_CAPS[room]) break;
         const { text: rawText, tag } = parseSubmissionLine(line);
         const text = rawText.replace(/\s+/g, ' ').trim().slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
-        if (!text || seen.has(text)) continue;
+        if (!text) continue;
+        const sourceIds = [...new Set(sourceMemoryIdsByLine?.[lineIndex] || [])];
+        if (seen.has(text)) {
+            const existingIndex = entries.findIndex(entry => entry.text === text);
+            if (existingIndex >= 0 && sourceIds.length) {
+                const current = entries[existingIndex];
+                entries[existingIndex] = {
+                    ...current,
+                    sourceMemoryIds: [...new Set([...(current.sourceMemoryIds || []), ...sourceIds])],
+                };
+            }
+            continue;
+        }
         if (room === 'bedroom' && violatesBedroomRule(text)) continue;
         seen.add(text);
         entries.push({
@@ -367,9 +379,7 @@ export function mergeSubmissionsIntoEntries(
             firstLearnedAt: now,
             updatedAt: now,
             sourceCount: 1,
-            ...(sourceMemoryIdsByLine?.[lineIndex]?.length
-                ? { sourceMemoryIds: [...new Set(sourceMemoryIdsByLine[lineIndex])] }
-                : {}),
+            ...(sourceIds.length ? { sourceMemoryIds: sourceIds } : {}),
         });
         added++;
     }
