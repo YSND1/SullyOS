@@ -154,7 +154,14 @@ export function mergePlateEntries(
             const sameText = existing.find(e => e.text === text && !usedIds.has(e.id));
             if (sameText) {
                 usedIds.add(sameText.id);
-                merged.push({ ...sameText, tag: tag ?? sameText.tag, sourceCount: sameText.sourceCount + 1 });
+                merged.push({
+                    ...sameText,
+                    tag: tag ?? sameText.tag,
+                    sourceCount: sameText.sourceCount + 1,
+                    ...(item.sourceMemoryIds?.length
+                        ? { sourceMemoryIds: [...new Set([...(sameText.sourceMemoryIds || []), ...item.sourceMemoryIds])] }
+                        : sameText.sourceMemoryIds ? { sourceMemoryIds: [...sameText.sourceMemoryIds] } : {}),
+                });
             } else {
                 merged.push({
                     id: generateEntryId(),
