@@ -996,3 +996,27 @@
 - `truncateStoryTheaterFrom()` gathers only central floor IDs and `theaterMirrorIds`, then calls `DB.deleteMessages()`. The current delete transaction covers messages, assets, optional VR annotations / characters, secret notes, and library-card effects; it does not include Memory Palace stores. The dedicated `deleteMemoryNode()` path correctly removes one node's vector and MemoryLinks and detaches EventBox membership, but the Story Theater floor deletion path does not call it or perform equivalent dependency invalidation.
 - This is an audit finding, not permission to cascade-delete all matching memories: some nodes may be manually edited, shared, mixed-source, or independently confirmed. The safe design must distinguish exact source-derived nodes from mixed / user-maintained derivatives, preserve unrelated sources, detach or recompute links / boxes transactionally, remove stale vectors only for invalidated nodes, and leave an auditable tombstone / revision record where deletion cannot safely erase a derivative.
 - Next audit before implementation: enumerate every store and derivative keyed by source message / sourceRefs / sourceId / originMessageId / mirror IDs, archive membership and PersonGraph / Canon evidence; inspect high-water marks and extraction waterlines; define revision IDs and compare-and-swap semantics so reprocessing does not rewind a character-wide high-water mark.
+
+
+## Rolling handoff snapshot — 2026-12-27 (latest audited state)
+
+### Repository / PR / CI
+- Repository: `YSND1/SullyOS`; branch: `feat/memory-organizer`; base: `master`.
+- PR #1 remains Open / Draft / not merged; do not merge without explicit user authorization. Current HEAD at this snapshot: `ed25762753be4281bfd47005932794622e7e26ce`; changed files: 106.
+- The previous CI run on SHA `5de9fc732d90589dcabc79be9f2b5ee2bae29492` is Run `52067877049`: typecheck passed; upstream sync script syntax passed; regression suite failed one assertion in `storyProvenance.test.ts` (275 passed / 1 failed); production build skipped. Failure: an unmarked legacy child-branch floor was incorrectly expected to remain `legacy_fallback` but was classified `stable`.
+- Fixed in `e647f4dfb9b15ef2f93c7a8310531969121f613c`: only unmarked root-thread floors can use root fallback; child floors require explicit origin metadata. Added matching architecture / roadmap notes. Documentation commits: `5139a71b7d06a2ba02e6a6b1ad8292c7991baa60` and `ed25762753be4281bfd47005932794622e7e26ce`.
+- GitHub currently reports no Actions run for the latest HEAD (neither pull_request nor push query). Therefore the fix is **not CI-verified yet**; do not mark ancestor-prefix P0 complete. The previous failed run cannot be reused as validation for the fix.
+
+### Completed this work batch
+- Rechecked PR state and latest head; preserved Draft / Open status.
+- Retrieved the failed workflow job log and isolated the sole failing assertion; typecheck and upstream script syntax were green on that earlier SHA.
+- Corrected legacy-child provenance fallback and recorded the regression / fix in this document and `docs/memory-architecture-decisions.md`.
+- Began P0 message revision / derived-memory invalidation audit. Confirmed `replaceStoryTheaterReply()` only replaces central message + mirrors; confirmed `truncateStoryTheaterFrom()` deletes central + mirror message IDs via `DB.deleteMessages()`; the current deletion transaction does not include Memory Palace stores. The dedicated `deleteMemoryNode()` path does clean its own vector, links and EventBox membership, but is not invoked by Story Theater floor deletion.
+- This is a confirmed lifecycle gap, not authorization for blanket cascade deletion. Mixed-source, manually edited, or independently confirmed nodes must be protected.
+
+### Next execution order
+1. Get the latest HEAD's ancestor-prefix regression tests, typecheck, and production build to run. If GitHub does not automatically trigger workflows for app-authored commits, use an available authorized workflow trigger; never report pending / absent runs as green.
+2. Complete static audit of every derivative keyed by sourceRefs, sourceId, originMessageId, mirror IDs, archive memoryNodeIds, PersonGraph / Canon evidence, EventBox membership / summaries, vectors, BM25, and extraction waterlines.
+3. Design revision identity + stale fingerprint / compare-and-swap. Reprocess only the affected source window; never rewind a character-wide high-water mark.
+4. Implement safe invalidation that preserves mixed-source and user-maintained derivatives, reconciles links / EventBoxes / summaries and vectors, and leaves an audit trail. Add transaction and regression tests before touching deletion / reroll behavior.
+5. Keep PR Open / Draft; browser and Android real-device acceptance remains deferred until core implementation is complete.
