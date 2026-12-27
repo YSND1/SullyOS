@@ -59,6 +59,7 @@ import {
     VR_ANNOTATIONS_UPDATED,
 } from './vrWorld/libraryAnnotations';
 import { ensureStoryTimelineRepair, invalidateStoryTimelineRepair } from './storyTheaterTimeline';
+import { withMemorySourceDependencyKeys } from './memoryPalace/sourceDependency';
 
 import { orderWorldEpisodes } from './worldHome/episodeOrder';
 import type { InstalledCustomApp, CustomAppDataRecord, CustomAppWriteRecord } from './customApps/types';
@@ -111,7 +112,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v80：自定义 App 的写入记录 custom_app_writes（每笔写入一行，按 appId 建索引，见 docs/custom-apps.md「写入记录与撤销」）。
 // v81：api_call_log 改成一次调用一行并加 usageDigest 索引；旧的整份记录 'log' 和 'usage-daily' 升级时直接删掉（见 docs/api-call-log.md「存储」）。
 // v82：新增独立 story_canon_vectors，用于剧情模式正式设定的派生向量索引；不复用普通 MemoryVector 生命周期。
-const DB_VERSION = 82;
+// v83：memory_nodes 增加 sourceDependencyKeys multiEntry 索引，并在升级事务中回填已有 sourceRefs。
+const DB_VERSION = 83;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -675,12 +677,27 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           mnStore.createIndex('embedded', 'embedded', { unique: false });
           mnStore.createIndex('boxId', 'boxId', { unique: false }); // deprecated，保留索引兼容旧数据
           mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false });
+          mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
       } else {
           // Migration: 为已有 memory_nodes 表补建 eventBoxId 索引（v47 新增）
           const mnStore = (event.target as IDBOpenDBRequest).transaction?.objectStore('memory_nodes');
           if (mnStore && !mnStore.indexNames.contains('eventBoxId')) {
               try { mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false }); }
               catch (e) { console.log('memory_nodes eventBoxId index migration skipped'); }
+          }
+          if (mnStore && !mnStore.indexNames.contains('sourceDependencyKeys')) {
+              mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
+          }
+          // v83 backfill is bounded to the one-time schema upgrade. Cursor updates remain
+          // inside the versionchange transaction; no per-character scan runs on startup.
+          if (mnStore && event.oldVersion < 83) {
+              const cursorRequest = mnStore.openCursor();
+              cursorRequest.onsuccess = () => {
+                  const cursor = cursorRequest.result;
+                  if (!cursor) return;
+                  cursor.update(withMemorySourceDependencyKeys(cursor.value));
+                  cursor.continue();
+              };
           }
       }
 
@@ -5541,7 +5558,13 @@ export const DB = {
               async function* arrayPages() {
                   for (let i = 0; i < records.length; i += 1024) yield records.slice(i, i + 1024);
               }
-              await restoreBackupTablePages(db, storeName, pages ? pages() : arrayPages(), pending?.orderedRows === true,
+              const sourcePages = pages ? pages() : arrayPages();
+              async function* normalizedPages() {
+                  for await (const page of sourcePages) {
+                      yield storeName === 'memory_nodes' ? page.map(withMemorySourceDependencyKeys) : page;
+                  }
+              }
+              await restoreBackupTablePages(db, storeName, normalizedPages(), pending?.orderedRows === true,
                   done => report(label, 'items', done, records.length));
               return;
           }
