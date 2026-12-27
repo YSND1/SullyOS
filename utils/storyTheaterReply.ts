@@ -3,30 +3,76 @@ import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { createStoryTheaterMirrorMessage, resolveStoryTheaterKnowledgeStamp } from './storyTheater';
 import type { MemorySourceRef } from './memoryPalace/types';
-/** Best-effort invalidation after a central Story Theater source floor is edited, rerolled or deleted. */
-export async function invalidateStoryTheaterSource(message: Message, entry: StoryTheaterEntry): Promise<void> {
-    const sourceRef: MemorySourceRef = {
-        kind: 'story_theater',
-        storyId: entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id,
-        ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
-        branchId: entry.id,
-        messageId: message.id,
-        originMessageId: message.id,
-        originConfidence: 'legacy_fallback',
-        ...(Number.isSafeInteger(message.metadata?.theaterRevision)
-            ? { sourceRevision: Number(message.metadata.theaterRevision) } : {}),
-        recordedAt: Number.isFinite(message.timestamp) ? message.timestamp : Date.now(),
-    };
+import { applyLinkedArchiveDeletion, askLinkedArchiveDeletion, LINKED_ARCHIVE_DELETED } from './memoryPalace/linkedArchiveDeletion';
+/** Best-effort invalidation after central Story Theater source floors are edited, rerolled or deleted. */
+export async function invalidateStoryTheaterSources(messages: Message[], entry: StoryTheaterEntry): Promise<void> {
+    const sourceRefs: MemorySourceRef[] = messages
+        .filter(message => message.metadata?.source === 'story_theater')
+        .map(message => ({
+            kind: 'story_theater',
+            storyId: entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id,
+            ...(entry.memoryIdentity?.generationId ? { generationId: entry.memoryIdentity.generationId } : {}),
+            branchId: entry.id,
+            messageId: message.id,
+            originMessageId: message.id,
+            originConfidence: 'legacy_fallback',
+            ...(Number.isSafeInteger(message.metadata?.theaterRevision)
+                ? { sourceRevision: Number(message.metadata.theaterRevision) } : {}),
+            recordedAt: Number.isFinite(message.timestamp) ? message.timestamp : Date.now(),
+        }));
+    if (!sourceRefs.length) return;
     try {
         const { MemoryNodeDB } = await import('./memoryPalace/db');
-        await MemoryNodeDB.supersedeBySourceRefs([sourceRef]);
+        const invalidatedIds = await MemoryNodeDB.supersedeBySourceRefs(sourceRefs);
+        if (!invalidatedIds.length || typeof document === 'undefined') return;
+        const invalidatedNodes = await Promise.all(invalidatedIds.map(id => MemoryNodeDB.getById(id)));
+        const idsByCharacter = new Map<string, string[]>();
+        for (const node of invalidatedNodes) {
+            if (!node) continue;
+            const ids = idsByCharacter.get(node.charId) || [];
+            ids.push(node.id);
+            idsByCharacter.set(node.charId, ids);
+        }
+        const profiles = await Promise.all([...idsByCharacter.keys()].map(charId => DB.getCharacter(charId)));
+        const hasLinkedArchive = profiles.some(profile => profile?.memories?.some(memory =>
+            memory.palaceMemoryId && idsByCharacter.get(profile.id)?.includes(memory.palaceMemoryId),
+        ));
+        if (!hasLinkedArchive) return;
+        const choice = await askLinkedArchiveDeletion(
+            '这次剧情修改影响了已关联到日度记忆的内容，是否同步处理这些备份？',
+        );
+        if (!choice) return;
+        const { runMemoryTransaction, txRequest } = await import('./memoryPalace/db');
+        const changed: Array<{ charId: string; nodeId: string }> = [];
+        await runMemoryTransaction(['characters'], async tx => {
+            const store = tx.objectStore('characters');
+            for (const [charId, nodeIds] of idsByCharacter) {
+                const profile = await txRequest<CharacterProfile | undefined>(store.get(charId));
+                if (!profile?.memories?.length) continue;
+                let memories = profile.memories;
+                for (const nodeId of nodeIds) {
+                    if (!memories.some(memory => memory.palaceMemoryId === nodeId)) continue;
+                    memories = applyLinkedArchiveDeletion(memories, nodeId, choice);
+                    changed.push({ charId, nodeId });
+                }
+                if (changed.some(item => item.charId === charId)) store.put({ ...profile, memories });
+            }
+        });
+        if (typeof window !== 'undefined') {
+            for (const item of changed) window.dispatchEvent(new CustomEvent(LINKED_ARCHIVE_DELETED, {
+                detail: { ...item, choice },
+            }));
+        }
     } catch (error) {
         // The source revision gate remains authoritative for direct story memories.
-        // Do not turn a committed story edit/delete into a false transaction failure.
-        console.error('[StoryTheater] source dependency invalidation failed after committed source change', error);
+        // Never turn a committed story edit/delete into a false transaction failure.
+        console.error('[StoryTheater] source dependency invalidation or archive-choice handling failed', error);
     }
 }
 
+export async function invalidateStoryTheaterSource(message: Message, entry: StoryTheaterEntry): Promise<void> {
+    return invalidateStoryTheaterSources([message], entry);
+}
 
 /** 本剧情原文已有独立历史槽位，角色镜像不得重复注入或带回待重写回复。 */
 export async function loadStoryActorContext(char: CharacterProfile, theaterId: string, limit: number): Promise<Message[]> {
