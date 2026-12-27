@@ -22,7 +22,7 @@ https://github.com/YSND1/SullyOS/pull/2
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
-- 当前 HEAD（本文件更新前核对）：da6087756ad79acf972f02c5fced21e259fa1631
+- 最近一次功能代码提交：da6087756ad79acf972f02c5fced21e259fa1631；随后仅有交接文档提交 c90657f7cd9e01e3343b143c8167089083d539bd、65d0991f92120158048fa14128a2956aa161a8f6。当前分支 HEAD 每轮仍须实时查询。
 - 状态：Open / Draft / Unmerged
 - 相对 PR #2 当前 HEAD：diverged，ahead 84 / behind 119，merge base f622ae139f7ea733cb11215932bfa2875942510f。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
@@ -31,7 +31,7 @@ https://github.com/YSND1/SullyOS/pull/3
 
 CI：
 - PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
-- PR #3 当前 HEAD da6087756ad79acf972f02c5fced21e259fa1631：没有对应 GitHub Actions workflow run。
+- PR #3 的功能代码提交及其后的文档更新提交均没有对应 GitHub Actions workflow run；当前分支 HEAD 必须按实时 refs 再查。
 - 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
 - 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下 push 一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
 
