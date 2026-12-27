@@ -1,6 +1,6 @@
 > **本文即 SullyOS 项目的唯一长期交接总册与实施路线图。** 每轮开发完成后直接更新本文版本、当前状态、未完成任务和开发时间线；新窗口以本文最新版本为准，不另建一份压缩版交接文档。
 
-> **交接总册版本：v1.0.1｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
+> **交接总册版本：v1.0.2｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
 
 # SullyOS Story Archive 1.0 — 记忆、世界线与人物关系系统路线图
 
@@ -1037,3 +1037,31 @@
 - `truncateStoryTheaterFrom()` currently does not pass its deleted IDs to any of these stores. The archive metadata stores node IDs for vector archives, but unpacking a summary archive only restores message rows; vector archives are explicitly not unpackable through this route.
 - Existing high-water mark semantics are character-wide (`mp_lastMsgId_<charId>`), and the pipeline explicitly treats the mark as the last processed message ID. Rewinding it to replay one edited floor would incorrectly reprocess unrelated history or violate the hot-zone / buffer model. A future repair must be a separate source-window revision queue / invalidation ledger, not a global HWM rollback.
 - Latest CI run for commit `3d50ff74a4853fd8a040ded3cc0b293c7a8cfe6d`: Run `52068745662` still in progress at this update. Typecheck, branch/provenance regression suite, and production build have not yet reported final results. PR auto-label run `52068745893` succeeded.
+
+## 2026-12-27 本轮继续开发：Epistemic 持久化输入 fail-closed 校验
+
+**本轮实际核对的远端基线：** PR #1 Open / Draft / 未合并；分支 feat/memory-organizer；开始本轮时 HEAD 为 ce13eb5692297a2033ab6dd88c4254bac3bfa906。该 SHA 的 PR 类型检查工作流 Run 51948025091 已完整成功，步骤包括 TypeScript 类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建。注意：这是本轮修改前的基线 CI，不是新提交的验证。
+
+### 代码复核结论
+- utils/storyEpistemic.ts 已提供 holder / audience / acquisition / review / status / Story-Generation-Branch / source / generation revision / ancestor cutoff 的纯函数访问门。
+- utils/memoryPalace/pipeline.ts 已在 scoped recall 中读取权威 MemoryNode 列表，并在向量 Top-K 前应用 Story scope 与 Epistemic eligibility；启用 Epistemic gate 时 EventBox 摘要被 fail-closed 排除。
+- StoryTheaterSession.tsx 单角色路径已使用显式 StoryPersonGraph → CharacterProfile 绑定来构造 requester；无唯一用户确认映射时使用空 personId，避免回退成全知角色。
+- 多角色单请求路径暂时不拼入各角色私有聊天历史，只允许 shared_scene / public_story 记录；独立角色记忆、统一 Round-Robin 接入和逐角色 Lore / Canon 注入仍未完成。
+- 发现纯数据契约仍有一处防御缺口：TypeScript 类型不能约束 IndexedDB / 导入数据的运行时内容。旧校验检查了部分必填字符串，但没有统一拒绝畸形枚举、收件人数组、时间戳、非整数来源楼层及无效 ancestor cutoff。
+
+### 本轮代码提交
+- 44431928712713ddc7d57156796160349a564946 — fix(epistemic): validate persisted access metadata fail-closed。对 kind / acquisition / audience / reviewStatus / status 做运行时封闭枚举校验；校验 recipientPersonIds 数组与稳定 ID；校验 createdAt / updatedAt 为有限非负时间戳；校验 sourceFloor 为安全整数与非负；校验 requester perspective / Story / Generation / Branch 和 ancestor cutoff。
+- 98949f2c1da79419fd4e7f5c28cab832a2f15af6 — test(epistemic): cover malformed persisted access metadata。新增畸形 enum、recipient、timestamp、sourceFloor、requester scope 和 ancestor cutoff 的 fail-closed 回归测试。
+
+### 验证状态
+- 最新代码提交 98949f2c1da79419fd4e7f5c28cab832a2f15af6 查询时尚无对应 Actions run；不得标记为 CI 通过。
+- 基线 ce13eb5 的完整 CI 通过只证明本轮改动前代码。
+- 浏览器 / Android 实机验收仍按用户要求暂缓，等核心功能与统一测试集准备好后一起进行。
+
+### 下一步（按优先级）
+1. 获取最新代码 SHA 的 Actions 结果；若未自动触发，检查 workflow 配置和可用的授权触发方式，不伪造绿色状态。
+2. 为 Epistemic gate 补充与真实 StoryPersonGraph / Canon / MemoryNode 数据连接的集成测试，尤其是 profile 映射缺失、重复映射、跨 Generation identity link、shared_story 与 audience 的交互。
+3. 审查并接入 StoryPersonGraph / StoryCanon 的祖先分支 fork-prefix cutoff；不能只过滤 MemoryNode 而遗漏人物 / Canon 来源。
+4. 继续按已确认的 SullyOS GroupChat Round-Robin 机制设计 Story Theater per-speaker context；保留 Narrator 路径，不让一个角色看到其他角色的私有上下文。
+5. 完成消息 revision / deletion 对 MemoryNode、EventBox、PersonGraph、Canon、向量、索引和高水位的安全失效审计；不回退角色级 high-water mark，不级联删除混合来源或用户编辑记录。
+6. 更新唯一总册与完整交接命令；PR 继续保持 Open / Draft，不合并。
