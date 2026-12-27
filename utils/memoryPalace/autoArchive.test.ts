@@ -3,6 +3,7 @@ import type { CharacterProfile, MemoryFragment } from '../../types';
 import { DB } from '../db';
 import type { MemoryNode } from './types';
 import { buildConservativeRepairFragments, persistAutoArchiveResult } from './autoArchive';
+import { buildAutoArchiveFragments, mergePalaceFragmentsIntoMemories } from './pipeline';
 
 const noon = (year: number, month: number, day: number) => new Date(year, month - 1, day, 12).getTime();
 
@@ -104,5 +105,36 @@ describe('全自动记忆双写缺口修复', () => {
             [node('later', 2026, 7, 22)],
         );
         expect(repaired).toEqual([]);
+    });
+
+    it('keeps story-backed Daily Archive fragments individually addressable by source memory', () => {
+        const storyNodes = [
+            node('story-node-a', 2026, 7, 22, {
+                sourceRefs: [{
+                    kind: 'story_theater', storyId: 'story-1', branchId: 'branch-1',
+                    messageId: 101, originMessageId: 101, originConfidence: 'stable',
+                    sourceRevision: 1, recordedAt: noon(2026, 7, 22),
+                }],
+            }),
+            node('story-node-b', 2026, 7, 22, {
+                sourceRefs: [{
+                    kind: 'story_theater', storyId: 'story-1', branchId: 'branch-1',
+                    messageId: 102, originMessageId: 102, originConfidence: 'stable',
+                    sourceRevision: 1, recordedAt: noon(2026, 7, 22),
+                }],
+            }),
+        ];
+        const built = buildAutoArchiveFragments(storyNodes, 0, false)!;
+        expect(built.fragments).toHaveLength(2);
+        expect(built.fragments.map(fragment => fragment.storySourceGroupId).sort())
+            .toEqual(['story-node-a', 'story-node-b']);
+        expect(built.fragments.every(fragment => fragment.storySourceRefs?.length === 1)).toBe(true);
+
+        const merged = mergePalaceFragmentsIntoMemories([], built.fragments);
+        const withOrdinaryDaily = mergePalaceFragmentsIntoMemories(merged, [{
+            id: 'ordinary-daily', date: '2026-07-22', summary: '- 普通聊天事实', mood: 'palace',
+        }]);
+        expect(withOrdinaryDaily).toHaveLength(3);
+        expect(withOrdinaryDaily.filter(fragment => fragment.storySourceRefs?.length)).toHaveLength(2);
     });
 });
