@@ -1343,3 +1343,9 @@ Run #764（52081472197）对 SHA `258e1cb...` 的 TypeScript、脚本语法、�
 - The transaction follows sourceId edges only within the same `charId`, preserving character isolation, and deduplicates/cycle-protects the closure.
 - The final formatter now follows sourceId ancestry for every candidate/pinned/EventBox member, validates story-bearing ancestors against current central message revisions, and blocks stale/orphaned/cyclic lineages immediately before prompt rendering.
 - Added formatter regression coverage where only a descendant is a direct hit, its stale Story Theater ancestor is not; the descendant is still rejected.
+
+
+### Story archive tail deletion coverage
+
+- `truncateStoryTheaterFrom()` now invalidates each deleted central `story_theater` floor after the central + mirror deletion commits, using the shared source lineage invalidation helper. Archive unpack/restore does not invalidate because it restores the same source floors rather than replacing them.
+- Added `utils/storyTheaterArchive.test.ts` to the CI regression command. The real-time companion tail-delete regression now seeds a direct sourceRefs MemoryNode and a sourceId descendant, deletes the floor tail, and verifies both nodes become superseded.
