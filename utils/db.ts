@@ -3757,6 +3757,54 @@ export const DB = {
   },
 
   /** Replace all derived vector chunks for one Canon record in a single transaction. */
+  /** Replace one immutable Canon version while preserving older versions captured by fork snapshots. */
+  replaceStoryCanonVectorVersion: async (
+      storyId: string,
+      recordId: string,
+      recordVersion: number,
+      vectors: StoryCanonVector[],
+  ): Promise<void> => {
+      if (!storyId.trim() || !recordId.trim() || !Number.isSafeInteger(recordVersion) || recordVersion < 1) {
+          throw new Error('Story Canon 向量缺少有效的故事、设定或版本 ID');
+      }
+      for (const item of vectors) {
+          if (item.storyId !== storyId || item.recordId !== recordId || item.recordVersion !== recordVersion
+              || !item.id || !item.model || !Number.isSafeInteger(item.dimensions) || item.dimensions <= 0
+              || item.vector.length !== item.dimensions || item.vector.some(value => !Number.isFinite(value))) {
+              throw new Error('Story Canon 向量版本数据无效，未写入索引');
+          }
+      }
+      const db = await openDB();
+      await new Promise<void>((resolve, reject) => {
+          const transaction = db.transaction(STORE_STORY_CANON_VECTORS, 'readwrite');
+          const store = transaction.objectStore(STORE_STORY_CANON_VECTORS);
+          let failure: unknown;
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(failure || transaction.error);
+          transaction.onabort = () => reject(failure || transaction.error || new Error('Story Canon 版本向量写入已回滚'));
+          const request = store.index('recordId').openCursor(IDBKeyRange.only(recordId));
+          request.onerror = () => {
+              failure = request.error || new Error('读取旧 Story Canon 版本向量失败');
+              try { transaction.abort(); } catch { /* already aborting */ }
+          };
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (cursor) {
+                  const current = cursor.value as StoryCanonVector;
+                  if (current.storyId === storyId && current.recordVersion === recordVersion) cursor.delete();
+                  cursor.continue();
+                  return;
+              }
+              try {
+                  for (const item of vectors) store.put(item);
+              } catch (error) {
+                  failure = error;
+                  try { transaction.abort(); } catch { /* already aborting */ }
+              }
+          };
+      });
+  },
+
   replaceStoryCanonVectors: async (
       storyId: string,
       recordId: string,
