@@ -255,6 +255,36 @@ describe('Story Canon archive', () => {
         expect(historical.canonRecordVersions).toEqual({ 'root-fact': 1 });
     });
 
+    it('revalidates inherited records against a shorter nested fork prefix', () => {
+        const inheritedFact = canon('inherited-floor-four', storyWide, 'source_verified', [source('story-1', 4)]);
+        const parentSnapshot = createStoryCanonForkSnapshot(
+            { ...createEmptyStoryCanonArchive('story-1', 70), records: [inheritedFact] },
+            {
+                parentBranchId: 'story-1',
+                rootBranchId: 'story-1',
+                verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'story-1', 4])],
+                originKeyStoryId: 'story-1',
+                parentPrefixVerified: true,
+            },
+        );
+        expect(parentSnapshot.canonRecordVersions).toEqual({ 'inherited-floor-four': 1 });
+
+        const nested = createStoryCanonForkSnapshot(
+            createEmptyStoryCanonArchive('story-1', 80),
+            {
+                parentBranchId: 'parent-branch',
+                rootBranchId: 'story-1',
+                inheritedRecordVersions: parentSnapshot.canonRecordVersions,
+                inheritedRecords: parentSnapshot.records,
+                verifiedOriginKeys: [JSON.stringify(['story-1', 'story-1', 1]), JSON.stringify(['story-1', 'parent-branch', 2])],
+                originKeyStoryId: 'story-1',
+                parentPrefixVerified: true,
+            },
+        );
+        expect(nested.canonRecordVersions).toEqual({});
+        expect(nested.records).toEqual([]);
+    });
+
     it('keeps source-backed parent facts behind exact prefix proof even when a snapshot is being created', () => {
         const rootScope: StoryCanonScope = { storyId: 'story-1', level: 'branch', generationId: 'second-life', branchId: 'story-1', inheritToDescendants: true };
         const before = canon('before', rootScope, 'user_confirmed', [source('story-1', 1)]);
