@@ -1,6 +1,6 @@
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
+import { invalidateStoryTheaterSource, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import {
     buildDeleteActiveTailConfirmMessage,
     buildDeleteArchiveTailConfirmMessage,
@@ -689,6 +689,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         await runExclusiveMutation(async () => {
             try {
                 await DB.deleteMessages(relatedMessageIds(deletingMessage));
+                await invalidateStoryTheaterSource(deletingMessage, entry);
                 if (deletingLatest) {
                     setContextTokens(0);
                     setContextTokensExact(false);
@@ -700,7 +701,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 addToast(`删除失败：${error?.message || error}`, 'error');
             }
         });
-    }, [addToast, deletingMessage, entry.writesToCharacterMemory, loadMessages, messages, mutatingMessage, relatedMessageIds, runExclusiveMutation]);
+    }, [addToast, deletingMessage, entry, entry.writesToCharacterMemory, loadMessages, messages, mutatingMessage, relatedMessageIds, runExclusiveMutation]);
     const confirmUnpackLatestBox = useCallback(async (archive: StoryTheaterArchive, boxNumber: number, restorableFloorCount: number) => {
         if (sessionBusy) return;
         const ok = await requestConfirm({
