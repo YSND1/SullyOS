@@ -491,7 +491,7 @@ export function parsePlateLlmReply(
     const rows = safeParseJsonArray(reply || '') as Array<Record<string, unknown>>;
     return rows
         .filter((item): item is Record<string, unknown> & { room: PlateRoom; text: string } =>
-            !!item && typeof item.text === 'string' && isPlateRoom(item.room),
+            !!item && typeof item.text === 'string' && typeof item.room === 'string' && isPlateRoom(item.room),
         )
         .map(item => {
             const room = item.room;
