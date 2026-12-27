@@ -87,7 +87,7 @@ export async function expandAndFormat(
             && isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot));
     };
     const isPromptEligibleNode = (node: MemoryNode): boolean =>
-        isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
+        !node.supersededAt && isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
 
     // Load once, then build a small candidate set containing hits, pinned nodes, and
     // every member of a hit EventBox. This is the complete set that can reach the prompt.
@@ -98,9 +98,9 @@ export async function expandAndFormat(
     // ScoredMemory snapshot. Use the latest stored node row for every surviving hit.
     const currentResults = results.flatMap(result => {
         const current = currentNodeMap.get(result.node.id);
-        return current ? [{ ...result, node: current }] : [];
+        return current && !current.supersededAt ? [{ ...result, node: current }] : [];
     });
-    const pinnedCandidates = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
+    const pinnedCandidates = allCharNodes.filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const potentialHitBoxIds = new Set(currentResults
         .filter(result => isEpistemicallyEligibleNode(result.node) && isStoryScopeEligibleNode(result.node))
         .map(result => result.node.eventBoxId)
