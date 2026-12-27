@@ -342,6 +342,25 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                         </option>
                     ))}
                 </select>
+                {activeRecallScope && <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, fontSize: 11, color: '#475569', lineHeight: 1.5 }}>
+                    <input
+                        type="checkbox"
+                        checked={activeRecallScope.sharedWorldlines === true}
+                        onChange={event => {
+                            void Promise.resolve(onSaveRecallScope({
+                                ...activeRecallScope,
+                                sharedWorldlines: event.target.checked,
+                            })).catch(reason => setError(reason instanceof Error ? reason.message : '保存跨世界线共享设置失败'));
+                        }}
+                        style={{ marginTop: 2 }}
+                    />
+                    <span>
+                        明确允许同一故事内跨世代 / 分支共享
+                        <span style={{ display: 'block', color: '#94a3b8', fontSize: 10 }}>
+                            开启后会放宽当前世代和分支限制；不同故事仍然隔离，祖先分支仍须通过分叉来源核验。
+                        </span>
+                    </span>
+                </label>}
                 {activeRecallScope && <div style={{ marginTop: 7, fontSize: 10, color: '#6d28d9' }}>
                     当前锁定：{activeRecallScope.generationLabel || activeRecallScope.generationId} · {activeRecallScope.storyLabel || activeRecallScope.storyId}
                 </div>}
