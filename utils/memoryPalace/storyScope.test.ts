@@ -90,6 +90,17 @@ describe('story memory isolation scope', () => {
             activeSourceRevisions: { [JSON.stringify(['mainline', 90])]: 1 },
         };
         expect(canRecallMemoryStoryScope(childSnapshotScope, ancestor, [{ ...source, sourceRevision: 1 }])).toBe(true);
+
+        const currentBranchSource = {
+            ...source, branchId: 'white-tower', messageId: 101,
+            originBranchId: 'white-tower', originMessageId: 101,
+        };
+        const currentBranchScope = {
+            ...secondLife, branchId: 'white-tower',
+            activeSourceRevisions: { [JSON.stringify(['white-tower', 101])]: 2 },
+        };
+        expect(canRecallMemoryStoryScope(currentBranchScope, currentBranchScope, [{ ...currentBranchSource, sourceRevision: 2 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(currentBranchScope, currentBranchScope, [{ ...currentBranchSource, sourceRevision: 1 }])).toBe(false);
     });
 
     it('does not let shared-story mode bypass a verified ancestor fork cutoff', () => {
