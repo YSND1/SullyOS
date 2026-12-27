@@ -39,13 +39,13 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
  */
 export function filterMemoryVectorsForStoryRecallScope(
     vectors: MemoryVector[],
-    nodes: Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope'>[],
+    nodes: Pick<MemoryNode, 'id' | 'embedded' | 'archived' | 'storyScope' | 'sourceRefs'>[],
     requested: MemoryStoryRecallScope,
 ): MemoryVector[] {
     const eligibleMemoryIds = new Set(
         nodes
             .filter(node => node.embedded && !node.archived)
-            .filter(node => canRecallMemoryStoryScope(requested, node.storyScope))
+            .filter(node => canRecallMemoryStoryScope(requested, node.storyScope, node.sourceRefs))
             .map(node => node.id),
     );
     return vectors.filter(vector => eligibleMemoryIds.has(vector.memoryId));
@@ -113,6 +113,7 @@ export function resolveMemoryStoryScopeFromMessages(messages: Pick<Message, 'met
 export function canRecallMemoryStoryScope(
     requested?: MemoryStoryRecallScope,
     candidate?: MemoryStoryScope,
+    sourceRefs?: MemoryNode['sourceRefs'],
 ): boolean {
     if (!requested) return true;
     if (!candidate) return false;
@@ -120,11 +121,31 @@ export function canRecallMemoryStoryScope(
         candidate.storyId, candidate.generationId, candidate.branchId];
     if (required.some(value => typeof value !== 'string' || !value.trim())) return false;
     if (requested.storyId !== candidate.storyId) return false;
-    // One character can accumulate experiences across every branch and life
-    // generation. Source facts remain tagged with their original worldline;
-    // this flag only makes them eligible for recall in the same story family.
-    if (requested.sharedWorldlines === true) return true;
+
+    const isCurrentBranch = candidate.branchId === requested.branchId;
+    const allowedAncestors = new Set(requested.allowedBranchIds || []);
+    const isAncestor = allowedAncestors.has(candidate.branchId);
+
+    // Ancestors are never granted wholesale access: every source floor must be
+    // stable and fall within a verified original-branch cutoff from the fork.
+    if (isAncestor) {
+        if (!Array.isArray(sourceRefs) || sourceRefs.length === 0) return false;
+        const limits = new Map((requested.ancestorOriginLimits || []).map(item =>
+            [item.originBranchId, item.maxOriginMessageId]));
+        if (!sourceRefs.every(source => source.kind === 'story_theater'
+            && source.storyId === requested.storyId
+            && source.originConfidence === 'stable'
+            && typeof source.originBranchId === 'string'
+            && Number.isSafeInteger(source.originMessageId)
+            && source.originMessageId > 0
+            && limits.has(source.originBranchId)
+            && source.originMessageId <= limits.get(source.originBranchId)!)) return false;
+    }
+
+    // Story-wide opt-in can include sibling branches and generations, but it
+    // does not bypass the verified cutoff when reading an ancestor branch.
+    if (requested.sharedWorldlines === true) return isCurrentBranch || isAncestor
+        ? true : true;
     if (requested.generationId !== candidate.generationId) return false;
-    const allowed = new Set([requested.branchId, ...(requested.allowedBranchIds || [])]);
-    return allowed.has(candidate.branchId);
+    return isCurrentBranch || isAncestor;
 }
