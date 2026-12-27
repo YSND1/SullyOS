@@ -1197,3 +1197,26 @@ Story Theater 不应原样复用 recallForGroupMember，因为它使用 entryPoi
 4. Runner 在 private context preparation 完成后再检查 AbortSignal；取消发生在 memory / worldbook 读取期间时不启动新的模型请求；draft batch 被 abort 时不执行 orchestration / callback / dispatch。
 
 新增测试覆盖 public draft redaction、nested / unclosed / same-name nested private tags、private-only draft、private Worldbook 隔离、同 ID 不同内容拒绝共享、prepare 阶段 abort。当前 PR HEAD 与 CI 以最新 GitHub 状态为准；Run #705 正在验证 17a915e...，其后 docs / code commits 必须再核对是否触发新 run。
+
+
+## v1.0.5｜2026-12-27：角色知情、Round-Robin 与 fork-time snapshot 边界
+
+### 已落地的实现基础
+
+- [x] 从 SullyOS 原生 GroupChat Round-Robin 中提取通用 runner：成员私有上下文隔离、并行草稿、draft-only orchestrator、speaker-only callback context、调用方自主管理 dispatch。
+- [x] GroupChat 已切换到 shared runner，保留原生 parser / timeline / callback / persistence。
+- [x] Story Theater 多角色路径使用每个 actor 独立上下文与 private memory recall；director 只接收 public history、public scene context 和各 actor draft。
+- [x] actor transcript 按 message-level recipient stamp 过滤；director 只看 public_story；用户侧推进标注为生成指令，不自动等同角色知情。
+- [x] Story Theater 增加逐轮 audience / acquisition 控制：unknown（默认 fail closed）、public_story、recipients；participant / seen / heard / overheard / reported / inferred；reported 必须绑定合法 teller。
+- [x] affinity input / awareness reminder 按 actor 隔离；director 不接触原始 affinity inputs。
+- [x] PersonGraph / StoryCanon 无来源人工记录只在 parent-tip fork 时进入新 snapshot；历史 floor fork fail closed，不使用墙钟时间推断故事时间。
+- [x] nested forks 继承已冻结 snapshot；root archive 删除后 PersonGraph snapshot 仍可作为 recall base。
+- [x] 回归测试覆盖 Round-Robin 私有上下文隔离、transcript audience 隔离、manual record tip gate、root deletion。
+
+### 明确边界与后续
+
+- 当前 knowledge audience 是整条 assistant message 级别；一条回复包含多个事件或不同受众时，需要 event-level segmentation。
+- User-side instructions 仍会进入角色 prompt 作为场景指令，但不被当作角色已知事实；后续可增加更细的“导演指令 / 角色台词 / 公开叙述”分层。
+- 多角色 Story Theater 使用 N 个 actor draft + 1 个 director call，成本高于单次生成；应继续评估并发限制、token 统计和失败降级，不得为了省请求重新合并 private contexts。
+- Source-less manual records 在历史 floor fork 时不纳入新快照；如用户未来需要在任意历史楼层准确定位人工事实，必须为它们增加明确 revision / branch baseVersion，而不是用 createdAt / wall clock 猜测。
+- 当前 PR HEAD 的完整 CI 尚待最新 Actions 结论；浏览器 / Android 实机验收仍按用户决定暂缓。
