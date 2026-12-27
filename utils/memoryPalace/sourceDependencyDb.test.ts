@@ -123,5 +123,11 @@ describe('MemoryNodeDB source dependency index', () => {
         expect(committed.intactIds.size).toBe(0);
         expect(await MemoryNodeDB.getById(derived.id)).toBeUndefined();
         expect((await MemoryNodeDB.getById(source.id))?.supersededAt).toBeGreaterThan(0);
+
+        await MemoryNodeDB.saveVectorizedMany([{
+            node: source,
+            vector: { memoryId: source.id, charId: source.charId, vector: [1, 0], dimensions: 2, model: 'test' },
+        }]);
+        expect(await MemoryVectorDB.getByMemoryId(source.id)).toBeUndefined();
     });
 });
