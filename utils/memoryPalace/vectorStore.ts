@@ -118,7 +118,10 @@ export async function vectorizeAndStore(
     for (const node of nodes) if (committedIds.has(node.id)) node.embedded = true;
     // Only publish remote state after the local batch committed successfully.
     if (remoteVectorConfig?.enabled && remoteVectorConfig.initialized) {
-        remoteSyncLatest(remoteVectorConfig, committed.map(entry => entry.node.id)).catch(() => {});
+        const ids = committed.map(entry => entry.node.id);
+        remoteSyncLatest(remoteVectorConfig, ids).catch(error => {
+            console.warn('[MemoryPalace] remote vector metadata sync failed after vectorized save', { ids, error });
+        });
     }
 
     const storedIds = committed.map(entry => entry.node.id);
@@ -270,7 +273,10 @@ export async function rebuildAllVectors(
 
     // 同步到远程
     if (remoteVectorConfig?.enabled && remoteVectorConfig.initialized) {
-        remoteSyncLatest(remoteVectorConfig, [...intactIds]).catch(() => {});
+        const ids = [...intactIds];
+        remoteSyncLatest(remoteVectorConfig, ids).catch(error => {
+            console.warn('[MemoryPalace] remote vector metadata sync failed after guarded update', { ids, error });
+        });
     }
 
     console.log(`✅ [VectorStore] 重建完成：${intactIds.size} 条向量已更新为 ${embeddingConfig.model}`);
