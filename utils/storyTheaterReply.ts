@@ -167,6 +167,7 @@ export async function retryPendingStoryTheaterArchiveChoices(entryId: string): P
     const pending = entry?.pendingSourceArchiveChoices || [];
     if (!entry || !pending.length) return { completed: 0, remaining: pending.length };
     const completed: StoryTheaterPendingArchiveChoice[] = [];
+    const { MemoryNodeDB } = await import('./memoryPalace/db');
     for (const item of pending) {
         try {
             const profile = await DB.getCharacter(item.charId);
@@ -192,6 +193,7 @@ export async function retryPendingStoryTheaterArchiveChoices(entryId: string): P
                     }));
                 }
             }
+            await MemoryNodeDB.supersedeBySourceRefs(item.sourceRefs);
             completed.push(item);
         } catch (error) {
             console.warn('[StoryTheater] pending Daily Archive cleanup retry failed', {
