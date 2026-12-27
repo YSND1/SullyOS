@@ -467,8 +467,7 @@ export const MemoryNodeDB = {
     supersedeBySourceRefs: async (refs: MemorySourceRef[], supersededAt = Date.now()): Promise<string[]> => {
         const refsByKey = new Map<string, MemorySourceRef>();
         for (const ref of refs) {
-            const key = memorySourceDependencyKey(ref);
-            if (key) refsByKey.set(key, ref);
+            for (const key of memorySourceDependencyLookupKeys(ref)) refsByKey.set(key, ref);
         }
         const keys = [...new Set([...refsByKey.values()].flatMap(memorySourceDependencyLookupKeys))];
         if (keys.length === 0) return [];
