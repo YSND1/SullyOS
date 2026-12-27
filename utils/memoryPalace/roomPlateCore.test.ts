@@ -54,6 +54,18 @@ describe('RoomPlate provenance', () => {
     expect(sameText[0].sourceMemoryIds).toEqual(['memory-old', 'memory-new']);
   });
 
+  it('duplicate fallback submissions add their source to the existing fact', () => {
+    const existing = [entry('pe_existing', '事实甲', { sourceMemoryIds: ['source-old'] })];
+    const merged = mergeSubmissionsIntoEntries(
+      'user_room',
+      existing,
+      ['事实甲'],
+      20_000,
+      [['source-new']],
+    );
+    expect(merged?.[0].sourceMemoryIds).toEqual(['source-old', 'source-new']);
+  });
+
   it('fallback submissions bind source IDs by the matching line index', () => {
     const merged = mergeSubmissionsIntoEntries(
       'user_room',
