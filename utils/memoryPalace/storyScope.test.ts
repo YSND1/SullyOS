@@ -65,6 +65,25 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
     });
 
+    it('does not let shared-story mode bypass a verified ancestor fork cutoff', () => {
+        const current = {
+            ...secondLife,
+            branchId: 'white-tower',
+            sharedWorldlines: true,
+            allowedBranchIds: ['mainline'],
+            ancestorOriginLimits: [{ originBranchId: 'mainline', maxOriginMessageId: 100 }],
+        };
+        const ancestor = { ...secondLife, branchId: 'mainline' };
+        const source = {
+            kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'second-life',
+            branchId: 'mainline', messageId: 101, originMessageId: 101, originBranchId: 'mainline',
+            originConfidence: 'stable' as const, recordedAt: 1,
+        };
+        expect(canRecallMemoryStoryScope(current, ancestor, [{ ...source, originMessageId: 100 }])).toBe(true);
+        expect(canRecallMemoryStoryScope(current, ancestor, [source])).toBe(false);
+        expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'sibling' })).toBe(true);
+    });
+
     it('filters vectors by confirmed story scope before topK so sibling hits cannot crowd out the active branch', () => {
         const currentScope = { ...secondLife, branchId: 'white-tower', allowedBranchIds: ['mainline'], ancestorOriginLimits: [{ originBranchId: 'mainline', maxOriginMessageId: 100 }] };
         const siblingNodes = Array.from({ length: 30 }, (_, index) => ({
