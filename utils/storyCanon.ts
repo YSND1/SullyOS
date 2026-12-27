@@ -293,13 +293,16 @@ export function canSeeStoryCanonRecord(
     originKeyStoryId: string = requested.storyId,
     forkSnapshotRecordVersions?: Record<string, number>,
 ): boolean {
-    const scope = record.scope;
+    const snapshotVersion = forkSnapshotRecordVersions?.[record.id];
+    const effectiveRecord = snapshotVersion === undefined ? record : storyCanonRecordAtVersion(record, snapshotVersion);
+    if (!effectiveRecord) return false;
+    const scope = effectiveRecord.scope;
     if (!requested.storyId || scope.storyId !== requested.storyId) return false;
 
     if (scope.level === 'story') {
         return forkSnapshotRecordVersions === undefined
             || Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
-            || record.createdInBranchId === requested.branchId;
+            || effectiveRecord.createdInBranchId === requested.branchId;
     }
 
     if (scope.level === 'generation') {
@@ -320,10 +323,10 @@ export function canSeeStoryCanonRecord(
     if ((scope.generationId || undefined) !== (requested.generationId || undefined)) return false;
     if (!inheritedBranch) return true;
     return (scope.generationId || undefined) === (requested.generationId || undefined)
-        && record.sourceRefs.every(ref => (ref.generationId || undefined) === (scope.generationId || undefined))
-        && (record.sourceRefs.length === 0
-            ? forkSnapshotRecordVersions !== undefined && Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, record.id)
-            : sourceRefsBelongToOriginKeySet(record.sourceRefs, requested.storyId, verifiedAncestorOriginKeys, originKeyStoryId));
+        && effectiveRecord.sourceRefs.every(ref => (ref.generationId || undefined) === (scope.generationId || undefined))
+        && (effectiveRecord.sourceRefs.length === 0
+            ? forkSnapshotRecordVersions !== undefined && Object.prototype.hasOwnProperty.call(forkSnapshotRecordVersions, effectiveRecord.id)
+            : sourceRefsBelongToOriginKeySet(effectiveRecord.sourceRefs, requested.storyId, verifiedAncestorOriginKeys, originKeyStoryId));
 }
 
 export function selectVisibleStoryCanonRecords(
@@ -336,12 +339,12 @@ export function selectVisibleStoryCanonRecords(
 ): StoryCanonRecord[] {
     if (archive.storyId !== requested.storyId) return [];
     return archive.records.flatMap(record => {
-        if (!canSeeStoryCanonRecord(record, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions)) return [];
         const isCurrentBranchRecord = record.createdInBranchId === requested.branchId
             || (record.scope.level === 'branch' && record.scope.branchId === requested.branchId);
         const snapshotVersion = !isCurrentBranchRecord ? forkSnapshotRecordVersions?.[record.id] : undefined;
         const visibleRecord = snapshotVersion === undefined ? record : storyCanonRecordAtVersion(record, snapshotVersion);
-        return visibleRecord ? [visibleRecord] : [];
+        if (!visibleRecord || !canSeeStoryCanonRecord(visibleRecord, requested, ancestorBranchIds, verifiedAncestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions)) return [];
+        return [visibleRecord];
     }).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
