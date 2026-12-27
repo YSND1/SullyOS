@@ -59,7 +59,6 @@ import {
     compileStoryPreset,
     prepareStoryGenerationSettings,
     reconcileStoryAffinityScores,
-    dedupeTheaterWorldbooks,
     extractStoryTheaterPublicDraft,
     describeEmptyStoryCompletion,
     describeStoryApiError,
