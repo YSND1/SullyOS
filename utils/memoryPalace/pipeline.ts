@@ -721,21 +721,21 @@ export async function retrieveMemories(
             // Validate story-derived memories against the authoritative central message rows.
             // If the source row is missing, unversioned, or has been rerolled, the node fails closed.
             let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
-            let allNodes = rawNodes;
+            let allNodes = rawNodes.filter(node => !node.supersededAt);
             let allVectors = rawVectors;
-            if (rawNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+            if (allNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                 try {
-                        const sourceIds = rawNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+                        const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
                         'DB.getMessagesByIds(story provenance)', 'IDB', DB.getMessagesByIds(sourceIds),
                     );
-                    sourceRevisionSnapshot = buildStorySourceRevisionSnapshot(rawNodes, centralMessages);
+                    sourceRevisionSnapshot = buildStorySourceRevisionSnapshot(allNodes, centralMessages);
                 } catch (error) {
                     console.warn('[MemoryPalace] source revision snapshot unavailable; story memories fail closed', error);
                     sourceRevisionSnapshot = new Map();
                 }
-                allNodes = rawNodes.filter(node =>
-                    !node.supersededAt && isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
+                allNodes = allNodes.filter(node =>
+                    isMemoryNodeSourceRevisionCurrent(node, sourceRevisionSnapshot!),
                 );
                 // Remote vector RPC cannot enforce the local revision whitelist before Top-K.
                 // If it was selected before we discovered story-derived nodes, switch to
