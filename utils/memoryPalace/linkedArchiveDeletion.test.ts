@@ -55,6 +55,25 @@ describe('palace deletion archive choice', () => {
         [...dialog.querySelectorAll('button')].find(button => button.textContent === label)!.click();
         expect(await answer).toBe(choice); expect(document.querySelector('dialog')).toBeNull();
     });
+    it('deletes only individually addressable story snapshots and preserves mixed legacy snapshots', () => {
+        const invalidated = { storyId: 'story-a', branchId: 'branch-a', messageId: 10, sourceRevision: 1 };
+        const stillValid = { storyId: 'story-a', branchId: 'branch-a', messageId: 11, sourceRevision: 1 };
+        const memories: MemoryFragment[] = [{
+            id: 'single-source', date: '2026-12-27', summary: '单条来源记忆', mood: 'story',
+            storySourceRefs: [invalidated], storySourceGroupId: 'memory-1',
+        }, {
+            id: 'legacy-mixed', date: '2026-12-27', summary: '混合来源日度快照', mood: 'palace',
+            storySourceRefs: [invalidated, stillValid],
+        }];
+        expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', 'branch-a', 10])], 'delete'))
+            .toEqual([memories[1]]);
+        expect(applyStorySourceArchiveChoice(memories, [JSON.stringify(['story-a', 'branch-a', 10])], 'keep'))
+            .toEqual([
+                { id: 'single-source', date: '2026-12-27', summary: '单条来源记忆', mood: 'story' },
+                { id: 'legacy-mixed', date: '2026-12-27', summary: '混合来源日度快照', mood: 'palace' },
+            ]);
+    });
+
     it('supports context-specific labels for source supersession choices', async () => {
         HTMLDialogElement.prototype.showModal = vi.fn();
         HTMLDialogElement.prototype.close = vi.fn();
