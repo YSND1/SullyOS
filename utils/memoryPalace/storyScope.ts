@@ -127,6 +127,21 @@ export function canRecallMemoryStoryScope(
     const allowedAncestors = new Set(requested.allowedBranchIds || []);
     const isAncestor = allowedAncestors.has(candidate.branchId);
 
+    // Rerolls preserve the message floor but increment its source revision.
+    // Current-branch and ancestor memories must match the exact revision visible
+    // in this branch's copied message history; legacy unversioned refs fail closed.
+    if (requested.activeSourceRevisions && (isCurrentBranch || isAncestor)) {
+        if (!Array.isArray(sourceRefs) || sourceRefs.length === 0) return false;
+        for (const source of sourceRefs) {
+            if (source.kind !== 'story_theater' || !source.originBranchId
+                || !Number.isSafeInteger(source.originMessageId) || source.originMessageId <= 0
+                || !Number.isSafeInteger(source.sourceRevision) || Number(source.sourceRevision) < 1) return false;
+            const revisionKey = JSON.stringify([source.originBranchId, source.originMessageId]);
+            const activeRevision = requested.activeSourceRevisions[revisionKey];
+            if (!Number.isSafeInteger(activeRevision) || Number(activeRevision) !== Number(source.sourceRevision)) return false;
+        }
+    }
+
     // Ancestors are never granted wholesale access: every source floor must be
     // stable and fall within a verified original-branch cutoff from the fork.
     if (isAncestor) {
