@@ -154,16 +154,17 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const generationId = activeBranch.memoryIdentity?.generationId;
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
     const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
+    const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.id;
     const visibleRecords = useMemo(() => selectVisibleStoryCanonRecords(archive, {
         storyId: rootEntry.id,
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
-    }, ancestorIds, ancestorOriginKeys), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys]);
+    }, ancestorIds, ancestorOriginKeys, originKeyStoryId), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId]);
     const promptEligibleIds = useMemo(() => new Set(selectPromptEligibleStoryCanonRecords(archive, {
         storyId: rootEntry.id,
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
-    }, ancestorIds, ancestorOriginKeys).map(record => record.id)), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys]);
+    }, ancestorIds, ancestorOriginKeys, originKeyStoryId).map(record => record.id)), [archive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId]);
     const filteredRecords = useMemo(() => visibleRecords.filter(record => {
         if (!matchesAllSearchTerms([record.title, record.category, record.content, ...record.tags].join('\n'), query)) return false;
         if (filter === 'prompt') return promptEligibleIds.has(record.id);
@@ -199,7 +200,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                 storyId: rootEntry.id,
                 branchId: activeBranch.id,
                 ...(generationId ? { generationId } : {}),
-            }, { ancestorBranchIds: ancestorIds, ancestorOriginKeys, topK: 8 });
+            }, { ancestorBranchIds: ancestorIds, ancestorOriginKeys, originKeyStoryId, topK: 8 });
             setSemanticResults(results);
             setFeedback(results.length
                 ? `语义检索返回 ${results.length} 条候选。相似度只是排序信号，请点开核实；结果不会自动注入角色回复。`
