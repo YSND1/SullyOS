@@ -1020,3 +1020,10 @@
 3. Design revision identity + stale fingerprint / compare-and-swap. Reprocess only the affected source window; never rewind a character-wide high-water mark.
 4. Implement safe invalidation that preserves mixed-source and user-maintained derivatives, reconciles links / EventBoxes / summaries and vectors, and leaves an audit trail. Add transaction and regression tests before touching deletion / reroll behavior.
 5. Keep PR Open / Draft; browser and Android real-device acceptance remains deferred until core implementation is complete.
+
+
+### Follow-up CI regression fix — centralized floor stamping (2026-12-27)
+
+- CI on HEAD `d04872888d58b97d4d12e1d5b6c5ca6a2651e8a5` reported typecheck and upstream-script syntax passing, but one branch integration test failed: `utils/storyTheaterBranches.test.ts > preserves stable provenance for new floors written inside a branch and its descendants` (275 passed / 1 failed). The test created a native child floor via `DB.saveMessage()`, bypassing the UI-only provenance stamp.
+- Kept the strict lineage rule: an unmarked child row remains legacy / fail-closed. Instead centralized stamping in `DB.saveMessage()`: a newly saved message is stamped stable only when `metadata.source === 'story_theater'`, `theaterId` is present, and `charId` exactly equals the story-theater thread derived from that theaterId. The same IndexedDB transaction writes its generated ID as originMessageId and theaterId as originBranchId. This covers all saveMessage callers and avoids weakening legacy checks.
+- Code commit: `9846aef8b016a1201c4fccbb2bb0571fec4acff9`. Latest SHA has not yet returned a CI run at the time of this update; must independently validate typecheck, regression tests and production build.
