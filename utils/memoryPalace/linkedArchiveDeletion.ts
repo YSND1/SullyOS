@@ -13,8 +13,9 @@ export function storyArchiveSourceRefMatches(
 ): boolean {
     const exact = JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]);
     if (sourceKeys.includes(exact)) return true;
-    // Legacy fragments without generation identity use a wildcard key. A fragment
-    // with an explicit generation never matches another generation's invalidation.
+    if (sourceKeys.includes(JSON.stringify([ref.storyId, '**', ref.branchId, ref.messageId]))) return true;
+    // '*' matches only legacy fragments without generation identity. '**' is used
+    // only when the source change itself has no generation identity and is ambiguous.
     return !ref.generationId && sourceKeys.includes(JSON.stringify([ref.storyId, '*', ref.branchId, ref.messageId]));
 }
 
