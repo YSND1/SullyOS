@@ -195,13 +195,19 @@ export function hasRunnableMemoryPalaceLlm(
 async function loadMemoriesByDateRanges(
     charId: string,
     ranges: Array<{ start: number; end: number }>,
-): Promise<import('./types').MemoryNode[]> {
+    isEligible: (node: MemoryNode) => boolean = () => true,
+): Promise<MemoryNode[]> {
     if (ranges.length === 0) return [];
     const all = await MemoryNodeDB.getByCharId(charId);
     const out: import('./types').MemoryNode[] = [];
     const seen = new Set<string>();
     for (const range of ranges) {
-        const inRange = all.filter(n => n.createdAt >= range.start && n.createdAt < range.end && n.embedded !== false);
+        // Apply every recall gate before the per-range cap. Otherwise ineligible
+        // high-importance sibling/epistemic nodes can displace eligible date hits.
+        const inRange = all.filter(n =>
+            n.createdAt >= range.start && n.createdAt < range.end
+            && n.embedded !== false && !n.supersededAt && isEligible(n),
+        );
         const sorted = inRange.sort((a, b) => b.importance - a.importance).slice(0, 5);
         for (const n of sorted) {
             // archived 节点 → 路由到其 box 的 summary（如果有）
@@ -211,7 +217,7 @@ async function loadMemoriesByDateRanges(
                 if (box?.summaryNodeId) {
                     if (seen.has(box.summaryNodeId)) continue;
                     const sum = await MemoryNodeDB.getById(box.summaryNodeId);
-                    if (sum && !sum.archived) {
+                    if (sum && !sum.archived && !sum.supersededAt && isEligible(sum)) {
                         seen.add(sum.id);
                         out.push(sum);
                         continue;
@@ -1164,7 +1170,13 @@ export async function retrieveMemories(
             const ranges = resolveDateReferences(queryForDates);
             if (ranges.length > 0) {
                 console.log(`📅 [Retrieve] 检测到日期引用 ${ranges.length} 个：${ranges.map(r => `${r.label}→[${new Date(r.start).toLocaleDateString('zh-CN')}..${new Date(r.end - 1).toLocaleDateString('zh-CN')}]`).join('、')}`);
-                const dateHits = await loadMemoriesByDateRanges(charId, ranges);
+                const dateHits = await loadMemoriesByDateRanges(charId, ranges, node =>
+                    (!recallOptions?.storyScope
+                        || canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope, node.sourceRefs))
+                    && isEpistemicallyEligibleNode(node)
+                    && (!recallOptions?.sourceRevisionSnapshot
+                        || isMemoryNodeSourceRevisionCurrent(node, recallOptions.sourceRevisionSnapshot)),
+                );
                 const DATE_BOOST = 0.3;
                 const DATE_BASE = 0.5;
                 const resultIdx = new Map(results.map((r, i) => [r.node.id, i]));
