@@ -15,7 +15,7 @@ export function applyStorySourceArchiveChoice(
     if (!sourceKeys.length) return memories;
     const keys = new Set(sourceKeys);
     const matchingRefs = (memory: MemoryFragment) => (memory.storySourceRefs || []).filter(ref =>
-        keys.has(JSON.stringify([ref.storyId, ref.branchId, ref.messageId])),
+        keys.has(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId])),
     );
     if (choice === 'delete') return memories.filter(memory => {
         const matched = matchingRefs(memory);
