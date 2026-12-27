@@ -79,6 +79,8 @@ import {
     selectStoryArchiveBatch,
     storyTheaterMemoryRecipientIds,
     resolveStoryTheaterKnowledgeStamp,
+    selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterPublicMessages,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
@@ -1429,14 +1431,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 const promptModelInput = appendStoryAffinityInputs(modelText, scopedAffinityInputs);
                 const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(promptModelInput, imageRefs) };
                 const worldbookPendingTurn = { role: 'user' as const, content: promptModelInput };
-                const historyRows = visibleHistory.filter(message => {
-                    if (message.role !== 'assistant') return true;
-                    const stamp = resolveStoryTheaterKnowledgeStamp(promptEntry, message.metadata);
-                    if (!stamp) return !historyRecipientId && !publicHistoryOnly;
-                    if (publicHistoryOnly) return stamp.audience === 'public_story';
-                    if (historyRecipientId) return stamp.recipientCharacterIds.includes(historyRecipientId);
-                    return true;
-                });
+                const historyRows = historyRecipientId
+                    ? selectStoryTheaterMessagesVisibleToCharacter(promptEntry, visibleHistory, historyRecipientId)
+                    : publicHistoryOnly
+                        ? selectStoryTheaterPublicMessages(promptEntry, visibleHistory)
+                        : visibleHistory;
                 const historyMessages = buildStoryHistory(historyRows, !promptEntry.writesToCharacterMemory).map(message => {
                     const prefix = '[' + (message.role === 'user'
                         ? promptIdentityName + '给出的推进（用户侧指令，不自动视为角色已知事实）'
