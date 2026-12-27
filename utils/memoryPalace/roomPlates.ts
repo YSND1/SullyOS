@@ -242,7 +242,7 @@ async function consolidatePlates(
         // 同上：这块门牌上还有别的路在写，落库统一走 mutatePlate 那条队。
         const saved = await mutatePlate(plate.charId, plate.room, fresh => ({
             ...fresh,
-            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now),
+            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now, true),
             updatedAt: now,
             version: fresh.version + 1,
         }));
