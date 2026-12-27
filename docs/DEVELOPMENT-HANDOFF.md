@@ -32,11 +32,11 @@ draft=true
 merged=false
 
 最新已知 HEAD：
-98949f2c1da79419fd4e7f5c28cab832a2f15af6（最新功能代码；后续为路线图、交接和 CI 工作流文档提交）
+8d15b8772e0772c134c8354c59b324af2623f424（本轮 fork-prefix 功能代码与回归测试；后续为 CI / 文档提交）
 
 最新已知 CI：
-功能代码提交 98949f2c1da79419fd4e7f5c28cab832a2f15af6 初始未返回 Actions run；本轮已将 utils/storyEpistemic.test.ts 加入 .github/workflows/typecheck.yml 回归命令，工作流文件提交会触发新的 PR 检查。最终结果必须以新 workflow run 对应的最新 HEAD 为准。修改前基线 ce13eb5692297a2033ab6dd88c4254bac3bfa906 的类型检查工作流 Run 51948025091 完整成功（类型检查、上游同步脚本语法、剧情分支与记忆来源回归测试、生产构建），但不能替代新提交验证。
-
+旧代码 SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74 的 Run 52069588604（#576，pull_request）完整成功：TypeScript 类型检查、上游同步脚本语法、剧情 / 记忆回归测试、生产构建均成功。
+本轮 fork-prefix 改动之后的最新功能代码 SHA 8d15b8772e0772c134c8354c59b324af2623f424，以及 CI workflow 更新 SHA f2f68228d4480e2762731e0a6a4f4ab3ef57a223，截至最近查询均没有关联的 Actions run（pull_request / push 均未返回）。因此本轮最新改动尚未 CI 验证；不能把旧 SHA 的绿色结果冒充新代码通过。
 PR 自动贴标签工作流及最新代码对应状态以 GitHub Actions 实时查询为准；无 run 不代表通过。
 
 注意：
@@ -893,3 +893,63 @@ E. 版本变更记录
 - CI 覆盖修订：0d12d2926226c6e012a15b841fa9facdc8347fdb，已将 utils/storyEpistemic.test.ts 加入回归测试命令。
 - 最新长期路线图版本：docs/memory-worldline-roadmap.md v1.0.2；当前唯一完整交接命令仍为本文件。
 - 代码审计下一项：PersonGraph / StoryCanon ancestor visibility 必须使用已验证 forkOriginKeys / source origin identity，不可只按 ancestor branch ID 读取；其后推进 per-speaker Story Theater 与 revision-level derivative invalidation。
+
+==============================
+十二、2026-12-27 继续开发：祖先 fork-prefix 与开源优先审计
+==============================
+
+### 当前真实远端状态（写入本节前核验）
+- 仓库：YSND1/SullyOS；分支：feat/memory-organizer；PR #1；Base master。
+- PR：Open / Draft / Unmerged。
+- 本轮 fork-prefix 功能代码末端 SHA：8d15b8772e0772c134c8354c59b324af2623f424。
+- 本轮 CI workflow 覆盖提交：f2f68228d4480e2762731e0a6a4f4ab3ef57a223。
+- PR 最近一次实际查询 HEAD：8d15b8772e0772c134c8354c59b324af2623f424；其后路线图、复用矩阵、许可证清单和本交接文档会继续产生文档提交，最终 PR HEAD 以 GitHub 实时查询为准。
+- 最新可确认完整成功 CI：Run 52069588604（#576），checkout SHA 0a3cfdd94934e4eb3e4ad7882a5a64a2b5bb8a74；TypeScript、上游同步脚本语法、剧情 / 记忆回归测试、生产构建全部 success。
+- 该成功 run 早于本轮 fork-prefix 功能修改，不能证明本轮改动通过。
+- 对 8d15b877... 与 f2f68228... 查询 pull_request / push 均没有返回 Actions run；本轮最新代码尚未 CI 验证。
+
+### 本轮采用的开发方法：原生优先、开源优先
+- 没有另写一套 branch ancestry / fork-floor 算法；复用 SullyOS utils/memoryPalace/storyLineage.ts 与 forkStoryBranch() 已建立的 forkOriginKeys。
+- 新增 sourceRefBelongsToOriginKeySet() / sourceRefsBelongToOriginKeySet()，用稳定 origin branch + origin message key 校验祖先来源。
+- 祖先来源缺失、originBranchId 缺失、来源列表为空或混入 fork 后楼层，均 fail closed。
+- 当前 branch 自身记录不受 ancestor allow-list 限制；只有继承自祖先 branch 的记录必须证明位于 fork-time prefix。
+- PersonGraph 人物、firstSeen/source refs、关系边和角色档案映射均使用同一来源边界。
+- StoryCanon 的 branch-scope 记录只有在 inheritToDescendants=true、Generation 完全一致、sourceRefs 全部属于 forkOriginKeys 时才继承。
+- StoryCanon semantic search 在向量 Top-K 前复用同一过滤，不允许不可见记录占据召回名额。
+- StoryTheaterSession 单角色 requester 使用 storyRecallScope 的祖先 branch IDs 与 origin keys，禁止按姓名或未经确认映射猜人物身份。
+- Story-wide / Generation-wide Canon 仍是显式全局范围；其 fork-time snapshot / 后 fork revision boundary 尚未解决，列入后续工作，不能误报已完成。
+
+### 本轮源码提交
+1. e7ca1c54287b3318a2c52241917647a371943856 — storyLineage stable origin key helper。
+2. 4590e78f90770f012ef82bd9dc211c62becb80b6 — PersonGraph ancestor origin visibility。
+3. 71eb481a9bf41c3c8371fb92eed4e0c5f478bdea — StoryCanon inherited branch visibility。
+4. 6a1383deda647ba62e43959fc6b9f63e38e3a597 — Canon semantic vector recall gate。
+5. 4123d2c7a66c889bf2c0cb53cc1dcc710b852b64 — PersonGraph panel pass fork keys。
+6. 78fa8c6ad1bf052f88b357b85993de8f1b5dc82c — StoryCanon panel and semantic search pass fork keys。
+7. b303a1498b1311bf076527519cf87748c9cd121e — StoryTheaterSession inherited actor mapping gate。
+8. 2497b034ebb7cf56aa03fd266b2ccdaf55c474df — PersonGraph prefix regressions。
+9. 4b8d6185052f7ba8b97d8973c1c7e16c64d92b31 — Canon prefix regressions。
+10. 8d15b8772e0772c134c8354c59b324af2623f424 — parent relationship post-fork leakage regression。
+11. f2f68228d4480e2762731e0a6a4f4ab3ef57a223 — CI now runs storyPersonGraph.test.ts and storyLineage.test.ts as well as existing storyCanon and storyCanonEmbedding tests。
+
+### 本轮开源项目实际审计
+- Kallamo / Umwelt：AGPL-3.0-only；审计 timelines、invariants、knowledge operations、architecture、concepts 与 nested timeline conformance case。确认其每层 ancestor 使用 child-open baseVersion 截断、所有 read/search 使用同一 visibility gate、Fact 与 per-holder Holding 分离、witness 需显式记录。其 Rust + SQLite + protocol runtime 与 SullyOS React / IndexedDB 不兼容，不整体移植；复用其契约与测试思路。没有复制源码。
+- Bragi：MIT；审计 knowledge_boundary.py、对应测试和 context assembly。确认其区分 scene-present 与 mentioned actors、按 holder 单独检查 knowledge edges / source message visibility、restrictive edge dominates、超限 fail-closed。适合作为下一阶段 per-speaker visibility gate 参考，不直接复制 Python runtime。没有复制源码。
+- 详细审计和 blob SHA 已写入 docs/memory-feature-reuse-matrix.md 与 docs/third-party-license-obligations.md。
+- 若未来复制 Bragi 代码，保留 MIT copyright / permission notice；若复制 Umwelt 代码，必须重新评估 AGPL-3.0-only 义务。用户授权不替代第三方许可证条件。
+
+### 下一步必须执行
+1. 首先检查本轮最新 PR HEAD 与 Actions；若无自动运行，明确记录，不假称 CI 通过；检查当前 GitHub 集成可用的合法触发方式。
+2. 对本轮改动完成静态复核，重点检查 selector 所有调用点、嵌套分支 forkOriginKeys、混合 sourceRefs、legacy refs、缺失 ancestor entry 和 generation mismatch。
+3. 增加真正的 nested fork integration test：parent 在 child fork 后新增 message / person / relation / canon；child 不得看见；grandchild 从 child 新开时，只能继承 grandchild fork 时 child 已拥有的内容。
+4. 处理 Story-wide / Generation-wide Canon 的版本快照和后 fork revision；不使用墙钟时间判断。
+5. 继续将 Bragi 的 per-character visibility 与 Umwelt 的 per-holder record contracts 映射到 SullyOS；优先复用原生 GroupChat / Round-Robin，角色私有历史不能拼进共享 prompt。
+6. 审计 message edit / reroll / delete 对 MemoryNode、EventBox、PersonGraph、Canon、vectors、indexes、source links 和 per-holder high-water marks 的 revision-level invalidation。
+7. 保持 PR #1 Open / Draft / Unmerged；不进行浏览器或 Android 实机验收，直到核心功能和统一测试集准备好。
+
+### 本轮文档责任
+- docs/memory-worldline-roadmap.md：路线图 v1.0.3，记录 fork-prefix 实现和未完成边界。
+- docs/memory-feature-reuse-matrix.md：记录 Umwelt / Bragi 实际源码、测试、许可证和适配结论。
+- docs/third-party-license-obligations.md：记录 AGPL-3.0-only 与 MIT 的义务。
+- docs/DEVELOPMENT-HANDOFF.md：唯一完整、可复制的新窗口交接命令；保留本文件原有全部需求、历史、专属记忆边界和测试记录。
+- 不要用路线图摘要替代完整交接命令；每次继续开发时都更新本文件完整版本。
