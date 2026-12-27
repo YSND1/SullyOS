@@ -1544,3 +1544,14 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - `memorySourceDependencyLookupKeys()` also checks legacy rows whose generationId was absent when the source has an explicit generation. Schema v85 performs a one-time cursor backfill so old MemoryNode rows receive the new key format.
 - Daily Archive `storySourceRefs` now retain generationId. Archive-choice matching is exact for explicit generations; only legacy fragments without generation metadata use the conservative wildcard. Explicit generation-B snapshots cannot be deleted by generation-A source edits.
 - Regression coverage now includes generation-aware dependency lookup, legacy generation-less direct dependencies, and Daily Archive generation mismatch isolation.
+
+
+## 2026-12-27 v86 generation-agnostic source aliases and Daily Archive fallback
+
+- IndexedDB schema is now v86. Every story source ref writes both its exact generation key and a generation-agnostic alias. A v86 one-time cursor backfill rebuilds existing MemoryNode keys.
+- A generation-known source change queries its exact key plus generation-less legacy key, so it invalidates the correct generation and ambiguous old records without crossing into another explicit generation. A generation-unknown source change queries the wildcard alias and conservatively invalidates every generation sharing that Story/Branch/Floor identity.
+- Story Daily Archive source keys use separate wildcard semantics: `*` matches only old fragments with no generationId; `**` is used only when the source change itself has no generationId and therefore cannot safely distinguish generations.
+- Daily Archive keep now removes only invalidated source refs, retaining still-valid refs on a mixed legacy snapshot so future edits can still find them. Delete removes an individually grouped derived snapshot, or an ungrouped snapshot only when every source is invalid; otherwise unrelated mixed facts are preserved.
+- Added tests for exact-generation vs generation-agnostic lookups, conservative supersession when generation is unknown, legacy-only vs all-generation archive wildcards, and preservation of unaffected provenance on keep.
+- Run #943 failed on an intermediate TypeScript root-read mapping; subsequent root-ID pairing fixed it. Runs #947/#953/#956 exposed generation-less legacy archive matching gaps, now addressed with v86 aliases and Daily Archive wildcard handling. Run #983 covers the current implementation; verify its full result before claiming green.
+- Ordinary-chat RoomPlate provenance remains intentionally unimplemented until entries can be mapped to exact source dependencies; binding an entire room plate to every input would over-invalidate unrelated facts.
