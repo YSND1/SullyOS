@@ -74,6 +74,22 @@ describe('shared Round-Robin pipeline', () => {
         expect(onOrchestrationError).toHaveBeenCalledTimes(1);
     });
 
+    it('logs orchestration failures when no error handler is configured', async () => {
+        const error = new Error('director unavailable');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const result = await runRoundRobinPipeline({
+            members: [{ id: 'a' }],
+            getMemberId: member => member.id,
+            prepareMember: async member => ({ id: member.id }),
+            requestDraft: async member => member.id,
+            fallbackTimeline: drafts => drafts.map(value => `fallback:${value}`),
+            orchestrate: async () => { throw error; },
+        });
+        expect(result.timeline).toEqual(['fallback:a']);
+        expect(warn).toHaveBeenCalledWith('[RoundRobin] orchestration failed; using fallback timeline', error);
+        warn.mockRestore();
+    });
+
     it('does not dispatch when aborted before dispatch', async () => {
         const controller = new AbortController();
         const dispatch = vi.fn(async () => undefined);
