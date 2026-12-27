@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { MemorySourceRef } from './types';
-import { memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
+import type { MemoryNode, MemorySourceRef } from './types';
+import { inheritMemorySourceLineage, memorySourceDependencyKey, withMemorySourceDependencyKeys } from './sourceDependency';
 
 const ref = (overrides: Partial<MemorySourceRef> = {}): MemorySourceRef => ({
     kind: 'story_theater',
@@ -40,5 +40,25 @@ describe('memory source dependency keys', () => {
 
     it('returns an empty key list for legacy nodes without source refs', () => {
         expect(withMemorySourceDependencyKeys({ id: 'legacy', sourceRefs: undefined }).sourceDependencyKeys).toEqual([]);
+    });
+
+    it('inherits Story/Generation/Branch provenance for digestion descendants and rejects conflicting scopes', () => {
+        const parentScope = {
+            storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
+            confidence: 'user_confirmed',
+        } as NonNullable<MemoryNode['storyScope']>;
+        const parent: Pick<MemoryNode, 'sourceRefs' | 'storyScope'> = {
+            storyScope: parentScope,
+            sourceRefs: [ref()],
+        };
+        const child = inheritMemorySourceLineage({ sourceRefs: [], storyScope: undefined }, parent);
+        expect(child?.storyScope).toEqual(parentScope);
+        expect(child?.sourceRefs).toEqual([ref()]);
+
+        const conflicting = inheritMemorySourceLineage({
+            sourceRefs: [],
+            storyScope: { ...parentScope, branchId: 'branch-b' },
+        }, parent);
+        expect(conflicting).toBeNull();
     });
 });
