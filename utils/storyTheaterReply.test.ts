@@ -186,7 +186,7 @@ describe('剧情重写上下文和保存', () => {
         expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('手动编辑');
     });
     it('applies Daily Archive choices to neural-only story snapshots when no palace nodes exist', async () => {
-        const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: 'neural-only-story-entry' };
+        const entry: StoryTheaterEntry = { ...createStoryTheaterDraft(), id: 'neural-only-story-entry', characterIds: ['neural-only-story-character'] };
         const centralId = await DB.saveMessage({
             charId: entry.id, role: 'assistant', type: 'text', content: '神经链接关闭时的故事楼层',
             timestamp: 100, metadata: { source: 'story_theater', theaterId: entry.id, theaterRevision: 1 },
