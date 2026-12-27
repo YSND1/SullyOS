@@ -902,6 +902,8 @@ export interface MemoryFragment {
   mood?: string;
   /** Only new automatic archives carry a palace link; summary remains an offline/legacy fallback. */
   palaceMemoryId?: string;
+  /** Provenance for Story Theater-derived daily snapshots, including neural-only conversions. */
+  storySourceRefs?: Array<{ storyId: string; branchId: string; messageId: number; sourceRevision?: number }>;
   /** 自定义 App 写进来的才有：哪个 App、哪个入口、哪一笔（utils/customApps/writes.ts）。 */
   initiatedBy?: import('./utils/customApps/types').CustomAppWriteOrigin;
 }
