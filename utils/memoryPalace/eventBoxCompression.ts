@@ -515,10 +515,7 @@ async function compressEventBox(
         summaryNode = {
             ...existing,
             storyScope: box.storyScope || existing.storyScope,
-            sourceRefs: mergeSummarySourceRefs(
-                [...archivedNodeMap.values(), ...liveNodes, ...(previousSummary ? [previousSummary] : [])],
-                Boolean(box.storyScope),
-            ),
+            sourceRefs: mergeSummarySourceRefs(allSourceNodes, Boolean(box.storyScope)),
             content: result.content,
             room: result.room,
             importance: result.importance,
@@ -528,10 +525,7 @@ async function compressEventBox(
             embedded: false,  // 重新向量化
             eventBoxId: box.id,
             isBoxSummary: true,
-            derivedFromMemoryIds: [...new Set([
-                ...(previousSummary ? [previousSummary.id] : [...archivedNodeMap.keys()]),
-                ...liveNodes.map(node => node.id),
-            ])],
+            derivedFromMemoryIds: allSourceNodes.map(node => node.id),
             archived: false,
             origin: 'system',
         };
