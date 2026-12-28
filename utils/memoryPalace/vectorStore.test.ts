@@ -71,7 +71,9 @@ describe('Story source/content retry dedup', () => {
         } as any;
         const holderB = { ...holderA, id: 'holder-b', epistemic: { ...holderA.epistemic!, holderPersonId: 'person-b' } };
         expect(storySourceContentDedupKey(holderA)).not.toBe(storySourceContentDedupKey(holderB));
-        expect(filterDuplicateStorySourceNodes([holderB], [holderA]).nodes).toEqual([holderB]);
+        const changedAuthorization = filterDuplicateStorySourceNodes([holderB], [holderA]);
+        expect(changedAuthorization.nodes).toEqual([holderB]);
+        expect(changedAuthorization.supersededIds).toEqual(['holder-a']);
     });
 
     it('treats a new source revision as a new extraction identity', () => {
