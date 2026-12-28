@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
-import { buildMemoryEventGraphElements } from './eventGraph';
+import { buildMemoryEventGraphElements, filterMemoryEventBoxesToVisibleNodes } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
     id, charId: 'char', name: id, tags: [], summaryNodeId: `summary-${id}`,
@@ -736,4 +736,28 @@ describe('audited EventBox member moves', () => {
     });
 
 });
+});
+
+describe('Memory Organizer graph scope projection', () => {
+    it('removes out-of-filter members, summaries, and membership audit rows from graph inputs', () => {
+        const source = makeBox('filtered', {
+            liveMemoryIds: ['visible-live', 'hidden-live'],
+            archivedMemoryIds: ['visible-archived', 'hidden-archived'],
+            summaryNodeId: 'hidden-summary',
+            summaryCoveredMemoryIds: ['visible-archived', 'hidden-archived'],
+            membershipHistory: [
+                { id: 'audit-visible', memoryNodeId: 'visible-live', action: 'detach', changedAt: 1 } as any,
+                { id: 'audit-hidden', memoryNodeId: 'hidden-live', action: 'detach', changedAt: 2 } as any,
+            ],
+        });
+        const result = filterMemoryEventBoxesToVisibleNodes([source], ['visible-live', 'visible-archived']);
+
+        expect(result).toHaveLength(1);
+        expect(result[0].liveMemoryIds).toEqual(['visible-live']);
+        expect(result[0].archivedMemoryIds).toEqual(['visible-archived']);
+        expect(result[0].summaryNodeId).toBeNull();
+        expect(result[0].summaryCoveredMemoryIds).toEqual(['visible-archived']);
+        expect(result[0].membershipHistory?.map(item => item.memoryNodeId)).toEqual(['visible-live']);
+        expect(source.liveMemoryIds).toEqual(['visible-live', 'hidden-live']);
+    });
 });

@@ -59,6 +59,7 @@ const STATE_LABELS: Record<StoryPersonState, string> = {
 
 const fieldClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-700 outline-none focus:border-violet-300';
 const buttonClass = 'inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40';
+const EMPTY_ORIGIN_KEYS: string[] = [];
 
 function entryLabel(entry: StoryTheaterEntry): string {
     return entry.branch ? `${entry.branch.name} · ${entry.title}` : `主线 · ${entry.title}`;
@@ -136,7 +137,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         ...(generationId ? { generationId } : {}),
     };
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
-    const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
+    const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || EMPTY_ORIGIN_KEYS;
     const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
     const forkSnapshotGraph = activeBranch.branch?.personGraphSnapshot;
     const visiblePeople = useMemo(

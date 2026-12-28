@@ -27,11 +27,20 @@ function loadCytoscape(): Promise<CytoscapeFactory> {
         cytoscapePromise = new Promise<CytoscapeFactory>((resolve, reject) => {
             const existing = document.querySelector<HTMLScriptElement>('script[data-sully-cytoscape]');
             const script = existing || document.createElement('script');
-            const fail = () => reject(new Error('分支图谱引擎加载失败'));
+            let settled = false;
+            const fail = () => {
+                if (settled) return;
+                settled = true;
+                script.remove();
+                reject(new Error('分支图谱引擎加载失败'));
+            };
             script.addEventListener('error', fail, { once: true });
             script.addEventListener('load', () => {
-                if (window.cytoscape) resolve(window.cytoscape);
-                else fail();
+                if (settled) return;
+                if (window.cytoscape) {
+                    settled = true;
+                    resolve(window.cytoscape);
+                } else fail();
             }, { once: true });
             if (!existing) {
                 script.src = CYTOSCAPE_SCRIPT;

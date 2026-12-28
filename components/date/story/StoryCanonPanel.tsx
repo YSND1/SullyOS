@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, ClockCounterClockwise, Plus, MagnifyingGlass, ShieldCheck, X } from '@phosphor-icons/react';
 import type {
     StoryCanonArchive,
@@ -121,6 +121,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
     const [vectorizing, setVectorizing] = useState(false);
     const [semanticLoading, setSemanticLoading] = useState(false);
     const [semanticResults, setSemanticResults] = useState<StoryCanonSearchResult[]>([]);
+    const semanticRequestIdRef = useRef(0);
     const [formTitle, setFormTitle] = useState('');
     const [formCategory, setFormCategory] = useState<StoryCanonCategory>('world_rule');
     const [formContent, setFormContent] = useState('');
@@ -185,6 +186,12 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         branchId: activeBranch.id,
         ...(generationId ? { generationId } : {}),
     }, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions).map(record => record.id)), [effectiveArchive, rootEntry.id, activeBranch.id, generationId, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
+    useEffect(() => {
+        semanticRequestIdRef.current += 1;
+        setSemanticResults([]);
+        setSemanticLoading(false);
+    }, [query, rootEntry.id, activeBranch.id, generationId, archive.updatedAt, ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions]);
+
     const filteredRecords = useMemo(() => visibleRecords.filter(record => {
         if (!matchesAllSearchTerms([record.title, record.category, record.content, ...record.tags].join('\n'), query)) return false;
         if (filter === 'prompt') return promptEligibleIds.has(record.id);
@@ -213,22 +220,27 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
             setFeedback('尚未配置 Embedding API。请在现有记忆宫殿 Embedding API 设置中配置；设定库不会新增重复配置入口。');
             return;
         }
+        const requestId = ++semanticRequestIdRef.current;
+        const requestQuery = query;
+        const requestScope = JSON.stringify([rootEntry.id, activeBranch.id, generationId || '', ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions || {}]);
         setSemanticLoading(true);
         setFeedback('');
         try {
-            const results = await searchStoryCanonRecords(query, effectiveArchive, {
+            const results = await searchStoryCanonRecords(requestQuery, effectiveArchive, {
                 storyId: rootEntry.id,
                 branchId: activeBranch.id,
                 ...(generationId ? { generationId } : {}),
             }, { ancestorBranchIds: ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions, forkSnapshotRecords, topK: 8 });
+            const currentScope = JSON.stringify([rootEntry.id, activeBranch.id, generationId || '', ancestorIds, ancestorOriginKeys, originKeyStoryId, forkSnapshotRecordVersions || {}]);
+            if (requestId !== semanticRequestIdRef.current || requestQuery !== query || requestScope !== currentScope) return;
             setSemanticResults(results);
             setFeedback(results.length
                 ? `语义检索返回 ${results.length} 条候选。相似度只是排序信号，请点开核实；结果不会自动注入角色回复。`
                 : '当前范围没有超过候选阈值的已审核向量结果；也可能是相关设定尚未建立索引。');
         } catch (error) {
-            setFeedback(error instanceof Error ? error.message : '正式设定语义检索失败。');
+            if (requestId === semanticRequestIdRef.current) setFeedback(error instanceof Error ? error.message : '正式设定语义检索失败。');
         } finally {
-            setSemanticLoading(false);
+            if (requestId === semanticRequestIdRef.current) setSemanticLoading(false);
         }
     };
 

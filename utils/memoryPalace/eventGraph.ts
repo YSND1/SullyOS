@@ -98,3 +98,23 @@ export function buildMemoryEventGraphElements(
     }
     return { nodes, edges: [...edgeMap.values()] };
 }
+
+/** Clone visible EventBoxes so graph counts, members, and undo history respect Organizer filters. */
+export function filterMemoryEventBoxesToVisibleNodes(
+    boxes: EventBox[],
+    visibleMemoryNodeIds: string[],
+): EventBox[] {
+    const visibleIds = new Set(visibleMemoryNodeIds);
+    return selectVisibleMemoryEventBoxes(boxes, visibleMemoryNodeIds).map(box => ({
+        ...box,
+        liveMemoryIds: box.liveMemoryIds.filter(id => visibleIds.has(id)),
+        archivedMemoryIds: box.archivedMemoryIds.filter(id => visibleIds.has(id)),
+        summaryNodeId: box.summaryNodeId && visibleIds.has(box.summaryNodeId) ? box.summaryNodeId : null,
+        ...(Array.isArray(box.summaryCoveredMemoryIds)
+            ? { summaryCoveredMemoryIds: box.summaryCoveredMemoryIds.filter(id => visibleIds.has(id)) }
+            : {}),
+        ...(Array.isArray(box.membershipHistory)
+            ? { membershipHistory: box.membershipHistory.filter(item => visibleIds.has(item.memoryNodeId)) }
+            : {}),
+    }));
+}

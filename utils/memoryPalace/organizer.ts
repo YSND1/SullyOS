@@ -44,3 +44,11 @@ export function matchesMemoryOrganizerFilters(
             || (source.storyTime?.label || '').toLocaleLowerCase().includes(query)
         );
 }
+
+/** Apply the Organizer's active filters before projecting memories into graph mode. */
+export function filterMemoryOrganizerNodes(
+    nodes: MemoryNode[],
+    filters: { query?: string; branchId?: string; generationId?: string },
+): MemoryNode[] {
+    return nodes.filter(node => matchesMemoryOrganizerFilters(node, filters));
+}

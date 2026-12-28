@@ -5,9 +5,9 @@ import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
-import { selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
+import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
-import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
+import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 
@@ -190,9 +190,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         activeRecallScope?.sharedWorldlines,
     ]);
 
+    const graphNodes = useMemo(() => filterMemoryOrganizerNodes(nodes, {
+        query, branchId: branchFilter, generationId: generationFilter,
+    }), [nodes, query, branchFilter, generationFilter]);
     const visibleEventBoxes = useMemo(() => (
-        selectVisibleMemoryEventBoxes(eventBoxes, nodes.map(node => node.id))
-    ), [eventBoxes, nodes]);
+        filterMemoryEventBoxesToVisibleNodes(eventBoxes, graphNodes.map(node => node.id))
+    ), [eventBoxes, graphNodes]);
 
     const refreshGraphData = async () => {
         const [freshNodes, freshBoxes] = await Promise.all([
@@ -412,7 +415,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                         {graphLoading && <div role="status" style={{ padding: 8, color: '#64748b', fontSize: 10 }}>正在读取事件盒之间的记忆关联…</div>}
                         <MemoryEventGraphPanel
                             boxes={visibleEventBoxes}
-                            memories={nodes}
+                            memories={graphNodes}
                             links={eventLinks}
                             onOpenSource={onOpenSource}
                             onAddRelation={addEventRelation}

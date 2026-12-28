@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryNode } from './types';
-import { matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from './organizer';
+import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from './organizer';
 
 const node = (id: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
     id,
@@ -75,4 +75,28 @@ describe('Memory Organizer imported / pending-provenance memories', () => {
         expect(matchesMemoryOrganizerFilters(imported, { query: '苏予' })).toBe(true);
         expect(matchesMemoryOrganizerFilters(imported, { query: '没有的关键词' })).toBe(false);
     });
+
+    it('applies the same query, branch, and generation filters before graph projection', () => {
+        const current = node('current', {
+            content: '白塔的夜晚',
+            storyScope: { storyId: 'suyu', generationId: 'second-life', branchId: 'white-tower', confidence: 'user_confirmed' },
+        });
+        const sibling = node('sibling', {
+            content: '白塔的夜晚',
+            storyScope: { storyId: 'suyu', generationId: 'second-life', branchId: 'other-branch', confidence: 'user_confirmed' },
+        });
+        const otherGeneration = node('other-generation', {
+            content: '白塔的夜晚',
+            storyScope: { storyId: 'suyu', generationId: 'first-life', branchId: 'white-tower', confidence: 'user_confirmed' },
+        });
+        const unrelatedQuery = node('unrelated', {
+            content: '另一处场景',
+            storyScope: { storyId: 'suyu', generationId: 'second-life', branchId: 'white-tower', confidence: 'user_confirmed' },
+        });
+
+        expect(filterMemoryOrganizerNodes([current, sibling, otherGeneration, unrelatedQuery], {
+            query: '白塔', branchId: 'white-tower', generationId: 'second-life',
+        }).map(item => item.id)).toEqual(['current']);
+    });
+
 });
