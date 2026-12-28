@@ -3,6 +3,7 @@ import {
     canShareStoryEpistemicAcrossGenerations,
     evaluateStoryEpistemicAccess,
     isStoryMemoryNodeEpistemicallyEligible,
+    isMemoryNodeSourceLineageEligibleForRecall,
     hasCompleteStoryEpistemicSourceAuthorization,
     filterStoryEpistemicRecordsForRequester,
     type StoryEpistemicIdentityLink,
@@ -63,6 +64,50 @@ const confirmedLink: StoryEpistemicIdentityLink = {
     type: 'reincarnation_of',
     reviewStatus: 'user_confirmed',
 };
+
+describe('Story-derived memory lineage recall gate', () => {
+    const storySource = {
+        id: 'story-source',
+        storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+        sourceRefs: [{ kind: 'story_theater' }],
+        epistemic: record(),
+    };
+    const summary = {
+        id: 'legacy-summary',
+        isBoxSummary: true,
+        derivedFromMemoryIds: ['story-source'],
+    };
+
+    it('allows a derived summary only when the requester can read every Story source', () => {
+        const all = [storySource, summary];
+        expect(isMemoryNodeSourceLineageEligibleForRecall(summary, all, {
+            requester: requester(), identityLinks: [],
+        })).toBe(true);
+        expect(isMemoryNodeSourceLineageEligibleForRecall(summary, all, {
+            requester: requester({ personId: 'person-b' }), identityLinks: [],
+        })).toBe(false);
+        expect(isMemoryNodeSourceLineageEligibleForRecall(summary, all)).toBe(false);
+    });
+
+    it('rejects summaries with missing parents, cycles, or no recorded source chain', () => {
+        expect(isMemoryNodeSourceLineageEligibleForRecall({
+            id: 'missing-parent', isBoxSummary: true, derivedFromMemoryIds: ['deleted-source'],
+        }, [])).toBe(false);
+        const cyclic = {
+            id: 'cycle', isBoxSummary: true, derivedFromMemoryIds: ['cycle'],
+        };
+        expect(isMemoryNodeSourceLineageEligibleForRecall(cyclic, [cyclic])).toBe(false);
+        expect(isMemoryNodeSourceLineageEligibleForRecall({
+            id: 'untraceable-summary', isBoxSummary: true,
+        }, [])).toBe(false);
+    });
+
+    it('keeps a fully traceable ordinary summary available', () => {
+        const parent = { id: 'ordinary-parent' };
+        const summaryNode = { id: 'ordinary-summary', isBoxSummary: true, derivedFromMemoryIds: ['ordinary-parent'] };
+        expect(isMemoryNodeSourceLineageEligibleForRecall(summaryNode, [parent, summaryNode])).toBe(true);
+    });
+});
 
 describe('Story Epistemic access gate', () => {
     it('allows the record holder in the same Story / Generation / Branch', () => {
