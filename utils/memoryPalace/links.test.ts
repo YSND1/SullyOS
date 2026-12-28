@@ -90,6 +90,34 @@ describe('buildLinks · 决策模型判深层关联', () => {
     const setup = () => { track = vi.spyOn(analyticsMod, 'trackEvent').mockImplementation(() => {}); };
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+    it('fails closed before linking or prompting with Story-derived memories', async () => {
+        setup();
+        respond({ N0_O0_person: 1 });
+        const storyScope = {
+            storyId: 'story-link-test',
+            generationId: 'life-1',
+            branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const storyNode = (id: string, holderPersonId: string, createdAt: number) => makeNode(id, createdAt, {
+            storyScope,
+            sourceRefs: [{
+                kind: 'story_theater', storyId: storyScope.storyId, generationId: storyScope.generationId,
+                branchId: storyScope.branchId, messageId: createdAt, originMessageId: createdAt,
+                originBranchId: 'main', originConfidence: 'stable', sourceRevision: 1, recordedAt: createdAt,
+            }] as any,
+            epistemic: { holderPersonId } as any,
+        });
+        const links = await buildLinks(
+            [storyNode('story-new', 'person-a', oldTime + 400 * day)],
+            [storyNode('story-private-old', 'person-b', oldTime)],
+            null,
+            api,
+        );
+        expect(links).toEqual([]);
+        expect(calls).toHaveLength(0);
+    });
+
     it('概率 ≥ 0.8 才建关联，一对可以同时有几种，强度线性换算到 0.3–0.8', async () => {
         setup();
         respond({ N0_O0_causal: 0.9, N0_O0_person: 1, N0_O0_metaphor: 0.79 });
