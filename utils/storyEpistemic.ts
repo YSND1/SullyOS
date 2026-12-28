@@ -425,6 +425,74 @@ export function filterStoryEpistemicRecordsForRequester(
  * Epistemic access. Ordinary memories remain available without either context.
  * Shared by retrieval, vector ranking and final prompt formatting.
  */
+export interface StoryMemoryLineageNode {
+    id: string;
+    storyScope?: unknown;
+    sourceRefs?: readonly unknown[];
+    epistemic?: StoryEpistemicRecord;
+    sourceId?: string;
+    derivedFromMemoryIds?: readonly string[];
+    isBoxSummary?: boolean;
+    supersededAt?: number;
+}
+
+/**
+ * Verify a derived memory against every known parent before it enters recall.
+ * Missing parents, cycles, stale parents, and untraceable EventBox summaries fail closed.
+ * Direct Story nodes are checked against the same holder/audience requester gate.
+ */
+export function isMemoryNodeSourceLineageEligibleForRecall(
+    node: StoryMemoryLineageNode | undefined,
+    allNodes: readonly StoryMemoryLineageNode[],
+    context?: StoryEpistemicRecallContext,
+): boolean {
+    if (!node || typeof node.id !== 'string' || !node.id || node.supersededAt) return false;
+    const byId = new Map(allNodes.map(candidate => [candidate.id, candidate] as const));
+    const visiting = new Set<string>();
+    const memo = new Map<string, boolean>();
+
+    const verify = (candidate: StoryMemoryLineageNode): boolean => {
+        if (!candidate.id || candidate.supersededAt) return false;
+        const cached = memo.get(candidate.id);
+        if (cached !== undefined) return cached;
+        if (visiting.has(candidate.id)) return false;
+        visiting.add(candidate.id);
+
+        const hasStoryProvenance = Boolean(candidate.storyScope)
+            || (Array.isArray(candidate.sourceRefs) && candidate.sourceRefs.length > 0)
+            || Boolean(candidate.epistemic);
+        if (hasStoryProvenance && !isStoryMemoryNodeEpistemicallyEligible(candidate, context)) {
+            visiting.delete(candidate.id);
+            memo.set(candidate.id, false);
+            return false;
+        }
+
+        const parentIds = [...new Set([
+            ...(candidate.derivedFromMemoryIds || []),
+            ...(candidate.sourceId ? [candidate.sourceId] : []),
+        ].filter(id => typeof id === 'string' && id.trim()))];
+        if (candidate.isBoxSummary && parentIds.length === 0) {
+            visiting.delete(candidate.id);
+            memo.set(candidate.id, false);
+            return false;
+        }
+
+        for (const parentId of parentIds) {
+            const parent = byId.get(parentId);
+            if (!parent || !verify(parent)) {
+                visiting.delete(candidate.id);
+                memo.set(candidate.id, false);
+                return false;
+            }
+        }
+        visiting.delete(candidate.id);
+        memo.set(candidate.id, true);
+        return true;
+    };
+
+    return verify(node);
+}
+
 export function isStoryMemoryNodeEpistemicallyEligible(
     node: { storyScope?: unknown; sourceRefs?: readonly unknown[]; epistemic?: StoryEpistemicRecord } | undefined,
     context?: StoryEpistemicRecallContext,
