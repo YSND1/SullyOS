@@ -1274,6 +1274,19 @@ export const buildStoryActorMemoryEnvelope = (
     ].join('\n');
 };
 
+/** Shared multi-character requests may contain only facts explicitly marked public_story. */
+export const buildStorySharedMemoryEnvelope = (recalled: string): string => {
+    const content = recalled.trim();
+    if (!content) return '';
+    return [
+        '### 本轮共享场景可见的公开共同记忆',
+        '以下事实已明确标记为 public_story，可供当前场景中的参与者共同使用；它们不代表任何角色的私人记忆，也不能据此推断未公开的经历。',
+        '【公开共同事实开始】',
+        content,
+        '【公开共同事实结束】',
+    ].join('\\n');
+};
+
 export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     const content = recalled.trim();
     if (!content) return '';
