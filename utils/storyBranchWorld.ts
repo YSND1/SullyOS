@@ -1,11 +1,3 @@
-export function filterStoryBranchesByRoot(
-    entries: StoryTheaterEntry[],
-    rootId?: string,
-): StoryTheaterEntry[] {
-    if (!rootId) return [];
-    return entries.filter(entry => entry.branch?.rootId === rootId);
-}
-
 import type {
     StoryTheaterEntry,
     StoryBranchStatusTag,
