@@ -69,6 +69,10 @@ export interface PlateMaterial {
     room: PlateRoom;
     /** 蒸馏原料：盒子 summary 或高价值记忆节点的内容 */
     lines: string[];
+    /** Exact source nodes used for this room; the union is a conservative over-approximation per output entry. */
+    sourceMemoryIds?: string[];
+    /** Unknown free-form material cannot silently become globally reusable knowledge. */
+    provenanceStatus?: 'verified_general' | 'legacy_unknown';
 }
 
 /**
@@ -111,6 +115,7 @@ export function mergePlateEntries(
     existing: PlateEntry[],
     items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
     now: number,
+    provenance: Pick<PlateMaterial, 'sourceMemoryIds' | 'provenanceStatus'> = {},
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
     const byLabel = new Map<string, PlateEntry>();
@@ -118,6 +123,24 @@ export function mergePlateEntries(
 
     const merged: PlateEntry[] = [];
     const usedIds = new Set<string>();
+    const incomingSourceIds = [...new Set((provenance.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const incomingIsVerified = provenance.provenanceStatus === 'verified_general' && incomingSourceIds.length > 0;
+    const mergeProvenance = (base?: PlateEntry) => {
+        const sourceMemoryIds = [...new Set([...(base?.sourceMemoryIds || []), ...incomingSourceIds])];
+        const baseStatus = base?.provenanceStatus
+            ?? (base?.sourceMemoryIds?.length ? 'verified_general' : 'legacy_unknown');
+        const provenanceStatus = provenance.provenanceStatus === 'legacy_unknown'
+            ? 'legacy_unknown'
+            : base
+                ? baseStatus === 'legacy_unknown' ? 'legacy_unknown'
+                    : baseStatus === 'user_confirmed' ? 'user_confirmed'
+                        : (baseStatus === 'verified_general' || incomingIsVerified) ? 'verified_general' : 'legacy_unknown'
+                : incomingIsVerified ? 'verified_general' : 'legacy_unknown';
+        return {
+            ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
+            provenanceStatus,
+        } as Pick<PlateEntry, 'sourceMemoryIds' | 'provenanceStatus'>;
+    };
 
     for (const item of items) {
         let text = (item.text || '').replace(/\s+/g, ' ').trim();
@@ -137,6 +160,7 @@ export function mergePlateEntries(
             const changed = base.text !== text;
             merged.push({
                 ...base,
+                ...mergeProvenance(base),
                 text,
                 tag: tag ?? base.tag,
                 updatedAt: changed ? now : base.updatedAt,
@@ -147,12 +171,13 @@ export function mergePlateEntries(
             const sameText = existing.find(e => e.text === text && !usedIds.has(e.id));
             if (sameText) {
                 usedIds.add(sameText.id);
-                merged.push({ ...sameText, tag: tag ?? sameText.tag, sourceCount: sameText.sourceCount + 1 });
+                merged.push({ ...sameText, ...mergeProvenance(sameText), tag: tag ?? sameText.tag, sourceCount: sameText.sourceCount + 1 });
             } else {
                 merged.push({
                     id: generateEntryId(),
                     text,
                     tag,
+                    ...mergeProvenance(),
                     firstLearnedAt: now,
                     updatedAt: now,
                     sourceCount: 1,
@@ -281,9 +306,10 @@ export function mergeCloudPlateEntries(
     snapshotEntryIds: string[],
     now: number,
     snapshotAt: number,
+    provenance: Pick<PlateMaterial, 'sourceMemoryIds' | 'provenanceStatus'> = {},
 ): PlateEntry[] {
     const items = keepLocalEditsOverStaleRewrites(room, current, alignedItems, snapshotAt);
-    const merged = mergePlateEntries(room, current, items, now);
+    const merged = mergePlateEntries(room, current, items, now, provenance);
     const snapshotIds = new Set(snapshotEntryIds);
     const mergedIds = new Set(merged.map(e => e.id));
     // 同文本原样保留那条支路也会把新条目收进 merged，所以要连 mergedIds 一起排除，
