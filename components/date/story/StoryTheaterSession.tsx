@@ -24,7 +24,7 @@ import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, Care
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
-import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
@@ -299,7 +299,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
-    const statusParticipants = useMemo(() => [{ id: 'user', name: promptIdentityName }, ...actors.map(actor => ({ id: actor.id, name: actor.name }))], [actors, promptIdentityName]);
     const memoryActors = useMemo(() => {
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
@@ -313,6 +312,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     }, [actors, characters, mask.characterId]);
     const youLabel = mask.selection.type === 'user' ? '你' : `你（${mask.name}）`;
     const promptIdentityName = mask.name.trim() && mask.name.trim() !== '你' ? mask.name.trim() : '当前用户侧角色';
+    const statusParticipants = useMemo(() => [{ id: 'user', name: promptIdentityName }, ...actors.map(actor => ({ id: actor.id, name: actor.name }))], [actors, promptIdentityName]);
     const effectivePreset = useMemo<StoryTheaterPreset>(() => ({
         ...preset,
         document: resolveStoryPresetDocument(preset, entry.presetOverride),
