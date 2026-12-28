@@ -878,6 +878,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             recallScope?.ancestorOriginKeys || [],
             recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
             activeEntry.branch?.personGraphSnapshot,
+        buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
         );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
@@ -957,6 +958,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 recallScope?.ancestorOriginKeys || [],
                 recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
                 activeEntry.branch?.personGraphSnapshot,
+            buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
             );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
