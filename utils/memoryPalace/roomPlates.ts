@@ -232,12 +232,13 @@ async function consolidatePlates(
     const updated: PlateRoom[] = [];
     const skippedPlates: RoomPlate[] = [];
     for (const plate of plates) {
+        const material = materials.find(item => item.room === plate.room) || { room: plate.room, lines: [] };
         const roomItems = items.filter(i => i.room === plate.room);
         if (roomItems.length === 0) { skippedPlates.push(plate); continue; }
         // 同上：这块门牌上还有别的路在写，落库统一走 mutatePlate 那条队。
         const saved = await mutatePlate(plate.charId, plate.room, fresh => ({
             ...fresh,
-            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now),
+            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now, material),
             updatedAt: now,
             version: fresh.version + 1,
         }));
@@ -352,7 +353,7 @@ export async function updatePlateFromBoxSummary(
     charId: string,
     room: string,
     summaryContent: string,
-    sourceNode: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'epistemic'>,
+    sourceNode: Pick<MemoryNode, 'id' | 'storyScope' | 'sourceRefs' | 'epistemic'>,
     llmConfig: LightLLMConfig,
     charName: string,
     userName?: string,
@@ -362,7 +363,12 @@ export async function updatePlateFromBoxSummary(
     if (!summaryContent?.trim()) return;
     await consolidatePlates(
         charId, charName, userName || '用户',
-        [{ room, lines: [summaryContent.trim()] }],
+        [{
+            room,
+            lines: [summaryContent.trim()],
+            sourceMemoryIds: [sourceNode.id],
+            provenanceStatus: 'verified_general',
+        }],
         llmConfig,
     );
 }
@@ -382,7 +388,7 @@ const MATERIAL_ANCHOR_CAP = 5;
  *   3. sinceTs 之前的老节点按 importance 取最多 MATERIAL_ANCHOR_CAP 条锚点
  * 排除 archived（已被压进 summary）。sinceTs=0 时全部算新节点（老行为兼容）。
  */
-export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
+export function pickMaterialNodes(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): MemoryNode[] {
     const candidates = nodes.filter(n => n.room === room && !n.archived && isStoryMemoryNodeEpistemicallyEligible(n));
     const summaries = candidates.filter(n => n.isBoxSummary);
     const fresh = candidates
@@ -394,8 +400,11 @@ export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs:
             .sort((a, b) => b.importance - a.importance || b.createdAt - a.createdAt)
             .slice(0, MATERIAL_ANCHOR_CAP)
         : [];
-    return [...summaries, ...fresh, ...anchors]
-        .slice(0, MATERIAL_NODES_PER_ROOM)
+    return [...summaries, ...fresh, ...anchors].slice(0, MATERIAL_NODES_PER_ROOM);
+}
+
+export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
+    return pickMaterialNodes(nodes, room, sinceTs)
         .map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS));
 }
 
@@ -423,9 +432,13 @@ export async function consolidateAllPlates(
             .map(l => l.replace(/\s+/g, ' ').trim())
             .filter(Boolean)
             .map(l => l.slice(0, MATERIAL_LINE_MAX_CHARS * 2)); // 领悟全文可到 200 字，放宽截断
+        const sourceNodes = pickMaterialNodes(allNodes, room, sinceTs);
         return {
             room,
-            lines: [...extra, ...pickMaterialLines(allNodes, room, sinceTs)],
+            lines: [...extra, ...sourceNodes.map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS))],
+            ...(sourceNodes.length ? { sourceMemoryIds: sourceNodes.map(n => n.id) } : {}),
+            ...(extra.length ? { provenanceStatus: 'legacy_unknown' as const }
+                : sourceNodes.length ? { provenanceStatus: 'verified_general' as const } : {}),
         };
     });
     // extraMaterial 同时作为 prioritySubmissions 传入：LLM 整理失败时机械兜底并入，不许蒸发。
@@ -531,10 +544,14 @@ export async function bootstrapPlatesFromHistory(
         const batchNodes = PLATE_ROOMS.flatMap(room =>
             byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH));
         if (batchNodes.length === 0) { nextBatch = i + 1; continue; }
-        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => ({
-            room,
-            lines: byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH).map(fmtLine),
-        }));
+        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
+            const sourceNodes = byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH);
+            return {
+                room,
+                lines: sourceNodes.map(fmtLine),
+                ...(sourceNodes.length ? { sourceMemoryIds: sourceNodes.map(node => node.id), provenanceStatus: 'verified_general' as const } : {}),
+            };
+        });
         // 进度在批次**开始**时上报：慢批次跑着的时候用户看到的是"正在第 N 批"，
         // 而不是上一批的旧数字挂着像死机（LLM 调用已有 120s/次硬超时兜底）
         options.onProgress?.(i + 1, neededBatches);
