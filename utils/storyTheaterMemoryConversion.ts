@@ -2,6 +2,8 @@ import type {CharacterProfile,Message,StoryTheaterArchive,StoryTheaterEntry} fro
 import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
 import {storyTheaterThreadId} from './storyTheater';
+import {buildStoryEpistemicRecallContextForCharacter} from './storyPersonGraph';
+import type {StoryEpistemicRecord,StoryEpistemicSource} from './storyEpistemic';
 import {storyArchiveFloorTimes} from './storyChronology';
 import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {withMemorySourceDependencyKeys} from './memoryPalace/sourceDependency';
@@ -18,6 +20,64 @@ import type {EmbeddingConfig,MemoryNode,MemorySourceRef,MemoryVector,RemoteVecto
 type Receipt=NonNullable<StoryTheaterArchive['memoryConversions']>[string];
 type Entry={node:MemoryNode;vector:MemoryVector};
 const running=new Set<string>();
+
+/** A third-person archive summary is a private, AI-inferred memory for one holder only. */
+export function buildStoryArchiveEpistemicRecord(
+ entry:StoryTheaterEntry,charId:string,holderPersonId:string,sourceMessages:Message[],now=Date.now(),
+):StoryEpistemicRecord|undefined{
+ if(!entry.memoryIdentity||!holderPersonId||!sourceMessages.length||!entry.characterIds.includes(charId))return undefined;
+ const sources:StoryEpistemicSource[]=[];
+ const allowedTellers=new Set(entry.characterIds);
+ for(const message of sourceMessages){
+  const metadata=message.metadata||{};
+  const audience=metadata.theaterKnowledgeAudience;
+  const acquisition=metadata.theaterKnowledgeAcquisition;
+  const recipients=Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+   ?metadata.theaterKnowledgeRecipientCharacterIds.filter((id:unknown):id is string=>typeof id==='string'):[];
+  const teller=typeof metadata.theaterKnowledgeTellerCharacterId==='string'
+   ?metadata.theaterKnowledgeTellerCharacterId:'';
+  const sourceBranchId=typeof metadata.theaterOriginBranchId==='string'?metadata.theaterOriginBranchId:'';
+  const originMessageId=Number(metadata.theaterOriginMessageId);
+  const sourceFloor=Number(metadata.theaterOriginFloor);
+  const revision=Number(metadata.theaterRevision);
+  const createdBy=message.role==='assistant'?'assistant':message.role==='user'?'user':undefined;
+  const audienceAllowsHolder=audience==='public_story'
+   ||(audience==='recipients'&&recipients.includes(charId))
+   ||(audience==='holder_only'&&metadata.theaterKnowledgeHolderCharacterId===charId);
+  if(metadata.source!=='story_theater'||metadata.theaterId!==entry.id
+   ||!audienceAllowsHolder
+   ||!['participant','seen','heard','overheard','reported','inferred'].includes(String(acquisition))
+   ||(acquisition==='reported'&&(!teller||!allowedTellers.has(teller)))
+   ||metadata.theaterOriginConfidence!=='stable'
+   ||!sourceBranchId||!Number.isSafeInteger(originMessageId)||originMessageId<=0
+   ||!Number.isSafeInteger(sourceFloor)||sourceFloor<=0
+   ||!Number.isSafeInteger(revision)||revision<=0
+   ||!Number.isSafeInteger(message.id)||message.id<=0
+   ||!Number.isFinite(message.timestamp)||!createdBy)return undefined;
+  const sourceId=`story-theater:${sourceBranchId}:${originMessageId}:r${revision}`;
+  sources.push({
+   kind:'story_message',sourceId,sourceBranchId,sourceFloor,sourceFloorBasis:'branch_ordinal_v1',createdBy,
+   ...(createdBy==='assistant'?{generationRevisionId:sourceId}:{}),
+  });
+ }
+ if(!sources.length)return undefined;
+ return {
+  id:`story-archive:${entry.id}:${charId}:${now}:${Math.random().toString(36).slice(2,8)}`,
+  kind:'narrative_memory',
+  holderPersonId,
+  scope:{storyId:entry.memoryIdentity.storyId,generationId:entry.memoryIdentity.generationId,branchId:entry.id},
+  acquisition:'inferred',
+  audience:'holder_only',
+  recipientPersonIds:[],
+  source:sources[0],
+  sources,
+  reviewStatus:'ai_inferred',
+  status:'active',
+  createdAt:now,
+  updatedAt:now,
+ };
+}
+
 
 /** This is an explicit memory date, not a message timestamp or a story clock. */
 export function storyMemoryDate(date:string):number {
@@ -177,7 +237,17 @@ export async function convertStoryArchiveToMemory(options:{
    generationLabel:entry.memoryIdentity.generationLabel,
    confidence:'user_confirmed' as const,
   }:undefined;
-  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs:conversionSourceRefs,...(storyScope?{storyScope}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
+  const personRootId=entry.branch?.rootId||entry.id;
+  const personRootEntry=stories.find(item=>item.id===personRootId)||entry;
+  const personScope=entry.memoryIdentity?{
+   storyId:entry.memoryIdentity.storyId,generationId:entry.memoryIdentity.generationId,branchId:entry.id,
+  }:undefined;
+  const holderPersonId=personScope
+   ?buildStoryEpistemicRecallContextForCharacter(personRootEntry.personGraph,char.id,personScope,[],[],personScope.storyId,entry.branch?.personGraphSnapshot).requester.personId
+   :'';
+  const archiveEpistemicRecord=holderPersonId
+   ?buildStoryArchiveEpistemicRecord(entry,char.id,holderPersonId,sourceMessages,timestamp):undefined;
+  const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs:conversionSourceRefs,...(storyScope?{storyScope}:{}),...(archiveEpistemicRecord?{epistemic:{...archiveEpistemicRecord,id:`${archiveEpistemicRecord.id}:${node.id}`}}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){
    options.onProgress?.('正在写入记忆宫殿并关联神经链接…');
