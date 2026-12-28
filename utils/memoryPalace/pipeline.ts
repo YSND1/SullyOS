@@ -3062,10 +3062,10 @@ async function storeStoryHolderMemoryProjections(
             || mirrorScope?.branchId !== storyScope.branchId) {
             throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
         }
-        const holderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+        const storedHolderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
             && metadata.theaterKnowledgeHolderPersonId.trim()
-            ? metadata.theaterKnowledgeHolderPersonId
-            : holderPersonIds[pointer.holderCharacterId];
+            ? metadata.theaterKnowledgeHolderPersonId : '';
+        const holderPersonId = holderPersonIds[pointer.holderCharacterId] || storedHolderPersonId;
         if (!holderPersonId?.trim()) {
             console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
                 holderCharacterId: pointer.holderCharacterId, mirrorId,
@@ -3080,12 +3080,14 @@ async function storeStoryHolderMemoryProjections(
         const existingRecipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
             ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
             : [];
-        const recipientPersonIds = [...new Set([...existingRecipientPersonIds, ...mappedRecipientPersonIds])];
+        const recipientPersonIds = recipientCharacterIds.length
+            ? [...new Set(mappedRecipientPersonIds)]
+            : existingRecipientPersonIds;
         const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
             ? metadata.theaterKnowledgeTellerCharacterId : '';
-        const tellerPersonId = (typeof metadata.theaterKnowledgeTellerPersonId === 'string' && metadata.theaterKnowledgeTellerPersonId.trim())
-            ? metadata.theaterKnowledgeTellerPersonId
-            : (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined);
+        const storedTellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+            && metadata.theaterKnowledgeTellerPersonId.trim() ? metadata.theaterKnowledgeTellerPersonId : undefined;
+        const tellerPersonId = (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined) || storedTellerPersonId;
         if (metadata.theaterKnowledgeAudience === 'recipients' && !recipientPersonIds.includes(holderPersonId)) {
             console.warn('[StoryTheater] 角色镜像持有人不在当前 recipients 授权列表，保持隔离', {
                 holderCharacterId: pointer.holderCharacterId, mirrorId,
