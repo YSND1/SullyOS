@@ -68,7 +68,7 @@ export function isMemoryNodeSourceRevisionCurrent(
 export function buildStoryMemorySourceRefs(
     entry: StoryTheaterEntry,
     messages: Message[],
-    resolvedStoryTimes: Map<number, string> = new Map(),
+    resolvedStoryTimes: ReadonlyMap<number, string> = new Map(),
 ): MemorySourceRef[] {
     const storyId = entry.memoryIdentity?.storyId || entry.branch?.rootId || entry.id;
     const sourceBatchId = buildStorySourceBatchId(entry, messages);
