@@ -79,10 +79,10 @@ describe('Story Epistemic access gate', () => {
 
     it('fails closed when source evidence or branch provenance is missing', () => {
         expect(evaluateStoryEpistemicAccess(record({
-            source: { kind: 'story_message', sourceId: '', sourceBranchId: 'main', createdBy: 'user' },
+            source: { kind: 'story_message', sourceId: '', sourceBranchId: 'main', createdBy: 'user', authorization: { holderPersonId: 'person-a', audience: 'holder_only', recipientPersonIds: [], acquisition: 'seen' } },
         }), requester())).toEqual({ allowed: false, reason: 'missing_source' });
         expect(evaluateStoryEpistemicAccess(record({
-            source: { kind: 'story_message', sourceId: 'm1', sourceBranchId: '', createdBy: 'user' },
+            source: { kind: 'story_message', sourceId: 'm1', sourceBranchId: '', createdBy: 'user', authorization: { holderPersonId: 'person-a', audience: 'holder_only', recipientPersonIds: [], acquisition: 'seen' } },
         }), requester())).toEqual({ allowed: false, reason: 'missing_source' });
     });
 
@@ -91,6 +91,7 @@ describe('Story Epistemic access gate', () => {
             kind: 'story_message',
             sourceId: 'message-10',
             sourceBranchId: 'main',
+            authorization: { holderPersonId: 'person-a', audience: 'holder_only', recipientPersonIds: [], acquisition: 'seen' },
             createdBy: 'assistant',
         } });
         expect(evaluateStoryEpistemicAccess(value, requester())).toEqual({
@@ -104,6 +105,7 @@ describe('Story Epistemic access gate', () => {
             kind: 'user_assertion',
             sourceId: 'user-confirmed-fact-1',
             sourceBranchId: 'main',
+            authorization: { holderPersonId: 'person-a', audience: 'holder_only', recipientPersonIds: [], acquisition: 'seen' },
             createdBy: 'user',
         }, reviewStatus: 'user_confirmed' });
         expect(evaluateStoryEpistemicAccess(value, requester()).allowed).toBe(true);
