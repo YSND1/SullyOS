@@ -3372,9 +3372,6 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
     onProgress?: (stage: string) => void,
     holderPersonIds: Readonly<Record<string, string>> = {},
 ): Promise<void> {
-    if (!entry.memoryIdentity?.storyId || !entry.memoryIdentity.generationId) {
-        throw new Error('剧情尚未确认 Story / Generation 身份，拒绝回填人物知情归档');
-    }
     if (entry.writesToCharacterMemory || entry.archiveStrategy !== 'vector') return;
     const charId = `story-theater:${entry.id}`;
     const rows = (await DB.getMessagesByCharId(charId, true))
