@@ -148,7 +148,7 @@ describe('Story Theater mask persona projection', () => {
             { type: 'custom', id: 'custom-mask' },
             { name: '用户' } as UserProfile,
             [],
-            [{ id: 'custom-mask', name: '旅人', description: '旅人身份', coreInstruction: 'CUSTOM_GUIDANCE', worldview: 'CUSTOM_WORLDVIEW' }],
+            [{ id: 'custom-mask', name: '旅人', description: '旅人身份', coreInstruction: 'CUSTOM_GUIDANCE', worldview: 'CUSTOM_WORLDVIEW', createdAt: 1, updatedAt: 1 }],
         );
         const persona = buildTheaterPersona(mask);
         expect(persona).toContain('CUSTOM_GUIDANCE');
