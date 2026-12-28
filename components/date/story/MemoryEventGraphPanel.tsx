@@ -119,6 +119,8 @@ export default function MemoryEventGraphPanel({
     const dragHoverTargetBoxRef = useRef<string | null>(null);
     const graphRelationBusyRef = useRef(false);
     const [query, setQuery] = useState('');
+    const queryRef = useRef(query);
+    queryRef.current = query;
     const [connectMode, setConnectMode] = useState(false);
     const connectModeRef = useRef(false);
     connectModeRef.current = connectMode;
@@ -235,6 +237,14 @@ export default function MemoryEventGraphPanel({
                 },
             });
             cyRef.current = cy;
+            const initialTerms = [...new Set(queryRef.current.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))];
+            cy.nodes().forEach(node => {
+                node.removeClass('search-hit search-dim');
+                if (!initialTerms.length) return;
+                const text = String(node.data('searchText') || '');
+                if (initialTerms.every(term => text.includes(term))) node.addClass('search-hit');
+                else node.addClass('search-dim');
+            });
             cy.nodes().forEach(node => {
                 if (connectModeRef.current) node.ungrabify();
                 else node.grabify();

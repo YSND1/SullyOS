@@ -127,4 +127,28 @@ describe('shared Round-Robin pipeline', () => {
         })).rejects.toThrow('unique');
         expect(prepareMember).not.toHaveBeenCalled();
     });
+
+    it('reports drafts before dispatch so failed persistence still records round statistics', async () => {
+        const events: string[] = [];
+        const dispatch = vi.fn(async () => {
+            events.push('dispatch');
+            throw new Error('persistence failed');
+        });
+
+        await expect(runRoundRobinPipeline({
+            members: [{ id: 'a' }, { id: 'b' }],
+            getMemberId: member => member.id,
+            prepareMember: async member => ({ id: member.id }),
+            requestDraft: async member => ({ id: member.id, kind: member.id === 'b' ? 'wait' : 'say' }),
+            fallbackTimeline: drafts => drafts,
+            onDraftsReady: drafts => {
+                expect(drafts).toHaveLength(2);
+                events.push('drafts-ready');
+            },
+            dispatch,
+        })).rejects.toThrow('persistence failed');
+
+        expect(events).toEqual(['drafts-ready', 'dispatch']);
+    });
+
 });

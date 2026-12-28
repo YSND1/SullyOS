@@ -1798,6 +1798,10 @@ const GroupChat: React.FC = () => {
             // the orchestrator sees drafts only, and callbacks receive only their own context.
             const truncatedIds = new Set<string>();
             const round = await runRoundRobinPipeline({
+                onDraftsReady: drafts => {
+                    stats.drafts = drafts.length;
+                    stats.waited = drafts.some(draft => draft.kind === 'wait');
+                },
                 members: groupMembers,
                 getMemberId: member => member.id,
                 prepareMember,
@@ -1960,8 +1964,6 @@ const GroupChat: React.FC = () => {
                 },
                 signal: abort.signal,
             });
-            stats.drafts = round.drafts.length;
-            stats.waited = round.drafts.some(draft => draft.kind === 'wait');
             if (round.aborted || abort.signal.aborted) return;
         } catch (e: any) {
             if (!isAbort(e)) {

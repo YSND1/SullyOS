@@ -257,7 +257,8 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
   const items = o.items
     .filter((i): i is PlateLLMItem => !!i && typeof i === 'object' && typeof (i as PlateLLMItem).text === 'string')
     .map(item => {
-      const candidateIds = Array.isArray(item.sourceMemoryIds) ? item.sourceMemoryIds : [];
+      if (!Array.isArray(item.sourceMemoryIds)) return item;
+      const candidateIds = item.sourceMemoryIds;
       const allowed = new Set(allowedSourceIdsByRoom[item.room as PlateRoom] || []);
       const sourceMemoryIds = [...new Set(candidateIds.filter((id): id is string =>
         typeof id === 'string' && id.length > 0 && allowed.has(id),

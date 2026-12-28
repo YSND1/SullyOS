@@ -70,6 +70,7 @@ import {
 } from '../utils/memoryPalace/rangeSelection';
 import { trackEvent } from '../utils/analytics';
 import { saveMemoryPalaceExport } from '../utils/memoryPalace/saveExport';
+import { shareOrDownloadFile } from '../utils/shareExport';
 import {
     EXTERNAL_MEMORY_MAX_CHARS,
     getExternalMemoryLengthInfo,
@@ -2828,21 +2829,19 @@ export default function MemoryPalaceApp() {
             if (!isMemoryPalaceExportFile(backup) || backup.characters[0]?.charId !== char.id) {
                 throw new Error('覆盖前完整备份校验失败；已停止覆盖');
             }
-            const backupBlob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-            const backupUrl = URL.createObjectURL(backupBlob);
-            const anchor = document.createElement('a');
-            anchor.href = backupUrl;
-            anchor.download = `SullyOS-MemoryPalace-Backup-before-overwrite-${char.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            window.setTimeout(() => URL.revokeObjectURL(backupUrl), 60_000);
+            const backupFileName = `SullyOS-MemoryPalace-Backup-before-overwrite-${char.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+            await shareOrDownloadFile({
+                content: JSON.stringify(backup, null, 2),
+                fileName: backupFileName,
+                mimeType: 'application/json',
+                shareTitle: '覆盖前完整记忆宫殿备份',
+            });
 
             const backupConfirmed = await requestConfirm({
                 title: '完整备份已生成',
                 message: (
                     <span className="whitespace-pre-line">
-                        {'浏览器已发起完整目标角色备份下载（含向量）。请确认文件已保存到本机。\n\n只有保存好这份备份后，才继续执行刚才预览的覆盖。执行前系统还会再次核对目标数据指纹；若预览后记忆发生变化，会自动取消。'}
+                        {'系统已打开完整目标角色备份的分享或下载流程（含向量）。请确认文件已保存到本机。\n\n只有保存好这份备份后，才继续执行刚才预览的覆盖。执行前系统还会再次核对目标数据指纹；若预览后记忆发生变化，会自动取消。'}
                     </span>
                 ),
                 confirmText: '我已保存备份，继续覆盖',
