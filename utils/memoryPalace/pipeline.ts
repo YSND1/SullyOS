@@ -2126,10 +2126,13 @@ async function extractAndStoreMemories(
         // 5. 构建精简上下文：角色档案 + 用户档案 + 相关已有记忆
         let charContext = '';
         let relatedMemoryRefs: RelatedMemoryRef[] = [];
-        // A Story Theater vector partition contains multiple holders. Until a
-        // holder-specific recall context is supplied, never feed its old nodes,
-        // pinned notes, receipts, or global character/user profiles into extraction.
-        if (!storyCommit && !hasStoryScopedExtractionSource(toProcess)) try {
+        // Any known Story provenance in this character's memory store means that
+        // unscoped legacy nodes cannot safely be assumed ordinary. Until a
+        // holder-aware requester exists, isolate the whole extraction context.
+        const storySourceBatch = hasStoryScopedExtractionSource(toProcess);
+        const allCharNodes = storyCommit || storySourceBatch ? [] : await MemoryNodeDB.getByCharId(charId);
+        const hasStoryHistory = allCharNodes.some(node => !isStoryMemoryNodeEpistemicallyEligible(node));
+        if (!storyCommit && !storySourceBatch && !hasStoryHistory) try {
             const charProfile = await DB.getCharacter(charId);
             const userProfile = await DB.getUserProfile();
 
@@ -2214,8 +2217,7 @@ async function extractAndStoreMemories(
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
-        const allCharNodes = storyCommit || hasStoryScopedExtractionSource(toProcess) ? [] : await MemoryNodeDB.getByCharId(charId);
-        const pinnedRefs: PinnedMemoryRef[] = allCharNodes
+        const pinnedRefs: PinnedMemoryRef[] = (hasStoryHistory ? [] : allCharNodes)
             .filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({
                 id: n.id,
