@@ -108,13 +108,15 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                     RoomPlateDB.getByCharId(charId),
                     MemoryNodeDB.getByCharId(charId),
                 ]);
-                const backfilled = backfillRoomPlateEntrySources(loaded, nodes);
-                const changed = new Set(backfilled.changedPlateIds);
-                for (const plate of backfilled.plates) {
-                    if (changed.has(plate.id)) await RoomPlateDB.save(plate);
+                for (const plate of loaded) {
+                    await mutatePlate(charId, plate.room, fresh => {
+                        const backfilled = backfillRoomPlateEntrySources([fresh], nodes);
+                        return backfilled.changedPlateIds.length ? backfilled.plates[0] : null;
+                    });
                 }
+                const currentPlates = await RoomPlateDB.getByCharId(charId);
                 if (!cancelled) {
-                    setPlates(new Map(backfilled.plates.map(p => [p.room, p])));
+                    setPlates(new Map(currentPlates.map(p => [p.room, p])));
                 }
             } catch (e) {
                 console.warn('[RoomPlatePanel] 加载门牌失败', e);
