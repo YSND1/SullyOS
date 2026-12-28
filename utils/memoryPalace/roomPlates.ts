@@ -783,13 +783,15 @@ export async function buildRoomPlatesInjection(charId: string, userName?: string
             RoomPlateDB.getByCharId(charId),
             MemoryNodeDB.getByCharId(charId),
         ]);
-        const backfilled = backfillRoomPlateEntrySources(storedPlates, nodes);
-        const changedIds = new Set(backfilled.changedPlateIds);
-        for (const plate of backfilled.plates) {
-            if (changedIds.has(plate.id)) await RoomPlateDB.save(plate);
+        for (const plate of storedPlates) {
+            await mutatePlate(charId, plate.room, fresh => {
+                const backfilled = backfillRoomPlateEntrySources([fresh], nodes);
+                return backfilled.changedPlateIds.length ? backfilled.plates[0] : null;
+            });
         }
-        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, backfilled.plates);
-        return formatRoomPlatesSection(backfilled.plates, userName, verifiedSourceMemoryIds);
+        const currentPlates = await RoomPlateDB.getByCharId(charId);
+        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, currentPlates);
+        return formatRoomPlatesSection(currentPlates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
         console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
         return '';
