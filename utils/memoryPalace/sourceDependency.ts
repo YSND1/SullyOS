@@ -181,7 +181,7 @@ export function buildHolderOnlyDerivedStoryEpistemicRecord(
 
 /** Copy a parent's Story provenance to a newly derived MemoryNode without crossing scopes. */
 type MemoryLineageShape = Pick<MemoryNode, 'sourceRefs' | 'storyScope'>
-    & Partial<Pick<MemoryNode, 'id' | 'createdAt' | 'epistemic'>>;
+    & Partial<Pick<MemoryNode, 'id' | 'createdAt' | 'epistemic' | 'derivedFromMemoryIds'>>;
 
 /**
  * Copy Story provenance without crossing scopes. Derived cognition is always
@@ -227,10 +227,16 @@ export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
         updatedAt: Number.isFinite(child.createdAt) ? child.createdAt as number : parentEpistemic.updatedAt,
         sources: parentEpistemic.sources ? [...parentEpistemic.sources] : undefined,
     } : undefined;
+    const derivedFromMemoryIds = [...new Set([
+        ...(child.derivedFromMemoryIds || []),
+        ...(parent.id ? [parent.id] : []),
+        ...(parent.derivedFromMemoryIds || []),
+    ])];
     return {
         ...child,
         ...(storyScope ? { storyScope } : {}),
         ...(refs.size ? { sourceRefs: [...refs.values()] } : {}),
+        ...(derivedFromMemoryIds.length ? { derivedFromMemoryIds } : {}),
         ...(inheritedEpistemic ? { epistemic: inheritedEpistemic } : {}),
     };
 }
