@@ -269,6 +269,25 @@ describe('story memory isolation scope', () => {
         expect(legacyScope?.sharedBranchIds).toEqual(['dream-branch']);
     });
 
+    it('can build a bounded branch-world scope even when normal character-memory writeback is enabled', () => {
+        const root = {
+            id: 'mainline',
+            memoryIdentity: { storyId: 'suyu-main', generationId: 'second-life', generationLabel: '第二世', confirmedBy: 'user', updatedAt: 1 },
+            writesToCharacterMemory: false,
+        } as StoryTheaterEntry;
+        const child = {
+            id: 'branch-writeback',
+            memoryIdentity: root.memoryIdentity,
+            writesToCharacterMemory: true,
+            branch: { rootId: 'mainline', parentId: 'mainline', name: 'branch', forkFloor: 3,
+                forkFloorOrdinal: 3, forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 3])] },
+        } as StoryTheaterEntry;
+        expect(buildStoryTheaterRecallScope(child, [root, child])).toBeUndefined();
+        const scope = buildStoryTheaterRecallScope(child, [root, child], [], true);
+        expect(scope).toMatchObject({ storyId: 'suyu-main', generationId: 'second-life', branchId: 'branch-writeback' });
+        expect(scope?.allowedBranchIds).toEqual(['mainline']);
+    });
+
     it('builds a revision-bound branch scope and only keeps explicitly public inherited floors', () => {
         const root = {
             id: 'mainline',

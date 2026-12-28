@@ -200,8 +200,9 @@ export function buildStoryTheaterRecallScope(
     entry: StoryTheaterEntry,
     familyEntries: StoryTheaterEntry[],
     activeMessages: Message[] = [],
+    allowCharacterMemoryWrite = false,
 ): MemoryStoryRecallScope | undefined {
-    if (entry.writesToCharacterMemory) return undefined;
+    if (entry.writesToCharacterMemory && !allowCharacterMemoryWrite) return undefined;
     const identity = entry.memoryIdentity;
     if (!identity?.storyId?.trim() || !identity.generationId?.trim()) return undefined;
 
