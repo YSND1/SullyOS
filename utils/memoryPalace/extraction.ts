@@ -42,10 +42,10 @@ export function groupMessagesByStoryEpistemicScope(messages: Message[]): Message
             const audience = metadata.theaterKnowledgeAudience;
             const acquisition = metadata.theaterKnowledgeAcquisition;
             const recipients = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
-                ? metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string').sort()
+                ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
                 : [];
             const recipientCharacterIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
-                ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string').sort()
+                ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string').sort()
                 : [];
             const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
                 ? metadata.theaterKnowledgeTellerPersonId : '';
@@ -86,7 +86,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
     const audience = metadata.theaterKnowledgeAudience;
     const acquisition = metadata.theaterKnowledgeAcquisition;
     const recipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
-        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string')
+        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string')
         : [];
     const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
         ? metadata.theaterKnowledgeTellerPersonId : undefined;
