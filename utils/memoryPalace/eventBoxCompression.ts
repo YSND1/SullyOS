@@ -34,6 +34,7 @@ import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
 import { readMemoryOrganizerPrompt } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
+import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import {
     computeBoxArchivedDateRange,
     computeNodesDateRange,
@@ -532,9 +533,10 @@ async function compressEventBox(
     //    封盒的沉淀物就是语义事实——这是"情景→语义"固化的即时触发点。
     try {
         const { isPlateRoom, updatePlateFromBoxSummary } = await import('./roomPlates');
-        if (!llmConfig.deferPlateMaintenance && isPlateRoom(summaryNode.room)) {
+        if (!llmConfig.deferPlateMaintenance && isPlateRoom(summaryNode.room)
+            && isStoryMemoryNodeEpistemicallyEligible(summaryNode)) {
             await updatePlateFromBoxSummary(
-                box.charId, summaryNode.room, summaryNode.content,
+                box.charId, summaryNode.room, summaryNode.content, summaryNode,
                 llmConfig, charName, userName,
             );
         }
@@ -727,11 +729,12 @@ async function regenerateEventBoxSummaryUnlocked(
     // 门牌失败不影响已经成功落库的总结与向量。
     try {
         const { isPlateRoom, updatePlateFromBoxSummary } = await import('./roomPlates');
-        if (isPlateRoom(summaryNode.room)) {
+        if (isPlateRoom(summaryNode.room) && isStoryMemoryNodeEpistemicallyEligible(summaryNode)) {
             await updatePlateFromBoxSummary(
                 freshBox.charId,
                 summaryNode.room,
                 summaryNode.content,
+                summaryNode,
                 llmConfig,
                 charName,
                 userName,

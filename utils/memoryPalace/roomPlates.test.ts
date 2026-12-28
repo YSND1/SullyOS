@@ -126,6 +126,31 @@ describe('pickMaterialLines — 门牌原料挑选（recency 窗口 + 锚点）'
         };
     }
 
+    it('Story-scoped / Story-derived nodes never become global RoomPlate material', () => {
+        const nodes = [
+            node('general', { content: '普通长期事实' }),
+            node('story-scoped', {
+                content: '某条分支里的私人经历',
+                storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a' } as any,
+            }),
+            node('story-source-ref', {
+                content: '带 Story 来源索引的经历',
+                sourceRefs: [{
+                    kind: 'story_theater', storyId: 'story-1', generationId: 'life-1',
+                    branchId: 'branch-a', messageId: 10, originMessageId: 10,
+                    originBranchId: 'branch-a', originConfidence: 'stable',
+                    sourceRevision: 1, recordedAt: 10,
+                }],
+            }),
+            node('story-epistemic', {
+                content: '带 holder Epistemic 的经历',
+                epistemic: { holderPersonId: 'person-a' } as any,
+            }),
+        ];
+        expect(pickMaterialLines(nodes, 'bedroom', SINCE)).toEqual(['普通长期事实']);
+        expect(collectBootstrapLines(nodes, 'bedroom').lines).toEqual(['普通长期事实']);
+    });
+
     it('盒子 summary 优先，其次窗口内新节点按时近降序', () => {
         const nodes = [
             node('old_fresh', { createdAt: SINCE + 1000 }),
