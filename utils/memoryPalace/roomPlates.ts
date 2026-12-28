@@ -671,7 +671,7 @@ ${sections.join('\n\n')}
 
 /** 加载某角色的全部门牌并格式化（纯 IDB 读，不调 LLM，供 pipeline 每轮注入用） */
 function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
-    const nodeById = new Map(nodes.map(node => [node.id, node]));
+    const nodeById = new Map<string, MemoryNode>(nodes.map(node => [node.id, node] as const));
     const verified = new Map<string, boolean>();
     const visiting = new Set<string>();
     const verifyId = (id: string): boolean => {
