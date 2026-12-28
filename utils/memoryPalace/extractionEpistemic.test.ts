@@ -51,6 +51,11 @@ describe('Story Theater mirror Epistemic extraction', () => {
             sourceRefs: [{ kind: 'story_theater', storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId, messageId: 99 }],
             epistemic: { holderPersonId: 'person-b' },
         };
+        const epistemicOnlyLegacy = {
+            id: 'epistemic-only-legacy',
+            content: '只有 Epistemic 的旧剧情记忆',
+            epistemic: { holderPersonId: 'person-c' },
+        };
         const legacySourceOnly = {
             id: 'legacy-story-node',
             content: '缺少 storyScope 的旧剧情记忆',
@@ -59,7 +64,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
         const ordinary = { id: 'ordinary', content: '普通记忆' };
 
         expect(filterExtractionContextForScope(scope, [sameBranchOtherHolder, ordinary])).toEqual([]);
-        expect(filterExtractionContextForScope(undefined, [sameBranchOtherHolder, legacySourceOnly, ordinary])).toEqual([ordinary]);
+        expect(filterExtractionContextForScope(undefined, [sameBranchOtherHolder, epistemicOnlyLegacy, legacySourceOnly, ordinary])).toEqual([ordinary]);
     });
 
     it('recognizes both central and mirrored Story sources as requiring isolated extraction context', () => {
