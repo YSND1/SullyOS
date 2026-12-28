@@ -251,6 +251,28 @@ export function buildStoryTheaterRecallScope(
     };
 }
 
+/** Per-ancestor source-floor cutoffs for the epistemic gate; never infer them from names or dates. */
+export function buildStoryTheaterAncestorCutoffs(
+    entry: StoryTheaterEntry,
+    familyEntries: StoryTheaterEntry[],
+): Record<string, number> {
+    const byId = new Map(familyEntries.map(item => [item.id, item]));
+    const cutoffs: Record<string, number> = {};
+    const visited = new Set([entry.id]);
+    let current: StoryTheaterEntry | undefined = entry;
+    while (current?.branch?.parentId) {
+        const parentId = current.branch.parentId;
+        const forkFloor = current.branch.forkFloor;
+        if (visited.has(parentId) || !Number.isSafeInteger(forkFloor) || forkFloor < 0) break;
+        if (!entry.branch?.forkOriginKeys?.length) break;
+        visited.add(parentId);
+        cutoffs[parentId] = forkFloor;
+        current = byId.get(parentId);
+        if (!current) break;
+    }
+    return cutoffs;
+}
+
 /** Only explicitly public_story mirror floors may enter a shared multi-character request. */
 export function filterStoryMessagesForSharedScene(
     messages: Message[],
