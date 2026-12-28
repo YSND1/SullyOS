@@ -680,13 +680,17 @@ function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
         if (visiting.has(id)) return false;
         visiting.add(id);
         const node = nodeById.get(id);
+        const parentIds = node
+            ? [...(node.derivedFromMemoryIds || []), ...(node.sourceId ? [node.sourceId] : [])]
+            : [];
         const safe = Boolean(node
             && node.charId === charId
             && !node.supersededAt
             && !node.storyScope
             && !node.epistemic
             && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
-            && (!node.sourceId || verifyId(node.sourceId)));
+            && (!node.isBoxSummary || parentIds.length > 0)
+            && parentIds.every(verifyId));
         visiting.delete(id);
         verified.set(id, safe);
         return safe;
@@ -694,7 +698,9 @@ function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
     const verifyNode = (node: MemoryNode): boolean => {
         if (node.charId !== charId || node.supersededAt || node.storyScope || node.epistemic
             || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)) return false;
-        return !node.sourceId || verifyId(node.sourceId);
+        const parentIds = [...(node.derivedFromMemoryIds || []), ...(node.sourceId ? [node.sourceId] : [])];
+        if (node.isBoxSummary && parentIds.length === 0) return false;
+        return parentIds.every(verifyId);
     };
     return { verifyId, verifyNode };
 }
