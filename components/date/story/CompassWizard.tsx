@@ -63,7 +63,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
     })), [participants]);
     const [kind, setKind] = useState<StoryBranchWorldKind>(initialWorld?.kind || defaultKind);
     const [creator, setCreator] = useState<StoryBranchAuthor>(initialWorld?.creator || 'character');
-    const [characterAuthorId, setCharacterAuthorId] = useState(initialWorld?.characterAuthorId || participants.find(person => person.name === '苏予')?.id || participants.find(person => person.id !== 'user')?.id || '');
+    const [characterAuthorId, setCharacterAuthorId] = useState(initialWorld?.characterAuthorId || participants.find(person => person.id !== 'user')?.id || '');
     const [worldName, setWorldName] = useState(initialWorld?.worldName || '');
     const [worldNameAuthor, setWorldNameAuthor] = useState<'user' | 'character'>(initialWorld?.worldNameAuthor || 'character');
     const [settingAuthor, setSettingAuthor] = useState<StoryBranchAuthor>(initialWorld?.settingAuthor || 'character');
