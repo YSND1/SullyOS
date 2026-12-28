@@ -445,7 +445,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             entries={entries}
             initialBranchId={activeEntry.id}
             onBack={() => setView('list')}
-            onSaveGraph={graph => savePersonGraph(graphRoot.id, graph)}
+            onSaveGraph={(graph, expectedUpdatedAt) => savePersonGraph(graphRoot.id, graph, expectedUpdatedAt)}
         />;
     }
 
