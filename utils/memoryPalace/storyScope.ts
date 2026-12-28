@@ -331,10 +331,12 @@ export function filterStoryMessagesForSharedScene(
     if (!requested) return [];
     const allowedAncestors = new Set(requested.allowedBranchIds || []);
     const allowedOriginKeys = new Set(requested.ancestorOriginKeys || []);
+    const validAcquisitions = new Set(['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred']);
     return messages.filter(message => {
         const metadata = message.metadata;
         if (message.groupId || metadata?.source !== 'story_theater_memory'
-            || metadata?.theaterKnowledgeAudience !== 'public_story') return false;
+            || metadata?.theaterKnowledgeAudience !== 'public_story'
+            || !validAcquisitions.has(String(metadata.theaterKnowledgeAcquisition))) return false;
         const scope = metadata.memoryStoryScope;
         if (!scope || scope.storyId !== requested.storyId
             || scope.generationId !== requested.generationId
