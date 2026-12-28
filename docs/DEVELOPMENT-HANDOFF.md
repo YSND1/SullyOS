@@ -1758,3 +1758,58 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 - 当前仍未执行本地 pnpm install / typecheck / tests / build；没有 CI 通过结论。
 - 代码工作仍在 `review/memory-story-integration`，不改 PR base、不合并、不改 Draft 状态、不部署。
 
+
+==============================
+十九、2026-12-28 审查驱动修复批次（当前权威状态）
+==============================
+
+### PR / CI / Review 状态
+
+- 仓库：`YSND1/SullyOS`；PR #3：`review/memory-story-integration` → `review/memory-story-core`。
+- 本节文档更新前的代码 HEAD：`6a0acf45aedfb0f09dc3f44ab680b50efe0000a4`。
+- 文档更新前 PR #3：Open / Draft / Unmerged；114 commits、78 changed files。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：ahead 114 / behind 119；merge base `f622ae139f7ea733cb11215932bfa2875942510f`。
+- 对代码 HEAD `6a0acf45aedfb0f09dc3f44ab680b50efe0000a4` 查询，没有对应的 pull_request workflow run；本轮没有本地 pnpm install / typecheck / tests / build。新增测试均为“已写入、未执行”，不得声称通过。
+- PR 返回 40 条 review threads；GitHub Connector 本轮没有提供 `isResolved` 状态，不能准确统计已解决 / 未解决数量。未批量关闭、未擅自 resolve。
+- 本节是代码 HEAD 之后的文档提交；提交后精确 PR HEAD 以 GitHub 实时查询为准。
+- PR 保持 Draft；不合并、不改 base、不部署。
+
+### 本轮审查后新增的修复提交
+
+- `6b5f21f9ab32982c6bb113542822cd7de6d830e4` — Memory Organizer 图谱按 query / branch / generation 过滤；Canon 语义搜索请求增加 query / root / branch / generation / archive revision 失效保护；分支图谱脚本加载失败时移除失败 script；人物关系图使用稳定空 origin-key 常量。
+- `9783c6db98614b31dd91f20407555696bf0a824a` — Story Theater 编辑器的身份锁检查改用 `storySummaryBoxes`，同时识别归档级和逐事件审核记录中的 memory conversion 回执。
+- `89e1a3b5b94012c7501e3642dbae58ae8938c109` / `c6170c5d488d3a8088290d35064c15f2edb3fec6` — Story Person Graph 写入增加事务内 compare-and-swap：用 `personGraph.updatedAt` 对比打开时版本，拒绝旧标签页覆盖新人物 / 关系；面板把预期版本传到保存层。
+- `2723d7c5a9ba3261219bf25cb585c00f28d59c33` / `c2d1d69607258ab2481cc4a9a45cb724af50b7c1` — 主线世界索引配置改为字段级事务补丁：只写本次实际变化的配置字段，保留并发更新的 Story Canon 与其他根记录数据；同一字段发生冲突时拒绝覆盖并提示重新打开。补充保留 Canon 与同字段冲突测试。
+- `340e9d20f57cf76b5d323708ac32ec8099d86c7b` — 覆盖前备份改用 `shareOrDownloadFile`，兼容系统分享 / 下载；Group Chat 在草稿完成后、dispatch 前记录 draft / wait 统计；事件图异步创建后重新应用当前搜索词；旧门牌结果没有 provenance 字段时保持旧结构。
+- `d1f35bfb3f62d4fabb2542df416252370834e570` / `9a5f24a9a410a01d0ae25bf1d243a096be16e855` / `6a0acf45aedfb0f09dc3f44ab680b50efe0000a4` — Story Theater 图片发送改为幂等分段保存：文本楼层、图片楼层、角色镜像分别使用稳定 delivery ID；文本行记录图片组 ID、文件描述和未完成标记；部分失败可用相同文本和相同文件重试，不重复创建已写入楼层；未完成图片组禁止只重试文字。
+- `194f00daa1bc78f12338e716713217c8fbbd39af` / `f3e69915e2aff3574d7a329852ca80f1414e7f53` — Memory Organizer 将记忆加载错误与其他来源错误分开；成功重载会清除已恢复的记忆加载错误，但不会误清剧情索引 / 图谱错误。门牌结果 parser 保留真正缺少 `sourceMemoryIds` 的旧数据结构，同时把显式畸形 provenance 规范为空数组，并补测试。
+- `492b492345664dc10c3d2fc38beb26634b57738b` — Timeline 与 Branch World Index 的删除回调先切回主列表，再显示共享删除确认弹窗，避免早退渲染导致确认弹窗根本不显示。
+
+### 重要审查结论与边界
+
+1. **Memory Organizer 跨世界线共享审查**：当前代码是显式 checkbox opt-in；默认范围严格，旧的共享值会经 `restrictLegacySharedRecallScope` 收紧。原 review 评论中“每次选择都会自动写入 sharedWorldlines=true”的描述与当前 HEAD 不符，不重复改造。召回过滤仍需进一步核对 UI / 持久化 / 向量 topK 前过滤是否完全一致。
+2. **BranchWorldIndex 根范围**：当前已有 `filterStoryBranchesByRoot(entries, rootId)`，跨故事家族分类 / 标签不会混入当前根目录；不重复实现。
+3. **RoomPlate 来源治理**：当前已有 extra material 与 source IDs 成对过滤、重复文本 provenance 更新、scoped overwrite 同事务清理失效来源、导入来源 ID remap、删除节点后触发 RoomPlate 刷新等实现。相关旧 review 必须以当前代码和测试为准，不能只按旧 diff 重复修复。
+4. **Story Theater 分支世界写入**：当前世界状态使用 `patchStoryTheaterBranchWorld` 做字段级持久化；根目录配置另使用本节新增的 root trigger config patch。不能退回用 `saveStoryTheaterPreservingArchives` 覆盖完整旧 Entry。
+5. **角色摘要连续性**：有演员的剧情继续 fail-closed，不把无 audience provenance 的全知 summary 注入任何角色。当前体验可能因归档摘要被封存而缺少角色专属连续性；必须设计逐角色、带来源和可见范围的 summary / replay 后再解决，不能为了“连续”重新打开全局摘要。
+6. **图片发送**：新幂等逻辑仍需真实浏览器 / IndexedDB 故障注入验证，包括中心消息已写入、镜像部分写入、部分图片行已写入、元数据完成标记失败、用户停止生成等场景。
+7. **上游同步**：当前仍是手动、只读候选验证器；不推送、不部署。不得把它描述成自动更新发布器。
+
+### 尚未完成的审查项
+
+- Story Theater sealed summary / archive revision 的恢复、失效传播与角色可见性。
+- 角色专属摘要或按角色安全 replay 的设计与测试。
+- Memory Organizer 严格 recall scope 在查询构建、来源校验、候选召回、向量 topK、最终注入各阶段的端到端验证。
+- 图片部分保存的浏览器故障注入测试与 Android / iOS 实机测试。
+- StoryPersonGraph CAS、root trigger config patch、image delivery idempotency、Organizer graph projection 等新增测试均尚未执行。
+- Group Chat draft statistics、backup share/download、旧 provenance parser 的行为需要 CI 覆盖。
+- PR #3 / PR #2 仍 diverged 114 / 119；继续做依赖图与选择性集成方案，不直接合并或强制 rebase。
+
+### 下一步执行顺序
+
+1. 从本地 `D:\Projects\SullyOS-PR3` 拉取远端最新分支，再正常 Git push 一个空提交触发当前 HEAD 的 PR CI；只操作 PR3 工作目录。
+2. 先处理 CI 第一轮真实失败，跑完 typecheck、相关单测、全量单测与 build。
+3. 对 Story Theater 图片幂等路径补充更细粒度单测 / 故障注入，确认 delivery ID、角色镜像和 incomplete marker 的恢复一致性。
+4. 设计 per-character summary / replay，不向角色注入无知情来源的全知摘要。
+5. 审查 Memory Organizer recall scope 到向量 topK 的完整链路，并补严格隔离正反例。
+6. CI 稳定后再做浏览器 / Android / iOS 测试；PR 继续 Draft，不合并、不部署。
