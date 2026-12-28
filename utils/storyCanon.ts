@@ -17,6 +17,14 @@ const REVIEW_STATUSES = new Set<StoryCanonReviewStatus>([
     'user_confirmed', 'source_verified', 'ai_inferred', 'pending_review', 'rejected',
 ]);
 
+/** Resolve a semantic hit to the current authoritative archive row; search snapshots are never write sources. */
+export function findCurrentStoryCanonRecord(
+    records: StoryCanonRecord[],
+    candidateId: string,
+): StoryCanonRecord | undefined {
+    return records.find(record => record.id === candidateId);
+}
+
 export interface StoryCanonRecallScope {
     storyId: string;
     branchId: string;

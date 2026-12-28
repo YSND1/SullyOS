@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoryCanonArchive, StoryCanonRecord, StoryCanonScope } from '../types';
 import {
+    findCurrentStoryCanonRecord,
     canSeeStoryCanonRecord,
     createStoryCanonForkSnapshot,
     createEmptyStoryCanonArchive,
@@ -288,4 +289,16 @@ describe('Story Canon archive', () => {
         expect(cleared.revisions[1].active).toBe(false);
         expect(cleared.revisions[1].validTo).toBe('兰历 35 年');
     });
+
+    it('resolves semantic candidates to the current archive revision instead of restoring a stale search copy', () => {
+        const original = canon('search-hit', secondLife);
+        const revised = reviseStoryCanonRecord(original, {
+            content: '新版本正文',
+            reviewStatus: 'rejected',
+        }, 20);
+
+        expect(findCurrentStoryCanonRecord([revised], original.id)).toEqual(revised);
+        expect(findCurrentStoryCanonRecord([], original.id)).toBeUndefined();
+    });
+
 });

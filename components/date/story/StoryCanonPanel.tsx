@@ -16,6 +16,7 @@ import { matchesAllSearchTerms } from '../../../utils/storyTextSearch';
 import { getEmbeddingConfig } from '../../../utils/memoryPalace/embedding';
 import { indexStoryCanonRecord, removeStoryCanonVectorIndex, searchStoryCanonRecords, storyCanonContentHash, type StoryCanonSearchResult } from '../../../utils/storyCanonEmbedding';
 import {
+    findCurrentStoryCanonRecord,
     createEmptyStoryCanonArchive,
     createStoryCanonRecord,
     normalizeStoryCanonArchive,
@@ -506,13 +507,18 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                     <div className='mb-2 flex items-center justify-between gap-2'><h2 className='text-[10px] font-bold text-violet-900'>语义候选（需人工核实）</h2><span className='text-[8px] text-violet-700'>当前故事 / 世代 / 分支已先过滤</span></div>
                     <div className='space-y-1.5'>
                         {semanticResults.map(result => <button key={result.record.id} type='button' onClick={() => {
-                                setArchive(current => ({
-                                    ...current,
-                                    records: current.records.map(item => item.id === result.record.id ? result.record : item),
-                                }));
-                                openRecord(result.record);
+                                const currentRecord = findCurrentStoryCanonRecord(archive.records, result.record.id);
+                                if (!currentRecord) {
+                                    setFeedback('这条语义候选对应的设定已不存在；请重新检索。');
+                                    return;
+                                }
+                                // Search results are snapshots. Never let an older hit replace
+                                // the authoritative archive row or roll back its review history.
+                                openRecord(currentRecord);
                                 void DB.getStoryCanonVectors(rootEntry.id).then(setVectorRows).catch(() => {});
-                                setFeedback('已定位到完整设定记录。请核实设定内容和适用范围。');
+                                setFeedback(currentRecord.version !== result.record.version
+                                    ? '检索结果对应旧版本，已打开当前最新版本。请重新核实设定内容和适用范围。'
+                                    : '已定位到完整设定记录。请核实设定内容和适用范围。');
                             }} className='w-full rounded-xl border border-violet-100 bg-white p-2.5 text-left'>
                             <div className='flex items-center justify-between gap-2'><span className='text-[10px] font-semibold text-slate-800'>{result.record.title}</span><span className='shrink-0 text-[8px] tabular-nums text-violet-700'>相似度分数 {result.similarity.toFixed(3)}（非准确率）</span></div>
                             <p className='mt-1 line-clamp-2 text-[9px] leading-5 text-slate-500'>{result.record.content}</p>
