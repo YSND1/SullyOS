@@ -9,6 +9,14 @@ import type {
     StoryCanonScope,
 } from '../types';
 
+/** Resolve a semantic hit to the current authoritative archive row; search snapshots are never write sources. */
+export function findCurrentStoryCanonRecord(
+    records: StoryCanonRecord[],
+    candidateId: string,
+): StoryCanonRecord | undefined {
+    return records.find(record => record.id === candidateId);
+}
+
 const CATEGORIES = new Set<StoryCanonCategory>([
     'worldview', 'world_rule', 'character', 'relationship', 'location',
     'organization', 'item', 'ability', 'timeline', 'agreement', 'other',
