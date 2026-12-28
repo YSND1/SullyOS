@@ -756,7 +756,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         ? { storyScope: recallScope, epistemicAccess }
                         : {}),
                 };
-                const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, recallOptions);
+                const rawRecall = await retrieveMemories(recent, actor.id, embedding, independentStory ? undefined : actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, recallOptions);
                 recalled = independentStory
                     ? buildStorySharedMemoryEnvelope(rawRecall)
                     : buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
@@ -817,7 +817,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     },
                 } : {}),
             };
-            const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, recallOptions);
+            const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, independentStory ? undefined : maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, recallOptions);
             recalled = independentStory
                 ? buildStorySharedMemoryEnvelope(rawRecall)
                 : buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
