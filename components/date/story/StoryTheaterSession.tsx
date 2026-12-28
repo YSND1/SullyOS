@@ -827,6 +827,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const scope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages);
         if (!scope) return undefined;
         const participantIds = [...new Set([
+            'user',
             ...actors.map(actor => actor.id),
             ...(mask.characterId ? [mask.characterId] : []),
         ])];
