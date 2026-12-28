@@ -99,6 +99,7 @@ describe('虚构剧场未校对的自动向量归档', () => {
                 confidence: 'user_confirmed',
             },
         } as any);
+        await floor('再增加一层剧情，确保本次归档包含两个楼层');
         relatedFetch.mockResolvedValueOnce([{
             id: 'other-holder-related',
             room: 'living_room',
