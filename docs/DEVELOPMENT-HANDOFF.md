@@ -1924,3 +1924,15 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 3. 对 StoryTheaterSession 只移植单个经过审查的功能片段，每一片段都核对 PR #2 的 knowledge / provenance / source revision 契约。
 4. 在可用的正常 Git push 环境触发 PR #4 typecheck、相关 Vitest 与 build；无 CI 前不把该分支标记为可合并。
 5. 保持 PR #2 / PR #3 / PR #4 全部 Draft / Unmerged，直至集成和回归验收完成。
+
+
+## 2026-12-28 Integration PR #4｜新增原子事务 helper
+
+- 在 PR #2 Core 的 `utils/storyTheaterArchive.ts` 中选择性移植 PR #3 的 3 个 helper（没有替换整个 archive 文件）：
+  - `patchStoryTheaterRootTriggerConfig`：仅合并本编辑器实际修改的 root trigger-config 字段；如果同一字段已被其他页面改成第三个值，则 fail closed，避免覆盖。
+  - `saveStoryPersonGraphAtomic`：以 `personGraph.updatedAt` 做 compare-and-swap，校验 schema / storyId，在同一个 IndexedDB transaction 中保存。
+  - `patchStoryTheaterBranchWorld`：在最新分支记录上做 field-level patch，保留其它并发修改的 world 字段。
+- 新增依赖 imports：`StoryBranchTriggerConfig`、`StoryBranchWorldConfig`、`StoryPersonGraph`、`normalizeBranchWorldTriggerConfig`、`createDefaultBranchWorldTriggerConfig`、`normalizeStoryPersonGraph`；这些类型与 helper 在 PR #2 Core 上均已存在。
+- 代码提交：`3de0b83df2e5ce0e000cb8656f55c77c69d29d4d`。
+- 尚未运行 TypeScript / Vitest；PR #4 当前 HEAD 需重新读取，Actions 尚无结果。以上 helper 仍属于待 CI 验证的移植，不标记为已验证。
+- 继续遵守：不覆盖 PR #2 的完整 `storyTheaterArchive.ts`，不整体替换 `StoryTheaterSession.tsx`；后者在 PR #2 与 PR #3 之间存在大量不兼容差异。
