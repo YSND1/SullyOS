@@ -197,7 +197,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                     </section>
 
                     <section className='mt-5 space-y-3'>
-                        <div><h3 className='text-xs font-bold text-slate-800'>三、双方在新世界中的身份与记忆</h3><p className='mt-1 text-[9px] text-slate-400'>每个人独立设置。白塔世界这类“苏予失忆、谢寻保留记忆”的组合也可以直接配置。</p></div>
+                        <div><h3 className='text-xs font-bold text-slate-800'>三、双方在新世界中的身份与记忆</h3><p className='mt-1 text-[9px] leading-4 text-slate-500'>每个人独立设置。当前剧场仍使用一次多角色共享生成：retain 只会注入已明确公开的共同事实；sealed 不注入主线记忆；角色私有记忆与 custom 白名单暂不注入，避免跨角色泄漏。</p></div>
                         {people.map(person => (
                             <article key={person.participantId} className='rounded-2xl border border-slate-200 bg-white p-3'>
                                 <div className='mb-3 text-[11px] font-bold text-slate-800'>{person.participantName}</div>
