@@ -277,6 +277,36 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(out).toContain('- 父母离异');
     });
 
+    it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
+        const general = {
+            id: 'general-parent', charId: 'c1', content: '普通事实',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as unknown as MemoryNode;
+        const story = {
+            id: 'story-parent-2', charId: 'c1', content: '剧情私人事实',
+            room: 'user_room', tags: [], importance: 9, mood: 'neutral',
+            createdAt: 2, lastAccessedAt: 2, accessCount: 0, embedded: true,
+            storyScope: { storyId: 's', generationId: 'g', branchId: 'b' },
+            sourceRefs: [{ kind: 'story_theater' }],
+        } as unknown as MemoryNode;
+        const safeSummary = {
+            ...general, id: 'safe-summary', isBoxSummary: true,
+            derivedFromMemoryIds: ['general-parent'],
+        } as MemoryNode;
+        const mixedSummary = {
+            ...general, id: 'mixed-summary', isBoxSummary: true,
+            derivedFromMemoryIds: ['general-parent', 'story-parent-2'],
+        } as MemoryNode;
+        const unknownLegacySummary = {
+            ...general, id: 'unknown-summary', isBoxSummary: true,
+        } as MemoryNode;
+        const nodes = [general, story, safeSummary, mixedSummary, unknownLegacySummary];
+        expect(isRoomPlateSourceNodeSafe(safeSummary, nodes)).toBe(true);
+        expect(isRoomPlateSourceNodeSafe(mixedSummary, nodes)).toBe(false);
+        expect(isRoomPlateSourceNodeSafe(unknownLegacySummary, nodes)).toBe(false);
+    });
+
     it('材料提取也会排除 sourceId 指向剧情节点的旧派生记忆', () => {
         const storyParent = {
             id: 'story-parent', charId: 'c1', content: '剧情私密经历',
