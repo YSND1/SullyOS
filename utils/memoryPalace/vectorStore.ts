@@ -40,7 +40,14 @@ export function storySourceContentDedupKey(node: MemoryNode): string | undefined
     keys.sort();
     const content = (node.content || '').replace(/\s+/g, ' ').trim();
     if (!content) return undefined;
-    return JSON.stringify([keys, content]);
+    const epistemicKey = node.epistemic ? {
+        holderPersonId: node.epistemic.holderPersonId,
+        audience: node.epistemic.audience,
+        acquisition: node.epistemic.acquisition,
+        recipientPersonIds: [...(node.epistemic.recipientPersonIds || [])].sort(),
+        tellerPersonId: node.epistemic.tellerPersonId || null,
+    } : null;
+    return JSON.stringify([keys, epistemicKey, content]);
 }
 
 /** Exact source/content retry dedup; distinct facts from the same source batch remain separate. */
