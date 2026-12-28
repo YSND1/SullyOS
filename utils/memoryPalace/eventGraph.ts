@@ -38,6 +38,25 @@ export function selectVisibleMemoryEventBoxes(boxes: EventBox[], visibleMemoryNo
 }
 
 /** Project existing EventBoxes and typed MemoryLinks into an event-level graph. */
+export function filterMemoryEventBoxesToVisibleNodes(
+    boxes: EventBox[],
+    visibleMemoryNodeIds: string[],
+): EventBox[] {
+    const visibleIds = new Set(visibleMemoryNodeIds);
+    return selectVisibleMemoryEventBoxes(boxes, visibleMemoryNodeIds).map(box => ({
+        ...box,
+        liveMemoryIds: box.liveMemoryIds.filter(id => visibleIds.has(id)),
+        archivedMemoryIds: box.archivedMemoryIds.filter(id => visibleIds.has(id)),
+        summaryNodeId: box.summaryNodeId && visibleIds.has(box.summaryNodeId) ? box.summaryNodeId : null,
+        ...(Array.isArray(box.summaryCoveredMemoryIds)
+            ? { summaryCoveredMemoryIds: box.summaryCoveredMemoryIds.filter(id => visibleIds.has(id)) }
+            : {}),
+        ...(Array.isArray(box.membershipHistory)
+            ? { membershipHistory: box.membershipHistory.filter(item => visibleIds.has(item.memoryNodeId)) }
+            : {}),
+    }));
+}
+
 export function buildMemoryEventGraphElements(
     boxes: EventBox[], memories: MemoryNode[], links: MemoryLink[],
 ): MemoryEventGraphElements {
