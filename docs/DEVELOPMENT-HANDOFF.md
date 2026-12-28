@@ -27,16 +27,16 @@ https://github.com/YSND1/SullyOS/pull/1
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
-- 当前 PR #3 HEAD：`3427f850b4c10de324f0c9fe6c133e8cf20950eb`；当前分支为 98 commits、71 changed files。
+- 最近功能代码 HEAD：`3427f850b4c10de324f0c9fe6c133e8cf20950eb`；当前 PR HEAD 为本节之后的文档状态提交，需实时查询精确 SHA。PR #3 当前为 99 commits、71 changed files。
 - 状态：Open / Draft / Unmerged
-- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 98 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 99 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
 - 当前 PR 返回 40 条 review threads；本轮接口未返回可用的 resolved 状态，不能据此统计已解决数量，必须逐条核对当前 HEAD。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
 - PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
-- PR #3 当前 HEAD `3427f850b4c10de324f0c9fe6c133e8cf20950eb` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
+- PR #3 当前 HEAD `af2fdde65a91e61a33639a5930157910f5732028` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
 - 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
 - 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub Data API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下从本地 PR3 clone 推送一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
 
@@ -1717,7 +1717,7 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 
 ### 最新 PR / CI
 
-- PR #3：Open / Draft / Unmerged；HEAD `3427f850b4c10de324f0c9fe6c133e8cf20950eb`。
+- PR #3：Open / Draft / Unmerged；最近功能代码 HEAD `3427f850b4c10de324f0c9fe6c133e8cf20950eb`，随后有文档状态提交；当前精确 PR HEAD 请实时查询。
 - 分支 `review/memory-story-integration`；98 commits、71 changed files。
 - 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：ahead 98 / behind 119；merge base `f622ae139f7ea733cb11215932bfa2875942510f`。
 - 当前 HEAD 没有对应的 pull_request workflow run；本轮没有执行本地测试、typecheck 或 build。不要把新增测试写成已通过。
@@ -1744,4 +1744,17 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 5. Memory Organizer 的 sharedWorldlines 显式 opt-in、筛选器和召回范围必须贯通 UI、持久化、向量 topK 前过滤。
 6. PR3 与 PR2 仍 diverged 98 / 119；禁止直接合并或强制重置 PR2。先分析 PR2 与 PR3 的依赖交集，再设计选择性 cherry-pick / rebase 方案。
 7. 等待正常 Git push 触发当前 HEAD CI，再依据首个真实失败点修复。PR 仍保持 Draft，不合并、不部署。
+
+
+==============================
+十八、2026-12-28 当前状态校准（本节提交前最后一次核验）
+==============================
+
+- PR #3 仍 Open / Draft / Unmerged。
+- 最近功能代码提交：`3427f850b4c10de324f0c9fe6c133e8cf20950eb`；本节前的最新文档状态提交：`af2fdde65a91e61a33639a5930157910f5732028`。
+- PR #3 在本节提交前为 99 commits、71 changed files；相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef` ahead 99 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。
+- 本节本身是一个文档更新提交；提交后 PR HEAD 和 ahead 计数各增加 1，最终值以 GitHub 实时查询为准。
+- 对提交前 HEAD `af2fdde65a91e61a33639a5930157910f5732028` 查询，没有对应的 pull_request workflow run。
+- 当前仍未执行本地 pnpm install / typecheck / tests / build；没有 CI 通过结论。
+- 代码工作仍在 `review/memory-story-integration`，不改 PR base、不合并、不改 Draft 状态、不部署。
 
