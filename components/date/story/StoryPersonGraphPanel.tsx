@@ -297,7 +297,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         });
     };
 
-    const persist = async (nextValue: StoryPersonGraph, successMessage: string) => {
+    const persist = async (nextValue: StoryPersonGraph, successMessage: string): Promise<boolean> => {
         const next = normalizeStoryPersonGraph({ ...nextValue, updatedAt: Date.now() }, rootEntry.id);
         setSaving(true);
         setFeedback('');
@@ -305,8 +305,10 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             await onSaveGraph(next);
             setGraph(next);
             setFeedback(successMessage);
+            return true;
         } catch (error) {
             setFeedback(error instanceof Error ? error.message : '保存失败，原数据未覆盖');
+            return false;
         } finally {
             setSaving(false);
         }
@@ -331,7 +333,8 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             createdAt: now,
             updatedAt: now,
         };
-        await persist({ ...graph, people: [...graph.people, person] }, '人物已添加。手动录入内容标记为用户确认。');
+        const saved = await persist({ ...graph, people: [...graph.people, person] }, '人物已添加。手动录入内容标记为用户确认。');
+        if (!saved) return;
         setPersonName('');
         setPersonAliases('');
         setPersonRole('');
@@ -360,7 +363,8 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             createdAt: now,
             updatedAt: now,
         };
-        await persist({ ...graph, relationships: [...graph.relationships, relationship] }, '人物关系已保存，并保留所属分支和故事时间。');
+        const saved = await persist({ ...graph, relationships: [...graph.relationships, relationship] }, '人物关系已保存，并保留所属分支和故事时间。');
+        if (!saved) return;
         setShowRelationshipForm(false);
         setRelationLabel('');
         setRelationStart('');
@@ -369,10 +373,10 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         setSelectedPersonId('');
     };
 
-    const updateRelationship = async (relationship: StoryPersonRelationship, patch: Partial<StoryPersonRelationship>, message: string) => {
+    const updateRelationship = async (relationship: StoryPersonRelationship, patch: Partial<StoryPersonRelationship>, message: string): Promise<boolean> => {
         if (activeBranch.branch && relationship.scope.branchId !== activeBranch.id) {
             setFeedback('祖先分支快照中的人物关系为只读。请在当前分支新建关系。');
-            return;
+            return false;
         }
         const next = {
             ...graph,
@@ -380,13 +384,13 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 ? { ...item, ...patch, updatedAt: Date.now() }
                 : item),
         };
-        await persist(next, message);
+        return persist(next, message);
     };
 
-    const updatePerson = async (person: StoryPersonRecord, patch: Partial<StoryPersonRecord>, message: string) => {
+    const updatePerson = async (person: StoryPersonRecord, patch: Partial<StoryPersonRecord>, message: string): Promise<boolean> => {
         if (activeBranch.branch && person.scope.branchId !== activeBranch.id) {
             setFeedback('祖先分支快照中的人物档案为只读。请在当前分支新建人物档案。');
-            return;
+            return false;
         }
         const next = {
             ...graph,
@@ -394,7 +398,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 ? { ...item, ...patch, updatedAt: Date.now() }
                 : item),
         };
-        await persist(next, message);
+        return persist(next, message);
     };
 
     const saveCharacterProfileBinding = async () => {
@@ -416,10 +420,11 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
                 return;
             }
         }
-        await updatePerson(selectedPerson, profileId
+        const saved = await updatePerson(selectedPerson, profileId
             ? { characterProfileId: profileId, characterProfileLinkStatus: 'user_confirmed' }
             : { characterProfileId: undefined, characterProfileLinkStatus: undefined },
         profileId ? '人物与角色卡的绑定已由用户确认。' : '人物与角色卡的绑定已解除。');
+        if (!saved) return;
         setProfileBindingDraft(profileId);
         setProfileBindingDraftPersonId(selectedPerson.id);
     };
