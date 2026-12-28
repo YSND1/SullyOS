@@ -3149,84 +3149,17 @@ async function storeStoryHolderMemoryProjections(
     if (mirrorById.size !== expectedMirrors.size) {
         throw new Error('剧情角色镜像记录缺失，拒绝提交中央归档水位');
     }
-
-    const byHolder = new Map<string, Message[]>();
+    const pointersByHolder = new Map<string, Array<{ mirrorId: number; centralId: number; processedValue?: unknown }>>();
     for (const [mirrorId, pointer] of expectedMirrors) {
-        const mirror = mirrorById.get(mirrorId);
-        const metadata = mirror?.metadata || {};
-        const mirrorScope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
-        if (!mirror
-            || mirror.charId !== pointer.holderCharacterId
-            || metadata.source !== 'story_theater_memory'
-            || metadata.theaterKnowledgeHolderCharacterId !== pointer.holderCharacterId
-            || Number(metadata.theaterCentralId) !== pointer.centralId
-            || mirrorScope?.storyId !== storyScope.storyId
-            || mirrorScope?.generationId !== storyScope.generationId
-            || mirrorScope?.branchId !== storyScope.branchId) {
-            throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
-        }
-        const storedHolderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
-            && metadata.theaterKnowledgeHolderPersonId.trim()
-            ? metadata.theaterKnowledgeHolderPersonId : '';
-        const holderPersonId = holderPersonIds[pointer.holderCharacterId] || storedHolderPersonId;
-        if (!holderPersonId?.trim()) {
-            console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
-                holderCharacterId: pointer.holderCharacterId, mirrorId,
-            });
-            continue;
-        }
-        const recipientCharacterIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
-            ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
-            : [];
-        const mappedRecipientPersonIds = recipientCharacterIds
-            .map(id => holderPersonIds[id]).filter((id): id is string => Boolean(id?.trim()));
-        const existingRecipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
-            ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
-            : [];
-        const recipientPersonIds = recipientCharacterIds.length
-            ? [...new Set(mappedRecipientPersonIds)]
-            : existingRecipientPersonIds;
-        const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
-            ? metadata.theaterKnowledgeTellerCharacterId : '';
-        const storedTellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
-            && metadata.theaterKnowledgeTellerPersonId.trim() ? metadata.theaterKnowledgeTellerPersonId : undefined;
-        const tellerPersonId = (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined) || storedTellerPersonId;
-        if (metadata.theaterKnowledgeAudience === 'recipients' && !recipientPersonIds.includes(holderPersonId)) {
-            console.warn('[StoryTheater] 角色镜像持有人不在当前 recipients 授权列表，保持隔离', {
-                holderCharacterId: pointer.holderCharacterId, mirrorId,
-            });
-            continue;
-        }
-        const authorizationFingerprint = JSON.stringify([
-            mirrorId, holderPersonId, [...recipientPersonIds].sort(), tellerPersonId || null,
-        ]);
-        const processed = pointer.processedValue as { mirrorId?: unknown; authorizationFingerprint?: unknown } | undefined;
-        if (processed && typeof processed === 'object'
-            && processed.mirrorId === mirrorId
-            && processed.authorizationFingerprint === authorizationFingerprint) continue;
-        const nextMetadata = {
-            ...metadata,
-            theaterKnowledgeHolderPersonId: holderPersonId,
-            ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
-            ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
-        };
-        if (nextMetadata.theaterKnowledgeHolderPersonId !== metadata.theaterKnowledgeHolderPersonId
-            || JSON.stringify(nextMetadata.theaterKnowledgeRecipientPersonIds || []) !== JSON.stringify(metadata.theaterKnowledgeRecipientPersonIds || [])
-            || nextMetadata.theaterKnowledgeTellerPersonId !== metadata.theaterKnowledgeTellerPersonId) {
-            await DB.updateMessageMetadata(mirrorId, previous => ({
-                ...previous,
-                theaterKnowledgeHolderPersonId: holderPersonId,
-                ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
-                ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
-            }));
-        }
-        if (!isMessageSemanticallyRelevant(mirror)) continue;
-        const bucket = byHolder.get(pointer.holderCharacterId) || [];
-        bucket.push({ ...mirror, metadata: nextMetadata });
-        byHolder.set(pointer.holderCharacterId, bucket);
+        const bucket = pointersByHolder.get(pointer.holderCharacterId) || [];
+        bucket.push({
+            mirrorId, centralId: pointer.centralId,
+            ...(pointer.processedValue !== undefined ? { processedValue: pointer.processedValue } : {}),
+        });
+        pointersByHolder.set(pointer.holderCharacterId, bucket);
     }
 
-    for (const [holderCharacterId, holderMessages] of byHolder) {
+    for (const [holderCharacterId, pointers] of pointersByHolder) {
         const character = await DB.getCharacter(holderCharacterId);
         if (!character || !character.memoryPalaceEnabled) continue;
         if (processingLocks.has(holderCharacterId)) {
@@ -3234,11 +3167,133 @@ async function storeStoryHolderMemoryProjections(
         }
         processingLocks.add(holderCharacterId);
         try {
+            const holderMessages: Message[] = [];
+            const fingerprintByMirrorId = new Map<number, string>();
+
+            for (const pointer of pointers) {
+                const mirror = mirrorById.get(pointer.mirrorId);
+                const metadata = mirror?.metadata || {};
+                const mirrorScope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+                if (!mirror
+                    || mirror.charId !== holderCharacterId
+                    || metadata.source !== 'story_theater_memory'
+                    || metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId
+                    || Number(metadata.theaterCentralId) !== pointer.centralId
+                    || mirrorScope?.storyId !== storyScope.storyId
+                    || mirrorScope?.generationId !== storyScope.generationId
+                    || mirrorScope?.branchId !== storyScope.branchId) {
+                    throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
+                }
+
+                const storedHolderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+                    && metadata.theaterKnowledgeHolderPersonId.trim()
+                    ? metadata.theaterKnowledgeHolderPersonId : '';
+                const holderPersonId = holderPersonIds[holderCharacterId] || storedHolderPersonId;
+                if (!holderPersonId?.trim()) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(mirror, holderCharacterId, storyScope);
+                    console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
+                        holderCharacterId, mirrorId: pointer.mirrorId,
+                    });
+                    continue;
+                }
+
+                const recipientCharacterIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+                    ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
+                    : [];
+                const mappedRecipientPersonIds = recipientCharacterIds
+                    .map(id => holderPersonIds[id]).filter((id): id is string => Boolean(id?.trim()));
+                const existingRecipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+                    ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
+                    : [];
+                const recipientPersonIds = recipientCharacterIds.length
+                    ? [...new Set(mappedRecipientPersonIds)]
+                    : existingRecipientPersonIds;
+                const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+                    ? metadata.theaterKnowledgeTellerCharacterId : '';
+                const storedTellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+                    && metadata.theaterKnowledgeTellerPersonId.trim() ? metadata.theaterKnowledgeTellerPersonId : undefined;
+                const tellerPersonId = (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined) || storedTellerPersonId;
+                const nextMetadata = {
+                    ...metadata,
+                    theaterKnowledgeHolderPersonId: holderPersonId,
+                    ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
+                    ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
+                };
+                const projectedMirror = { ...mirror, metadata: nextMetadata };
+                const authorizationFingerprint = buildStoryMirrorAuthorizationFingerprint(projectedMirror, storyScope);
+                if (!authorizationFingerprint) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    continue;
+                }
+
+                const processed = pointer.processedValue as { mirrorId?: unknown; authorizationFingerprint?: unknown } | undefined;
+                if (processed && typeof processed === 'object'
+                    && processed.mirrorId === pointer.mirrorId
+                    && processed.authorizationFingerprint === authorizationFingerprint) continue;
+
+                if (nextMetadata.theaterKnowledgeAudience === 'recipients'
+                    && !recipientPersonIds.includes(holderPersonId)) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    await markStoryHolderMirrorProcessed(
+                        pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
+                    );
+                    console.warn('[StoryTheater] 角色镜像持有人不在当前 recipients 授权列表，旧投影已撤销', {
+                        holderCharacterId, mirrorId: pointer.mirrorId,
+                    });
+                    continue;
+                }
+                if (!isMessageSemanticallyRelevant(projectedMirror)) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    await markStoryHolderMirrorProcessed(
+                        pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
+                    );
+                    continue;
+                }
+
+                if (nextMetadata.theaterKnowledgeHolderPersonId !== metadata.theaterKnowledgeHolderPersonId
+                    || JSON.stringify(nextMetadata.theaterKnowledgeRecipientPersonIds || []) !== JSON.stringify(metadata.theaterKnowledgeRecipientPersonIds || [])
+                    || nextMetadata.theaterKnowledgeTellerPersonId !== metadata.theaterKnowledgeTellerPersonId) {
+                    await DB.updateMessageMetadata(pointer.mirrorId, previous => ({
+                        ...previous,
+                        theaterKnowledgeHolderPersonId: holderPersonId,
+                        ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
+                        ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
+                    }));
+                }
+                holderMessages.push(projectedMirror);
+                fingerprintByMirrorId.set(pointer.mirrorId, authorizationFingerprint);
+            }
+
             const epistemicGroups = groupMessagesByStoryEpistemicScope(holderMessages);
-            const authorizedGroups = epistemicGroups.filter(group => Boolean(buildStoryEpistemicRecordFromMirrorBatch(group)));
-            const rejectedGroups = epistemicGroups.length - authorizedGroups.length;
+            const authorizedGroups: Message[][] = [];
+            let rejectedGroups = 0;
+            for (const group of epistemicGroups) {
+                if (buildStoryEpistemicRecordFromMirrorBatch(group)) {
+                    authorizedGroups.push(group);
+                    for (const message of group) {
+                        const fingerprint = fingerprintByMirrorId.get(message.id);
+                        if (fingerprint) {
+                            await invalidateObsoleteStoryHolderProjectionNodes(
+                                message, holderCharacterId, storyScope, fingerprint,
+                            );
+                        }
+                    }
+                } else {
+                    rejectedGroups += 1;
+                    for (const message of group) {
+                        await invalidateObsoleteStoryHolderProjectionNodes(message, holderCharacterId, storyScope);
+                        const fingerprint = fingerprintByMirrorId.get(message.id);
+                        const centralId = Number(message.metadata?.theaterCentralId);
+                        if (fingerprint && Number.isSafeInteger(centralId) && centralId > 0) {
+                            await markStoryHolderMirrorProcessed(
+                                centralId, holderCharacterId, message.id, fingerprint, false,
+                            );
+                        }
+                    }
+                }
+            }
             if (rejectedGroups > 0) {
-                console.warn('[StoryTheater] 部分角色镜像缺少完整 Epistemic 授权，已在提取前隔离', {
+                console.warn('[StoryTheater] 部分角色镜像缺少完整 Epistemic 授权，旧投影已撤销并在提取前隔离', {
                     holderCharacterId, rejectedGroups,
                 });
             }
@@ -3267,36 +3322,19 @@ async function storeStoryHolderMemoryProjections(
                     { skipDedup: true, dedupBySourceRefs: true },
                 )
                 : { stored: 0, skipped: 0 };
-            const processedPointers = new Map<number, { mirrorId: number; holderPersonId: string; authorizationFingerprint: string }>();
             for (const message of authorizedMessages) {
+                const fingerprint = fingerprintByMirrorId.get(message.id);
                 const centralId = Number(message.metadata?.theaterCentralId);
-                const holderPersonId = message.metadata?.theaterKnowledgeHolderPersonId;
-                if (Number.isSafeInteger(centralId) && centralId > 0
-                    && typeof holderPersonId === 'string' && holderPersonId.trim()) {
-                    const recipientPersonIds = Array.isArray(message.metadata?.theaterKnowledgeRecipientPersonIds)
-                        ? message.metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
-                        : [];
-                    const tellerPersonId = typeof message.metadata?.theaterKnowledgeTellerPersonId === 'string'
-                        ? message.metadata.theaterKnowledgeTellerPersonId : null;
-                    processedPointers.set(centralId, {
-                        mirrorId: message.id, holderPersonId,
-                        authorizationFingerprint: JSON.stringify([message.id, holderPersonId, recipientPersonIds, tellerPersonId]),
-                    });
+                if (fingerprint && Number.isSafeInteger(centralId) && centralId > 0) {
+                    await markStoryHolderMirrorProcessed(
+                        centralId, holderCharacterId, message.id, fingerprint, true,
+                    );
                 }
-            }
-            for (const [centralId, processedPointer] of processedPointers) {
-                await DB.updateMessageMetadata(centralId, previous => ({
-                    ...previous,
-                    theaterHolderArchiveProcessed: {
-                        ...((previous?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined) || {}),
-                        [holderCharacterId]: processedPointer,
-                    },
-                }));
             }
             console.log('[StoryTheater] 人物知情归档完成', {
                 holderCharacterId, extracted: extracted.memories.length,
                 stored: stored.stored, skipped: stored.skipped,
-                processedCentralIds: processedPointers.size,
+                processedCentralIds: new Set(authorizedMessages.map(message => Number(message.metadata?.theaterCentralId))).size,
             });
         } finally {
             processingLocks.delete(holderCharacterId);
