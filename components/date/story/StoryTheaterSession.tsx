@@ -122,6 +122,14 @@ interface Props {
 
 const STORY_PAGE_SIZE = 10;
 
+const MULTI_ACTOR_PUBLIC_DRAFT_GUARD = [
+    '### 多角色独立草稿 · 只输出可被其他在场者观察到的公开内容',
+    '- 只写本角色在当前场景中实际说出口的话、可观察到的动作，以及明确发生在公共场景中的变化。',
+    '- 不输出内心独白、私密记忆、秘密缘由、幕后层、心象、未说出口的推测或只属于本角色的私人世界书内容。',
+    '- 私人记忆可以影响角色的选择，但除非角色在场景中明确说出或做出可观察行为，不得把记忆内容写进草稿。',
+    '- 这份草稿将交给总编排者整理公开剧情；不得把任何未披露的信息写成其他角色已经知道的事实。',
+].join('\\n');
+
 const StoryPagination: React.FC<{ page: number; pageCount: number; onChange: (page: number) => void; className?: string }> = ({ page, pageCount, onChange, className = '' }) => (
     <nav className={`${className} py-2 border-y border-slate-200 flex items-center justify-between`}>
         <button disabled={page === 0} onClick={() => onChange(Math.max(0, page - 1))} className='w-9 h-9 rounded-full grid place-items-center disabled:opacity-20' aria-label='更早一页'><CaretLeft size={17} /></button>
@@ -313,11 +321,29 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
+    const storyPersonRootEntry = useMemo(() => {
+        const rootId = entry.branch?.rootId || entry.id;
+        return familyEntries.find(item => item.id === rootId) || entry;
+    }, [entry.branch?.rootId, entry.id, familyEntries]);
+    const storyPersonScope = useMemo(() => ({
+        storyId: entry.branch?.rootId || entry.id,
+        generationId: entry.memoryIdentity?.generationId || '',
+        branchId: entry.id,
+    }), [entry.id, entry.branch?.rootId, entry.memoryIdentity?.generationId]);
+    const sharedSceneEpistemicAccess = useMemo<StoryEpistemicRecallContext>(() => ({
+        requester: { perspective: 'shared_scene', scope: storyPersonScope },
+    }), [storyPersonScope]);
     const memoryActors = useMemo(() => {
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
     }, [characters, entry]);
     const mask = useMemo(() => resolveStoryTheaterMask(entry.mask, userProfile, characters, masks), [characters, entry.mask, masks, userProfile]);
+    const worldbookOwners = useMemo(() => {
+        const owners = new Map(actors.map(actor => [actor.id, actor]));
+        const maskCharacter = mask.characterId ? characters.find(character => character.id === mask.characterId) : undefined;
+        if (maskCharacter) owners.set(maskCharacter.id, maskCharacter);
+        return [...owners.values()];
+    }, [actors, characters, mask.characterId]);
     const theaterCharMeta = useMemo(() => {
         if (actors.length === 1) return { charId: actors[0].id, charName: actors[0].name };
         if (actors.length > 1) return { charId: actors[0].id, charName: actors.map(actor => actor.name).join('、') };
@@ -333,9 +359,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     }), [entry.presetOverride, preset]);
     const activeMiniTheater = useMemo(() => getActiveStoryMiniTheaterPrompt(effectivePreset.document), [effectivePreset.document]);
     const affinityEnabled = useMemo(() => effectivePreset.document.prompts.some(prompt => prompt.id === 'nmj-v65-affinity-control' && prompt.enabled), [effectivePreset.document]);
-    const selectedBooks = useMemo(() => dedupeTheaterWorldbooks(memoryActors).filter(book => entry.selectedWorldbookIds.includes(book.id)), [memoryActors, entry.selectedWorldbookIds]);
+    const selectedBooks = useMemo(
+        () => selectSharedStoryTheaterWorldbooks(actors.length ? actors : worldbookOwners, entry.selectedWorldbookIds),
+        [actors, entry.selectedWorldbookIds, worldbookOwners],
+    );
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const [messages, setMessages] = useState<Message[]>([]);
+    const storyRecallScope = useMemo(() => buildStoryTheaterRecallScope(entry, familyEntries, messages), [entry, familyEntries, messages]);
+    const activeStoryRecallScope = storyRecallScope;
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState('');
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
@@ -351,6 +382,26 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const [memoryStatus, setMemoryStatus] = useState('');
     const [contextTokens, setContextTokens] = useState(0);
     const [contextTokensExact, setContextTokensExact] = useState(false);
+    const [showKnowledgeScope, setShowKnowledgeScope] = useState(false);
+    const [knowledgeAudience, setKnowledgeAudience] = useState<'unknown' | 'public_story' | 'recipients'>('unknown');
+    const [knowledgeAcquisition, setKnowledgeAcquisition] = useState<'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred'>('participant');
+    const [knowledgeRecipients, setKnowledgeRecipients] = useState<string[]>([]);
+    const [knowledgeTellerId, setKnowledgeTellerId] = useState('');
+    const knowledgeScopeMetadata = useMemo(() => {
+        if (knowledgeAudience === 'public_story') return {
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: knowledgeAcquisition,
+            ...(knowledgeAcquisition === 'reported' && memoryActors.some(actor => actor.id === knowledgeTellerId) ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
+        };
+        if (knowledgeAudience === 'recipients') return {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: knowledgeAcquisition,
+            theaterKnowledgeRecipientCharacterIds: knowledgeRecipients.filter(id => memoryActors.some(actor => actor.id === id)),
+            ...(knowledgeAcquisition === 'reported' && memoryActors.some(actor => actor.id === knowledgeTellerId) ? { theaterKnowledgeTellerCharacterId: knowledgeTellerId } : {}),
+        };
+        return { theaterKnowledgeAudience: 'unknown' };
+    }, [knowledgeAudience, knowledgeAcquisition, knowledgeRecipients, knowledgeTellerId, memoryActors]);
+    const missingKnowledgeScopeWarningShown = useRef(false);
     const [showAffinityInput, setShowAffinityInput] = useState(false);
     const [affinityDrafts, setAffinityDrafts] = useState<Record<string, AffinityDraft>>({});
     const [selectedAffinityActorId, setSelectedAffinityActorId] = useState('');
