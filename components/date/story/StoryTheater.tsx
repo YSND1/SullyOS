@@ -20,7 +20,7 @@ import {
 } from '../../../utils/storyTheater';
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
-import { archiveStoryManually, patchStoryTheaterBranchWorld, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import { archiveStoryManually, patchStoryTheaterBranchWorld, patchStoryTheaterRootTriggerConfig, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -151,9 +151,14 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
 
     const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
         const normalized = normalizeBranchWorldTriggerConfig(config);
+        const baseConfig = normalizeBranchWorldTriggerConfig(root.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig());
+        // Update only changed config fields against the latest root record. A stale world-index
+        // panel must not overwrite a newer Story Canon archive or another root-level setting.
+        const saved = await patchStoryTheaterRootTriggerConfig(root.id, baseConfig, normalized);
         const validIds = new Set((normalized.categories || []).map(category => category.id));
         const validTagIds = new Set((normalized.tags || []).map(tag => tag.id));
-        const affected = entries.filter(item => {
+        const latestEntries = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+        const affected = latestEntries.filter(item => {
             const world = item.branch?.world;
             if (item.branch?.rootId !== root.id || !world) return false;
             const effectiveCategoryId = world.categoryId || world.kind;
@@ -161,7 +166,6 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             const tagRemoved = (world.tagIds || []).some(id => !validTagIds.has(id));
             return categoryRemoved || tagRemoved;
         });
-        const saved = await saveStoryTheaterPreservingArchives({ ...root, branchWorldTriggerConfig: normalized, updatedAt: Date.now() });
         const reassigned: StoryTheaterEntry[] = [];
         for (const item of affected) {
             const world = item.branch!.world!;

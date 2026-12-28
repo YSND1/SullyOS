@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -14,6 +14,7 @@ import { hasSummaryReasoningLeak } from './summaryReasoning';
 import { storyArchiveRecipientIds, storySummaryBoxes } from './storySummaryBoxes';
 import { storyArchiveTimeContext } from './storyChronology';
 import { normalizeStoryCanonArchive } from './storyCanon';
+import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from './storyBranchWorld';
 import { normalizeStoryPersonGraph } from './storyPersonGraph';
 
 /** Summaries must come from the final channel, never a reasoning-only fallback. */
@@ -387,6 +388,60 @@ export function describeStoryMessageFloorActions(
  */
 
 /** Compare-and-swap the root-owned person graph so stale tabs cannot replace newer records. */
+
+/** Patch only root trigger-config fields changed by this editor, preserving newer Canon and unrelated root data. */
+export async function patchStoryTheaterRootTriggerConfig(
+    rootId: string,
+    baseConfig: StoryBranchTriggerConfig,
+    nextConfig: StoryBranchTriggerConfig,
+): Promise<StoryTheaterEntry> {
+    const base = normalizeBranchWorldTriggerConfig(baseConfig);
+    const next = normalizeBranchWorldTriggerConfig(nextConfig);
+    const keys = ['enabled', 'keywords', 'allowNestedWorlds', 'categories', 'tags'] as const;
+    const changedKeys = keys.filter(key => JSON.stringify(base[key]) !== JSON.stringify(next[key]));
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => saved ? resolve(saved) : reject(new Error('主线世界索引设置没有保存结果'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('主线世界索引设置保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到世界索引所属的故事主线。');
+                }
+                const current = normalizeBranchWorldTriggerConfig(
+                    existing.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig(),
+                );
+                const merged = { ...current };
+                for (const key of changedKeys) {
+                    const currentValue = JSON.stringify(current[key]);
+                    const baseValue = JSON.stringify(base[key]);
+                    const nextValue = JSON.stringify(next[key]);
+                    if (currentValue !== baseValue && currentValue !== nextValue) {
+                        throw new Error('主线世界分类或标签目录已在其他页面更新。请重新打开世界索引后再保存，避免覆盖新设置。');
+                    }
+                    (merged as any)[key] = next[key];
+                }
+                saved = { ...existing, branchWorldTriggerConfig: merged, updatedAt: Date.now() };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
 export async function saveStoryPersonGraphAtomic(
     rootId: string,
     graph: StoryPersonGraph,

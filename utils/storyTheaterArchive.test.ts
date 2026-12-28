@@ -17,6 +17,7 @@ import {
     runStoryAutoArchive,
     saveStoryTheaterPreservingArchives,
     saveStoryPersonGraphAtomic,
+    patchStoryTheaterRootTriggerConfig,
     patchStoryTheaterBranchWorld,
     truncateStoryTheaterFrom,
     unpackLatestStoryArchive,
@@ -560,5 +561,34 @@ describe('story person graph atomic persistence', () => {
         const persisted = await fresh();
         expect(persisted.personGraph?.people.map(item => item.id)).toEqual(['person-from-tab-a']);
         expect(persisted.archives).toEqual(entry.archives);
+    });
+});
+
+describe('root world trigger config field patch', () => {
+    it('preserves a newer Canon archive when a stale world-index editor saves trigger settings', async () => {
+        const latestCanon = {
+            schema: 'sullyos.story-canon' as const,
+            storyId: entry.id,
+            records: [],
+            updatedAt: 777,
+        };
+        await DB.saveStoryTheater({ ...entry, storyCanon: latestCanon });
+        const base = { enabled: true, keywords: [], allowNestedWorlds: true };
+        const next = { ...base, enabled: false };
+
+        const saved = await patchStoryTheaterRootTriggerConfig(entry.id, base, next);
+
+        expect(saved.branchWorldTriggerConfig?.enabled).toBe(false);
+        expect(saved.storyCanon).toEqual(latestCanon);
+    });
+
+    it('rejects a conflicting edit to the same trigger-config field', async () => {
+        const base = { enabled: true, keywords: [], allowNestedWorlds: true };
+        const concurrentlySaved = { ...entry, branchWorldTriggerConfig: { ...base, enabled: false } };
+        await DB.saveStoryTheater(concurrentlySaved);
+
+        await expect(patchStoryTheaterRootTriggerConfig(entry.id, base, {
+            ...base, enabled: true, keywords: [{ id: 'k', phrase: 'different' } as any],
+        })).rejects.toThrow('主线世界分类或标签目录已在其他页面更新');
     });
 });
