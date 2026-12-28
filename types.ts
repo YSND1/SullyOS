@@ -2975,6 +2975,8 @@ export interface StoryTheaterEntry {
         parentId: string;
         name: string;
         forkFloor: number;
+        /** Stable source-branch floor ordinal; absent on legacy branches and fail-closed for Epistemic ancestry. */
+        forkFloorOrdinal?: number;
         /** Exact stable origin keys proven to belong to this branch's inherited prefix. */
         forkOriginKeys?: string[];
         /** Explicit snapshot of inherited Canon versions; absent on legacy branches (fail closed). */

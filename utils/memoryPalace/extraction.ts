@@ -103,6 +103,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
         const centralId = Number(item.theaterCentralId);
         const originBranchId = typeof item.theaterOriginBranchId === 'string' ? item.theaterOriginBranchId : '';
         const originMessageId = Number(item.theaterOriginMessageId);
+        const originFloor = Number(item.theaterOriginFloor);
         const revision = Number(item.theaterRevision);
         const createdBy = message.role === 'assistant' ? 'assistant' : message.role === 'user' ? 'user' : undefined;
         if (item.source !== 'story_theater_memory'
@@ -114,6 +115,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
             || item.theaterOriginConfidence !== 'stable'
             || !originBranchId
             || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || !Number.isSafeInteger(originFloor) || originFloor <= 0
             || !Number.isSafeInteger(revision) || revision <= 0
             || !createdBy
             || item.theaterKnowledgeHolderPersonId !== holderPersonId
@@ -126,7 +128,8 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
             kind: 'story_message',
             sourceId,
             sourceBranchId: originBranchId,
-            sourceFloor: originMessageId,
+            sourceFloor: originFloor,
+            sourceFloorBasis: 'branch_ordinal_v1',
             createdBy,
             ...(createdBy === 'assistant' ? { generationRevisionId: sourceId } : {}),
         });

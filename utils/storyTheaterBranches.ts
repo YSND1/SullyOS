@@ -43,29 +43,47 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
     const store = tx.objectStore('messages');
     const mapping = new Map<number, number>();
     const chronology: Pick<Message, 'metadata'>[] = [];
+    let forkFloorOrdinal = 0;
     const targetThread = storyTheaterThreadId(entryId);
     async function copy(row: Message, index: number) {
         if (row.groupId || (row.metadata?.theaterId && row.metadata.theaterId !== parent.id)) {
             throw new Error('所选前情包含不属于本剧情的楼层');
         }
         const { id, replyTo, metadata, ...message } = row;
+        const sourceMetadata = metadata || {};
+        const storedParentFloor = Number(sourceMetadata.theaterBranchFloor);
+        const parentBranchFloor = Number.isSafeInteger(storedParentFloor) && storedParentFloor > 0
+            ? storedParentFloor : index + 1;
+        forkFloorOrdinal = Math.max(forkFloorOrdinal, parentBranchFloor);
+        if (!(Number.isSafeInteger(storedParentFloor) && storedParentFloor > 0)) {
+            store.put({ ...row, metadata: { ...sourceMetadata, theaterBranchFloor: parentBranchFloor } });
+        }
         chronology.push({ metadata: {
-            theaterInheritedFloor: metadata?.theaterInheritedFloor,
-            theaterStoryDate: metadata?.theaterStoryDate,
-            theaterFollowingAnchor: metadata?.theaterFollowingAnchor,
+            theaterInheritedFloor: sourceMetadata.theaterInheritedFloor,
+            theaterStoryDate: sourceMetadata.theaterStoryDate,
+            theaterFollowingAnchor: sourceMetadata.theaterFollowingAnchor,
         } });
-        const nextMetadata = { ...metadata, theaterId: entryId, theaterInheritedFloor: true };
-        // Keep the first-ever message identity through every later fork. The local
-        // message id changes in a child thread, but the original source id does not.
-        const hasOriginMarker = Number.isSafeInteger(metadata?.theaterOriginMessageId) && metadata.theaterOriginMessageId > 0;
-        const originMessageId = hasOriginMarker ? metadata.theaterOriginMessageId : id;
-        const isNewBranchFloor = !metadata?.theaterInheritedFloor;
-        const originConfidence = metadata?.theaterOriginConfidence === 'legacy_fallback'
-            ? 'legacy_fallback' : hasOriginMarker || isNewBranchFloor || !parent.branch ? 'stable' : 'legacy_fallback';
-        const originBranchId = typeof metadata?.theaterOriginBranchId === 'string'
-            ? metadata.theaterOriginBranchId : isNewBranchFloor || !parent.branch ? parent.id : undefined;
+        const nextMetadata = {
+            ...sourceMetadata,
+            theaterId: entryId,
+            theaterInheritedFloor: true,
+            theaterBranchFloor: index + 1,
+        };
+        // Message IDs locate rows; floor ordinals are a separate coordinate used by fork cutoffs.
+        const hasOriginMarker = Number.isSafeInteger(sourceMetadata.theaterOriginMessageId) && Number(sourceMetadata.theaterOriginMessageId) > 0;
+        const originMessageId = hasOriginMarker ? Number(sourceMetadata.theaterOriginMessageId) : id;
+        const isNewBranchFloor = !sourceMetadata.theaterInheritedFloor;
+        const storedOriginFloor = Number(sourceMetadata.theaterOriginFloor);
+        const originFloor = Number.isSafeInteger(storedOriginFloor) && storedOriginFloor > 0
+            ? storedOriginFloor : isNewBranchFloor ? parentBranchFloor : undefined;
+        const originConfidence = sourceMetadata.theaterOriginConfidence === 'legacy_fallback' || originFloor === undefined
+            ? 'legacy_fallback' : 'stable';
+        const originBranchId = typeof sourceMetadata.theaterOriginBranchId === 'string'
+            ? sourceMetadata.theaterOriginBranchId : isNewBranchFloor && originFloor !== undefined ? parent.id : undefined;
         nextMetadata.theaterOriginMessageId = originMessageId;
         nextMetadata.theaterOriginConfidence = originConfidence;
+        if (originFloor !== undefined && originConfidence === 'stable') nextMetadata.theaterOriginFloor = originFloor;
+        else delete nextMetadata.theaterOriginFloor;
         if (originBranchId) nextMetadata.theaterOriginBranchId = originBranchId;
         else delete nextMetadata.theaterOriginBranchId;
         if (parent.branch?.storyDate && index + 1 === parent.branch.forkFloor && metadata?.theaterInheritedFloor) {
@@ -97,7 +115,7 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
         await Promise.all(writes);
         progress('复制剧情原文', start + rows.length, prefix.length);
     }
-    return { mapping, storyDate: currentStoryAnchor(parent, chronology) };
+    return { mapping, storyDate: currentStoryAnchor(parent, chronology), forkFloorOrdinal };
 }
 
 /** Clone only provenance-checked leaves. If a box includes material after the
@@ -239,6 +257,7 @@ export async function forkStoryBranch(options: {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
             openingMode: options.world ? 'assistant' : parent.openingMode,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
+                forkFloorOrdinal: floors.forkFloorOrdinal,
                 forkOriginKeys: [],
                 ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}),
                 ...(options.world ? { world: options.world } : {}),

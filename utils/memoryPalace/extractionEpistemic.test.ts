@@ -32,6 +32,7 @@ const mirror = (id: number, overrides: Record<string, unknown> = {}, role: 'user
         theaterKnowledgeTellerCharacterId: 'char-c',
         theaterKnowledgeTellerPersonId: 'person-c',
         theaterOriginMessageId: id + 100,
+        theaterOriginFloor: id + 10,
         theaterOriginBranchId: 'branch-parent',
         theaterOriginConfidence: 'stable',
         theaterRevision: 2,
@@ -60,6 +61,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
         const userSource = mirror(2, {
             theaterOriginBranchId: 'branch-child',
             theaterOriginMessageId: 202,
+            theaterOriginFloor: 3,
             theaterRevision: 1,
         }, 'user');
         const record = buildStoryEpistemicRecordFromMirrorBatch([assistantSource, userSource], 500);
@@ -78,13 +80,15 @@ describe('Story Theater mirror Epistemic extraction', () => {
         expect(record?.sources).toHaveLength(2);
         expect(record?.sources?.[0]).toMatchObject({
             sourceBranchId: 'branch-parent',
-            sourceFloor: 101,
+            sourceFloor: 11,
+            sourceFloorBasis: 'branch_ordinal_v1',
             createdBy: 'assistant',
             generationRevisionId: 'story-theater:branch-parent:101:r2',
         });
         expect(record?.sources?.[1]).toMatchObject({
             sourceBranchId: 'branch-child',
-            sourceFloor: 202,
+            sourceFloor: 3,
+            sourceFloorBasis: 'branch_ordinal_v1',
             createdBy: 'user',
         });
         expect(record?.sources?.[1]?.generationRevisionId).toBeUndefined();

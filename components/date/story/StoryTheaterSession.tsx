@@ -764,7 +764,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const now = Date.now();
         const revision = Number.isSafeInteger(centralMetadata.theaterRevision) && Number(centralMetadata.theaterRevision) > 0
             ? Number(centralMetadata.theaterRevision) : 1;
-        const stampedMetadata = { ...centralMetadata, theaterRevision: revision };
+        const existingStoryRows = (await DB.getMessagesByCharId(threadId, true))
+            .filter(row => !row.groupId && row.metadata?.source === 'story_theater')
+            .sort((a, b) => a.id - b.id);
+        const branchFloor = existingStoryRows.reduce((max, row, index) => {
+            const stored = Number(row.metadata?.theaterBranchFloor);
+            return Math.max(max, Number.isSafeInteger(stored) && stored > 0 ? stored : index + 1);
+        }, 0) + 1;
+        const stampedMetadata = {
+            ...centralMetadata,
+            theaterRevision: revision,
+            theaterBranchFloor: branchFloor,
+            theaterOriginFloor: branchFloor,
+        };
         const centralId = await DB.saveMessage({
             charId: threadId, role, type: 'text', content, timestamp: now,
             metadata: { source: 'story_theater', theaterId: entry.id, ...stampedMetadata },

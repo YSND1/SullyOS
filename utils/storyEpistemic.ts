@@ -54,6 +54,8 @@ export interface StoryEpistemicSource {
     sourceBranchId: string;
     /** Original message floor in sourceBranchId; required when inherited through an ancestor branch. */
     sourceFloor?: number;
+    /** Coordinate system for sourceFloor; legacy message-ID values are not comparable to fork cutoffs. */
+    sourceFloorBasis?: 'branch_ordinal_v1';
     /** AI-derived records must bind to the immutable generation revision that produced them. */
     generationRevisionId?: string;
     createdBy: 'user' | 'assistant' | 'import';
@@ -207,7 +209,8 @@ export function evaluateStoryEpistemicAccess(
         && ['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(source.kind)
         && ['user', 'assistant', 'import'].includes(source.createdBy)
         && (source.sourceFloor === undefined
-            || (Number.isSafeInteger(source.sourceFloor) && source.sourceFloor >= 0));
+            || (Number.isSafeInteger(source.sourceFloor) && source.sourceFloor >= 0))
+        && (source.sourceFloorBasis === undefined || source.sourceFloorBasis === 'branch_ordinal_v1');
     if (!validSource(record.source)
         || (record.sources !== undefined && (!Array.isArray(record.sources)
             || record.sources.length === 0 || record.sources.some(source => !validSource(source))))) {
@@ -266,6 +269,9 @@ export function evaluateStoryEpistemicAccess(
         }
         const cutoff = requester.ancestorCutoffs?.[source.sourceBranchId];
         if (Number.isFinite(cutoff)) {
+            if (source.sourceFloorBasis !== 'branch_ordinal_v1') {
+                return { allowed: false, reason: 'branch_cutoff_missing' };
+            }
             if ((source.sourceFloor as number) > (cutoff as number)) {
                 return { allowed: false, reason: 'branch_cutoff_exceeded' };
             }

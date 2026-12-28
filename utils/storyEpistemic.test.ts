@@ -21,6 +21,7 @@ const record = (overrides: Partial<StoryEpistemicRecord> = {}): StoryEpistemicRe
         sourceId: 'message-10',
         sourceBranchId: 'main',
         sourceFloor: 10,
+        sourceFloorBasis: 'branch_ordinal_v1',
         generationRevisionId: 'revision-1',
         createdBy: 'assistant',
         evidenceHash: 'sha256:source-window',

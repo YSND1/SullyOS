@@ -245,14 +245,14 @@ describe('story memory isolation scope', () => {
             memoryIdentity: root.memoryIdentity,
             memoryRecallMode: 'shared_story',
             writesToCharacterMemory: false,
-            branch: { rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12,
+            branch: { rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12, forkFloorOrdinal: 12,
                 forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])] },
         } as StoryTheaterEntry;
         const sibling = {
             id: 'dream-branch',
             memoryIdentity: root.memoryIdentity,
             writesToCharacterMemory: false,
-            branch: { rootId: 'mainline', parentId: 'mainline', name: '梦境', forkFloor: 8,
+            branch: { rootId: 'mainline', parentId: 'mainline', name: '梦境', forkFloor: 8, forkFloorOrdinal: 8,
                 forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 70])] },
         } as StoryTheaterEntry;
         const otherGeneration = {
@@ -280,7 +280,7 @@ describe('story memory isolation scope', () => {
             memoryIdentity: root.memoryIdentity,
             writesToCharacterMemory: false,
             branch: {
-                rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12,
+                rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12, forkFloorOrdinal: 12,
                 forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
             },
         } as StoryTheaterEntry;
@@ -297,6 +297,8 @@ describe('story memory isolation scope', () => {
         expect(scope?.ancestorOriginKeys).toEqual([JSON.stringify(['suyu-main', 'mainline', 90])]);
         expect(scope?.activeSourceRevisions).toEqual({ [JSON.stringify(['mainline', 90])]: 2 });
         expect(buildStoryTheaterAncestorCutoffs(child, [root, child])).toEqual({ mainline: 12 });
+        const legacyChild = { ...child, branch: { ...child.branch, forkFloorOrdinal: undefined } };
+        expect(buildStoryTheaterAncestorCutoffs(legacyChild, [root, legacyChild])).toEqual({});
 
         const publicAncestor = {
             id: 900, charId: 'char-1', role: 'assistant', type: 'text', content: '公开前情', timestamp: 1,

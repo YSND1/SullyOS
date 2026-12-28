@@ -94,6 +94,8 @@ export interface MemorySourceRef {
     messageId: number;
     originMessageId: number;
     originBranchId?: string;
+    /** Stable ordinal in originBranchId; Message IDs are never used as fork-floor coordinates. */
+    sourceFloor?: number;
     originConfidence: 'stable' | 'legacy_fallback';
     /** Stable fingerprint of the complete archived source window; identical inherited windows dedupe across branches. */
     sourceBatchId?: string;

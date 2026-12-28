@@ -98,6 +98,8 @@ export function buildStoryMemorySourceRefs(
             messageId: message.id,
             originMessageId: origin.originMessageId,
             ...(originBranchId ? { originBranchId } : {}),
+            ...(Number.isSafeInteger(message.metadata?.theaterOriginFloor) && Number(message.metadata?.theaterOriginFloor) > 0
+                ? { sourceFloor: Number(message.metadata.theaterOriginFloor) } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             ...(sourceBatchId ? { sourceBatchId } : {}),
             ...(Number.isSafeInteger(message.metadata?.theaterRevision) && Number(message.metadata?.theaterRevision) > 0
@@ -153,6 +155,8 @@ export function buildStoryMirrorMemorySourceRefs(
             messageId: centralId,
             originMessageId,
             originBranchId,
+            ...(Number.isSafeInteger(metadata?.theaterOriginFloor) && Number(metadata?.theaterOriginFloor) > 0
+                ? { sourceFloor: Number(metadata.theaterOriginFloor) } : {}),
             originConfidence: metadata?.theaterOriginConfidence === 'legacy_fallback' ? 'legacy_fallback' : 'stable',
             ...(Number.isSafeInteger(metadata?.theaterRevision) && Number(metadata?.theaterRevision) > 0
                 ? { sourceRevision: Number(metadata?.theaterRevision) } : {}),

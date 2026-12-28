@@ -80,6 +80,7 @@ describe('story memory provenance', () => {
         };
         const message = makeMessage(entry, 900, {
             theaterOriginMessageId: 42,
+            theaterOriginFloor: 2,
             theaterOriginBranchId: 'source-root',
             theaterStoryDate: '登基前夜',
             theaterRevision: 2,
@@ -94,6 +95,7 @@ describe('story memory provenance', () => {
             messageId: 900,
             originMessageId: 42,
             originBranchId: 'source-root',
+            sourceFloor: 2,
             originConfidence: 'stable',
             sourceRevision: 2,
             recordedAt: message.timestamp,
@@ -147,6 +149,7 @@ describe('story memory provenance', () => {
                 source: 'story_theater_memory',
                 theaterId: 'branch-modern',
                 theaterCentralId: 42,
+                theaterOriginFloor: 7,
                 theaterRevision: 3,
                 memoryStoryScope: scope,
                 theaterStoryDate: '兰历三十二年六月',
@@ -164,6 +167,7 @@ describe('story memory provenance', () => {
             originBranchId: 'branch-modern',
             originConfidence: 'stable',
             sourceRevision: 3,
+            sourceFloor: 7,
             recordedAt: 1_710_000_000_000,
             storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
         });
