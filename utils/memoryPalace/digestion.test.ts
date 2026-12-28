@@ -31,6 +31,12 @@ describe('认知消化 — 轮数计数器', () => {
                 recordedAt: 2,
             }],
         } as any);
+        await MemoryNodeDB.save({
+            id: 'legacy-story-summary', charId, content: '由旧剧情记忆压缩而来的摘要',
+            room: 'bedroom', tags: [], importance: 9, mood: 'peaceful',
+            embedded: true, createdAt: 3, lastAccessedAt: 3, accessCount: 0,
+            isBoxSummary: true, derivedFromMemoryIds: ['story-private-personality-sample'],
+        } as any);
         const request = vi.spyOn(safeApi, 'safeFetchJson').mockResolvedValue({
             choices: [{ message: { content: '{"style":"narrative","ruminationTendency":0.5,"reasoning":"测试"}' } }],
         } as any);
@@ -40,6 +46,7 @@ describe('认知消化 — 轮数计数器', () => {
             const prompt = body.messages[0].content as string;
             expect(prompt).toContain('普通长期记忆样本');
             expect(prompt).not.toContain('某条分支中的私密经历样本');
+            expect(prompt).not.toContain('由旧剧情记忆压缩而来的摘要');
         } finally {
             request.mockRestore();
         }
