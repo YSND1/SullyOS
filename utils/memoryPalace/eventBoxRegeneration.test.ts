@@ -129,6 +129,32 @@ describe('hasSummaryReasoningLeak', () => {
     });
 });
 
+describe('automatic EventBox summary provenance', () => {
+    it('stores all source member IDs on a newly compressed summary', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            summaryNodeId: null,
+            liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
+            archivedMemoryIds: [],
+            sealed: false,
+        });
+        await MemoryNodeDB.delete('summary-1');
+        for (let i = 1; i <= 4; i += 1) {
+            await MemoryNodeDB.save(memory(`live-${i}`, `普通来源事实 ${i}`, {
+                archived: false, eventBoxId: 'box-1',
+            }));
+        }
+        mocks.responses.push(completion('四条普通来源的整合摘要。'));
+
+        const result = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
+        expect(result.compressed).toBe(1);
+        const updatedBox = await EventBoxDB.get('box-1');
+        expect(updatedBox?.summaryNodeId).toBeTruthy();
+        const summary = await MemoryNodeDB.getById(updatedBox!.summaryNodeId!);
+        expect(summary?.derivedFromMemoryIds).toEqual(['live-1', 'live-2', 'live-3', 'live-4']);
+    });
+});
+
 describe('regenerateEventBoxSummary', () => {
     it('将所有来源 revision 传递到 summary，过期来源使摘要整体失去召回资格', async () => {
         const scope = {
