@@ -27,6 +27,7 @@ import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, Memory
 import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
 import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isGeneralMemoryAnticipation } from './anticipation';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -1346,10 +1347,11 @@ export async function retrieveMemories(
         results = results.filter(result => canRecallMemoryStoryScope(recallOptions?.storyScope, result.node.storyScope, result.node.sourceRefs));
         results = results.filter(result => isEpistemicallyEligibleNode(result.node));
 
-        // 9. 获取期盼。Anticipation 尚无 holder-level provenance；启用 Epistemic gate 时 fail closed。
+        // 9. 获取期盼。只有明确标记为 general 的期盼可进入普通召回；旧数据和 story 期盼 fail closed。
         const anticipations = recallOptions?.epistemicAccess
             ? []
-            : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
+            : (await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId)))
+                .filter(isGeneralMemoryAnticipation);
 
         // 10. 格式化
         const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess, storyScope: recallOptions?.storyScope, sourceRevisionSnapshot: recallOptions?.sourceRevisionSnapshot }));

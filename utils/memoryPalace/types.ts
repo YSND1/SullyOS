@@ -480,6 +480,8 @@ export interface Anticipation {
     charId: string;
     content: string;
     status: AnticipationStatus;
+    /** Only explicitly general anticipations enter ordinary recall; missing values are legacy-unclassified. */
+    provenance?: 'general' | 'story' | 'legacy_unclassified';
     createdAt: number;
     anchoredAt: number | null;  // active → anchor 的时间
     resolvedAt: number | null;  // fulfilled / disappointed 的时间
