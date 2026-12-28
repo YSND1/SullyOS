@@ -3145,9 +3145,11 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
     if (!entry.memoryIdentity?.storyId || !entry.memoryIdentity.generationId) {
         throw new Error('剧情尚未确认 Story / Generation 身份，拒绝回填人物知情归档');
     }
+    if (entry.writesToCharacterMemory || entry.archiveStrategy !== 'vector') return;
     const charId = `story-theater:${entry.id}`;
     const rows = (await DB.getMessagesByCharId(charId, true))
-        .filter(row => !row.groupId && row.metadata?.source === 'story_theater');
+        .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
+            && row.metadata?.theaterArchived === true);
     const scope: MemoryStoryScope = {
         storyId: entry.memoryIdentity.storyId,
         ...(entry.memoryIdentity.storyLabel ? { storyLabel: entry.memoryIdentity.storyLabel } : {}),
@@ -3195,8 +3197,10 @@ export async function storeStoryVectorArchive(
     try {
         // Build holder-specific projections before the central archive advances its high-water mark.
         // Exact source/content dedup makes already-written holder batches idempotent on retry.
+        const currentBatchIds = new Set(rows.map(row => row.id));
         const allCentralRows = (await DB.getMessagesByCharId(charId, true))
-            .filter(row => !row.groupId && row.metadata?.source === 'story_theater');
+            .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
+                && (row.metadata?.theaterArchived === true || currentBatchIds.has(row.id)));
         await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
         const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
             scope: storyScope,
