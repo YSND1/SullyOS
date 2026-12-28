@@ -151,11 +151,10 @@ describe('Story Epistemic access gate', () => {
                 },
             },
         });
-        expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester())).toEqual({
-            allowed: false,
-            reason: 'source_authorization_mismatch',
-        });
-        expect(hasCompleteStoryEpistemicSourceAuthorization(holderFromRecipientSource)).toBe(false);
+        // The holder retains access to their own knowledge even when the explicit
+        // recipient list names only other characters.
+        expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester()).allowed).toBe(true);
+        expect(hasCompleteStoryEpistemicSourceAuthorization(holderFromRecipientSource)).toBe(true);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {
