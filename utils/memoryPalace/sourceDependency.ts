@@ -106,7 +106,7 @@ export function hasCompleteStoryEpistemicSourceLineage(
     if (sources.length === 0) return false;
     const sourceKeys = new Set<string>();
     for (const source of sources) {
-        const match = /^story-theater:(.*):(\\d+):r(\\d+)$/.exec(source.sourceId || '');
+        const match = /^story-theater:(.*):([0-9]+):r([0-9]+)$/.exec(source.sourceId || '');
         if (!match || source.sourceBranchId !== match[1]
             || typeof source.sourceFloor !== 'number' || !Number.isSafeInteger(source.sourceFloor) || source.sourceFloor <= 0
             || source.sourceFloorBasis !== 'branch_ordinal_v1') return false;
