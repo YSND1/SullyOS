@@ -334,7 +334,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const rootId = entry.branch?.rootId || entry.id;
         return familyEntries.find(item => item.id === rootId) || entry;
     }, [entry, familyEntries]);
-    const resolveHolderPersonIds = useCallback((scope: { storyId: string; generationId: string; branchId: string }) => {
+    const resolveHolderPersonIds = useCallback((scope: { storyId: string; generationId?: string; branchId: string }) => {
         const scopeEntry = familyEntries.find(item => item.id === scope.branchId) || entry;
         const graph = personRootEntry.personGraph || scopeEntry.personGraph;
         const forkSnapshotGraph = scopeEntry.branch?.personGraphSnapshot
