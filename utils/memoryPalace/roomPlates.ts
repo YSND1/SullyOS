@@ -662,38 +662,47 @@ ${sections.join('\n\n')}
 }
 
 /** 加载某角色的全部门牌并格式化（纯 IDB 读，不调 LLM，供 pipeline 每轮注入用） */
+export function collectVerifiedRoomPlateSourceMemoryIds(
+    charId: string,
+    nodes: MemoryNode[],
+    plates: RoomPlate[],
+): Set<string> {
+    const nodeById = new Map(nodes.map(node => [node.id, node]));
+    const verified = new Map<string, boolean>();
+    const visiting = new Set<string>();
+    const verifyGeneralSource = (id: string): boolean => {
+        const cached = verified.get(id);
+        if (cached !== undefined) return cached;
+        if (visiting.has(id)) return false;
+        visiting.add(id);
+        const node = nodeById.get(id);
+        const safe = Boolean(node
+            && node.charId === charId
+            && !node.supersededAt
+            && !node.storyScope
+            && !node.epistemic
+            && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+            && (!node.sourceId || verifyGeneralSource(node.sourceId)));
+        visiting.delete(id);
+        verified.set(id, safe);
+        return safe;
+    };
+    const result = new Set<string>();
+    for (const entry of plates.flatMap(plate => plate.entries)) {
+        for (const id of entry.sourceMemoryIds || []) {
+            if (verifyGeneralSource(id)) result.add(id);
+        }
+    }
+    return result;
+}
+
 export async function buildRoomPlatesInjection(charId: string, userName?: string): Promise<string> {
     try {
         const [plates, nodes] = await Promise.all([
             RoomPlateDB.getByCharId(charId),
             MemoryNodeDB.getByCharId(charId),
         ]);
-        const nodeById = new Map(nodes.map(node => [node.id, node]));
-        const verified = new Map<string, boolean>();
-        const visiting = new Set<string>();
-        const verifyGeneralSource = (id: string): boolean => {
-            const cached = verified.get(id);
-            if (cached !== undefined) return cached;
-            if (visiting.has(id)) return false;
-            visiting.add(id);
-            const node = nodeById.get(id);
-            const safe = Boolean(node
-                && node.charId === charId
-                && !node.supersededAt
-                && !node.storyScope
-                && !node.epistemic
-                && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
-                && (!node.sourceId || verifyGeneralSource(node.sourceId)));
-            visiting.delete(id);
-            verified.set(id, safe);
-            return safe;
-        };
-        const verifiedSourceMemoryIds = new Set<string>();
-        for (const entry of plates.flatMap(plate => plate.entries)) {
-            for (const id of entry.sourceMemoryIds || []) {
-                if (verifyGeneralSource(id)) verifiedSourceMemoryIds.add(id);
-            }
-        }
+        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, plates);
         return formatRoomPlatesSection(plates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
         console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
