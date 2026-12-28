@@ -932,39 +932,49 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         activeEntry: StoryTheaterEntry = entry,
         activeMessages: Message[] = [],
     ): Promise<string> => {
-        if (!activeEntry.carryCharacterMemory || !mask.characterId) return '';
+        if (!mask.characterId) return '';
         const maskCharacter = characters.find(char => char.id === mask.characterId);
         if (!maskCharacter) return '';
         const independentStory = !activeEntry.writesToCharacterMemory;
-        const recallScope = buildSharedRecallScope(activeEntry, activeMessages);
-        const memoryMode = resolveBranchParticipantMemoryMode(activeEntry.branch?.world, maskCharacter.id);
-        if (independentStory && (memoryMode !== 'retain' || !recallScope)) return '';
+        const userMemoryMode = resolveBranchParticipantMemoryMode(activeEntry.branch?.world, 'user');
+        const carryUserMemory = activeEntry.branch?.world ? userMemoryMode === 'retain' : activeEntry.carryCharacterMemory;
+        if (!carryUserMemory) return '';
+        const recallScope = independentStory ? buildSharedRecallScope(activeEntry, activeMessages) : undefined;
+        if (independentStory && !recallScope) return '';
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[maskCharacter.id] ?? 100));
-        const loadedRecent = await loadStoryActorContext(maskCharacter, activeEntry.id, limit);
-        const recent = independentStory
-            ? filterStoryMessagesForSharedScene(loadedRecent, recallScope)
+        const loadedRecent = actors.length > 1 ? [] : await loadStoryActorContext(maskCharacter, activeEntry.id, limit);
+        const recent = independentStory && actors.length <= 1
+            ? filterStoryMessagesForCharacter(loadedRecent, recallScope, maskCharacter.id)
             : loadedRecent;
+        const rootId = activeEntry.branch?.rootId || activeEntry.id;
+        const personRootEntry = familyEntries.find(item => item.id === rootId) || activeEntry;
+        const personScope = { storyId: rootId, generationId: activeEntry.memoryIdentity?.generationId || '', branchId: activeEntry.id };
+        const epistemicAccess = actors.length > 1
+            ? sharedSceneEpistemicAccess
+            : buildStoryEpistemicRecallContextForCharacter(
+                personRootEntry.personGraph,
+                maskCharacter.id,
+                personScope,
+                recallScope?.allowedBranchIds || [],
+                recallScope?.ancestorOriginKeys || [],
+                recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
+                activeEntry.branch?.personGraphSnapshot,
+            );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (maskCharacter.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
+            const storyScope = independentStory ? recallScope : maskCharacter.memoryPalaceRecallScope;
             const recallOptions = {
                 omitDates: independentStory || maskCharacter.timeAwarenessEnabled === false,
-                ...(independentStory && recallScope ? {
-                    storyScope: recallScope,
-                    epistemicAccess: {
-                        requester: {
-                            perspective: 'shared_scene' as const,
-                            scope: {
-                                storyId: recallScope.storyId,
-                                generationId: recallScope.generationId,
-                                branchId: recallScope.branchId,
-                            },
-                            ancestorCutoffs: buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
-                        },
-                    },
-                } : {}),
+                ...(storyScope ? { storyScope } : {}),
+                epistemicAccess,
             };
-            const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, independentStory ? undefined : maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, recallOptions);
+            const rawRecall = await retrieveMemories(
+                recent, maskCharacter.id, embedding,
+                independentStory ? undefined : maskCharacter.activeBuffs?.[0]?.name,
+                maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3,
+                query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, recallOptions,
+            );
             recalled = independentStory
                 ? buildStorySharedMemoryEnvelope(rawRecall)
                 : buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
@@ -978,14 +988,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             ...(independentStory ? {
                 memories: [], refinedMemories: {}, impression: undefined, activeBuffs: [],
                 memoryPalaceInjection: recalled, roomPlatesInjection: '',
-            } : { memoryPalaceInjection: recalled }),
+            } : { memoryPalaceInjection: recalled, roomPlatesInjection: '' }),
         }, userProfile, true, recalled, {
             skipUserProfile: true,
             skipWorldbookIds,
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
-        return `${core}\n${formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)}`.trim();
-    }, [actors, characters, entry, familyEntries, buildSharedRecallScope, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+        return `${core}\n${actors.length > 1 ? '' : formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)}`.trim();
+    }, [actors, characters, entry, familyEntries, sharedSceneEpistemicAccess, buildSharedRecallScope, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
     const independentRecall = useCallback(async (
         query: string,
