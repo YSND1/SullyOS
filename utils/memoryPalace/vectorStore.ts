@@ -124,7 +124,7 @@ export function filterDuplicateStorySourceNodes(
     return { nodes: kept, skippedIds, supersededIds: [...supersededIds] };
 }
 
-export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[]) => Promise<void>;
+export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[], options?: { allowEmpty?: boolean }) => Promise<void>;
 
 export interface VectorizeAndStoreResult {
     stored: number;
