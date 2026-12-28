@@ -3201,7 +3201,15 @@ export async function storeStoryVectorArchive(
             scope: storyScope,
             sourceRefs: storySourceRefs,
         });
-        if (!core.stored) throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
+        if (!core.stored) {
+            if (core.skipped > 0) {
+                // Exact source/content retry dedup may leave no new vectors; the archive floor
+                // still needs its atomic commit so the same source batch is not replayed forever.
+                await commit([]);
+            } else {
+                throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
+            }
+        }
         const allCentralRows = (await DB.getMessagesByCharId(charId, true))
             .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
                 && row.metadata?.theaterArchived === true);
