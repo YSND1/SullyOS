@@ -171,6 +171,15 @@ export function matchBranchWorldTrigger(
 
 const authorLabel = (value: string) => value === 'user' ? '用户' : value === 'character' ? '角色' : value === 'shared' ? '双方共同' : '沿用主线';
 
+/** Missing participant setup fails closed; legacy worlds without this config keep legacy behavior. */
+export function resolveBranchParticipantMemoryMode(
+    world: StoryBranchWorldConfig | undefined,
+    participantId: string,
+): StoryBranchMemoryMode {
+    if (!world) return 'retain';
+    return world.participants.find(person => person.participantId === participantId)?.memoryMode || 'sealed';
+}
+
 function participantPrompt(world: StoryBranchWorldConfig): string {
     return world.participants.map(person => {
         const lines = [`#### ${person.participantName}（participantId: ${person.participantId}）`];
@@ -182,10 +191,10 @@ function participantPrompt(world: StoryBranchWorldConfig): string {
                     ? `身份方向：${person.identityText?.trim() || '由角色补全'}。用户提供方向，角色需要补齐具体姓名、经历、社会身份和关系细节。`
                     : `身份（由用户设定）：${person.identityText?.trim() || '由当前创建设定补全'}`);
         lines.push(person.memoryMode === 'retain'
-            ? '记忆：保留主线记忆。可使用本人进入前的长期记忆和共同经历。'
+            ? '记忆：保留本人主线记忆；但当前为多角色共享生成请求，共享上下文只允许注入明确标记为 public_story 的共同事实。持有人专属、接收者限定或未知受众的私人记忆不得进入共享请求。'
             : person.memoryMode === 'sealed'
-                ? '记忆：进入时封存主线记忆。即使叙事上下文中出现过往楼层，该参与者也不知情、不能回忆、不能据此作出反应；只允许使用本分支中亲身经历或明确告知的内容。'
-                : `记忆：自定义规则。${person.memoryText?.trim() || '不自动读取主线记忆，只允许使用用户明确列出的记忆内容。'}`);
+                ? '记忆：进入时封存主线记忆。运行时不会向共享请求注入其主线记忆；即使叙事上下文中出现过往楼层，该参与者也不知情、不能回忆、不能据此作出反应；只允许使用本分支中亲身经历或明确告知的公开内容。'
+                : '记忆：自定义规则。为避免单次多角色请求中的跨角色泄漏，私有自定义记忆在独立角色上下文实现前不会注入共享请求；只允许使用本分支公开经历与用户明确写入共享场景的内容。');
         for (const [label, mode, text] of [
             ['外貌', person.appearanceAuthor, person.appearanceText],
             ['性格', person.personalityAuthor, person.personalityText],
