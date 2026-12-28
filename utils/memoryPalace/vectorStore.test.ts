@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
+import { filterDuplicateStorySourceNodes, storySourceContentDedupKey } from './vectorStore';
+
+const scope: MemoryStoryScope = {
+    storyId: 'story-1',
+    generationId: 'life-1',
+    branchId: 'branch-a',
+    confidence: 'user_confirmed',
+};
+
+const source = (messageId: number, revision = 1): MemorySourceRef => ({
+    kind: 'story_theater',
+    storyId: scope.storyId,
+    generationId: scope.generationId,
+    branchId: scope.branchId,
+    messageId,
+    originMessageId: messageId,
+    originBranchId: scope.branchId,
+    originConfidence: 'stable',
+    sourceRevision: revision,
+    sourceFloor: messageId,
+    sourceFloorBasis: 'branch_ordinal_v1',
+    recordedAt: messageId,
+});
+
+const node = (id: string, content: string, refs: MemorySourceRef[] = [source(10)]): MemoryNode => ({
+    id,
+    charId: 'character-a',
+    content,
+    room: 'user_room',
+    tags: [],
+    importance: 5,
+    mood: 'neutral',
+    createdAt: 10,
+    lastAccessedAt: 10,
+    accessCount: 0,
+    embedded: false,
+    storyScope: scope,
+    sourceRefs: refs,
+} as MemoryNode);
+
+describe('Story source/content retry dedup', () => {
+    it('skips exact same source set and normalized content on retry', () => {
+        const existing = [node('old', '她在雨天离开了。')];
+        const retry = node('retry', '她在雨天\n离开了。');
+        const result = filterDuplicateStorySourceNodes([retry], existing);
+        expect(result.nodes).toEqual([]);
+        expect(result.skippedIds).toEqual(['retry']);
+    });
+
+    it('keeps distinct facts from the same source batch', () => {
+        const existing = [node('old', '她在雨天离开了。')];
+        const distinct = node('new', '她后来回来了。');
+        const result = filterDuplicateStorySourceNodes([distinct], existing);
+        expect(result.nodes).toEqual([distinct]);
+        expect(result.skippedIds).toEqual([]);
+    });
+
+    it('treats a new source revision as a new extraction identity', () => {
+        const existing = [node('old', '她在雨天离开了。', [source(10, 1)])];
+        const revised = node('new', '她在雨天离开了。', [source(10, 2)]);
+        expect(filterDuplicateStorySourceNodes([revised], existing).nodes).toEqual([revised]);
+    });
+
+    it('fails open for dedup only when provenance is incomplete; access remains fail-closed elsewhere', () => {
+        const legacy = node('legacy', '未稳定标记的剧情记忆', [{
+            kind: 'story_theater', storyId: scope.storyId, generationId: scope.generationId,
+            branchId: scope.branchId, messageId: 10, recordedAt: 10,
+        } as MemorySourceRef]);
+        expect(storySourceContentDedupKey(legacy)).toBeUndefined();
+        expect(filterDuplicateStorySourceNodes([legacy], [legacy]).nodes).toEqual([legacy]);
+    });
+
+    it('deduplicates exact duplicates inside the same pending batch', () => {
+        const first = node('first', '同一来源同一事实');
+        const second = node('second', '同一来源同一事实');
+        const result = filterDuplicateStorySourceNodes([first, second], []);
+        expect(result.nodes).toEqual([first]);
+        expect(result.skippedIds).toEqual(['second']);
+    });
+});
