@@ -3098,13 +3098,21 @@ async function invalidateObsoleteStoryHolderProjectionNodes(
         messageId: centralId,
     };
     const indexed = await MemoryNodeDB.getBySourceRef(lookupRef);
-    const legacy = allHolderNodes.filter(node => Array.isArray(node.sourceRefs) && node.sourceRefs.some(ref =>
-        ref.kind === 'story_theater'
-        && ref.storyId === lookupRef.storyId
-        && ref.generationId === lookupRef.generationId
-        && ref.branchId === lookupRef.branchId
-        && ref.messageId === lookupRef.messageId,
-    ));
+    const legacy = allHolderNodes.filter(node => {
+        if (node.supersededAt) return false;
+        const hasUnlinkedStoryScope = node.storyScope?.storyId === scope.storyId
+            && node.storyScope?.generationId === scope.generationId
+            && node.storyScope?.branchId === scope.branchId
+            && (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0);
+        const hasMatchingSourceRef = Array.isArray(node.sourceRefs) && node.sourceRefs.some(ref =>
+            ref.kind === 'story_theater'
+            && ref.storyId === lookupRef.storyId
+            && ref.generationId === lookupRef.generationId
+            && ref.branchId === lookupRef.branchId
+            && ref.messageId === lookupRef.messageId,
+        );
+        return hasUnlinkedStoryScope || hasMatchingSourceRef;
+    });
     const existing = [...new Map([...indexed, ...legacy].map(node => [node.id, node] as const)).values()];
     const supersededAt = Date.now();
     for (const node of existing) {
