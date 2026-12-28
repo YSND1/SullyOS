@@ -15,17 +15,22 @@ import { syncLatestLocalVectors as remoteSyncLatest } from './supabaseVector';
 const DEDUP_THRESHOLD = 0.9;
 
 /** Stable retry key: exact Story source set + normalized extracted fact. */
-export function storySourceContentDedupKey(node: MemoryNode): string | undefined {
+export function storySourceContentBaseKey(node: MemoryNode): string | undefined {
     const refs = node.sourceRefs;
-    if (!node.storyScope || !Array.isArray(refs) || refs.length === 0) return undefined;
+    if (!Array.isArray(refs) || refs.length === 0) return undefined;
+    const first = refs[0];
+    const storyId = node.storyScope?.storyId || first?.storyId;
+    const generationId = node.storyScope?.generationId || first?.generationId;
+    const branchId = node.storyScope?.branchId || first?.branchId;
+    if (!storyId || !generationId || !branchId) return undefined;
     const keys: string[] = [];
     for (const ref of refs) {
         const originBranchId = ref?.originBranchId || ref?.branchId;
         const originMessageId = ref?.originMessageId || ref?.messageId;
         if (!ref || ref.kind !== 'story_theater'
-            || ref.storyId !== node.storyScope.storyId
-            || ref.generationId !== node.storyScope.generationId
-            || ref.branchId !== node.storyScope.branchId
+            || ref.storyId !== storyId
+            || ref.generationId !== generationId
+            || ref.branchId !== branchId
             || ref.originConfidence !== 'stable'
             || !originBranchId
             || typeof originMessageId !== 'number' || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
@@ -37,9 +42,17 @@ export function storySourceContentDedupKey(node: MemoryNode): string | undefined
             originMessageId, ref.sourceRevision, ref.sourceFloor, ref.sourceFloorBasis,
         ]));
     }
+    if (node.storyScope && (node.storyScope.storyId !== storyId
+        || node.storyScope.generationId !== generationId || node.storyScope.branchId !== branchId)) return undefined;
     keys.sort();
     const content = (node.content || '').replace(/\s+/g, ' ').trim();
     if (!content) return undefined;
+    return JSON.stringify([storyId, generationId, branchId, keys, content]);
+}
+
+export function storySourceContentDedupKey(node: MemoryNode): string | undefined {
+    const baseKey = storySourceContentBaseKey(node);
+    if (!baseKey) return undefined;
     const epistemicKey = node.epistemic ? {
         holderPersonId: node.epistemic.holderPersonId,
         audience: node.epistemic.audience,
@@ -47,28 +60,68 @@ export function storySourceContentDedupKey(node: MemoryNode): string | undefined
         recipientPersonIds: [...(node.epistemic.recipientPersonIds || [])].sort(),
         tellerPersonId: node.epistemic.tellerPersonId || null,
     } : null;
-    return JSON.stringify([keys, epistemicKey, content]);
+    return JSON.stringify([baseKey, epistemicKey]);
 }
 
-/** Exact source/content retry dedup; distinct facts from the same source batch remain separate. */
+/** Exact source/content retry dedup; changed authorization supersedes the old projection. */
 export function filterDuplicateStorySourceNodes(
     nodes: MemoryNode[],
     existingNodes: MemoryNode[],
-): { nodes: MemoryNode[]; skippedIds: string[] } {
-    const seen = new Set(existingNodes.filter(node => !node.supersededAt)
-        .map(storySourceContentDedupKey).filter((key): key is string => Boolean(key)));
+): { nodes: MemoryNode[]; skippedIds: string[]; supersededIds: string[] } {
+    const existingByBase = new Map<string, MemoryNode[]>();
+    for (const existing of existingNodes.filter(node => !node.supersededAt)) {
+        const base = storySourceContentBaseKey(existing);
+        if (!base) continue;
+        const bucket = existingByBase.get(base) || [];
+        bucket.push(existing);
+        existingByBase.set(base, bucket);
+    }
+
     const kept: MemoryNode[] = [];
     const skippedIds: string[] = [];
+    const supersededIds = new Set<string>();
+    const pendingByBase = new Map<string, MemoryNode>();
+
     for (const node of nodes) {
-        const key = storySourceContentDedupKey(node);
-        if (key && seen.has(key)) {
+        const base = storySourceContentBaseKey(node);
+        const full = base ? storySourceContentDedupKey(node) : undefined;
+        if (!base || !full) {
+            kept.push(node);
+            continue;
+        }
+
+        const existing = existingByBase.get(base) || [];
+        const exactExisting = existing.some(item => storySourceContentDedupKey(item) === full);
+        for (const item of existing) {
+            if (storySourceContentDedupKey(item) !== full) supersededIds.add(item.id);
+        }
+
+        const pending = pendingByBase.get(base);
+        if (exactExisting) {
+            if (pending && storySourceContentDedupKey(pending) !== full) {
+                const pendingIndex = kept.findIndex(item => item.id === pending.id);
+                if (pendingIndex >= 0) kept.splice(pendingIndex, 1);
+                skippedIds.push(pending.id);
+                pendingByBase.delete(base);
+            }
             skippedIds.push(node.id);
             continue;
         }
+
+        if (pending) {
+            if (storySourceContentDedupKey(pending) === full) {
+                skippedIds.push(node.id);
+                continue;
+            }
+            const pendingIndex = kept.findIndex(item => item.id === pending.id);
+            if (pendingIndex >= 0) kept.splice(pendingIndex, 1);
+            skippedIds.push(pending.id);
+        }
+        pendingByBase.set(base, node);
         kept.push(node);
-        if (key) seen.add(key);
     }
-    return { nodes: kept, skippedIds };
+
+    return { nodes: kept, skippedIds, supersededIds: [...supersededIds] };
 }
 
 export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[]) => Promise<void>;
@@ -121,6 +174,13 @@ export async function vectorizeAndStore(
         const filtered = filterDuplicateStorySourceNodes(activeNodes, existingNodes);
         activeNodes = filtered.nodes;
         sourceSkippedIds = filtered.skippedIds;
+        const supersededAt = Date.now();
+        for (const oldId of filtered.supersededIds) {
+            const oldNode = existingNodes.find(node => node.id === oldId);
+            if (!oldNode || oldNode.supersededAt) continue;
+            await MemoryNodeDB.save({ ...oldNode, supersededAt });
+            await MemoryVectorDB.delete(oldId);
+        }
     }
     if (activeNodes.length === 0) {
         const skippedIds = [...supersededIds, ...sourceSkippedIds];
