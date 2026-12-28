@@ -470,7 +470,7 @@ async function compressEventBox(
         || allSourceNodes.some(hasStoryCompressionProvenance)
         || hasStoryCompressionProvenance(previousSummary);
     if (isStoryCompression && (
-        archivedNodeMap.size !== box.archivedMemoryIds.length
+        archivedNodeList.some(node => !node)
         || liveNodes.length !== box.liveMemoryIds.length
         || !hasAuthorizedStoryCompressionSourceSet(box, allSourceNodes)
     )) {
@@ -547,7 +547,7 @@ async function compressEventBox(
         }
     }
 
-    const completeEpistemicSourceMembers = archivedNodeMap.size === box.archivedMemoryIds.length
+    const completeEpistemicSourceMembers = archivedNodeList.every(node => Boolean(node))
         && liveNodes.length === box.liveMemoryIds.length;
     const epistemicSourceNodes = completeEpistemicSourceMembers
         ? [...archivedNodes, ...liveNodes]
@@ -685,7 +685,7 @@ async function regenerateEventBoxSummaryUnlocked(
     if (sourceNodes.length === 0) throw new Error('盒内没有可用于重新整合的原始记忆');
     const hasStorySource = Boolean(box.storyScope) || sourceNodes.some(hasStoryCompressionProvenance);
     if (hasStorySource && (
-        sourceNodes.length !== sourceIds.length
+        loaded.some(node => !node)
         || !hasAuthorizedStoryCompressionSourceSet(box, sourceNodes)
     )) {
         throw new Error('事件盒来源授权不完整或跨人物，拒绝向摘要模型发送内容');
