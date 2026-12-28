@@ -489,7 +489,9 @@ async function compressEventBox(
     const epistemicSourceNodes = archivedNodeMap.size === box.archivedMemoryIds.length
         ? [...archivedNodes, ...liveNodes]
         : [];
-    const derivedEpistemic = box.storyScope
+    const completeEpistemicSourceRefs = epistemicSourceNodes.length > 0
+        && epistemicSourceNodes.every(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0);
+    const derivedEpistemic = box.storyScope && completeEpistemicSourceRefs
         ? buildHolderOnlyDerivedStoryEpistemicRecord(epistemicSourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
         : undefined;
     if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;
@@ -681,7 +683,9 @@ async function regenerateEventBoxSummaryUnlocked(
             sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
-    const derivedEpistemic = box.storyScope
+    const completeEpistemicSourceRefs = sourceNodes.length > 0
+        && sourceNodes.every(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0);
+    const derivedEpistemic = box.storyScope && completeEpistemicSourceRefs
         ? buildHolderOnlyDerivedStoryEpistemicRecord(sourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
         : undefined;
     if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;

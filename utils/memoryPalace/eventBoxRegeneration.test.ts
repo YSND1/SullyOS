@@ -301,6 +301,32 @@ describe('regenerateEventBoxSummary', () => {
             activeSourceRevisions: { [JSON.stringify(['main', 101])]: 1 },
         };
         await EventBoxDB.save({ ...box(), storyScope });
+        const sourceEpistemic = (messageId: number): NonNullable<MemoryNode['epistemic']> => ({
+            id: `epistemic-${messageId}`,
+            kind: 'observation',
+            holderPersonId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            acquisition: 'seen',
+            audience: 'public_story',
+            recipientPersonIds: [],
+            source: {
+                kind: 'story_message',
+                sourceId: `source-${messageId}`,
+                sourceBranchId: 'main',
+                sourceFloor: messageId,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: {
+                    holderPersonId: 'person-a', audience: 'public_story',
+                    recipientPersonIds: [], acquisition: 'seen',
+                },
+                generationRevisionId: `revision-${messageId}`,
+                createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified',
+            status: 'active',
+            createdAt: messageId,
+            updatedAt: messageId,
+        });
         await MemoryNodeDB.save(memory('archived-1', '有来源的原文', {
             sourceRefs: [{
                 kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
@@ -308,15 +334,19 @@ describe('regenerateEventBoxSummary', () => {
                 originBranchId: 'main', originConfidence: 'stable',
                 sourceRevision: 1, recordedAt: 101,
             }],
+            epistemic: sourceEpistemic(101),
         }));
-        // live-1 deliberately has no sourceRefs: a partial provenance allow-list
-        // would otherwise make the blended summary appear current.
-        await MemoryNodeDB.save(memory('live-1', '缺少来源版本的原文', { archived: false }));
+        // live-1 deliberately has no sourceRefs despite having a valid Epistemic record:
+        // a partial provenance allow-list must not authorize the blended summary.
+        await MemoryNodeDB.save(memory('live-1', '缺少来源版本的原文', {
+            archived: false, epistemic: sourceEpistemic(102),
+        }));
         mocks.responses.push(completion('混合来源摘要。'));
 
         const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
         expect(result.summary.sourceRefs).toEqual([]);
         expect(canRecallMemoryStoryScope(activeScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+        expect(result.summary.epistemic).toBeUndefined();
         expect(result.summary.epistemic).toBeUndefined();
     });
 
