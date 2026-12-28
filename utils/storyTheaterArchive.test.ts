@@ -568,6 +568,7 @@ describe('root world trigger config field patch', () => {
     it('preserves a newer Canon archive when a stale world-index editor saves trigger settings', async () => {
         const latestCanon = {
             schema: 'sullyos.story-canon' as const,
+            version: 1 as const,
             storyId: entry.id,
             records: [],
             updatedAt: 777,
