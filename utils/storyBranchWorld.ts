@@ -7,6 +7,7 @@ import type {
     StoryBranchWorldTag,
     StoryBranchWorldConfig,
     StoryBranchWorldKind,
+    StoryBranchMemoryMode,
 } from '../types';
 
 /** Return only branches owned by the selected root; never mix catalogs across story families. */
