@@ -721,6 +721,7 @@ export function backfillRoomPlateEntrySources(
 ): { plates: RoomPlate[]; changedPlateIds: string[] } {
     const byContent = new Map<string, MemoryNode[]>();
     for (const node of nodes) {
+        if (node.supersededAt) continue;
         const key = (node.content || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
         if (!key) continue;
         const bucket = byContent.get(key) || [];
