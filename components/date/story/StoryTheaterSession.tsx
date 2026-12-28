@@ -75,6 +75,7 @@ import {
     selectStoryArchiveBatch,
     storyTheaterMemoryRecipientIds,
     selectStoryTheaterPublicMessages,
+    selectStoryTheaterPromptHistory,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
@@ -1290,11 +1291,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     : affinityInputs;
                 const promptModelInput = appendStoryAffinityInputs(modelText, scopedAffinityInputs);
                 const pendingTurn = { role: 'user' as const, content: promptModelInput };
-                const historyRows = historyRecipientId
-                    ? selectStoryTheaterMessagesVisibleToCharacter(promptEntry, visibleHistory, historyRecipientId)
-                    : publicHistoryOnly
-                        ? selectStoryTheaterPublicMessages(promptEntry, visibleHistory)
-                        : visibleHistory;
                 const hasRestrictedParticipant = !!promptEntry.branch?.world && [
                     'user', ...actors.map(actor => actor.id),
                 ].some(id => resolveBranchParticipantMemoryMode(promptEntry.branch?.world, id) !== 'retain');
@@ -1304,11 +1300,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         actors.some(actor => actor.id === historyRecipientId) ? historyRecipientId : 'user',
                     )
                     : 'retain';
-                const shouldHideInheritedFloors = !!promptEntry.branch?.world
-                    && (publicHistoryOnly ? hasRestrictedParticipant : recipientMode !== 'retain');
-                const authorizedHistoryRows = shouldHideInheritedFloors
-                    ? historyRows.filter(message => message.metadata?.theaterInheritedFloor !== true)
-                    : historyRows;
+                const authorizedHistoryRows = selectStoryTheaterPromptHistory(promptEntry, visibleHistory, {
+                    recipientCharacterId: historyRecipientId,
+                    publicHistoryOnly,
+                    recipientMemoryMode: recipientMode,
+                    hasRestrictedParticipant,
+                });
                 // Actor requests receive only their selected owner-mounted books. The director
                 // receives only the intersection selected and mounted by every actor.
                 const promptBooks = selectStoryTheaterWorldbooksForPrompt(

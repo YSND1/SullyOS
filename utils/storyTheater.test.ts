@@ -55,12 +55,72 @@ import {
     selectSharedStoryTheaterWorldbooks,
     shouldIncludeStoryTheaterMaskMemory,
     selectStoryTheaterPublicMessages,
+    selectStoryTheaterPromptHistory,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
     formatStoryTheaterExport,
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater prompt-level history isolation', () => {
+    const entry = {
+        id: 'branch-a',
+        branch: { world: { participants: [] } },
+    } as unknown as import('../types').StoryTheaterEntry;
+    const publicFloor = {
+        id: 1, role: 'assistant', content: 'inherited public', timestamp: 1,
+        metadata: {
+            theaterInheritedFloor: true,
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: 'seen',
+        },
+    } as Message;
+    const currentPublic = {
+        id: 2, role: 'assistant', content: 'current public', timestamp: 2,
+        metadata: { theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen' },
+    } as Message;
+    const recipientA = {
+        id: 3, role: 'assistant', content: 'A private', timestamp: 3,
+        metadata: {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'heard',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+        },
+    } as Message;
+    const userInstruction = { id: 4, role: 'user', content: '用户侧推进指令', timestamp: 4 } as Message;
+    const legacy = { id: 5, role: 'assistant', content: 'legacy unmarked', timestamp: 5 } as Message;
+    const rows = [publicFloor, currentPublic, recipientA, userInstruction, legacy];
+
+    it('removes inherited floors from sealed/custom actors but retains their explicitly authorized current facts', () => {
+        const sealed = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-a',
+            recipientMemoryMode: 'sealed',
+        });
+        expect(sealed.map(row => row.id)).toEqual([2, 3, 4]);
+        const custom = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-b',
+            recipientMemoryMode: 'custom',
+        });
+        expect(custom.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('keeps inherited floors out of a director prompt when any participant is restricted', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: true,
+        });
+        expect(director.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('allows public inherited floors for a fully retaining cast, never private or legacy assistant rows', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: false,
+        });
+        expect(director.map(row => row.id)).toEqual([1, 2, 4]);
+    });
+});
 
 describe('Story Theater 知情标记历史序列化', () => {
     it('adds message-level knowledge labels before serializing and preserves image payloads', () => {

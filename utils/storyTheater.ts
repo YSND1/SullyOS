@@ -1393,6 +1393,37 @@ export const selectStoryTheaterPublicMessages = (
     return resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story';
 });
 
+/**
+ * Assemble only the history projection appropriate for this completion.
+ * User turns remain explicit prompt instructions; assistant facts require a valid
+ * recipient/public knowledge stamp. Inherited floors are removed for sealed/custom
+ * participants and from a shared director request whenever any participant is restricted.
+ */
+export const selectStoryTheaterPromptHistory = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+    options: {
+        recipientCharacterId?: string;
+        publicHistoryOnly?: boolean;
+        recipientMemoryMode?: 'retain' | 'sealed' | 'custom';
+        hasRestrictedParticipant?: boolean;
+    } = {},
+): Message[] => {
+    const selected = options.recipientCharacterId
+        ? selectStoryTheaterMessagesVisibleToCharacter(entry, rows, options.recipientCharacterId)
+        : options.publicHistoryOnly
+            ? selectStoryTheaterPublicMessages(entry, rows)
+            : rows;
+    const shouldHideInheritedFloors = !!entry.branch?.world && (
+        options.publicHistoryOnly
+            ? options.hasRestrictedParticipant === true
+            : options.recipientMemoryMode !== undefined && options.recipientMemoryMode !== 'retain'
+    );
+    return shouldHideInheritedFloors
+        ? selected.filter(message => message.metadata?.theaterInheritedFloor !== true)
+        : selected;
+};
+
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
     if (entry.mask?.type === 'character') ids.add(entry.mask.id);
