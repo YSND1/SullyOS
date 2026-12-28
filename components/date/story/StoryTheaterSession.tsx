@@ -68,6 +68,7 @@ import {
     resolveStoryPresetDocument,
     selectStoryArchiveBatch,
     storyTheaterMemoryRecipientIds,
+    selectStoryTheaterPublicMessages,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
@@ -1129,7 +1130,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const [actorContext, maskMemoryContext, vectorRecall] = await generation.wait(Promise.all([
                 buildActorContexts(modelText, promptEntry, current),
                 buildMaskMemoryContext(modelText, promptEntry, current),
-                independentRecall(modelText, visibleHistory.slice(-8), promptEntry, current),
+                independentRecall(modelText, selectStoryTheaterPublicMessages(promptEntry, visibleHistory).slice(-8), promptEntry, current),
             ]));
             const summaries = storySummaryBoxes(promptEntry.archives).map((box, index) => `事件盒 ${index + 1}：${box.summary}`).join('\n\n');
             const scenario = [
