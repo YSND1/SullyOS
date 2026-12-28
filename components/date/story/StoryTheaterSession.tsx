@@ -27,7 +27,7 @@ import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForSharedScene } from '../../../utils/memoryPalace/storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, filterStoryMessagesForSharedScene } from '../../../utils/memoryPalace/storyScope';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
@@ -36,6 +36,7 @@ import {
     appendStoryAffinityInputs,
     appendStoryUserTurn,
     buildBareTheaterActorContext,
+    buildStoryCharacterTagsContext,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
     buildStoryActorMemoryEnvelope,
@@ -49,7 +50,11 @@ import {
     compileStoryPreset,
     prepareStoryGenerationSettings,
     reconcileStoryAffinityScores,
-    dedupeTheaterWorldbooks,
+    extractStoryTheaterPublicDraft,
+    resolveStoryTheaterKnowledgeStamp,
+    selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterWorldbooksForPrompt,
+    selectSharedStoryTheaterWorldbooks,
     describeEmptyStoryCompletion,
     describeStoryApiError,
     estimateStoryTokens,
@@ -81,6 +86,9 @@ import {
     retrieveMemories,
 } from '../../../utils/memoryPalace/pipeline';
 import { processNewMessagesWithAutoArchive } from '../../../utils/memoryPalace/autoArchive';
+import { buildStoryEpistemicRecallContextForCharacter } from '../../../utils/storyPersonGraph';
+import { runRoundRobinPipeline } from '../../../utils/groupChat/roundRobinRunner';
+import type { StoryEpistemicRecallContext } from '../../../utils/storyEpistemic';
 import { incrementDigestRound, runCognitiveDigestion } from '../../../utils/memoryPalace';
 import StoryQuickPresetPanel from './StoryQuickPresetPanel';
 import { StoryAppearanceButton } from './StoryTheaterTheme';
