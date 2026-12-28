@@ -88,9 +88,10 @@ import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
-    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs, buildStorySourceRevisionSnapshot, hasCompleteStoryEpistemicSourceLineage, isMemoryNodeSourceRevisionCurrent,
+    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs, buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
+import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -3205,9 +3206,10 @@ async function storeStoryHolderMemoryProjections(
                 if (!mirror
                     || mirror.charId !== holderCharacterId
                     || metadata.source !== 'story_theater_memory'
-                    || (metadata.theaterKnowledgeHolderCharacterId
+                    || (typeof metadata.theaterKnowledgeHolderCharacterId === 'string'
                         && metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId)
-                    || (metadata.theaterCentralId && Number(metadata.theaterCentralId) !== pointer.centralId)
+                    || (metadata.theaterCentralId !== undefined
+                        && Number(metadata.theaterCentralId) !== pointer.centralId)
                     || (mirrorScope && (mirrorScope.storyId !== storyScope.storyId
                         || mirrorScope.generationId !== storyScope.generationId
                         || mirrorScope.branchId !== storyScope.branchId))) {
@@ -3236,12 +3238,13 @@ async function storeStoryHolderMemoryProjections(
                     continue;
                 }
 
-                const recipientCharacterIds = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientCharacterIds)
+                const recipientCharacterIds: string[] = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientCharacterIds)
                     ? resolvedMetadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
                     : [];
-                const mappedRecipientPersonIds = recipientCharacterIds
-                    .map(id => holderPersonIds[id]).filter((id): id is string => Boolean(id?.trim()));
-                const existingRecipientPersonIds = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientPersonIds)
+                const mappedRecipientPersonIds: string[] = recipientCharacterIds
+                    .map((id: string) => holderPersonIds[id])
+                    .filter((id: string | undefined): id is string => Boolean(id?.trim()));
+                const existingRecipientPersonIds: string[] = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientPersonIds)
                     ? resolvedMetadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
                     : [];
                 const recipientPersonIds = recipientCharacterIds.length
