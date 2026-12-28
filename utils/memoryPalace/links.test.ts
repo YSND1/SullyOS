@@ -108,9 +108,11 @@ describe('buildLinks · 决策模型判深层关联', () => {
             }] as any,
             epistemic: { holderPersonId } as any,
         });
+        const legacyUnscopedOld = makeNode('legacy-unscoped-private-old', oldTime);
+        legacyUnscopedOld.content = '可能来自旧剧情分支的未标记私密事实';
         const links = await buildLinks(
             [storyNode('story-new', 'person-a', oldTime + 400 * day)],
-            [storyNode('story-private-old', 'person-b', oldTime)],
+            [legacyUnscopedOld],
             null,
             api,
         );
