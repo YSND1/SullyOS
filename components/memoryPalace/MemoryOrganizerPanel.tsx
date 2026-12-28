@@ -609,7 +609,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     ))}
                 </section>
             )}
+            {confirmDialog}
         </div>
-        {confirmDialog}
     );
 }
