@@ -938,7 +938,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const independentStory = !activeEntry.writesToCharacterMemory;
         const userMemoryMode = resolveBranchParticipantMemoryMode(activeEntry.branch?.world, 'user');
         const carryUserMemory = activeEntry.branch?.world ? userMemoryMode === 'retain' : activeEntry.carryCharacterMemory;
-        if (!carryUserMemory) return '';
+        // User-side private memory is never placed in an actor's prompt. In narrator-only mode,
+        // only explicitly public shared-scene facts may be included.
+        if (!carryUserMemory || (independentStory && actors.length > 0)) return '';
         const recallScope = independentStory ? buildSharedRecallScope(activeEntry, activeMessages) : undefined;
         if (independentStory && !recallScope) return '';
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[maskCharacter.id] ?? 100));
