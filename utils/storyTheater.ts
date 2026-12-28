@@ -1170,6 +1170,10 @@ export const appendStoryUserTurn = (
  * private books that must never be merged into another actor or the director.
  */
 /** A worldbook is shared only when every active actor has the same ID and exact content. */
+/** User-side private memory belongs only in narrator-only sessions, never actor POV prompts. */
+export const shouldIncludeStoryTheaterMaskMemory = (actorCount: number, carryUserMemory: boolean): boolean =>
+    actorCount === 0 && carryUserMemory;
+
 export const selectSharedStoryTheaterWorldbooks = (
     actors: CharacterProfile[],
     selectedWorldbookIds: string[],
