@@ -130,6 +130,13 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
             sourceBranchId: originBranchId,
             sourceFloor: originFloor,
             sourceFloorBasis: 'branch_ordinal_v1',
+            authorization: {
+                holderPersonId,
+                audience: audience as StoryEpistemicRecord['audience'],
+                recipientPersonIds: [...new Set<string>(recipientPersonIds)],
+                acquisition: acquisition as StoryEpistemicRecord['acquisition'],
+                ...(tellerPersonId ? { tellerPersonId } : {}),
+            },
             createdBy,
             ...(createdBy === 'assistant' ? { generationRevisionId: sourceId } : {}),
         });

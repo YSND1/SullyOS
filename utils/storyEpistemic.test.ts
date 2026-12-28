@@ -8,30 +8,45 @@ import {
     type StoryEpistemicRequester,
 } from './storyEpistemic';
 
-const record = (overrides: Partial<StoryEpistemicRecord> = {}): StoryEpistemicRecord => ({
-    id: 'knowledge-1',
-    kind: 'knowledge',
-    holderPersonId: 'person-a',
-    scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
-    acquisition: 'seen',
-    audience: 'holder_only',
-    recipientPersonIds: [],
-    source: {
-        kind: 'story_message',
-        sourceId: 'message-10',
-        sourceBranchId: 'main',
-        sourceFloor: 10,
-        sourceFloorBasis: 'branch_ordinal_v1',
-        generationRevisionId: 'revision-1',
-        createdBy: 'assistant',
-        evidenceHash: 'sha256:source-window',
-    },
-    reviewStatus: 'source_verified',
-    status: 'active',
-    createdAt: 10,
-    updatedAt: 10,
-    ...overrides,
-});
+const record = (overrides: Partial<StoryEpistemicRecord> = {}): StoryEpistemicRecord => {
+    const holderPersonId = overrides.holderPersonId ?? 'person-a';
+    const audience = overrides.audience ?? 'holder_only';
+    const recipientPersonIds = overrides.recipientPersonIds ?? [];
+    const acquisition = overrides.acquisition ?? 'seen';
+    const tellerPersonId = overrides.tellerPersonId;
+    return {
+        id: 'knowledge-1',
+        kind: 'knowledge',
+        holderPersonId,
+        scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+        acquisition,
+        audience,
+        recipientPersonIds,
+        ...(tellerPersonId ? { tellerPersonId } : {}),
+        source: {
+            kind: 'story_message',
+            sourceId: 'message-10',
+            sourceBranchId: 'main',
+            sourceFloor: 10,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            authorization: {
+                holderPersonId,
+                audience,
+                recipientPersonIds: [...recipientPersonIds],
+                acquisition,
+                ...(tellerPersonId ? { tellerPersonId } : {}),
+            },
+            generationRevisionId: 'revision-1',
+            createdBy: 'assistant',
+            evidenceHash: 'sha256:source-window',
+        },
+        reviewStatus: 'source_verified',
+        status: 'active',
+        createdAt: 10,
+        updatedAt: 10,
+        ...overrides,
+    };
+};
 
 const requester = (overrides: Partial<StoryEpistemicRequester> = {}): StoryEpistemicRequester => ({
     perspective: 'character',
@@ -94,6 +109,36 @@ describe('Story Epistemic access gate', () => {
         expect(evaluateStoryEpistemicAccess(value, requester()).allowed).toBe(true);
     });
 
+    it('requires every source authorization snapshot to cover the record audience', () => {
+        const publicRecord = record({ audience: 'public_story' });
+        const restrictedSource = {
+            ...publicRecord.source,
+            authorization: {
+                ...publicRecord.source.authorization,
+                audience: 'recipients' as const,
+                recipientPersonIds: ['person-a'],
+            },
+        };
+        expect(evaluateStoryEpistemicAccess({
+            ...publicRecord,
+            source: restrictedSource,
+            sources: [restrictedSource],
+        }, requester())).toEqual({ allowed: false, reason: 'source_authorization_mismatch' });
+
+        const holderProjection = record({
+            audience: 'holder_only',
+            source: {
+                ...record().source,
+                authorization: {
+                    ...record().source.authorization,
+                    audience: 'recipients',
+                    recipientPersonIds: ['person-a'],
+                },
+            },
+        });
+        expect(evaluateStoryEpistemicAccess(holderProjection, requester()).allowed).toBe(true);
+    });
+
     it('does not make pending or inferred records prompt-eligible', () => {
         for (const reviewStatus of ['ai_inferred', 'pending_review', 'rejected'] as const) {
             expect(evaluateStoryEpistemicAccess(record({ reviewStatus }), requester())).toEqual({
@@ -113,7 +158,11 @@ describe('Story Epistemic access gate', () => {
     });
 
     it('requires an explicit teller for reported knowledge', () => {
-        expect(evaluateStoryEpistemicAccess(record({ acquisition: 'reported' }), requester())).toEqual({
+        const noTeller = record({ acquisition: 'reported', source: {
+            ...record().source,
+            authorization: { ...record().source.authorization, acquisition: 'seen' },
+        } });
+        expect(evaluateStoryEpistemicAccess(noTeller, requester())).toEqual({
             allowed: false,
             reason: 'report_without_teller',
         });

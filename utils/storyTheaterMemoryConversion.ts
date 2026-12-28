@@ -54,9 +54,13 @@ export function buildStoryArchiveEpistemicRecord(
    ||!Number.isSafeInteger(revision)||revision<=0
    ||!Number.isSafeInteger(message.id)||message.id<=0
    ||!Number.isFinite(message.timestamp)||!createdBy)return undefined;
+  const tellerPersonId=typeof metadata.theaterKnowledgeTellerPersonId==='string'?metadata.theaterKnowledgeTellerPersonId:undefined;
+  if(acquisition==='reported'&&!tellerPersonId)return undefined;
   const sourceId=`story-theater:${sourceBranchId}:${originMessageId}:r${revision}`;
   sources.push({
-   kind:'story_message',sourceId,sourceBranchId,sourceFloor,sourceFloorBasis:'branch_ordinal_v1',createdBy,
+   kind:'story_message',sourceId,sourceBranchId,sourceFloor,sourceFloorBasis:'branch_ordinal_v1',
+   authorization:{holderPersonId,audience:audience as StoryEpistemicRecord['audience'],recipientPersonIds:audience==='recipients'?[holderPersonId]:[],acquisition:acquisition as StoryEpistemicRecord['acquisition'],...(tellerPersonId?{tellerPersonId}:{})},
+   createdBy,
    ...(createdBy==='assistant'?{generationRevisionId:sourceId}:{}),
   });
  }

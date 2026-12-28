@@ -79,6 +79,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
         });
         expect(record?.sources).toHaveLength(2);
         expect(record?.sources?.[0]).toMatchObject({
+            authorization: { holderPersonId: 'person-a', audience: 'recipients', recipientPersonIds: ['person-b'], acquisition: 'reported', tellerPersonId: 'person-c' },
             sourceBranchId: 'branch-parent',
             sourceFloor: 11,
             sourceFloorBasis: 'branch_ordinal_v1',
@@ -86,6 +87,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
             generationRevisionId: 'story-theater:branch-parent:101:r2',
         });
         expect(record?.sources?.[1]).toMatchObject({
+            authorization: { holderPersonId: 'person-a', audience: 'recipients', recipientPersonIds: ['person-b'], acquisition: 'reported', tellerPersonId: 'person-c' },
             sourceBranchId: 'branch-child',
             sourceFloor: 3,
             sourceFloorBasis: 'branch_ordinal_v1',

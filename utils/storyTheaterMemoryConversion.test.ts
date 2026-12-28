@@ -39,7 +39,8 @@ describe('story box → character memory',()=>{
    id:11,charId:storyTheaterThreadId(entry.id),role:'user',type:'text',content:'告知阿泽。',timestamp:200,
    metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1,theaterOriginMessageId:11,theaterOriginFloor:2,
     theaterOriginBranchId:entry.id,theaterOriginConfidence:'stable',theaterKnowledgeAudience:'recipients',
-    theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:char.id},
+    theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:char.id,
+    theaterKnowledgeTellerPersonId:'person-azhe'},
   } as any;
   const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],500);
   expect(record).toMatchObject({
@@ -49,8 +50,8 @@ describe('story box → character memory',()=>{
    recipientPersonIds:[],reviewStatus:'ai_inferred',status:'active',
   });
   expect(record?.sources).toHaveLength(2);
-  expect(record?.sources?.[0]).toMatchObject({sourceBranchId:entry.id,sourceFloor:1,sourceFloorBasis:'branch_ordinal_v1',createdBy:'assistant',generationRevisionId:`story-theater:${entry.id}:10:r2`});
-  expect(record?.sources?.[1]).toMatchObject({sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
+  expect(record?.sources?.[0]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'public_story',recipientPersonIds:[],acquisition:'participant'},sourceBranchId:entry.id,sourceFloor:1,sourceFloorBasis:'branch_ordinal_v1',createdBy:'assistant',generationRevisionId:`story-theater:${entry.id}:10:r2`});
+  expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-azhe'},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...recipientSource,metadata:{...recipientSource.metadata,theaterKnowledgeRecipientCharacterIds:['another-character']}},
   ],500)).toBeUndefined();

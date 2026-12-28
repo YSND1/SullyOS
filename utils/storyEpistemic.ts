@@ -48,7 +48,17 @@ export interface StoryEpistemicScope {
     branchId: string;
 }
 
+export interface StoryEpistemicSourceAuthorization {
+    holderPersonId: string;
+    audience: StoryEpistemicAudience;
+    recipientPersonIds: string[];
+    acquisition: StoryEpistemicAcquisition;
+    tellerPersonId?: string;
+}
+
 export interface StoryEpistemicSource {
+    /** Authorization snapshot for this source, not merely the aggregate record audience. */
+    authorization: StoryEpistemicSourceAuthorization;
     kind: 'story_message' | 'story_canon' | 'user_assertion' | 'imported_record';
     sourceId: string;
     sourceBranchId: string;
@@ -122,7 +132,8 @@ export type StoryEpistemicDenialReason =
     | 'branch_cutoff_exceeded'
     | 'cross_generation_unconfirmed'
     | 'audience_denied'
-    | 'report_without_teller';
+    | 'report_without_teller'
+    | 'source_authorization_mismatch';
 
 export type StoryEpistemicAccess =
     | { allowed: true; reason: 'allowed' }
@@ -192,6 +203,7 @@ export function evaluateStoryEpistemicAccess(
         || !RECORD_STATUSES.includes(record.status)
         || !Array.isArray(record.recipientPersonIds)
         || record.recipientPersonIds.some(id => !nonEmpty(id))
+        || (record.audience === 'recipients' && record.recipientPersonIds.length === 0)
         || !Number.isFinite(record.createdAt) || record.createdAt < 0
         || !Number.isFinite(record.updatedAt) || record.updatedAt < 0) {
         return { allowed: false, reason: 'invalid_record' };
@@ -203,20 +215,53 @@ export function evaluateStoryEpistemicAccess(
         || !nonEmpty(record.scope.generationId) || !nonEmpty(record.scope.branchId)) {
         return { allowed: false, reason: 'missing_scope' };
     }
-    const validSource = (source: StoryEpistemicSource): boolean => !!source
-        && nonEmpty(source.sourceId)
-        && nonEmpty(source.sourceBranchId)
-        && ['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(source.kind)
-        && ['user', 'assistant', 'import'].includes(source.createdBy)
-        && (source.sourceFloor === undefined
-            || (Number.isSafeInteger(source.sourceFloor) && source.sourceFloor >= 0))
-        && (source.sourceFloorBasis === undefined || source.sourceFloorBasis === 'branch_ordinal_v1');
+    const validSource = (source: StoryEpistemicSource): boolean => {
+        const authorization = source?.authorization;
+        return !!source
+            && nonEmpty(source.sourceId)
+            && nonEmpty(source.sourceBranchId)
+            && ['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(source.kind)
+            && ['user', 'assistant', 'import'].includes(source.createdBy)
+            && (source.sourceFloor === undefined
+                || (Number.isSafeInteger(source.sourceFloor) && source.sourceFloor >= 0))
+            && (source.sourceFloorBasis === undefined || source.sourceFloorBasis === 'branch_ordinal_v1')
+            && !!authorization
+            && nonEmpty(authorization.holderPersonId)
+            && AUDIENCES.includes(authorization.audience)
+            && ACQUISITIONS.includes(authorization.acquisition)
+            && Array.isArray(authorization.recipientPersonIds)
+            && authorization.recipientPersonIds.every(nonEmpty)
+            && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
+            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId));
+    };
     if (!validSource(record.source)
         || (record.sources !== undefined && (!Array.isArray(record.sources)
             || record.sources.length === 0 || record.sources.some(source => !validSource(source))))) {
         return { allowed: false, reason: 'missing_source' };
     }
     const sourceEvidence = record.sources ? [record.source, ...record.sources] : [record.source];
+    const sourceAuthorizationCoversRecord = (source: StoryEpistemicSource): boolean => {
+        const authorization = source.authorization;
+        if (authorization.holderPersonId !== record.holderPersonId) return false;
+        switch (record.audience) {
+            case 'holder_only':
+                return authorization.audience === 'public_story'
+                    || authorization.audience === 'holder_only'
+                    || (authorization.audience === 'recipients'
+                        && authorization.recipientPersonIds.includes(record.holderPersonId));
+            case 'recipients':
+                return authorization.audience === 'public_story'
+                    || (authorization.audience === 'recipients'
+                        && record.recipientPersonIds.every(id => authorization.recipientPersonIds.includes(id)));
+            case 'public_story':
+                return authorization.audience === 'public_story';
+            default:
+                return false;
+        }
+    };
+    if (sourceEvidence.some(source => !sourceAuthorizationCoversRecord(source))) {
+        return { allowed: false, reason: 'source_authorization_mismatch' };
+    }
     if (sourceEvidence.some(source => source.createdBy === 'assistant' && !nonEmpty(source.generationRevisionId))) {
         return { allowed: false, reason: 'missing_generation_revision' };
     }
