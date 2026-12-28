@@ -39,6 +39,7 @@ import {
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
     buildStoryActorMemoryEnvelope,
+    buildStorySharedMemoryEnvelope,
     buildStoryArchiveMemoryEnvelope,
     buildStoryMultiAffinityGuide,
     buildStoryHistory,
@@ -755,13 +756,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         : {}),
                 };
                 const rawRecall = await retrieveMemories(recent, actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, recallOptions);
-                recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
+                recalled = independentStory
+                    ? buildStorySharedMemoryEnvelope(rawRecall)
+                    : buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
             }
-            const theaterActor = {
+            const theaterActor = independentStory ? {
                 ...actor,
+                memories: [],
+                refinedMemories: {},
+                impression: undefined,
+                activeBuffs: [],
                 memoryPalaceInjection: recalled,
-                ...(independentStory ? { roomPlatesInjection: '' } : {}),
-            };
+                roomPlatesInjection: '',
+            } : { ...actor, memoryPalaceInjection: recalled };
             const core = (await ContextBuilder.buildCoreContext(theaterActor, userProfile, true, recalled, {
                 skipUserProfile: true,
                 skipWorldbookIds: allBookIds,
@@ -809,7 +816,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 } : {}),
             };
             const rawRecall = await retrieveMemories(recent, maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, recallOptions);
-            recalled = buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
+            recalled = independentStory
+                ? buildStorySharedMemoryEnvelope(rawRecall)
+                : buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
         }
         const skipWorldbookIds = new Set([
             ...(maskCharacter.mountedWorldbooks || []).map(book => book.id),
@@ -817,8 +826,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         ]);
         const core = (await ContextBuilder.buildCoreContext({
             ...maskCharacter,
-            memoryPalaceInjection: recalled,
-            ...(independentStory ? { roomPlatesInjection: '' } : {}),
+            ...(independentStory ? {
+                memories: [], refinedMemories: {}, impression: undefined, activeBuffs: [],
+                memoryPalaceInjection: recalled, roomPlatesInjection: '',
+            } : { memoryPalaceInjection: recalled }),
         }, userProfile, true, recalled, {
             skipUserProfile: true,
             skipWorldbookIds,
