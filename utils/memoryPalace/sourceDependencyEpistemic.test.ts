@@ -61,6 +61,7 @@ describe('derived MemoryNode Epistemic lineage', () => {
             storyScope,
             sourceRefs: [{ kind: 'story_theater', storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a', messageId: 10, originMessageId: 10, originBranchId: 'branch-a', sourceFloor: 10, sourceFloorBasis: 'branch_ordinal_v1', originConfidence: 'stable', sourceRevision: 2, recordedAt: 10 }],
             epistemic,
+            derivedFromMemoryIds: ['grandparent'],
         } as MemoryNode;
         const child = {
             id: 'derived-1',
@@ -82,6 +83,7 @@ describe('derived MemoryNode Epistemic lineage', () => {
         });
         expect(result?.epistemic?.tellerPersonId).toBeUndefined();
         expect(result?.sourceRefs).toHaveLength(1);
+        expect(result?.derivedFromMemoryIds).toEqual(['parent', 'grandparent']);
     });
 
     it('does not inherit narrator-only, unknown, pending, or revoked authorization', () => {
