@@ -583,12 +583,23 @@ describe('root world trigger config field patch', () => {
     });
 
     it('rejects a conflicting edit to the same trigger-config field', async () => {
-        const base = { enabled: true, keywords: [], allowNestedWorlds: true };
-        const concurrentlySaved = { ...entry, branchWorldTriggerConfig: { ...base, enabled: false } };
+        const base = {
+            enabled: true,
+            keywords: [{ id: 'base', phrase: 'base', kind: 'compass' as const }],
+            allowNestedWorlds: false,
+        };
+        const concurrentlySaved = {
+            ...entry,
+            branchWorldTriggerConfig: {
+                ...base,
+                keywords: [{ id: 'other-tab', phrase: 'other tab', kind: 'compass' as const }],
+            },
+        };
         await DB.saveStoryTheater(concurrentlySaved);
 
         await expect(patchStoryTheaterRootTriggerConfig(entry.id, base, {
-            ...base, enabled: true, keywords: [{ id: 'k', phrase: 'different' } as any],
+            ...base,
+            keywords: [{ id: 'this-tab', phrase: 'this tab', kind: 'compass' as const }],
         })).rejects.toThrow('主线世界分类或标签目录已在其他页面更新');
     });
 });
