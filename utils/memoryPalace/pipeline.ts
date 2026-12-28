@@ -3149,8 +3149,6 @@ async function storeStoryHolderMemoryProjections(
             if (invalidNodes.length > 0) {
                 throw new Error('角色镜像提取结果缺少逐来源 Epistemic 授权，拒绝向量化');
             }
-            if (!extracted.memories.length) continue;
-
             // Do not bind cross-holder EventBoxes or links here. Raw per-holder
             // memories are safe to retrieve; derived side effects need their own
             // holder-aware grouping and remain fail-closed for now.
@@ -3181,7 +3179,7 @@ async function storeStoryHolderMemoryProjections(
             console.log('[StoryTheater] 人物知情归档完成', {
                 holderCharacterId, extracted: extracted.memories.length,
                 stored: stored.stored, skipped: stored.skipped,
-                processedCentralIds: processedCentralIds.length,
+                processedCentralIds: processedPointers.size,
             });
         } finally {
             processingLocks.delete(holderCharacterId);
