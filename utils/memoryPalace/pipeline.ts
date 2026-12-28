@@ -73,7 +73,7 @@ function getRerankConfig(): { baseUrl: string; apiKey: string; model: string; to
         };
     } catch { return undefined; }
 }
-import { extractMemoriesFromBuffer } from './extraction';
+import { extractMemoriesFromBuffer, hasStoryScopedExtractionSource } from './extraction';
 import type { RelatedMemoryRef, PinnedMemoryRef } from './extraction';
 import { fetchRelatedMemoriesForExtraction, sampleSnippetsFromMessages, splitMessagesToSpikes } from './relatedMemories';
 import { getReceiptIdsInRange } from './recallReceipts';
@@ -2129,7 +2129,7 @@ async function extractAndStoreMemories(
         // A Story Theater vector partition contains multiple holders. Until a
         // holder-specific recall context is supplied, never feed its old nodes,
         // pinned notes, receipts, or global character/user profiles into extraction.
-        if (!storyCommit) try {
+        if (!storyCommit && !hasStoryScopedExtractionSource(toProcess)) try {
             const charProfile = await DB.getCharacter(charId);
             const userProfile = await DB.getUserProfile();
 
@@ -2213,7 +2213,7 @@ async function extractAndStoreMemories(
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
-        const allCharNodes = storyCommit ? [] : await MemoryNodeDB.getByCharId(charId);
+        const allCharNodes = storyCommit || hasStoryScopedExtractionSource(toProcess) ? [] : await MemoryNodeDB.getByCharId(charId);
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
             .filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({
