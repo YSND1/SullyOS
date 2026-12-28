@@ -473,10 +473,11 @@ export function collectBootstrapNodes(
     room: PlateRoom,
     maxLines: number = BOOTSTRAP_MAX_LINES_PER_ROOM,
 ): { nodes: MemoryNode[]; dropped: number } {
+    const verifier = nodes.length ? createRoomPlateSourceVerifier(nodes[0].charId, nodes) : undefined;
     const candidates = nodes
         .filter(n => n.room === room && !n.archived && !n.supersededAt
             && isStoryMemoryNodeEpistemicallyEligible(n)
-            && Boolean(nodes.length && createRoomPlateSourceVerifier(n.charId, nodes).verifyNode(n)))
+            && Boolean(verifier?.verifyNode(n)))
         .sort((a, b) => a.createdAt - b.createdAt);
     const dropped = Math.max(0, candidates.length - maxLines);
     return { nodes: dropped > 0 ? candidates.slice(dropped) : candidates, dropped };
