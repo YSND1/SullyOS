@@ -422,6 +422,7 @@ export const MemoryNodeDB = {
                 tx = db.transaction(STORE_MEMORY_NODES, 'readonly');
                 const store = tx.objectStore(STORE_MEMORY_NODES);
                 const sourceIndex = store.index('sourceId');
+                const derivedIndex = store.index('derivedFromMemoryIds');
                 const rootIds = new Set(roots);
                 const scheduled = new Set(roots);
                 const descendants = new Map<string, MemoryNode>();
@@ -432,25 +433,28 @@ export const MemoryNodeDB = {
                 const drain = () => {
                     while (queue.length > 0) {
                         const parent = queue.shift()!;
-                        const request = sourceIndex.getAll(IDBKeyRange.only(parent.id));
-                        request.onsuccess = () => {
-                            for (const node of request.result as MemoryNode[]) {
-                                if (charId && node.charId !== charId) continue;
-                                if (rootIds.has(node.id) || descendants.has(node.id)) continue;
-                                const childScopes = intersectMemoryNodeStoryScopes(node, parent.scopes);
-                                if (childScopes === null) continue;
-                                descendants.set(node.id, node);
-                                if (!scheduled.has(node.id)) {
-                                    scheduled.add(node.id);
-                                    queue.push({ id: node.id, scopes: childScopes });
+                        const processChildren = (request: IDBRequest<MemoryNode[]>) => {
+                            request.onsuccess = () => {
+                                for (const node of request.result as MemoryNode[]) {
+                                    if (charId && node.charId !== charId) continue;
+                                    if (rootIds.has(node.id) || descendants.has(node.id)) continue;
+                                    const childScopes = intersectMemoryNodeStoryScopes(node, parent.scopes);
+                                    if (childScopes === null) continue;
+                                    descendants.set(node.id, node);
+                                    if (!scheduled.has(node.id)) {
+                                        scheduled.add(node.id);
+                                        queue.push({ id: node.id, scopes: childScopes });
+                                    }
                                 }
-                            }
-                            drain();
+                                drain();
+                            };
+                            request.onerror = () => {
+                                failure = request.error || new Error('读取记忆派生节点失败');
+                                try { tx.abort(); } catch {}
+                            };
                         };
-                        request.onerror = () => {
-                            failure = request.error || new Error('读取记忆派生节点失败');
-                            try { tx.abort(); } catch {}
-                        };
+                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)));
+                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)));
                     }
                 };
                 tx.oncomplete = () => resolve([...descendants.values()]);
@@ -499,6 +503,7 @@ export const MemoryNodeDB = {
                 const links = tx.objectStore(STORE_MEMORY_LINKS);
                 const dependencyIndex = nodes.index('sourceDependencyKeys');
                 const sourceIndex = nodes.index('sourceId');
+                const derivedIndex = nodes.index('derivedFromMemoryIds');
                 const linkSourceIndex = links.index('sourceId');
                 const linkTargetIndex = links.index('targetId');
                 const nodeMap = new Map<string, MemoryNode>();
@@ -544,24 +549,27 @@ export const MemoryNodeDB = {
                 const drain = () => {
                     while (queue.length > 0) {
                         const parent = queue.shift()!;
-                        const request = sourceIndex.getAll(IDBKeyRange.only(parent.id));
-                        descendantPending += 1;
-                        request.onsuccess = () => {
-                            for (const child of request.result as MemoryNode[]) {
-                                if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
-                                const childScopes = intersectMemoryNodeStoryScopes(child, parent.scopes);
-                                if (childScopes === null) continue;
-                                nodeMap.set(child.id, child);
-                                const childKey = JSON.stringify([child.id, child.charId]);
-                                if (!scheduled.has(childKey)) {
-                                    scheduled.add(childKey);
-                                    queue.push({ id: child.id, charId: child.charId, scopes: childScopes });
+                        const processChildren = (request: IDBRequest<MemoryNode[]>) => {
+                            descendantPending += 1;
+                            request.onsuccess = () => {
+                                for (const child of request.result as MemoryNode[]) {
+                                    if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
+                                    const childScopes = intersectMemoryNodeStoryScopes(child, parent.scopes);
+                                    if (childScopes === null) continue;
+                                    nodeMap.set(child.id, child);
+                                    const childKey = JSON.stringify([child.id, child.charId]);
+                                    if (!scheduled.has(childKey)) {
+                                        scheduled.add(childKey);
+                                        queue.push({ id: child.id, charId: child.charId, scopes: childScopes });
+                                    }
                                 }
-                            }
-                            descendantPending -= 1;
-                            drain();
+                                descendantPending -= 1;
+                                drain();
+                            };
+                            request.onerror = () => fail(request);
                         };
-                        request.onerror = () => fail(request);
+                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)));
+                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)));
                     }
                     finalize();
                 };
