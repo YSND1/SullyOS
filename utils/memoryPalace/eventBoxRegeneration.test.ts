@@ -133,7 +133,7 @@ describe('automatic EventBox summary provenance', () => {
     it('stores all source member IDs on a newly compressed summary', async () => {
         await EventBoxDB.save({
             ...box(),
-            summaryNodeId: null,
+            summaryNodeId: undefined,
             liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
             archivedMemoryIds: [],
             sealed: false,
@@ -148,7 +148,7 @@ describe('automatic EventBox summary provenance', () => {
 
         const result = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
         expect(result.compressed).toBe(1);
-        const updatedBox = await EventBoxDB.get('box-1');
+        const updatedBox = await EventBoxDB.getById('box-1');
         expect(updatedBox?.summaryNodeId).toBeTruthy();
         const summary = await MemoryNodeDB.getById(updatedBox!.summaryNodeId!);
         expect(summary?.derivedFromMemoryIds).toEqual(['live-1', 'live-2', 'live-3', 'live-4']);
