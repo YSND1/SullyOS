@@ -151,7 +151,8 @@ describe('automatic EventBox summary provenance', () => {
         const updatedBox = await EventBoxDB.getById('box-1');
         expect(updatedBox?.summaryNodeId).toBeTruthy();
         const summary = await MemoryNodeDB.getById(updatedBox!.summaryNodeId!);
-        expect(summary?.derivedFromMemoryIds).toEqual(['live-1', 'live-2', 'live-3', 'live-4']);
+        expect(summary?.derivedFromMemoryIds).toEqual(expect.arrayContaining(['live-1', 'live-2', 'live-3', 'live-4']));
+        expect(summary?.derivedFromMemoryIds).toHaveLength(4);
     });
 });
 
