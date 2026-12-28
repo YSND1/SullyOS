@@ -785,7 +785,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const mirrorActors = knowledgeStamp
             ? memoryActors.filter(actor => knowledgeStamp.recipientCharacterIds.includes(actor.id))
             : [];
-        if (mirrorActors.length === 0) {
+        if (!knowledgeStamp || mirrorActors.length === 0) {
             await DB.updateMessageMetadata(centralId, previous => ({
                 ...previous,
                 theaterKnowledgeAudience: 'unknown',
