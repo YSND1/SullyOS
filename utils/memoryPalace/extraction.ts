@@ -92,6 +92,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
         ? metadata.theaterKnowledgeTellerPersonId : undefined;
     if (!scope || !scope.storyId || !scope.generationId || !scope.branchId || !holderPersonId
         || (audience !== 'public_story' && audience !== 'recipients')
+        || (audience === 'recipients' && !recipientPersonIds.includes(holderPersonId))
         || !['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'].includes(String(acquisition))
         || (acquisition === 'reported' && !tellerPersonId)) return undefined;
 
