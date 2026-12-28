@@ -311,7 +311,7 @@ describe('formatRoomPlatesSection — 注入格式', () => {
             sourceMemoryIds: ['story-source'], provenanceStatus: 'legacy_unknown',
         });
         expect(entries.get('unknown-legacy')).toMatchObject({ provenanceStatus: 'legacy_unknown' });
-        expect(entries.get('unknown-legacy')?.sourceMemoryIds).toBeUndefined();
+        expect(entries.get('unknown-legacy')?.sourceMemoryIds).toEqual([]);
         expect(entries.get('manual-approval')).toMatchObject({ provenanceStatus: 'user_confirmed' });
         expect(result.changedPlateIds).toEqual(['c1:user_room']);
     });
