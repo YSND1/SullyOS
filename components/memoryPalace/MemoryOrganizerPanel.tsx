@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
 import type { StoryTheaterEntry } from '../../types';
 import { DB } from '../../utils/db';
@@ -56,6 +57,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const [error, setError] = useState('');
     const [memoryReloadError, setMemoryReloadError] = useState('');
     const [showUnlinkedMemories, setShowUnlinkedMemories] = useState(true);
+    const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
 
     useEffect(() => {
         let active = true;
@@ -211,6 +214,50 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
         ]))];
         setEventLinks(await MemoryLinkDB.getByNodeIds(memberIds));
+    };
+
+    const confirmEpistemicReview = async (node: MemoryNode) => {
+        const original = node.epistemic;
+        if (!original || original.reviewStatus !== 'ai_inferred' || original.status !== 'active'
+            || original.audience !== 'holder_only' || node.supersededAt) return;
+        if (!original.source?.authorization || (original.sources || []).some(source => !source.authorization)) {
+            setError('这条记忆缺少完整的逐来源授权凭据，不能确认。');
+            return;
+        }
+        const confirmed = await requestConfirm({
+            title: '确认这条角色记忆？',
+            message: `这条记忆由 AI 整理，当前尚未进入角色召回。确认后会标记为已确认，并继续保持“仅持有人可召回”；不会把它改成公开剧情。请先核对正文和下方原始楼层。`,
+            confirmText: '确认并允许角色回忆',
+            variant: 'warning',
+        });
+        if (!confirmed) return;
+        setSavingReviewId(node.id);
+        setError('');
+        try {
+            const fresh = await MemoryNodeDB.getById(node.id);
+            const currentEpistemic = fresh?.epistemic;
+            if (!fresh || fresh.charId !== charId || fresh.supersededAt
+                || !currentEpistemic || currentEpistemic.id !== original.id
+                || currentEpistemic.reviewStatus !== 'ai_inferred'
+                || currentEpistemic.audience !== 'holder_only'
+                || currentEpistemic.status !== 'active') {
+                throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
+            }
+            const updated: MemoryNode = {
+                ...fresh,
+                epistemic: {
+                    ...currentEpistemic,
+                    reviewStatus: 'user_confirmed',
+                    updatedAt: Date.now(),
+                },
+            };
+            await MemoryNodeDB.save(updated);
+            setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '确认角色记忆失败，请重试。');
+        } finally {
+            setSavingReviewId(null);
+        }
     };
 
     useEffect(() => {
@@ -453,6 +500,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                             {node.storyScope.generationLabel || node.storyScope.generationId} · {node.storyScope.storyLabel || node.storyScope.storyId}
                                             {node.storyScope.confidence === 'source_verified' && <span style={{ color: '#15803d', marginLeft: 5 }}>已按原文来源自动关联世代</span>}
                                         </div>}
+                                {node.epistemic?.reviewStatus === 'ai_inferred' && node.epistemic.audience === 'holder_only' && (
+                                    <div style={{ marginTop: 9, border: '1px solid #fde68a', borderRadius: 10, background: '#fffbeb', padding: 9 }}>
+                                        <div style={{ fontSize: 10, lineHeight: 1.6, color: '#92400e' }}>
+                                            AI 整理 · 待确认。确认后仅 {charName} 可召回，不会扩大为公开剧情。
+                                        </div>
+                                        <button type="button" disabled={savingReviewId === node.id}
+                                            onClick={() => void confirmEpistemicReview(node)}
+                                            style={{ marginTop: 7, minHeight: 34, border: '1px solid #d97706', borderRadius: 8, background: '#fff', color: '#92400e', padding: '6px 9px', fontSize: 10, fontWeight: 700, opacity: savingReviewId === node.id ? 0.55 : 1 }}>
+                                            {savingReviewId === node.id ? '保存中…' : '核对来源并确认角色知情'}
+                                        </button>
+                                    </div>
+                                )}
                                 <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}</div>
                                 <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 10, paddingTop: 9 }}>
                                     {(node.sourceRefs || []).map((source, index) => (
@@ -548,5 +607,6 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 </section>
             )}
         </div>
+        {confirmDialog}
     );
 }
