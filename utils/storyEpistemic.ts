@@ -190,7 +190,7 @@ export function storyEpistemicSourceAuthorizationCoversRecord(
     record: StoryEpistemicRecord,
 ): boolean {
     const authorization = source?.authorization;
-    if (!authorization || authorization.holderPersonId !== record.holderPersonId) return false;
+    if (!authorization || !Array.isArray(authorization.recipientPersonIds) || authorization.holderPersonId !== record.holderPersonId) return false;
     switch (record.audience) {
         case 'holder_only':
             return authorization.audience === 'public_story'
