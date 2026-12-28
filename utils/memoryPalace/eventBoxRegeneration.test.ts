@@ -133,7 +133,7 @@ describe('automatic EventBox summary provenance', () => {
     it('stores all source member IDs on a newly compressed summary', async () => {
         await EventBoxDB.save({
             ...box(),
-            summaryNodeId: undefined,
+            summaryNodeId: '',
             liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
             archivedMemoryIds: [],
             sealed: false,
