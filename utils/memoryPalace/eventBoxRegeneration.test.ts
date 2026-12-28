@@ -172,6 +172,7 @@ describe('regenerateEventBoxSummary', () => {
 
         const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
         expect(result.summary.sourceRefs).toHaveLength(2);
+        expect(result.summary.derivedFromMemoryIds).toEqual(['archived-1', 'live-1']);
         expect(canRecallMemoryStoryScope(scope, result.summary.storyScope, result.summary.sourceRefs)).toBe(true);
 
         const staleScope = {
