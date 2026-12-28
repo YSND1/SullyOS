@@ -257,6 +257,8 @@ export function evaluateStoryEpistemicAccess(
                 return authorization.audience === 'public_story';
             case 'narrator_only':
                 return authorization.audience === 'narrator_only' || authorization.audience === 'public_story';
+            case 'unknown':
+                return authorization.audience === 'unknown';
             default:
                 return false;
         }
