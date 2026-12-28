@@ -258,6 +258,10 @@ describe('story memory isolation scope', () => {
         const scope = buildStoryTheaterRecallScope(child, [root, child, sibling]);
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.sharedBranchIds).toEqual(['dream-branch']);
+        const legacyChild = { ...child, branch: { ...child.branch, forkOriginKeys: [] } };
+        const legacyScope = buildStoryTheaterRecallScope(legacyChild, [root, legacyChild, sibling]);
+        expect(legacyScope?.allowedBranchIds).toEqual([]);
+        expect(legacyScope?.sharedBranchIds).toEqual(['dream-branch']);
     });
 
     it('builds a revision-bound branch scope and only keeps explicitly public inherited floors', () => {

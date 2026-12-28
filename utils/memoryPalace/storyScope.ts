@@ -206,6 +206,17 @@ export function buildStoryTheaterRecallScope(
     if (!identity?.storyId?.trim() || !identity.generationId?.trim()) return undefined;
 
     const byId = new Map(familyEntries.map(item => [item.id, item]));
+    const ancestorBranchIds = new Set<string>();
+    const ancestorVisited = new Set([entry.id]);
+    let ancestorCursor: StoryTheaterEntry | undefined = entry;
+    while (ancestorCursor?.branch?.parentId) {
+        const parentId = ancestorCursor.branch.parentId;
+        if (ancestorVisited.has(parentId)) break;
+        ancestorVisited.add(parentId);
+        ancestorBranchIds.add(parentId);
+        ancestorCursor = byId.get(parentId);
+        if (!ancestorCursor) break;
+    }
     const allowedBranchIds: string[] = [];
     const visited = new Set([entry.id]);
     const ancestorOriginKeys = new Set<string>();
@@ -250,7 +261,7 @@ export function buildStoryTheaterRecallScope(
         sharedBranchIds: entry.memoryRecallMode === 'shared_story'
             ? familyEntries.filter(item => item.id !== entry.id
                 && item.memoryIdentity?.storyId === identity.storyId
-                && !new Set([entry.id, ...allowedBranchIds]).has(item.id))
+                && !ancestorBranchIds.has(item.id))
                 .map(item => item.id)
             : [],
         activeSourceRevisions,
