@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryNode } from './types';
-import { inheritMemorySourceLineage } from './sourceDependency';
+import { hasCompleteStoryEpistemicSourceLineage, inheritMemorySourceLineage } from './sourceDependency';
 
 const storyScope = { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a', confidence: 'user_confirmed' as const };
 const source = {
@@ -8,6 +8,7 @@ const source = {
     sourceId: 'story-theater:branch-a:10:r2',
     sourceBranchId: 'branch-a',
     sourceFloor: 10,
+    sourceFloorBasis: 'branch_ordinal_v1' as const,
     createdBy: 'assistant' as const,
     generationRevisionId: 'story-theater:branch-a:10:r2',
 };
@@ -28,12 +29,37 @@ const epistemic = {
 };
 
 describe('derived MemoryNode Epistemic lineage', () => {
+    it('requires a one-to-one match between Story source refs and Epistemic source authorization', () => {
+        const node = {
+            storyScope,
+            sourceRefs: [{
+                kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-1',
+                branchId: 'branch-a', messageId: 10, originMessageId: 10, originBranchId: 'branch-a',
+                sourceFloor: 10, sourceFloorBasis: 'branch_ordinal_v1' as const,
+                originConfidence: 'stable' as const, sourceRevision: 2, recordedAt: 10,
+            }],
+            epistemic,
+        } as MemoryNode;
+        expect(hasCompleteStoryEpistemicSourceLineage(node)).toBe(true);
+        expect(hasCompleteStoryEpistemicSourceLineage({
+            ...node,
+            sourceRefs: [...node.sourceRefs!, {
+                ...node.sourceRefs![0], messageId: 11, originMessageId: 11, sourceFloor: 11,
+            }],
+        })).toBe(false);
+        expect(hasCompleteStoryEpistemicSourceLineage({
+            ...node,
+            epistemic: { ...epistemic, source: { ...source, sourceId: 'story-theater:branch-a:11:r2' } },
+        } as MemoryNode)).toBe(false);
+    });
+
+
     it('narrows derived interpretations to the holder while preserving all source evidence', () => {
         const parent = {
             id: 'parent',
             createdAt: 10,
             storyScope,
-            sourceRefs: [{ kind: 'story_theater', storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a', messageId: 10, sourceRevision: 2 }],
+            sourceRefs: [{ kind: 'story_theater', storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a', messageId: 10, originMessageId: 10, originBranchId: 'branch-a', sourceFloor: 10, sourceFloorBasis: 'branch_ordinal_v1', originConfidence: 'stable', sourceRevision: 2, recordedAt: 10 }],
             epistemic,
         } as MemoryNode;
         const child = {
