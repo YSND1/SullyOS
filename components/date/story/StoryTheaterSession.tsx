@@ -333,15 +333,20 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const holderPersonIds = useMemo<Record<string, string>>(() => {
         const rootId = entry.branch?.rootId || entry.id;
         const personRootEntry = familyEntries.find(item => item.id === rootId) || entry;
+        const personScope = {
+            storyId: entry.memoryIdentity?.storyId || storyPersonScope.storyId,
+            generationId: entry.memoryIdentity?.generationId || storyPersonScope.generationId,
+            branchId: entry.id,
+        };
         const resolved: Record<string, string> = {};
         for (const actor of actors) {
             const personId = buildStoryEpistemicRecallContextForCharacter(
                 personRootEntry.personGraph,
                 actor.id,
-                storyPersonScope,
+                personScope,
                 [],
                 [],
-                personRootEntry.memoryIdentity?.storyId || storyPersonScope.storyId,
+                personScope.storyId,
                 entry.branch?.personGraphSnapshot,
             ).requester.personId;
             if (personId) resolved[actor.id] = personId;
