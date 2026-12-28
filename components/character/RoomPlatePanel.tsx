@@ -184,6 +184,32 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         ));
     };
 
+    const confirmEntryForGeneralContext = async (room: PlateRoom, entry: PlateEntry) => {
+        setMenuEntryId(null);
+        const ok = await requestConfirm({
+            title: '确认这条门牌可用于普通对话？',
+            message: (
+                <div className="space-y-2">
+                    <p>这条记录缺少完整、可验证的来源链。确认前请检查它不包含剧情分支、IF 世界线或其他角色未获知的私人经历。</p>
+                    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-xl p-2.5 leading-relaxed">{entry.text}</p>
+                    <p className="text-xs text-amber-700">确认后会解除“未知来源”隔离；若仍有来源 ID，系统仍会逐条验证来源节点，剧情来源不会因此获准注入。</p>
+                </div>
+            ),
+            confirmText: '确认可作为通用认知',
+        });
+        if (!ok) return;
+        void editPlate(room, plate => {
+            if (!plate.entries.some(item => item.id === entry.id)) return null;
+            return {
+                ...plate,
+                entries: plate.entries.map(item => item.id === entry.id
+                    ? { ...item, provenanceStatus: 'user_confirmed' as const }
+                    : item),
+                updatedAt: Date.now(),
+            };
+        });
+    };
+
     const commitEdit = () => {
         if (!editing) return;
         const { room, entryId } = editing;
@@ -318,6 +344,12 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                         </p>
                                                         <p className="text-[11px] text-slate-500 mt-1">
                                                             {fmtDate(e.firstLearnedAt)} · 得知{e.sourceCount > 1 ? ` · 印证 ${e.sourceCount} 次` : ''}
+                                                            {' · '}
+                                                            {e.provenanceStatus === 'user_confirmed'
+                                                                ? '人工确认可用于普通对话'
+                                                                : e.provenanceStatus === 'verified_general' && e.sourceMemoryIds?.length
+                                                                    ? '来源已记录（注入时逐条复核）'
+                                                                    : '来源未核验 · 不会注入'}
                                                         </p>
                                                     </div>
                                                     <div className="shrink-0 flex flex-col items-end gap-1.5">
@@ -339,6 +371,14 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                             {/* … 展开的操作行 */}
                                             {menuEntryId === e.id && !(editing?.entryId === e.id) && (
                                                 <div className="flex justify-end gap-2 pb-3 -mt-1 animate-fade-in">
+                                                    {e.provenanceStatus !== 'user_confirmed' && (
+                                                        <button
+                                                            onClick={() => void confirmEntryForGeneralContext(room, e)}
+                                                            className="flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5"
+                                                        >
+                                                            确认通用
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={() => { setMenuEntryId(null); setEditing({ room, entryId: e.id, draft: e.text }); }}
                                                         className="flex items-center gap-1 text-[11px] font-bold text-primary-text bg-primary/5 border border-primary/20 rounded-xl px-3 py-1.5"
