@@ -52,6 +52,7 @@ import {
     selectStoryTheaterMessagesVisibleToCharacter,
     selectStoryTheaterWorldbooksForPrompt,
     selectSharedStoryTheaterWorldbooks,
+    shouldIncludeStoryTheaterMaskMemory,
     selectStoryTheaterPublicMessages,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
@@ -123,6 +124,15 @@ describe('Story Theater 多演员公开草稿过滤', () => {
 
     it('returns no director draft when the actor produced only private backstage content', () => {
         expect(extractStoryTheaterPublicDraft('<backstage>未说出口的秘密。</backstage><mind_weather>心情。</mind_weather>')).toBe('');
+    });
+});
+
+describe('Story Theater mask memory isolation', () => {
+    it('allows user-side memory only in narrator-only sessions', () => {
+        expect(shouldIncludeStoryTheaterMaskMemory(0, true)).toBe(true);
+        expect(shouldIncludeStoryTheaterMaskMemory(1, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(2, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(0, false)).toBe(false);
     });
 });
 
