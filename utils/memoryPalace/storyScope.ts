@@ -29,6 +29,13 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
 }
 
 /** Coarse visibility for containers; member nodes still pass the full source/revision gate. */
+export function restrictLegacySharedRecallScope(
+    scope?: MemoryStoryRecallScope,
+): MemoryStoryRecallScope | undefined {
+    if (!scope || scope.sharedWorldlines !== true) return scope;
+    return { ...scope, sharedWorldlines: false };
+}
+
 export function canRecallMemoryStoryContainerScope(
     requested?: MemoryStoryRecallScope,
     candidate?: MemoryStoryScope,
