@@ -1393,6 +1393,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const retryImageTurn = hasSelectedImages
                 && pendingTextRow?.metadata?.theaterImageIncomplete === true
                 && Boolean(pendingImageTurnId)
+                && typedText === String(pendingTextRow?.content || '').trim()
                 && JSON.stringify(pendingTextRow.metadata?.theaterImageFiles || []) === JSON.stringify(selectedImageDescriptors);
             const retry = !isReroll && latest?.role === 'user' && (
                 retryImageTurn
@@ -1405,7 +1406,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const pendingImageIncomplete = pendingTextRow?.metadata?.theaterImageIncomplete === true;
             const isSamePendingText = !typedText || typedText === String(pendingTextRow?.content || '').trim();
             if (!isReroll && pendingImageIncomplete && !retryImageTurn && isSamePendingText) {
-                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'warning');
+                addToast('上次图片楼层尚未全部保存。请重新输入原文字并选择同一组图片后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'warning');
                 return;
             }
             const retryUserTurn = retry ? pendingUserTurn : [];
