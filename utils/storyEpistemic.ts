@@ -213,7 +213,7 @@ export function evaluateStoryEpistemicAccess(
             || record.sources.length === 0 || record.sources.some(source => !validSource(source))))) {
         return { allowed: false, reason: 'missing_source' };
     }
-    const sourceEvidence = record.sources || [record.source];
+    const sourceEvidence = record.sources ? [record.source, ...record.sources] : [record.source];
     if (sourceEvidence.some(source => source.createdBy === 'assistant' && !nonEmpty(source.generationRevisionId))) {
         return { allowed: false, reason: 'missing_generation_revision' };
     }
