@@ -30,6 +30,7 @@ import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB, AnticipationDB, DigestReportDB, type GuardedMemoryEdit, type GuardedDerivedNode } from './db';
 import { inheritMemorySourceLineage } from './sourceDependency';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
+import { isRoomPlateSourceNodeSafe } from './roomPlates';
 import { PLATE_ROOMS } from './types';
 import { fulfillAnticipation, disappointAnticipation, createAnticipation, isGeneralMemoryAnticipation } from './anticipation';
 import { vectorizeAndStore } from './vectorStore';
@@ -184,7 +185,8 @@ async function gatherDigestMaterial(charId: string): Promise<{
     const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(node => !node.supersededAt);
     // This digestion path has no holder/requester context. Story-derived material
     // must not produce unscoped insights or anticipations.
-    const generalNodes = allNodes.filter(node => isStoryMemoryNodeEpistemicallyEligible(node));
+    const generalNodes = allNodes.filter(node => isStoryMemoryNodeEpistemicallyEligible(node)
+        && isRoomPlateSourceNodeSafe(node, allNodes));
 
     // 已经被消化过一次的源节点不再进入候选池，否则同一源会被反复
     // synthesize/insight 出近似条目。两代标记并用：
@@ -1051,7 +1053,8 @@ export async function detectPersonalityStyle(
     // Personality inference is a global character-level model call, not a Story
     // holder view. Never let Story-derived memories bias the global personality sample.
     const sampleNodes = allNodes
-        .filter(node => !node.supersededAt && isStoryMemoryNodeEpistemicallyEligible(node))
+        .filter(node => !node.supersededAt && isStoryMemoryNodeEpistemicallyEligible(node)
+            && isRoomPlateSourceNodeSafe(node, allNodes))
         .sort((a, b) => b.importance - a.importance)
         .slice(0, 20);
 
