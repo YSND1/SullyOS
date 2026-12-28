@@ -3042,7 +3042,7 @@ async function storeStoryHolderMemoryProjections(
     }
 
     const mirrors = await DB.getMessagesByIds([...expectedMirrors.keys()]);
-    const mirrorById = new Map(mirrors.map(message => [message.id, message]));
+    const mirrorById = new Map<number, Message>(mirrors.map(message => [message.id, message] as const));
     if (mirrorById.size !== expectedMirrors.size) {
         throw new Error('剧情角色镜像记录缺失，拒绝提交中央归档水位');
     }
