@@ -255,6 +255,8 @@ export function evaluateStoryEpistemicAccess(
                         && record.recipientPersonIds.every(id => authorization.recipientPersonIds.includes(id)));
             case 'public_story':
                 return authorization.audience === 'public_story';
+            case 'narrator_only':
+                return authorization.audience === 'narrator_only' || authorization.audience === 'public_story';
             default:
                 return false;
         }
