@@ -43,6 +43,9 @@ export interface PlateJobRoom {
    * 说不定已经被别的路径动过。带上 id，回来才认得出「当时那条现在排第几」。
    */
   entryIds: string[];
+  /** Conservative per-room source set used to validate returned entries. */
+  sourceMemoryIds?: string[];
+  provenanceStatus?: 'verified_general' | 'legacy_unknown';
 }
 
 export interface PlateJobInput {
@@ -99,9 +102,16 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     const row = r as Record<string, unknown>;
     const entries = asStringArray(row.entries);
     const entryIds = asStringArray(row.entryIds);
-    if (!isPlateRoomValue(row.room) || !entries || !entryIds) return null;
+    const sourceMemoryIds = row.sourceMemoryIds === undefined ? undefined : asStringArray(row.sourceMemoryIds);
+    if (!isPlateRoomValue(row.room) || !entries || !entryIds
+        || (row.sourceMemoryIds !== undefined && !sourceMemoryIds)
+        || (row.provenanceStatus !== undefined && row.provenanceStatus !== 'verified_general' && row.provenanceStatus !== 'legacy_unknown')) return null;
     if (entries.length !== entryIds.length) return null;
-    rooms.push({ room: row.room, entries, entryIds });
+    rooms.push({
+      room: row.room, entries, entryIds,
+      ...(sourceMemoryIds ? { sourceMemoryIds } : {}),
+      ...(row.provenanceStatus ? { provenanceStatus: row.provenanceStatus as 'verified_general' | 'legacy_unknown' } : {}),
+    });
   }
 
   const materials: PlateMaterial[] = [];
@@ -109,8 +119,15 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     if (!m || typeof m !== 'object') return null;
     const row = m as Record<string, unknown>;
     const lines = asStringArray(row.lines);
-    if (!isPlateRoomValue(row.room) || !lines) return null;
-    materials.push({ room: row.room, lines });
+    const sourceMemoryIds = row.sourceMemoryIds === undefined ? undefined : asStringArray(row.sourceMemoryIds);
+    if (!isPlateRoomValue(row.room) || !lines
+        || (row.sourceMemoryIds !== undefined && !sourceMemoryIds)
+        || (row.provenanceStatus !== undefined && row.provenanceStatus !== 'verified_general' && row.provenanceStatus !== 'legacy_unknown')) return null;
+    materials.push({
+      room: row.room, lines,
+      ...(sourceMemoryIds ? { sourceMemoryIds } : {}),
+      ...(row.provenanceStatus ? { provenanceStatus: row.provenanceStatus as 'verified_general' | 'legacy_unknown' } : {}),
+    });
   }
 
   return {
@@ -166,7 +183,7 @@ export interface PlateConsolidateResult {
    * 客户端拿它把 `basedOn` 标签重新对准当前条目——这份对照表跟着结果走，客户端就
    * 不用为每个在飞的 job 在本地留一份待办（页面关掉再打开也不会丢）。
    */
-  rooms: Array<{ room: PlateRoom; entryIds: string[] }>;
+  rooms: Array<{ room: PlateRoom; entryIds: string[]; sourceMemoryIds?: string[]; provenanceStatus?: 'verified_general' | 'legacy_unknown' }>;
   /** 云端执行此次门牌整理时供应商回报的 token 用量；未返回或旧 Worker 时缺失。 */
   usage?: PlateConsolidateUsage;
 }
@@ -201,7 +218,7 @@ export function buildPlateConsolidateResult(args: {
     jobId: args.jobId,
     charId: args.charId,
     items: args.items,
-    rooms: args.rooms.map((r) => ({ room: r.room, entryIds: r.entryIds })),
+    rooms: args.rooms.map((r) => ({ room: r.room, entryIds: r.entryIds, ...(r.sourceMemoryIds ? { sourceMemoryIds: r.sourceMemoryIds } : {}), ...(r.provenanceStatus ? { provenanceStatus: r.provenanceStatus } : {}) })),
     ...snapshotTimeFields(args.snapshotAt),
     ...(usage ? { usage } : {}),
   };
@@ -220,8 +237,15 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
     if (!r || typeof r !== 'object') return null;
     const row = r as Record<string, unknown>;
     const entryIds = asStringArray(row.entryIds);
-    if (!isPlateRoomValue(row.room) || !entryIds) return null;
-    rooms.push({ room: row.room, entryIds });
+    const sourceMemoryIds = row.sourceMemoryIds === undefined ? undefined : asStringArray(row.sourceMemoryIds);
+    if (!isPlateRoomValue(row.room) || !entryIds
+        || (row.sourceMemoryIds !== undefined && !sourceMemoryIds)
+        || (row.provenanceStatus !== undefined && row.provenanceStatus !== 'verified_general' && row.provenanceStatus !== 'legacy_unknown')) return null;
+    rooms.push({
+      room: row.room, entryIds,
+      ...(sourceMemoryIds ? { sourceMemoryIds } : {}),
+      ...(row.provenanceStatus ? { provenanceStatus: row.provenanceStatus as 'verified_general' | 'legacy_unknown' } : {}),
+    });
   }
 
   const items = o.items.filter(
