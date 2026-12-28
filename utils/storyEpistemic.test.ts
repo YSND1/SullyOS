@@ -204,6 +204,43 @@ describe('Story Epistemic access gate', () => {
         }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
     });
 
+    it('checks every source floor in a multi-source record independently', () => {
+        const combined = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            source: { ...record().source, sourceId: 'm5', sourceBranchId: 'main', sourceFloor: 5 },
+            sources: [
+                { ...record().source, sourceId: 'm5', sourceBranchId: 'main', sourceFloor: 5 },
+                { ...record().source, sourceId: 'm11', sourceBranchId: 'main', sourceFloor: 11 },
+            ],
+        });
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        });
+        expect(evaluateStoryEpistemicAccess(combined, child)).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_exceeded',
+        });
+        expect(evaluateStoryEpistemicAccess({
+            ...combined,
+            sources: combined.sources?.map(source => ({ ...source, sourceFloor: 9 })),
+            source: { ...combined.source, sourceFloor: 9 },
+        }, child).allowed).toBe(true);
+    });
+
+    it('requires generation revisions for every assistant-authored source', () => {
+        const combined = record({
+            sources: [
+                record().source,
+                { ...record().source, sourceId: 'm11', generationRevisionId: '' },
+            ],
+        });
+        expect(evaluateStoryEpistemicAccess(combined, requester())).toEqual({
+            allowed: false,
+            reason: 'missing_generation_revision',
+        });
+    });
+
     it('does not infer branch ancestry from Story membership alone', () => {
         const result = evaluateStoryEpistemicAccess(record(), requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },

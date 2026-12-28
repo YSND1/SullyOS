@@ -72,6 +72,8 @@ export interface StoryEpistemicRecord {
     /** A report must identify who disclosed the information. */
     tellerPersonId?: string;
     source: StoryEpistemicSource;
+    /** Complete source evidence for summaries derived from more than one floor. */
+    sources?: StoryEpistemicSource[];
     reviewStatus: StoryEpistemicReviewStatus;
     status: StoryEpistemicStatus;
     createdAt: number;
@@ -199,15 +201,20 @@ export function evaluateStoryEpistemicAccess(
         || !nonEmpty(record.scope.generationId) || !nonEmpty(record.scope.branchId)) {
         return { allowed: false, reason: 'missing_scope' };
     }
-    if (!record.source || !nonEmpty(record.source.sourceId)
-        || !nonEmpty(record.source.sourceBranchId)
-        || !['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(record.source.kind)
-        || !['user', 'assistant', 'import'].includes(record.source.createdBy)
-        || (record.source.sourceFloor !== undefined
-            && (!Number.isSafeInteger(record.source.sourceFloor) || record.source.sourceFloor < 0))) {
+    const validSource = (source: StoryEpistemicSource): boolean => !!source
+        && nonEmpty(source.sourceId)
+        && nonEmpty(source.sourceBranchId)
+        && ['story_message', 'story_canon', 'user_assertion', 'imported_record'].includes(source.kind)
+        && ['user', 'assistant', 'import'].includes(source.createdBy)
+        && (source.sourceFloor === undefined
+            || (Number.isSafeInteger(source.sourceFloor) && source.sourceFloor >= 0));
+    if (!validSource(record.source)
+        || (record.sources !== undefined && (!Array.isArray(record.sources)
+            || record.sources.length === 0 || record.sources.some(source => !validSource(source))))) {
         return { allowed: false, reason: 'missing_source' };
     }
-    if (record.source.createdBy === 'assistant' && !nonEmpty(record.source.generationRevisionId)) {
+    const sourceEvidence = record.sources || [record.source];
+    if (sourceEvidence.some(source => source.createdBy === 'assistant' && !nonEmpty(source.generationRevisionId))) {
         return { allowed: false, reason: 'missing_generation_revision' };
     }
     if (record.reviewStatus !== 'user_confirmed' && record.reviewStatus !== 'source_verified') {
@@ -241,34 +248,29 @@ export function evaluateStoryEpistemicAccess(
     // Generation identity never bypasses branch history. A confirmed reincarnation link
     // authorizes personal continuity, not facts created after this branch forked.
     const recordIsInherited = requester.scope.branchId !== record.scope.branchId;
-    const sourceIsInherited = requester.scope.branchId !== record.source.sourceBranchId;
     const sharedPublicBranches = record.audience === 'public_story'
         ? new Set(requester.sharedBranchIds || [])
         : new Set<string>();
-    if (recordIsInherited || sourceIsInherited) {
-        const recordBranchCutoff = recordIsInherited
-            ? requester.ancestorCutoffs?.[record.scope.branchId]
-            : Number.POSITIVE_INFINITY;
-        const sourceBranchCutoff = sourceIsInherited
-            ? requester.ancestorCutoffs?.[record.source.sourceBranchId]
-            : Number.POSITIVE_INFINITY;
-        // Only explicitly shared non-ancestor branches may bypass a missing cutoff,
-        // and only for public_story. Ancestors remain governed by their forkFloor.
-        if (recordIsInherited && !Number.isFinite(recordBranchCutoff)
-            && !sharedPublicBranches.has(record.scope.branchId)) {
+    const hasRecordBranchCutoff = !recordIsInherited
+        || Number.isFinite(requester.ancestorCutoffs?.[record.scope.branchId]);
+    if (recordIsInherited && !hasRecordBranchCutoff
+        && !sharedPublicBranches.has(record.scope.branchId)) {
+        return { allowed: false, reason: 'branch_cutoff_missing' };
+    }
+    // Every source floor is checked independently. A summary cannot inherit the
+    // maximum visibility of one source and thereby smuggle another source past its fork.
+    for (const source of sourceEvidence) {
+        if (requester.scope.branchId === source.sourceBranchId) continue;
+        if (!Number.isSafeInteger(source.sourceFloor) || (source.sourceFloor as number) < 0) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
-        if (sourceIsInherited) {
-            if (!Number.isSafeInteger(record.source.sourceFloor) || (record.source.sourceFloor as number) < 0) {
-                return { allowed: false, reason: 'branch_cutoff_missing' };
-            }
-            if (!Number.isFinite(sourceBranchCutoff)) {
-                if (!sharedPublicBranches.has(record.source.sourceBranchId)) {
-                    return { allowed: false, reason: 'branch_cutoff_missing' };
-                }
-            } else if ((record.source.sourceFloor as number) > (sourceBranchCutoff as number)) {
+        const cutoff = requester.ancestorCutoffs?.[source.sourceBranchId];
+        if (Number.isFinite(cutoff)) {
+            if ((source.sourceFloor as number) > (cutoff as number)) {
                 return { allowed: false, reason: 'branch_cutoff_exceeded' };
             }
+        } else if (!sharedPublicBranches.has(source.sourceBranchId)) {
+            return { allowed: false, reason: 'branch_cutoff_missing' };
         }
     }
 
