@@ -197,7 +197,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                     </section>
 
                     <section className='mt-5 space-y-3'>
-                        <div><h3 className='text-xs font-bold text-slate-800'>三、双方在新世界中的身份与记忆</h3><p className='mt-1 text-[9px] leading-4 text-slate-500'>每个人独立设置。当前剧场仍使用一次多角色共享生成：retain 只会注入已明确公开的共同事实；sealed 不注入主线记忆；角色私有记忆与 custom 白名单暂不注入，避免跨角色泄漏。</p></div>
+                        <div><h3 className='text-xs font-bold text-slate-800'>三、双方在新世界中的身份与记忆</h3><p className='mt-1 text-[9px] leading-4 text-slate-500'>每个人独立设置。多角色剧情会先为每位角色分别生成私有草稿，再由导演只整合公开草稿；retain 使用本人授权记忆，sealed 不读取主线，custom 白名单只进入该角色自己的草稿。</p></div>
                         {people.map(person => (
                             <article key={person.participantId} className='rounded-2xl border border-slate-200 bg-white p-3'>
                                 <div className='mb-3 text-[11px] font-bold text-slate-800'>{person.participantName}</div>
@@ -208,7 +208,7 @@ export default function CompassWizard({ promptText, defaultKind, participants, o
                                     <label className={labelStyle}>进入时的记忆<select value={person.memoryMode} onChange={event => patchPerson(person.participantId,{memoryMode:event.target.value as StoryBranchMemoryMode})} className={selectClass}>{memoryOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
                                     <label className={labelStyle}>外貌设定<select value={person.appearanceAuthor} onChange={event => patchPerson(person.participantId,{appearanceAuthor:event.target.value as StoryBranchIdentityAuthor})} className={selectClass}>{identityOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
                                 </div>
-                                {person.memoryMode === 'custom' && <><textarea value={person.memoryText || ''} onChange={event => patchPerson(person.participantId,{memoryText:event.target.value})} rows={2} placeholder='说明哪些记忆保留、遗忘或被封印…' className={fieldStyle + ' resize-y'} /><p className='mt-1 text-[9px] leading-4 text-amber-700'>当前多角色共享生成暂不注入角色私有自定义记忆；此规则会保存，但在独立角色上下文完成前不会发送给模型，以免跨角色泄漏。</p></>}
+                                {person.memoryMode === 'custom' && <><textarea value={person.memoryText || ''} onChange={event => patchPerson(person.participantId,{memoryText:event.target.value})} rows={2} placeholder='说明哪些记忆保留、遗忘或被封印…' className={fieldStyle + ' resize-y'} /><p className='mt-1 text-[9px] leading-4 text-amber-700'>此白名单只会发送给该角色自己的独立草稿请求，不会发送给其他角色或导演；最终公开剧情只会保留角色实际说出或做出的内容。</p></>}
                                 {person.appearanceAuthor === 'user' || person.appearanceAuthor === 'shared' ? <textarea value={person.appearanceText || ''} onChange={event => patchPerson(person.participantId,{appearanceText:event.target.value})} rows={2} placeholder='填写新世界的外貌或身体设定…' className={fieldStyle + ' resize-y'} /> : null}
                                 <div className='mt-3 grid grid-cols-2 gap-2'>
                                     <label className={labelStyle}>性格设定<select value={person.personalityAuthor} onChange={event => patchPerson(person.participantId,{personalityAuthor:event.target.value as StoryBranchIdentityAuthor})} className={selectClass}>{identityOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
