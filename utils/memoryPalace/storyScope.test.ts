@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
-import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
+import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
 import { buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
