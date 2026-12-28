@@ -38,7 +38,7 @@ export function storySourceContentDedupKey(node: MemoryNode): string | undefined
         ]));
     }
     keys.sort();
-    const content = (node.content || '').replace(/\\s+/g, ' ').trim();
+    const content = (node.content || '').replace(/\s+/g, ' ').trim();
     if (!content) return undefined;
     return JSON.stringify([keys, content]);
 }
@@ -51,7 +51,7 @@ export function filterDuplicateStorySourceNodes(
     const seen = new Set(existingNodes.filter(node => !node.supersededAt)
         .map(storySourceContentDedupKey).filter((key): key is string => Boolean(key)));
     const kept: MemoryNode[] = [];
-    const skippedIds: string[] = [...sourceSkippedIds];
+    const skippedIds: string[] = [];
     for (const node of nodes) {
         const key = storySourceContentDedupKey(node);
         if (key && seen.has(key)) {
@@ -131,7 +131,7 @@ export async function vectorizeAndStore(
     const charId = nodes[0].charId;
     const existingVectors = options.skipDedup ? [] : await MemoryVectorDB.getAllByCharId(charId);
 
-    const skippedIds: string[] = [];
+    const skippedIds: string[] = [...sourceSkippedIds];
     const entries: { node: MemoryNode; vector: MemoryVector }[] = [];
 
     for (let i = 0; i < nodes.length; i++) {
