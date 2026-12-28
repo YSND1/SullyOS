@@ -263,6 +263,7 @@ describe('story memory isolation scope', () => {
         const scope = buildStoryTheaterRecallScope(child, [root, child, sibling, otherGeneration]);
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.sharedBranchIds).toEqual(['dream-branch']);
+        expect(scope?.sharedBranchAncestorCutoffs).toEqual({ 'dream-branch': { mainline: 8 } });
         const legacyChild = { ...child, branch: { ...child.branch, forkOriginKeys: [] } };
         const legacyScope = buildStoryTheaterRecallScope(legacyChild, [root, legacyChild, sibling]);
         expect(legacyScope?.allowedBranchIds).toEqual([]);

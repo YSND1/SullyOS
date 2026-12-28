@@ -111,6 +111,8 @@ export interface StoryEpistemicRequester {
     ancestorCutoffs?: Record<string, number>;
     /** Explicitly shared sibling/other branches; this never grants private audiences. */
     sharedBranchIds?: string[];
+    /** Per-shared-branch ancestor fork cutoffs, not the current branch's cutoffs. */
+    sharedBranchAncestorCutoffs?: Record<string, Record<string, number>>;
 }
 
 export interface StoryEpistemicRecallContext {
@@ -195,8 +197,7 @@ export function storyEpistemicSourceAuthorizationCoversRecord(
         case 'holder_only':
             return authorization.audience === 'public_story'
                 || authorization.audience === 'holder_only'
-                || (authorization.audience === 'recipients'
-                    && authorization.recipientPersonIds.includes(record.holderPersonId));
+                || authorization.audience === 'recipients';
         case 'recipients':
             return authorization.audience === 'public_story'
                 || (authorization.audience === 'recipients'
@@ -312,6 +313,16 @@ export function evaluateStoryEpistemicAccess(
         || requester.sharedBranchIds.some(id => !nonEmpty(id)))) {
         return { allowed: false, reason: 'branch_cutoff_missing' };
     }
+    if (requester.sharedBranchAncestorCutoffs !== undefined) {
+        const maps = requester.sharedBranchAncestorCutoffs;
+        if (!maps || typeof maps !== 'object' || Array.isArray(maps)
+            || Object.entries(maps).some(([branchId, cutoffs]) => !nonEmpty(branchId)
+                || !cutoffs || typeof cutoffs !== 'object' || Array.isArray(cutoffs)
+                || Object.values(cutoffs).some(floor => typeof floor !== 'number'
+                    || !Number.isSafeInteger(floor) || floor < 0))) {
+            return { allowed: false, reason: 'branch_cutoff_missing' };
+        }
+    }
 
     const sameGeneration = requester.scope.generationId === record.scope.generationId;
     if (!sameGeneration) {
@@ -326,6 +337,11 @@ export function evaluateStoryEpistemicAccess(
     const sharedPublicBranches = record.audience === 'public_story'
         ? new Set(requester.sharedBranchIds || [])
         : new Set<string>();
+    const sharedRecordBranchId = recordIsInherited && sharedPublicBranches.has(record.scope.branchId)
+        ? record.scope.branchId : undefined;
+    const sourceAncestorCutoffs = sharedRecordBranchId
+        ? requester.sharedBranchAncestorCutoffs?.[sharedRecordBranchId]
+        : requester.ancestorCutoffs;
     const hasRecordBranchCutoff = !recordIsInherited
         || Number.isFinite(requester.ancestorCutoffs?.[record.scope.branchId]);
     if (recordIsInherited && !hasRecordBranchCutoff
@@ -339,7 +355,7 @@ export function evaluateStoryEpistemicAccess(
         if (!Number.isSafeInteger(source.sourceFloor) || (source.sourceFloor as number) < 0) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
-        const cutoff = requester.ancestorCutoffs?.[source.sourceBranchId];
+        const cutoff = sourceAncestorCutoffs?.[source.sourceBranchId];
         if (Number.isFinite(cutoff)) {
             if (source.sourceFloorBasis !== 'branch_ordinal_v1') {
                 return { allowed: false, reason: 'branch_cutoff_missing' };

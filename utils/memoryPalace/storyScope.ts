@@ -235,6 +235,17 @@ export function buildStoryTheaterRecallScope(
         current = byId.get(parentId);
     }
 
+    const sharedBranchIds = entry.memoryRecallMode === 'shared_story'
+        ? familyEntries.filter(item => item.id !== entry.id
+            && item.memoryIdentity?.storyId === identity.storyId
+            && item.memoryIdentity?.generationId === identity.generationId
+            && !ancestorBranchIds.has(item.id))
+            .map(item => item.id)
+        : [];
+    const sharedBranchAncestorCutoffs = Object.fromEntries(sharedBranchIds.map(branchId => {
+        const sharedEntry = byId.get(branchId);
+        return [branchId, sharedEntry ? buildStoryTheaterAncestorCutoffs(sharedEntry, familyEntries) : {}];
+    }));
     const activeSourceRevisions: Record<string, number> = {};
     for (const message of activeMessages) {
         if (message.groupId || message.metadata?.source !== 'story_theater'
@@ -259,13 +270,8 @@ export function buildStoryTheaterRecallScope(
         allowedBranchIds,
         ancestorOriginKeys: [...ancestorOriginKeys],
         sharedWorldlines: entry.memoryRecallMode === 'shared_story',
-        sharedBranchIds: entry.memoryRecallMode === 'shared_story'
-            ? familyEntries.filter(item => item.id !== entry.id
-                && item.memoryIdentity?.storyId === identity.storyId
-                && item.memoryIdentity?.generationId === identity.generationId
-                && !ancestorBranchIds.has(item.id))
-                .map(item => item.id)
-            : [],
+        sharedBranchIds,
+        sharedBranchAncestorCutoffs,
         activeSourceRevisions,
     };
 }

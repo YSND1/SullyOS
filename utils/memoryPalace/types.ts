@@ -131,6 +131,8 @@ export interface MemoryStoryRecallScope extends MemoryStoryScope {
     sharedWorldlines?: boolean;
     /** Explicit non-ancestor branches admitted by shared-story mode; Epistemic limits them to public_story. */
     sharedBranchIds?: string[];
+    /** Per-shared-branch ancestor fork cutoffs, in that branch's own floor coordinates. */
+    sharedBranchAncestorCutoffs?: Record<string, Record<string, number>>;
 }
 
 export interface MemoryNode {

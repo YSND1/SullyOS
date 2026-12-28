@@ -334,6 +334,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             scope: storyPersonScope,
             ancestorCutoffs: buildStoryTheaterAncestorCutoffs(entry, familyEntries),
             sharedBranchIds: buildStoryTheaterRecallScope(entry, familyEntries)?.sharedBranchIds || [],
+            sharedBranchAncestorCutoffs: buildStoryTheaterRecallScope(entry, familyEntries)?.sharedBranchAncestorCutoffs || {},
         },
     }), [entry, familyEntries, storyPersonScope]);
     const memoryActors = useMemo(() => {
@@ -873,7 +874,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         // One completion sees every actor block. If any participant is sealed/custom,
         // no actor block may carry inherited parent knowledge into this shared request.
         return hasRestrictedParticipant
-            ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [], sharedWorldlines: false, sharedBranchIds: [] }
+            ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [], sharedWorldlines: false, sharedBranchIds: [], sharedBranchAncestorCutoffs: {} }
             : scope;
     }, [actors, familyEntries]);
 
@@ -925,6 +926,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             activeEntry.branch?.personGraphSnapshot,
         buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
         recallScope?.sharedBranchIds || [],
+        recallScope?.sharedBranchAncestorCutoffs || {},
         );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
@@ -1019,6 +1021,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 activeEntry.branch?.personGraphSnapshot,
             buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
             recallScope?.sharedBranchIds || [],
+            recallScope?.sharedBranchAncestorCutoffs || {},
             );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
@@ -1078,6 +1081,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 },
                 ancestorCutoffs: buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
                 sharedBranchIds: recallScope.sharedBranchIds || [],
+                sharedBranchAncestorCutoffs: recallScope.sharedBranchAncestorCutoffs || {},
             },
         };
         return retrieveMemories(recent, threadId, embedding, undefined, 'emotional', 0.3, query, mask.name, remoteVectorConfig, activeEntry.title, undefined, {

@@ -271,6 +271,28 @@ describe('Story Epistemic access gate', () => {
             audience: 'public_story',
             source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
         }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
+
+        const siblingAncestorFact = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 8 },
+            audience: 'public_story',
+        });
+        const sharedWithSiblingHistory = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 4 },
+            sharedBranchIds: ['sibling'],
+            sharedBranchAncestorCutoffs: { sibling: { main: 10 } },
+        });
+        expect(evaluateStoryEpistemicAccess(siblingAncestorFact, sharedWithSiblingHistory).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(siblingAncestorFact, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 4 },
+            sharedBranchIds: ['sibling'],
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+        expect(evaluateStoryEpistemicAccess(record({
+            ...siblingAncestorFact,
+            source: { ...siblingAncestorFact.source, sourceFloor: 11 },
+        }), sharedWithSiblingHistory)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
     });
 
     it('checks every source floor in a multi-source record independently', () => {
