@@ -28,8 +28,7 @@ import TokenImg from '../../os/TokenImg';
 import ChatImage from '../../chat/ChatImage';
 import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
-import { processImageToBlob } from '../../../utils/file';
-import { putImageBlobDeduped } from '../../../utils/blobRef';
+import { persistStoryTheaterImageTurn } from '../../../utils/storyTheaterImagePersistence';
 import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { MemoryStoryRecallScope } from '../../../utils/memoryPalace/types';
 import { DB } from '../../../utils/db';
@@ -1430,45 +1429,33 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const userMessageIds = new Set<number>(userTurnRows.map(message => message.id));
             const imageRefs = userTurnRows.filter(message => message.type === 'image').map(message => String(message.content || '')).filter(Boolean);
             if (!isReroll && !assistantOpening && (!retry || retryImageTurn)) {
-                // Prepare image blobs before writing the turn. Each row gets a stable delivery
-                // key so a partial IndexedDB failure can be retried without duplicating text,
-                // image floors, or character mirrors.
-                const selectedImageTokens: string[] = [];
-                for (const selected of selectedFiles) {
-                    const blob = selected.original ? selected.file : await processImageToBlob(selected.file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
-                    const { token } = await putImageBlobDeduped(blob);
-                    selectedImageTokens.push(token);
-                }
-                const imageTurnId = hasSelectedImages
-                    ? (retryImageTurn ? pendingImageTurnId : makeStoryTheaterId())
-                    : '';
-                const userMessageId = await saveCentralAndMirrors('user', text, {
-                    ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
-                    ...(isContinueTurn ? { theaterContinue: true } : {}),
-                    ...(imageTurnId ? {
-                        theaterImageTurnId: imageTurnId,
-                        theaterImageCount: selectedImageTokens.length,
-                        theaterImageFiles: selectedImageDescriptors,
-                        theaterImageIncomplete: true,
-                    } : {}),
-                }, 'text', imageTurnId ? `${imageTurnId}:text` : undefined);
-                userMessageIds.add(userMessageId);
-                for (const [index, token] of selectedImageTokens.entries()) {
-                    const imageMessageId = await saveCentralAndMirrors('user', token, {
-                        theaterImageAttachment: true,
-                        theaterImageTurnId: imageTurnId,
-                        theaterImageIndex: index + 1,
-                        theaterImageCount: selectedImageTokens.length,
-                    }, 'image', imageTurnId ? `${imageTurnId}:image:${index + 1}` : undefined);
-                    userMessageIds.add(imageMessageId);
-                    if (!imageRefs.includes(token)) imageRefs.push(token);
-                }
-                if (imageTurnId) {
-                    await DB.updateMessageMetadata(userMessageId, previous => ({
-                        ...previous,
-                        theaterImageIncomplete: false,
-                    }));
+                if (hasSelectedImages) {
+                    const persisted = await persistStoryTheaterImageTurn({
+                        text,
+                        selectedImages: selectedFiles,
+                        baseMetadata: {
+                            ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
+                            ...(isContinueTurn ? { theaterContinue: true } : {}),
+                        },
+                        retryImageTurn,
+                        pendingImageTurnId,
+                        createTurnId: makeStoryTheaterId,
+                        processImage: file => processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true }),
+                        putBlob: putImageBlobDeduped,
+                        saveMessage: saveCentralAndMirrors,
+                        updateMessageMetadata: (messageId, update) => DB.updateMessageMetadata(messageId, previous => update((previous || {}) as Record<string, unknown>)),
+                    });
+                    persisted.userMessageIds.forEach(id => userMessageIds.add(id));
+                    persisted.imageRefs.forEach(token => {
+                        if (!imageRefs.includes(token)) imageRefs.push(token);
+                    });
                     setSelectedImages([]);
+                } else {
+                    const userMessageId = await saveCentralAndMirrors('user', text, {
+                        ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
+                        ...(isContinueTurn ? { theaterContinue: true } : {}),
+                    }, 'text');
+                    userMessageIds.add(userMessageId);
                 }
                 savedInput = !continueRequested && (!!typedText || hasSelectedImages);
             }
