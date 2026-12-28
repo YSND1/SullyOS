@@ -87,7 +87,7 @@ import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
-    buildStoryMemorySourceRefs, buildStorySourceRevisionSnapshot, hasCompleteStoryEpistemicSourceLineage, isMemoryNodeSourceRevisionCurrent,
+    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs, buildStorySourceRevisionSnapshot, hasCompleteStoryEpistemicSourceLineage, isMemoryNodeSourceRevisionCurrent,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { runConsolidation } from './consolidation';
@@ -2994,6 +2994,116 @@ export async function processMessageRange(
 }
 
 /** Fictional floors are the idempotency boundary. Similar scenes in separate batches can both matter. */
+const STORY_HOLDER_PROJECTION_POLICY_VERSION = 1;
+
+function buildStoryMirrorAuthorizationFingerprint(
+    message: Message,
+    scope: MemoryStoryScope,
+): string | undefined {
+    const metadata = message.metadata || {};
+    const centralId = Number(metadata.theaterCentralId);
+    const holderPersonId = metadata.theaterKnowledgeHolderPersonId;
+    if (!Number.isSafeInteger(centralId) || centralId <= 0
+        || typeof holderPersonId !== 'string' || !holderPersonId.trim()) return undefined;
+    const ref = buildStoryMirrorMemorySourceRefs([message], scope)[0];
+    const recipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
+        : [];
+    const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+        ? metadata.theaterKnowledgeTellerPersonId : null;
+    return JSON.stringify([
+        STORY_HOLDER_PROJECTION_POLICY_VERSION,
+        centralId,
+        ref?.originBranchId || scope.branchId,
+        ref?.originMessageId || centralId,
+        ref?.sourceRevision || null,
+        ref?.sourceFloor || null,
+        holderPersonId,
+        metadata.theaterKnowledgeAudience || null,
+        metadata.theaterKnowledgeAcquisition || null,
+        recipientPersonIds,
+        tellerPersonId,
+    ]);
+}
+
+function getMemoryNodeMirrorAuthorizationFingerprint(
+    node: MemoryNode,
+    currentRef: ReturnType<typeof buildStoryMirrorMemorySourceRefs>[number] | undefined,
+): string | undefined {
+    if (!currentRef || !node.epistemic || !hasCompleteStoryEpistemicSourceLineage(node)) return undefined;
+    const nodeRef = node.sourceRefs?.find(ref =>
+        ref.kind === 'story_theater'
+        && ref.storyId === currentRef.storyId
+        && ref.generationId === currentRef.generationId
+        && ref.branchId === currentRef.branchId
+        && ref.messageId === currentRef.messageId
+        && ref.originMessageId === currentRef.originMessageId
+        && ref.originBranchId === currentRef.originBranchId
+        && ref.sourceRevision === currentRef.sourceRevision
+        && ref.sourceFloor === currentRef.sourceFloor
+        && ref.sourceFloorBasis === currentRef.sourceFloorBasis,
+    );
+    if (!nodeRef) return undefined;
+    return JSON.stringify([
+        STORY_HOLDER_PROJECTION_POLICY_VERSION,
+        nodeRef.messageId,
+        nodeRef.originBranchId || nodeRef.branchId,
+        nodeRef.originMessageId || nodeRef.messageId,
+        nodeRef.sourceRevision || null,
+        nodeRef.sourceFloor || null,
+        node.epistemic.holderPersonId,
+        node.epistemic.audience,
+        node.epistemic.acquisition,
+        [...(node.epistemic.recipientPersonIds || [])].sort(),
+        node.epistemic.tellerPersonId || null,
+    ]);
+}
+
+/** Revoke old holder projections before any newly authorized extraction can replace them. */
+async function invalidateObsoleteStoryHolderProjectionNodes(
+    mirror: Message,
+    holderCharacterId: string,
+    scope: MemoryStoryScope,
+    expectedFingerprint?: string,
+): Promise<void> {
+    const metadata = mirror.metadata || {};
+    const centralId = Number(metadata.theaterCentralId);
+    if (!Number.isSafeInteger(centralId) || centralId <= 0) return;
+    const currentRef = buildStoryMirrorMemorySourceRefs([mirror], scope)[0];
+    const lookupRef = currentRef || {
+        kind: 'story_theater' as const,
+        storyId: scope.storyId,
+        generationId: scope.generationId,
+        branchId: scope.branchId,
+        messageId: centralId,
+    };
+    const existing = await MemoryNodeDB.getBySourceRef(lookupRef);
+    const supersededAt = Date.now();
+    for (const node of existing) {
+        if (node.charId !== holderCharacterId || node.supersededAt) continue;
+        const nodeFingerprint = getMemoryNodeMirrorAuthorizationFingerprint(node, currentRef);
+        if (expectedFingerprint && nodeFingerprint === expectedFingerprint) continue;
+        await MemoryNodeDB.save({ ...node, supersededAt });
+        await MemoryVectorDB.delete(node.id);
+    }
+}
+
+async function markStoryHolderMirrorProcessed(
+    centralId: number,
+    holderCharacterId: string,
+    mirrorId: number,
+    authorizationFingerprint: string,
+    authorized: boolean,
+): Promise<void> {
+    await DB.updateMessageMetadata(centralId, previous => ({
+        ...previous,
+        theaterHolderArchiveProcessed: {
+            ...((previous?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined) || {}),
+            [holderCharacterId]: { mirrorId, authorizationFingerprint, authorized },
+        },
+    }));
+}
+
 /**
  * Project central Story floors into each character's own authorized memory stream.
  * The central archive may contain mixed audiences, so only explicit per-character
