@@ -1184,13 +1184,16 @@ export const selectSharedStoryTheaterWorldbooks = (
 };
 
 export const selectStoryTheaterWorldbooksForPrompt = (
-    actors: CharacterProfile[],
+    worldbookOwners: CharacterProfile[],
     sharedBooks: MountedWorldbook[],
     recipientCharacterId?: string,
+    selectedWorldbookIds: string[] = [],
 ): MountedWorldbook[] => {
     if (!recipientCharacterId) return sharedBooks;
-    const recipient = actors.find(actor => actor.id === recipientCharacterId);
-    return recipient ? dedupeTheaterWorldbooks([recipient]) : [];
+    const recipient = worldbookOwners.find(owner => owner.id === recipientCharacterId);
+    if (!recipient) return [];
+    const selected = new Set(selectedWorldbookIds);
+    return dedupeTheaterWorldbooks([recipient]).filter(book => selected.has(book.id));
 };
 
 export const dedupeTheaterWorldbooks = (characters: CharacterProfile[]): MountedWorldbook[] => {

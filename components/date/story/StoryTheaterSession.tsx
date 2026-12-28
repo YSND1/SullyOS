@@ -348,6 +348,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return characters.filter(char => recipientIds.has(char.id));
     }, [characters, entry]);
     const mask = useMemo(() => resolveStoryTheaterMask(entry.mask, userProfile, characters, masks), [characters, entry.mask, masks, userProfile]);
+    const worldbookOwners = useMemo(() => {
+        const owners = new Map(actors.map(actor => [actor.id, actor]));
+        const maskCharacter = mask.characterId ? characters.find(character => character.id === mask.characterId) : undefined;
+        if (maskCharacter) owners.set(maskCharacter.id, maskCharacter);
+        return [...owners.values()];
+    }, [actors, characters, mask.characterId]);
     const theaterCharMeta = useMemo(() => {
         if (actors.length === 1) return { charId: actors[0].id, charName: actors[0].name };
         if (actors.length > 1) return { charId: actors[0].id, charName: actors.map(actor => actor.name).join('、') };
@@ -363,8 +369,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const activeMiniTheater = useMemo(() => getActiveStoryMiniTheaterPrompt(effectivePreset.document), [effectivePreset.document]);
     const affinityEnabled = useMemo(() => effectivePreset.document.prompts.some(prompt => prompt.id === 'nmj-v65-affinity-control' && prompt.enabled), [effectivePreset.document]);
     const selectedBooks = useMemo(
-        () => selectSharedStoryTheaterWorldbooks(actors, entry.selectedWorldbookIds),
-        [actors, entry.selectedWorldbookIds],
+        () => selectSharedStoryTheaterWorldbooks(actors.length ? actors : worldbookOwners, entry.selectedWorldbookIds),
+        [actors, entry.selectedWorldbookIds, worldbookOwners],
     );
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const storyRecallScope = useMemo<MemoryStoryRecallScope | undefined>(() => {
@@ -1487,7 +1493,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         : visibleHistory;
                 // Private actor-mounted Worldbooks belong only in that actor's own
                 // request. The director receives only books mounted by every actor.
-                const promptBooks = selectStoryTheaterWorldbooksForPrompt(actors, selectedBooks, historyRecipientId);
+                const promptBooks = selectStoryTheaterWorldbooksForPrompt(worldbookOwners, selectedBooks, historyRecipientId, promptEntry.selectedWorldbookIds || []);
                 const historyMessages = buildStoryHistory(
                     historyRows,
                     !promptEntry.writesToCharacterMemory,

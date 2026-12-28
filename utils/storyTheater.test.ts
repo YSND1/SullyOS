@@ -146,9 +146,10 @@ describe('Story Theater 多演员 Worldbook 隔离', () => {
             ],
         } as CharacterProfile;
         const sharedBooks = [{ id: 'shared', title: 'Shared', content: 'Public world rule.' }];
-        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a');
-        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b');
-        const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks);
+        const selectedIds = ['shared', 'private-a', 'private-b'];
+        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a', selectedIds);
+        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b', selectedIds);
+        const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, undefined, selectedIds);
 
         expect(forA.map(book => book.id).sort()).toEqual(['private-a', 'shared']);
         expect(forB.map(book => book.id).sort()).toEqual(['private-b', 'shared']);
@@ -157,6 +158,34 @@ describe('Story Theater 多演员 Worldbook 隔离', () => {
         expect(forB.some(book => book.id === 'private-a')).toBe(false);
     });
 });
+
+
+    it('limits actor-private books to explicitly selected IDs and supports a character mask without actors', () => {
+        const actor = {
+            id: 'actor-only',
+            mountedWorldbooks: [
+                { id: 'selected-private', title: 'Selected private', content: 'Allowed.' },
+                { id: 'unselected-private', title: 'Unselected private', content: 'Must not enter the prompt.' },
+            ],
+        } as CharacterProfile;
+        const maskOnlyCharacter = {
+            id: 'mask-only',
+            mountedWorldbooks: [
+                { id: 'mask-selected', title: 'Mask selected', content: 'Mask-specific selected book.' },
+                { id: 'mask-unselected', title: 'Mask unselected', content: 'Must stay out.' },
+            ],
+        } as CharacterProfile;
+
+        const actorBooks = selectStoryTheaterWorldbooksForPrompt(
+            [actor], [], 'actor-only', ['selected-private'],
+        );
+        const maskBooks = selectStoryTheaterWorldbooksForPrompt(
+            [maskOnlyCharacter], [], 'mask-only', ['mask-selected'],
+        );
+
+        expect(actorBooks.map(book => book.id)).toEqual(['selected-private']);
+        expect(maskBooks.map(book => book.id)).toEqual(['mask-selected']);
+    });
 
 describe('聊天与剧情模式双向同步契约', () => {
     it('只允许文字和用户图片同步，并阻止同步副本再次来回复制', () => {
