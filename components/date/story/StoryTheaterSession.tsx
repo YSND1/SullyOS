@@ -338,6 +338,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             generationId: entry.memoryIdentity?.generationId || storyPersonScope.generationId,
             branchId: entry.id,
         };
+        if (!personScope.storyId || !personScope.generationId) return {};
         const resolved: Record<string, string> = {};
         for (const actor of actors) {
             const personId = buildStoryEpistemicRecallContextForCharacter(
