@@ -28,22 +28,23 @@ PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 标题：Review 2/2: UI, docs and integration。
 - 分支：review/memory-story-integration → review/memory-story-core
-- 当前 HEAD：`0cbe6b574f0be58daea7f31a585df26a11dc4ebb`；116 commits、78 changed files。
+- 最新功能代码提交：`a77046393f4bf40330cbc06d493246d61a98de78`（图片轮次幂等持久化抽取与故障注入测试）；本节文档刷新会再产生一个 handoff-only 提交，精确 PR HEAD 以 GitHub 实时查询为准。
+- 本次 handoff 刷新前：119 commits、80 changed files；刷新提交后预计 120 commits、80 changed files。
 - 状态：Open / Draft / Unmerged；GitHub 返回 mergeable=false、mergeable_state=dirty。
-- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 116 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 名称仍是 `review/memory-story-core`，但 PR #3 的 base SHA 快照仍停在 merge base；PR #2 当前 head 已前进。不能把 merge-base 当成当前 base tip。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，刷新前 ahead 119 / behind 119；本节文档提交后 ahead 120 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 base SHA 快照仍停在 merge base；PR #2 当前 head 已前进。不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
-- GitHub 当前返回 40 条 review threads，40 条均为 unresolved。部分问题在当前 HEAD 中已有对应修复，但 thread 状态没有关闭；必须逐条对照代码与测试后再解决，不能批量关闭。
+- GitHub 当前返回 40 条 review threads，40 条均为 unresolved。源码逐条复核显示：35 条已有当前代码修复或安全缓解；#19、#20 因部署路径已移除而过时；#15 已抽取幂等保存 helper 并加入两种故障注入测试；#16 角色专属 sealed summary 仍未实现；#32 是第三方授权与许可证政策边界。上述代码复核分类不等于 GitHub thread 已关闭。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
 - PR #2 的 SHA `01e22111d43a32603ba2ab6c0fca30b9833124ef`：PR 自动标签、记忆与剧情核心回归测试、类型检查均 completed / success。
-- PR #3 当前 HEAD `0cbe6b574f0be58daea7f31a585df26a11dc4ebb`：Actions workflow runs 为空，combined status 也为空；当前 HEAD 没有 CI 结果，不能报告通过。
-- 本轮通过 Git Data API 新增提交 `0cbe6b574f0be58daea7f31a585df26a11dc4ebb`，未观察到 workflow 自动触发。后续需通过能触发 push / pull_request 的正常提交路径触发验证；不得把 PR #2 或旧 SHA 的绿色结果借给 PR #3。
+- PR #3 最新功能代码提交 `a77046393f4bf40330cbc06d493246d61a98de78`：Actions workflow runs 为空，combined status 也为空；本节文档刷新提交也未触发 workflow。PR #3 当前 HEAD 没有 CI 结果，不能报告通过。
+- 通过 Git Data API 与 GitHub Contents API 提交均未观察到 workflow 自动触发。当前 typecheck workflow 仅监听 pull_request；本会话无法通过现有 GitHub Connector 触发该事件。后续需由正常 Git 凭据的本地 push 触发验证；不得把 PR #2 或旧 SHA 的绿色结果借给 PR #3。
 - 历史 SHA `ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8` 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
 
 本轮代码审查（2026-12-28）：
 - Memory Organizer：当前代码在 hybridSearch 中先按 Story / Generation / Branch / 来源修订过滤节点与向量候选，再执行本地向量 Top-K；带 storyScope / epistemicAccess / sourceRevisionSnapshot 时不走不具备同等白名单能力的远程向量 RPC。BM25 使用同一过滤后的 searchableNodes。此为源码核验，不代表当前 HEAD 已通过 CI。
-- 图片部分保存：Story Theater 已使用稳定 theaterImageTurnId / deliveryId、精确附件描述匹配和 saveMessageOnce 重试机制；中央楼层与角色镜像分别使用稳定 delivery key。当前未找到 StoryTheaterSession 的故障注入测试，尚未验证每个中断点。
+- 图片部分保存：Story Theater 已将图片轮次持久化抽取到 `utils/storyTheaterImagePersistence.ts`，保留稳定 `theaterImageTurnId` / `deliveryId`、精确附件描述匹配、`saveMessageOnce` 重试，以及中央楼层和角色镜像各自的幂等键。新增 `utils/storyTheaterImagePersistence.test.ts`，覆盖第二张图片写入失败、完成标记写入失败两种故障注入与重试去重；测试尚未运行，待 CI 验证。
 - sealed summary / 角色专属摘要：当前 storySummaryBoxes 的摘要注入仅在没有 actors 时启用；多角色剧情为避免全知摘要泄漏而排除该摘要。当前未发现按角色持有人隔离的 sealed summary 结构，归档前情连续性仍是未完成项。
 - RoomPlate：新增提交 `0cbe6b5` 将“模型输出是否至少有一条被接受”与“快照后本地新增 born entries”分开判断，避免 born entries 使全拒绝结果伪装成成功；现有 roomPlateCloud 回归用例覆盖来源全部缺失的情况。该测试尚未在 PR #3 当前 HEAD 的 CI 中运行。
 - upstream-sync：当前 workflow 已是手动 workflow_dispatch、contents: read、checkout 不持久化凭据；脚本只在验证工作区准备候选，不推送、不部署。旧 review 中针对自动发布权限的部分意见需标记为过时，而不是继续按旧版本描述。
