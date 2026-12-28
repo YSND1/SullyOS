@@ -513,6 +513,9 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         const hasVectorArchive = (!activeEntry.writesToCharacterMemory && activeEntry.archiveStrategy === 'vector') || activeEntry.archives.some(archive => archive.strategy === 'vector');
         const failure = archiveErrors.get(activeEntry.id);
         return <StoryTheaterSession key={activeEntry.id} entry={activeEntry} preset={preset} masks={masks}
+            familyEntries={entries}
+            worldTriggerConfig={entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id))?.branchWorldTriggerConfig || activeEntry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()}
+            onEnterBranch={enterBranchWorld}
             onBack={() => { setActiveEntry(null); setView('list'); }} onEdit={() => void openEntryEditor(activeEntry)}
             onOpenArchives={() => setView('archives')} onOpenVectorMemory={hasVectorArchive ? () => setView('vectors') : undefined}
             onOpenTimeline={activeEntry.writesToCharacterMemory ? undefined : floorId => {
