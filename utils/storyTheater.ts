@@ -1174,6 +1174,12 @@ export const appendStoryUserTurn = (
 export const shouldIncludeStoryTheaterMaskMemory = (actorCount: number, carryUserMemory: boolean): boolean =>
     actorCount === 0 && carryUserMemory;
 
+/** Archive summaries have no holder projection and are therefore narrator-only. */
+export const shouldIncludeStoryTheaterArchiveSummaries = (
+    actorCount: number,
+    maskType: StoryTheaterMaskSelection['type'],
+): boolean => actorCount === 0 && maskType === 'user';
+
 export const selectSharedStoryTheaterWorldbooks = (
     actors: CharacterProfile[],
     selectedWorldbookIds: string[],

@@ -54,6 +54,7 @@ import {
     selectStoryTheaterWorldbooksForPrompt,
     selectSharedStoryTheaterWorldbooks,
     shouldIncludeStoryTheaterMaskMemory,
+    shouldIncludeStoryTheaterArchiveSummaries,
     selectStoryTheaterPublicMessages,
     selectStoryTheaterPromptHistory,
     storyTheaterMemoryRecipientIds,
@@ -62,6 +63,15 @@ import {
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater archive summary visibility', () => {
+    it('keeps unprojected archive summaries out of every character prompt', () => {
+        expect(shouldIncludeStoryTheaterArchiveSummaries(2, 'user')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(1, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'user')).toBe(true);
+    });
+});
 
 describe('Story Theater prompt-level history isolation', () => {
     const entry = {

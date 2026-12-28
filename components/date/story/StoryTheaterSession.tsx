@@ -55,6 +55,7 @@ import {
     selectStoryTheaterWorldbooksForPrompt,
     selectSharedStoryTheaterWorldbooks,
     shouldIncludeStoryTheaterMaskMemory,
+    shouldIncludeStoryTheaterArchiveSummaries,
     describeEmptyStoryCompletion,
     describeStoryApiError,
     estimateStoryTokens,
@@ -1260,7 +1261,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const actorContextBlocks = Array.isArray(actorContextValue) ? actorContextValue : [actorContextValue];
             // Archives have no holder/audience projection yet. Only narrator-only sessions may
             // receive omniscient archive summaries; character prompts must use authorized floors.
-            const summaries = actors.length === 0 && mask.selection.type === 'user'
+            const summaries = shouldIncludeStoryTheaterArchiveSummaries(actors.length, mask.selection.type)
                 ? storySummaryBoxes(promptEntry.archives).map((box, index) => `事件盒 ${index + 1}：${box.summary}`).join('\\n\\n')
                 : '';
             const scenario = [
