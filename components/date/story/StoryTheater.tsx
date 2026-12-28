@@ -27,7 +27,7 @@ import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
 import StoryArchivePanel from './StoryArchivePanel';
 import { StoryAppearanceButton, StoryTheaterThemeProvider } from './StoryTheaterTheme';
 import { deleteStoryTheaterData } from '../../../utils/storyTheaterDeletion';
-import { getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
+import { forkStoryBranch, getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
 import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
 import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
@@ -35,6 +35,7 @@ import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
 import StoryPersonGraphPanel from './StoryPersonGraphPanel';
 import StoryCanonPanel from './StoryCanonPanel';
+import CompassWizard from './CompassWizard';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
@@ -57,6 +58,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const [maskLocked, setMaskLocked] = useState(false);
     const [deletingEntry, setDeletingEntry] = useState<StoryTheaterEntry | null>(null);
     const [deletingStory, setDeletingStory] = useState(false);
+    const [compassRoot, setCompassRoot] = useState<StoryTheaterEntry | null>(null);
+    const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const importInput = useRef<HTMLInputElement>(null);
     const presets = useMemo(() => withBuiltInStoryPresets(customPresets), [customPresets]);
 
@@ -261,6 +264,35 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setView('session');
         addToast(summary.trim() ? '已返回主线，确认的经历已记录在主线中' : '已返回主线，分支经历仍独立保存在世界索引', 'success');
     }, [addToast]);
+
+    const createBranchWorldFromIndex = useCallback(async (world: StoryBranchWorldConfig) => {
+        if (!compassRoot || creatingBranchWorld) return;
+        setCreatingBranchWorld(true);
+        try {
+            const history = (await DB.getMessagesByCharId(storyTheaterThreadId(compassRoot.id), true))
+                .filter(message => !message.groupId && message.metadata?.source === 'story_theater')
+                .sort((a, b) => a.id - b.id);
+            const latestFloor = history.at(-1)?.id ?? null;
+            const worldConfig = { ...world, status: 'active' as const };
+            const timestamp = new Date().toLocaleDateString('zh-CN');
+            const branchName = worldConfig.worldName.trim() || `分支世界 · ${timestamp}`;
+            const child = await forkStoryBranch({
+                entryId: compassRoot.id,
+                afterMessageId: latestFloor,
+                name: branchName,
+                world: worldConfig,
+            });
+            setEntries(current => [child, ...current.filter(item => item.id !== child.id)]);
+            setCompassRoot(null);
+            setActiveEntry(child);
+            setView('session');
+            addToast(`已开启分支世界「${branchName}」，主线保持不变`, 'success');
+        } catch (error) {
+            addToast('造梦罗盘开启失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setCreatingBranchWorld(false);
+        }
+    }, [addToast, compassRoot, creatingBranchWorld]);
 
     const savePreset = useCallback(async (next: StoryTheaterPreset) => {
         if (next.builtIn) return;
@@ -469,11 +501,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         activeEntryId={activeEntry?.id}
         onBack={() => setView('list')}
         onOpen={item => { setActiveEntry(item); setView('session'); }}
-        onCreateWorld={root => {
-            setActiveEntry(root);
-            addToast('世界创建入口正在接入剧情会话；现有世界索引和分类管理可正常使用。', 'info');
-            setView('session');
-        }}
+        onCreateWorld={root => setCompassRoot(root)}
         onSaveRootTriggerConfig={saveRootWorldTriggers}
         onClassifyLegacyBranch={classifyLegacyBranch}
         onUpdateWorldTags={updateBranchWorldTags}
@@ -546,6 +574,14 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                 </section>
             </div>
         </main>
+        {compassRoot && <CompassWizard
+            promptText='从分支世界索引主动创建新世界。请设定世界权限、参与者身份与记忆规则。'
+            defaultKind='compass'
+            participants={[{ id: 'user', name: '你' }, ...characters.map(character => ({ id: character.id, name: character.name }))]}
+            busy={creatingBranchWorld}
+            onCancel={() => { if (!creatingBranchWorld) setCompassRoot(null); }}
+            onCreate={world => void createBranchWorldFromIndex(world)}
+        />}
         {deletingEntry && <div className='fixed inset-0 z-[95] flex items-end justify-center overflow-y-auto overscroll-contain bg-slate-950/35' onClick={() => !deletingStory && setDeletingEntry(null)} role='presentation'>
             <div className='story-safe-sheet w-full sm:max-w-sm rounded-t-[28px] bg-stone-100 px-5 pt-5 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='delete-story-title'>
                 <div className='flex items-start gap-4'><div className='min-w-0 flex-1'><div className='text-[9px] uppercase tracking-[.2em] font-bold text-rose-500'>删除确认</div><h2 id='delete-story-title' className='mt-1 text-lg font-semibold'>删除整个剧情？</h2></div><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='w-9 h-9 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-slate-400 disabled:opacity-30' aria-label='关闭删除确认'><X size={16} /></button></div>
