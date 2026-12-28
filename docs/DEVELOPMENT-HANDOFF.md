@@ -26,25 +26,42 @@ https://github.com/YSND1/SullyOS/pull/1
 
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
+- 标题：Review 2/2: UI, docs and integration。
 - 分支：review/memory-story-integration → review/memory-story-core
-- 最近功能代码 HEAD：`3427f850b4c10de324f0c9fe6c133e8cf20950eb`；当前 PR HEAD 为本节之后的文档状态提交，需实时查询精确 SHA。PR #3 当前为 99 commits、71 changed files。
-- 状态：Open / Draft / Unmerged
-- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 99 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
+- 当前 HEAD：`0cbe6b574f0be58daea7f31a585df26a11dc4ebb`；116 commits、78 changed files。
+- 状态：Open / Draft / Unmerged；GitHub 返回 mergeable=false、mergeable_state=dirty。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 116 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 名称仍是 `review/memory-story-core`，但 PR #3 的 base SHA 快照仍停在 merge base；PR #2 当前 head 已前进。不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
-- 当前 PR 返回 40 条 review threads；本轮接口未返回可用的 resolved 状态，不能据此统计已解决数量，必须逐条核对当前 HEAD。
+- GitHub 当前返回 40 条 review threads，40 条均为 unresolved。部分问题在当前 HEAD 中已有对应修复，但 thread 状态没有关闭；必须逐条对照代码与测试后再解决，不能批量关闭。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
-- PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
-- PR #3 当前 HEAD `af2fdde65a91e61a33639a5930157910f5732028` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
-- 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
-- 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub Data API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下从本地 PR3 clone 推送一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
+- PR #2 的 SHA `01e22111d43a32603ba2ab6c0fca30b9833124ef`：PR 自动标签、记忆与剧情核心回归测试、类型检查均 completed / success。
+- PR #3 当前 HEAD `0cbe6b574f0be58daea7f31a585df26a11dc4ebb`：Actions workflow runs 为空，combined status 也为空；当前 HEAD 没有 CI 结果，不能报告通过。
+- 本轮通过 Git Data API 新增提交 `0cbe6b574f0be58daea7f31a585df26a11dc4ebb`，未观察到 workflow 自动触发。后续需通过能触发 push / pull_request 的正常提交路径触发验证；不得把 PR #2 或旧 SHA 的绿色结果借给 PR #3。
+- 历史 SHA `ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8` 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
+
+本轮代码审查（2026-12-28）：
+- Memory Organizer：当前代码在 hybridSearch 中先按 Story / Generation / Branch / 来源修订过滤节点与向量候选，再执行本地向量 Top-K；带 storyScope / epistemicAccess / sourceRevisionSnapshot 时不走不具备同等白名单能力的远程向量 RPC。BM25 使用同一过滤后的 searchableNodes。此为源码核验，不代表当前 HEAD 已通过 CI。
+- 图片部分保存：Story Theater 已使用稳定 theaterImageTurnId / deliveryId、精确附件描述匹配和 saveMessageOnce 重试机制；中央楼层与角色镜像分别使用稳定 delivery key。当前未找到 StoryTheaterSession 的故障注入测试，尚未验证每个中断点。
+- sealed summary / 角色专属摘要：当前 storySummaryBoxes 的摘要注入仅在没有 actors 时启用；多角色剧情为避免全知摘要泄漏而排除该摘要。当前未发现按角色持有人隔离的 sealed summary 结构，归档前情连续性仍是未完成项。
+- RoomPlate：新增提交 `0cbe6b5` 将“模型输出是否至少有一条被接受”与“快照后本地新增 born entries”分开判断，避免 born entries 使全拒绝结果伪装成成功；现有 roomPlateCloud 回归用例覆盖来源全部缺失的情况。该测试尚未在 PR #3 当前 HEAD 的 CI 中运行。
+- upstream-sync：当前 workflow 已是手动 workflow_dispatch、contents: read、checkout 不持久化凭据；脚本只在验证工作区准备候选，不推送、不部署。旧 review 中针对自动发布权限的部分意见需标记为过时，而不是继续按旧版本描述。
+- 其他已在当前代码中找到对应实现的 review 点包括：分支世界索引按 root 过滤、分支世界字段级事务 patch、语义检索结果回到当前权威记录、按用户选择过滤角色世界书、重写保留剧情知情 stamp、事件图按可见节点过滤、导入 RoomPlate 来源 ID 重映射、硬删除后同步门牌 UI 事件。仍需按每条 thread 的原始问题核对测试与边界后再关闭。
+- 当前文档旧段落仍含历史 PR #1 / 旧 SHA 记录；这些章节只作历史，不可覆盖本节的当前状态。
+
+下一步：
+1. 制定 PR #3 对齐 PR #2 当前 head 的 rebase / cherry-pick 方案；在完成前不合并。
+2. 为 Story Theater 图片部分保存增加逐步故障注入测试，并验证中央楼层、镜像、blob 和 retry marker 的一致性。
+3. 设计并实现角色专属 sealed summary：摘要必须带持有人、来源范围、修订版本和失效传播；不能简单把全局摘要重新注入多角色上下文。
+4. 逐条核对 40 条 review threads，更新 resolved 状态或记录仍未解决原因。
+5. 通过可触发 Actions 的提交路径运行 PR #3 类型检查、记忆/剧情回归、构建；当前 HEAD 未验证前不得标记通过。
 
 当前工作纪律：
 - PR #2、PR #3 都保持 Open / Draft / Unmerged；不得合并，不得改 Ready。
 - 不推上游仓库；只开发 YSND1/SullyOS Fork。
 - 不伪造本地测试、CI、浏览器或 Android 验收。
-- 本机网络曾无法解析 github.com；当前通过 GitHub Connector 进行远端只读审查和 Git Data API 提交。未确认本地 clone，也未运行本地 pnpm 测试。
+- 本机网络曾无法解析 github.com；当前通过 GitHub Connector 进行远端代码审查，并通过 Git Data API 提交了 RoomPlate 修复。未确认本地 clone，也未运行本地 pnpm 测试。
 - 每次提交后核对 branch HEAD、diff、workflow runs 和 check-runs。
 
 ==============================
