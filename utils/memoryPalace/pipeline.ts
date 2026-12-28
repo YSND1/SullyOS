@@ -3469,12 +3469,12 @@ export async function storeStoryVectorArchive(
             sourceRefs: storySourceRefs,
         });
         if (!core.stored) {
-            if (core.skipped > 0) {
-                // Exact source/content retry dedup may leave no new vectors; the archive floor
-                // still needs its atomic commit so the same source batch is not replayed forever.
+            if (core.skipped > 0 || core.memories.length === 0) {
+                // Exact retry duplicates and valid no-fact batches both need an atomic floor
+                // commit; otherwise the same already-processed source is replayed forever.
                 await commit([], { allowEmpty: true });
             } else {
-                throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
+                throw new Error('剧情记忆向量化没有产生可提交结果，原文仍未归档');
             }
         }
         const allCentralRows = (await DB.getMessagesByCharId(charId, true))
