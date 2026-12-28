@@ -1936,3 +1936,14 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 - 代码提交：`3de0b83df2e5ce0e000cb8656f55c77c69d29d4d`。
 - 尚未运行 TypeScript / Vitest；PR #4 当前 HEAD 需重新读取，Actions 尚无结果。以上 helper 仍属于待 CI 验证的移植，不标记为已验证。
 - 继续遵守：不覆盖 PR #2 的完整 `storyTheaterArchive.ts`，不整体替换 `StoryTheaterSession.tsx`；后者在 PR #2 与 PR #3 之间存在大量不兼容差异。
+
+
+## 2026-12-28 PR #4｜新增原子事务回归测试（尚未执行）
+
+- 从 PR #3 `utils/storyTheaterArchive.test.ts` 选择性移植 3 组测试到 PR #4 的 PR #2 Core 测试文件：
+  1. 两个并发 field-level branch-world patch 不互相覆盖，且保留 archive。
+  2. Person Graph CAS 拒绝 stale tab 覆盖另一个 tab 已保存的 graph。
+  3. Root trigger config patch 保留更新后的 Story Canon，并拒绝同一字段的冲突编辑。
+- 测试依赖与新增 helper imports 已加入；没有覆盖 PR #2 原有 archive tests。
+- 提交：`1636d60133debbb8649805e332b3bb13a7a8b8f9`。
+- 这些测试尚未执行；仍需在可运行的 pnpm / Vitest 环境和 PR CI 中验证。
