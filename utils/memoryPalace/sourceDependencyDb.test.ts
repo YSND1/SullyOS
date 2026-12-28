@@ -87,6 +87,36 @@ describe('MemoryNodeDB source dependency index', () => {
         ]);
     });
 
+    it('walks and invalidates multi-source derivedFromMemoryIds descendants', async () => {
+        const root = makeNode('derived-root', makeRef('branch-a', 501, 1));
+        const unrelatedParent = makeNode('derived-other-parent', makeRef('branch-a', 502, 1));
+        const summary = {
+            ...makeNode('derived-summary', makeRef('branch-a', 503, 1)),
+            derivedFromMemoryIds: [root.id, unrelatedParent.id],
+            isBoxSummary: true,
+        };
+        const grandSummary = {
+            ...makeNode('derived-grand-summary', makeRef('branch-a', 504, 1)),
+            derivedFromMemoryIds: [summary.id],
+            isBoxSummary: true,
+        };
+        await MemoryNodeDB.saveMany([root, unrelatedParent, summary, grandSummary]);
+
+        const descendants = await MemoryNodeDB.getDescendantsBySourceIds([root.id], root.charId);
+        expect(descendants.map(node => node.id).sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+
+        for (const node of [root, unrelatedParent, summary, grandSummary]) {
+            await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
+        }
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs(root.sourceRefs || []);
+        expect(invalidated.sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+        expect((await MemoryNodeDB.getById(summary.id))?.supersededAt).toBeTruthy();
+        expect((await MemoryNodeDB.getById(grandSummary.id))?.supersededAt).toBeTruthy();
+        expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(grandSummary.id)).toBeUndefined();
+        expect((await MemoryNodeDB.getById(unrelatedParent.id))?.supersededAt).toBeUndefined();
+    });
+
     it('supersedes direct and transitive descendants while removing only their vectors and links', async () => {
         const source = makeRef('branch-a', 401, 1);
         const direct = makeNode('invalidate-direct', source);
