@@ -335,12 +335,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         return familyEntries.find(item => item.id === rootId) || entry;
     }, [entry, familyEntries]);
     const resolveHolderPersonIds = useCallback((scope: { storyId: string; generationId?: string; branchId: string }) => {
-        const scopeEntry = familyEntries.find(item => item.id === scope.branchId) || entry;
-        const graph = personRootEntry.personGraph || scopeEntry.personGraph;
-        const forkSnapshotGraph = scopeEntry.branch?.personGraphSnapshot
-            || (scope.branchId === entry.id ? entry.branch?.personGraphSnapshot : undefined);
-        const recallScope = buildStoryTheaterRecallScope(scopeEntry, familyEntries);
-        const ancestorCutoffs = buildStoryTheaterAncestorCutoffs(scopeEntry, familyEntries);
+        const scopeEntry = familyEntries.find(item => item.id === scope.branchId)
+            || (scope.branchId === entry.id ? entry : undefined);
+        const graph = personRootEntry.personGraph || scopeEntry?.personGraph;
+        const forkSnapshotGraph = scopeEntry?.branch?.personGraphSnapshot;
+        const recallScope = scopeEntry ? buildStoryTheaterRecallScope(scopeEntry, familyEntries) : undefined;
+        const ancestorCutoffs = scopeEntry ? buildStoryTheaterAncestorCutoffs(scopeEntry, familyEntries) : {};
         if (!graph) return {};
         const resolved: Record<string, string> = {};
         for (const character of characters) {
