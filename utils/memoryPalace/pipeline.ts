@@ -3383,7 +3383,13 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
         rowsByScope.set(key, bucket);
     }
     for (const { scope, rows: scopedRows } of rowsByScope.values()) {
-        await storeStoryHolderMemoryProjections(scopedRows, scope, embedding, llm, userName, onProgress, holderPersonIds);
+        const isCurrentIdentity = scope.storyId === entry.memoryIdentity?.storyId
+            && scope.generationId === entry.memoryIdentity?.generationId
+            && scope.branchId === entry.id;
+        await storeStoryHolderMemoryProjections(
+            scopedRows, scope, embedding, llm, userName, onProgress,
+            isCurrentIdentity ? holderPersonIds : {},
+        );
     }
 }
 
