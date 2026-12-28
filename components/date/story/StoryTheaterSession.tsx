@@ -339,6 +339,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const graph = personRootEntry.personGraph || scopeEntry.personGraph;
         const forkSnapshotGraph = scopeEntry.branch?.personGraphSnapshot
             || (scope.branchId === entry.id ? entry.branch?.personGraphSnapshot : undefined);
+        const recallScope = buildStoryTheaterRecallScope(scopeEntry, familyEntries);
+        const ancestorCutoffs = buildStoryTheaterAncestorCutoffs(scopeEntry, familyEntries);
         if (!graph) return {};
         const resolved: Record<string, string> = {};
         for (const character of characters) {
@@ -346,10 +348,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 graph,
                 character.id,
                 scope,
-                [],
-                [],
-                scope.storyId,
+                recallScope?.allowedBranchIds || [],
+                recallScope?.ancestorOriginKeys || [],
+                recallScope?.storyId || scope.storyId,
                 forkSnapshotGraph,
+                ancestorCutoffs,
+                recallScope?.sharedBranchIds || [],
+                recallScope?.sharedBranchAncestorCutoffs || {},
             ).requester.personId;
             if (personId) resolved[character.id] = personId;
         }
