@@ -208,20 +208,19 @@ export function buildStoryTheaterRecallScope(
     const byId = new Map(familyEntries.map(item => [item.id, item]));
     const allowedBranchIds: string[] = [];
     const visited = new Set([entry.id]);
-    const originKeys = Array.isArray(entry.branch?.forkOriginKeys)
-        ? [...new Set(entry.branch!.forkOriginKeys.filter(key => typeof key === 'string' && key.trim()))]
-        : [];
-
-    if (originKeys.length > 0) {
-        let current: StoryTheaterEntry | undefined = entry;
-        while (current?.branch?.parentId) {
-            const parentId = current.branch.parentId;
-            if (visited.has(parentId)) break;
-            visited.add(parentId);
-            allowedBranchIds.push(parentId);
-            current = byId.get(parentId);
-            if (!current) break;
-        }
+    const ancestorOriginKeys = new Set<string>();
+    let current: StoryTheaterEntry | undefined = entry;
+    while (current?.branch?.parentId) {
+        const parentId = current.branch.parentId;
+        if (visited.has(parentId)) break;
+        const verifiedOriginKeys = current.branch.forkOriginKeys || [];
+        // Old branches without verifiable origin identities do not inherit
+        // ancestor recall permission by guesswork.
+        if (!verifiedOriginKeys.length) break;
+        allowedBranchIds.push(parentId);
+        visited.add(parentId);
+        verifiedOriginKeys.forEach(key => ancestorOriginKeys.add(key));
+        current = byId.get(parentId);
     }
 
     const activeSourceRevisions: Record<string, number> = {};
@@ -246,7 +245,8 @@ export function buildStoryTheaterRecallScope(
         branchId: entry.id,
         confidence: 'user_confirmed',
         allowedBranchIds,
-        ancestorOriginKeys: originKeys,
+        ancestorOriginKeys: [...ancestorOriginKeys],
+        sharedWorldlines: entry.memoryRecallMode === 'shared_story',
         activeSourceRevisions,
     };
 }
@@ -264,7 +264,7 @@ export function buildStoryTheaterAncestorCutoffs(
         const parentId = current.branch.parentId;
         const forkFloor = current.branch.forkFloor;
         if (visited.has(parentId) || !Number.isSafeInteger(forkFloor) || forkFloor < 0) break;
-        if (!entry.branch?.forkOriginKeys?.length) break;
+        if (!(current.branch.forkOriginKeys || []).length) break;
         visited.add(parentId);
         cutoffs[parentId] = forkFloor;
         current = byId.get(parentId);
