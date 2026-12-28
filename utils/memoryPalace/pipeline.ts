@@ -3441,7 +3441,7 @@ export async function storeStoryVectorArchive(
             if (core.skipped > 0) {
                 // Exact source/content retry dedup may leave no new vectors; the archive floor
                 // still needs its atomic commit so the same source batch is not replayed forever.
-                await commit([]);
+                await commit([], { allowEmpty: true });
             } else {
                 throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
             }
