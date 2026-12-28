@@ -52,7 +52,6 @@ import {
     reconcileStoryAffinityScores,
     extractStoryTheaterPublicDraft,
     resolveStoryTheaterKnowledgeStamp,
-    selectStoryTheaterMessagesVisibleToCharacter,
     selectStoryTheaterWorldbooksForPrompt,
     selectSharedStoryTheaterWorldbooks,
     shouldIncludeStoryTheaterMaskMemory,
