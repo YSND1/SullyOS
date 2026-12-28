@@ -1,3 +1,4 @@
+import { hasCompleteStoryEpistemicSourceAuthorization } from '../storyEpistemic';
 import type { MemoryNode, MemorySourceRef } from './types';
 
 /**
@@ -97,7 +98,8 @@ export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
         && parentEpistemic.status === 'active'
         && parentEpistemic.reviewStatus !== 'pending_review'
         && parentEpistemic.reviewStatus !== 'rejected'
-        && ['public_story', 'recipients', 'holder_only'].includes(parentEpistemic.audience);
+        && ['public_story', 'recipients', 'holder_only'].includes(parentEpistemic.audience)
+        && hasCompleteStoryEpistemicSourceAuthorization(parentEpistemic);
     const inheritedEpistemic = canInheritEpistemic && parentEpistemic ? {
         ...parentEpistemic,
         id: child.id ? `derived:${child.id}` : `derived:${parentEpistemic.id}:${child.createdAt ?? Date.now()}`,

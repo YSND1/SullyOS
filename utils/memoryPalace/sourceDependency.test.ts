@@ -114,6 +114,56 @@ describe('memory source dependency keys', () => {
         expect(pendingChild?.epistemic).toBeUndefined();
     });
 
+    it('does not propagate incomplete source authorization into derived cognition', () => {
+        const storyScope = {
+            storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
+            confidence: 'user_confirmed',
+        } as NonNullable<MemoryNode['storyScope']>;
+        const validParent = {
+            sourceRefs: [ref()],
+            storyScope,
+            epistemic: {
+                id: 'epistemic-parent',
+                kind: 'narrative_memory',
+                holderPersonId: 'person-a',
+                scope: { storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a' },
+                acquisition: 'seen',
+                audience: 'holder_only',
+                recipientPersonIds: [],
+                source: {
+                    kind: 'story_message',
+                    sourceId: 'source-1',
+                    sourceBranchId: 'branch-a',
+                    sourceFloor: 1,
+                    sourceFloorBasis: 'branch_ordinal_v1',
+                    authorization: {
+                        holderPersonId: 'person-a',
+                        audience: 'public_story',
+                        recipientPersonIds: [],
+                        acquisition: 'seen',
+                    },
+                    generationRevisionId: 'revision-1',
+                    createdBy: 'assistant',
+                },
+                reviewStatus: 'source_verified',
+                status: 'active',
+                createdAt: 100,
+                updatedAt: 100,
+            } as NonNullable<MemoryNode['epistemic']>,
+        };
+        const malformedParent = {
+            ...validParent,
+            epistemic: {
+                ...validParent.epistemic,
+                source: { ...validParent.epistemic.source, authorization: undefined },
+            } as unknown as NonNullable<MemoryNode['epistemic']>,
+        };
+        const child = inheritMemorySourceLineage({ id: 'derived-safe', createdAt: 200, sourceRefs: [], storyScope }, validParent);
+        const malformedChild = inheritMemorySourceLineage({ id: 'derived-unsafe', createdAt: 200, sourceRefs: [], storyScope }, malformedParent);
+        expect(child?.epistemic).toMatchObject({ audience: 'holder_only', reviewStatus: 'ai_inferred' });
+        expect(malformedChild?.epistemic).toBeUndefined();
+    });
+
     it('inherits Story/Generation/Branch provenance for digestion descendants and rejects conflicting scopes', () => {
         const parentScope = {
             storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
