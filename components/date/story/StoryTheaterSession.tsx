@@ -27,7 +27,7 @@ import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, filterStoryMessagesForSharedScene } from '../../../utils/memoryPalace/storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter } from '../../../utils/memoryPalace/storyScope';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
@@ -321,15 +321,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
-    const storyPersonRootEntry = useMemo(() => {
-        const rootId = entry.branch?.rootId || entry.id;
-        return familyEntries.find(item => item.id === rootId) || entry;
-    }, [entry.branch?.rootId, entry.id, familyEntries]);
-    const storyPersonScope = useMemo(() => ({
-        storyId: entry.branch?.rootId || entry.id,
-        generationId: entry.memoryIdentity?.generationId || '',
-        branchId: entry.id,
-    }), [entry.id, entry.branch?.rootId, entry.memoryIdentity?.generationId]);
     const sharedSceneEpistemicAccess = useMemo<StoryEpistemicRecallContext>(() => ({
         requester: { perspective: 'shared_scene', scope: storyPersonScope },
     }), [storyPersonScope]);
@@ -365,8 +356,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     );
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const [messages, setMessages] = useState<Message[]>([]);
-    const storyRecallScope = useMemo(() => buildStoryTheaterRecallScope(entry, familyEntries, messages), [entry, familyEntries, messages]);
-    const activeStoryRecallScope = storyRecallScope;
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState('');
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
