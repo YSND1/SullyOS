@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -261,6 +261,7 @@ describe('story memory isolation scope', () => {
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.ancestorOriginKeys).toEqual([JSON.stringify(['suyu-main', 'mainline', 90])]);
         expect(scope?.activeSourceRevisions).toEqual({ [JSON.stringify(['mainline', 90])]: 2 });
+        expect(buildStoryTheaterAncestorCutoffs(child, [root, child])).toEqual({ mainline: 12 });
 
         const publicAncestor = {
             id: 900, charId: 'char-1', role: 'assistant', type: 'text', content: '公开前情', timestamp: 1,
