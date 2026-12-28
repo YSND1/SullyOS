@@ -36,7 +36,7 @@ import {
   PLATE_LLM_MAX_TOKENS,
   PLATE_LLM_TEMPERATURE,
   type PlateMaterial,
-  mergeCloudPlateEntries,
+  mergeCloudPlateEntriesWithStatus,
   remapBasedOnLabels,
 } from './roomPlateCore';
 import type { PlateRoom, RoomPlate } from './types';
@@ -534,17 +534,17 @@ export const applyPlateConsolidateResult = async (
         allDeleted = true;
         return null;
       }
-      const mergedEntries = mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt, true);
-      // A non-empty model response that yields no admissible claims is a provenance failure,
-      // not an instruction to clear the room. Keep the original plate and leave an all-rejected
-      // job retryable instead of recording a false success.
-      if (mergedEntries.length === 0) {
+      const mergeResult = mergeCloudPlateEntriesWithStatus(room, plate.entries, aligned, entryIds, now, snapshotAt, true);
+      // Check model-output acceptance before appending post-snapshot local entries.
+      // Otherwise those unrelated "born" entries can make a fully rejected result look
+      // non-empty, allowing the rejected job to clear snapshot knowledge and be marked done.
+      if (!mergeResult.acceptedOutput) {
         allProvenanceRejected = true;
         return null;
       }
       return {
         ...plate,
-        entries: mergedEntries,
+        entries: mergeResult.entries,
         updatedAt: now,
         version: plate.version + 1,
       };

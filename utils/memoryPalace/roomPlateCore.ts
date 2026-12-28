@@ -307,7 +307,14 @@ function keepLocalEditsOverStaleRewrites(
  * @param snapshotAt 快照是什么时候读的（epoch 毫秒），`0` = 无从查起。
  *   见 keepLocalEditsOverStaleRewrites。
  */
-export function mergeCloudPlateEntries(
+export interface CloudPlateMergeResult {
+    /** Final entries, including local entries created after the submitted snapshot. */
+    entries: PlateEntry[];
+    /** True only when at least one model output item was admissible before born entries are appended. */
+    acceptedOutput: boolean;
+}
+
+export function mergeCloudPlateEntriesWithStatus(
     room: PlateRoom,
     current: PlateEntry[],
     alignedItems: PlateLLMEntry[],
@@ -315,15 +322,16 @@ export function mergeCloudPlateEntries(
     now: number,
     snapshotAt: number,
     requireSourceForNew = false,
-): PlateEntry[] {
+): CloudPlateMergeResult {
     const items = keepLocalEditsOverStaleRewrites(room, current, alignedItems, snapshotAt);
     const merged = mergePlateEntries(room, current, items, now, requireSourceForNew);
+    const acceptedOutput = merged.length > 0;
     const snapshotIds = new Set(snapshotEntryIds);
     const mergedIds = new Set(merged.map(e => e.id));
     // 同文本原样保留那条支路也会把新条目收进 merged，所以要连 mergedIds 一起排除，
     // 否则同一条会出现两次。
     const born = current.filter(e => !snapshotIds.has(e.id) && !mergedIds.has(e.id));
-    if (born.length === 0) return merged;
+    if (born.length === 0) return { entries: merged, acceptedOutput };
 
     const cap = PLATE_ENTRY_CAPS[room];
     // born 是快照之后写入的本地条目，可能包含用户刚编辑的内容或新提交的来源。
@@ -334,7 +342,22 @@ export function mergeCloudPlateEntries(
     if (kept.length > cap) {
         console.warn(`🚪 [RoomPlate] 「${room}」暂时保留 ${kept.length - cap} 条快照后新增内容，待下一轮整理`);
     }
-    return kept;
+    return { entries: kept, acceptedOutput };
+}
+
+/** Backward-compatible entries-only helper for local callers and existing tests. */
+export function mergeCloudPlateEntries(
+    room: PlateRoom,
+    current: PlateEntry[],
+    alignedItems: PlateLLMEntry[],
+    snapshotEntryIds: string[],
+    now: number,
+    snapshotAt: number,
+    requireSourceForNew = false,
+): PlateEntry[] {
+    return mergeCloudPlateEntriesWithStatus(
+        room, current, alignedItems, snapshotEntryIds, now, snapshotAt, requireSourceForNew,
+    ).entries;
 }
 
 /**
