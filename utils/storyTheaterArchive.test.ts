@@ -80,6 +80,13 @@ describe('story vector archive empty retry commit', () => {
             writesToCharacterMemory: false,
         };
         await DB.saveStoryTheater(entry);
+        const tailRow = {
+            charId: storyTheaterThreadId(entry.id), role: 'assistant', type: 'text' as const,
+            content: '第三条消息留在最近楼层。',
+            timestamp: 11,
+            metadata: { source: 'story_theater', theaterId: entry.id, theaterArchived: false },
+        };
+        messages.push({ ...tailRow, id: await DB.saveMessage(tailRow) });
         for (const message of messages) {
             await DB.updateMessageMetadata(message.id, previous => ({
                 ...previous,
@@ -93,7 +100,7 @@ describe('story vector archive empty retry commit', () => {
         await prepareVectorAutoArchive();
         const committed = await runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
             strategy: 'vector',
-            batch: unarchivedRows.slice(0, 1),
+            batch: unarchivedRows.slice(0, 2),
             storeVectors: async commit => commit([], { allowEmpty: true }),
         }));
         expect(committed?.archives).toHaveLength(1);
@@ -101,17 +108,17 @@ describe('story vector archive empty retry commit', () => {
             strategy: 'vector',
             memoryNodeIds: [],
             fromMessageId: messages[0].id,
-            toMessageId: messages[0].id,
+            toMessageId: messages[1].id,
         });
         const archivedRows = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
-        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(1);
+        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(2);
     });
 
     it('still rejects an empty vector batch without the explicit retry flag', async () => {
         await prepareVectorAutoArchive();
         await expect(runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
             strategy: 'vector',
-            batch: unarchivedRows.slice(0, 1),
+            batch: unarchivedRows.slice(0, 2),
             storeVectors: async commit => commit([]),
         }))).rejects.toThrow('本批没有可保存的独立向量');
         expect((await fresh()).archives).toHaveLength(0);
