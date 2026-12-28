@@ -207,6 +207,9 @@ describe('branch world creation and status protocol', () => {
                 : person),
         };
         expect(resolveBranchParticipantMemoryMode(custom, 'char-1')).toBe('custom');
+        const prompt = buildBranchWorldPrompt(custom);
+        expect(prompt).toContain('私有自定义记忆在独立角色上下文实现前不会注入共享请求');
+        expect(prompt).not.toContain('只记得白塔的钟声');
     });
 
 });
