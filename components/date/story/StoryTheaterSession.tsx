@@ -991,7 +991,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             skipUserProfile: true,
             skipWorldbookIds: allBookIds,
             headerOverride: `[剧情角色：${actor.name}]`,
-        }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
+        }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }, { skipRoomPlates: true }));
         const customMemoryContext = memoryMode === 'custom' && participantSetup?.memoryText?.trim()
             ? `### 仅供角色「${actor.name}」使用的自定义记忆白名单\n${participantSetup.memoryText.trim()}`
             : '';
