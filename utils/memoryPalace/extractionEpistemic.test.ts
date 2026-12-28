@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Message } from '../../types';
 import {
     buildStoryEpistemicRecordFromMirrorBatch,
+    filterExtractionContextForScope,
     groupMessagesByStoryEpistemicScope,
+    hasStoryScopedExtractionSource,
 } from './extraction';
 
 const scope = {
@@ -41,6 +43,34 @@ const mirror = (id: number, overrides: Record<string, unknown> = {}, role: 'user
 }) as Message;
 
 describe('Story Theater mirror Epistemic extraction', () => {
+    it('fails closed on same-scope memories when no holder-aware requester is supplied', () => {
+        const sameBranchOtherHolder = {
+            id: 'private-other-holder',
+            content: '另一持有人的私密事实',
+            storyScope: scope,
+            sourceRefs: [{ kind: 'story_theater', storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId, messageId: 99 }],
+            epistemic: { holderPersonId: 'person-b' },
+        };
+        const legacySourceOnly = {
+            id: 'legacy-story-node',
+            content: '缺少 storyScope 的旧剧情记忆',
+            sourceRefs: [{ kind: 'story_theater', storyId: scope.storyId, branchId: scope.branchId, messageId: 100 }],
+        };
+        const ordinary = { id: 'ordinary', content: '普通记忆' };
+
+        expect(filterExtractionContextForScope(scope, [sameBranchOtherHolder, ordinary])).toEqual([]);
+        expect(filterExtractionContextForScope(undefined, [sameBranchOtherHolder, legacySourceOnly, ordinary])).toEqual([ordinary]);
+    });
+
+    it('recognizes both central and mirrored Story sources as requiring isolated extraction context', () => {
+        expect(hasStoryScopedExtractionSource([mirror(1)])).toBe(true);
+        const central = mirror(2);
+        central.metadata = { ...central.metadata, source: 'story_theater' };
+        expect(hasStoryScopedExtractionSource([central])).toBe(true);
+        const ordinary = mirror(3);
+        ordinary.metadata = { source: 'ordinary_chat' };
+        expect(hasStoryScopedExtractionSource([ordinary])).toBe(false);
+    });
     it('splits extraction batches when holder, audience, acquisition, or recipient authorization differs', () => {
         const publicMessage = mirror(1, {
             theaterKnowledgeAudience: 'public_story',
