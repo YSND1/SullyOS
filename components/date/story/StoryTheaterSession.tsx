@@ -1584,7 +1584,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContext, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, knowledgeScopeMetadata, loadMessages, mask, memoryActors, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldbookOwners, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
