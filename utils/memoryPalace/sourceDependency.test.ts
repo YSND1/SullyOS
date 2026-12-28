@@ -59,6 +59,61 @@ describe('memory source dependency keys', () => {
         expect(withMemorySourceDependencyKeys({ id: 'legacy', sourceRefs: undefined }).sourceDependencyKeys).toEqual([]);
     });
 
+    it('narrows derived cognition to the holder and preserves source authorization evidence', () => {
+        const storyScope = {
+            storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
+            confidence: 'user_confirmed',
+        } as NonNullable<MemoryNode['storyScope']>;
+        const epistemic = {
+            id: 'epistemic-parent',
+            kind: 'narrative_memory',
+            holderPersonId: 'person-a',
+            scope: { storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a' },
+            acquisition: 'seen',
+            audience: 'recipients',
+            recipientPersonIds: ['person-b'],
+            source: {
+                kind: 'story_message',
+                sourceId: 'source-1',
+                sourceBranchId: 'branch-a',
+                sourceFloor: 1,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: {
+                    holderPersonId: 'person-a',
+                    audience: 'recipients',
+                    recipientPersonIds: ['person-b'],
+                    acquisition: 'seen',
+                },
+                generationRevisionId: 'revision-1',
+                createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified',
+            status: 'active',
+            createdAt: 100,
+            updatedAt: 100,
+        } as NonNullable<MemoryNode['epistemic']>;
+        const parent = { sourceRefs: [ref()], storyScope, epistemic };
+        const child = inheritMemorySourceLineage({ id: 'derived-child', createdAt: 200, sourceRefs: [], storyScope }, parent);
+        expect(child?.epistemic).toMatchObject({
+            holderPersonId: 'person-a',
+            audience: 'holder_only',
+            recipientPersonIds: [],
+            acquisition: 'inferred',
+            reviewStatus: 'ai_inferred',
+            source: { authorization: { holderPersonId: 'person-a', audience: 'recipients', recipientPersonIds: ['person-b'] } },
+        });
+        expect(child?.epistemic?.sources).toEqual(undefined);
+
+        const mixedChild = inheritMemorySourceLineage({
+            id: 'mixed-child', sourceRefs: [ref({ messageId: 99 })], storyScope,
+        }, parent);
+        expect(mixedChild).toBeNull();
+
+        const pendingParent = { ...parent, epistemic: { ...epistemic, reviewStatus: 'pending_review' as const } };
+        const pendingChild = inheritMemorySourceLineage({ id: 'pending-child', sourceRefs: [], storyScope }, pendingParent);
+        expect(pendingChild?.epistemic).toBeUndefined();
+    });
+
     it('inherits Story/Generation/Branch provenance for digestion descendants and rejects conflicting scopes', () => {
         const parentScope = {
             storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',

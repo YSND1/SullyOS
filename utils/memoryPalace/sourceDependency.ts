@@ -83,7 +83,7 @@ export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
 
     // A child that already carries an independent authorization cannot be
     // merged with another parent by copying one side's permissions.
-    if (child.epistemic) return null;
+    if (child.epistemic || (child.sourceRefs?.length ?? 0) > 0) return null;
 
     const refs = new Map<string, MemorySourceRef>();
     for (const ref of [...(parent.sourceRefs || []), ...(child.sourceRefs || [])]) {
