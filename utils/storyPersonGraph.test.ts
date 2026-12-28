@@ -419,6 +419,34 @@ describe('story person graph foundations', () => {
         })).toBeUndefined();
     });
 
+    it('resolves one character profile to different confirmed people by exact Generation scope', () => {
+        const firstLife = {
+            ...person('same-character-first-life', 'main', 'life-1'),
+            characterProfileId: 'char-1',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const secondLife = {
+            ...person('same-character-second-life', 'main', 'life-2'),
+            characterProfileId: 'char-1',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [firstLife, secondLife],
+        }, 'story-1', 20);
+
+        const firstContext = buildStoryEpistemicRecallContextForCharacter(
+            graph, 'char-1', { storyId: 'story-1', branchId: 'main', generationId: 'life-1' },
+        );
+        const secondContext = buildStoryEpistemicRecallContextForCharacter(
+            graph, 'char-1', { storyId: 'story-1', branchId: 'main', generationId: 'life-2' },
+        );
+        expect(firstContext.requester.personId).toBe(firstLife.id);
+        expect(secondContext.requester.personId).toBe(secondLife.id);
+    });
+
     it('keeps explicitly confirmed cross-generation identity links inside a branch snapshot', () => {
         const first = {
             id: 'first-life-person', scope: { storyId: 'story-1', branchId: 'story-1', generationId: 'life-1' },
