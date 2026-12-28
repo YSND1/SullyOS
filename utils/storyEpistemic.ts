@@ -1,3 +1,5 @@
+import type { MemoryNode } from './memoryPalace/types';
+
 /**
  * Holder-scoped narrative knowledge access.
  *
@@ -425,16 +427,11 @@ export function filterStoryEpistemicRecordsForRequester(
  * Epistemic access. Ordinary memories remain available without either context.
  * Shared by retrieval, vector ranking and final prompt formatting.
  */
-export interface StoryMemoryLineageNode {
-    id: string;
-    storyScope?: unknown;
-    sourceRefs?: readonly unknown[];
-    epistemic?: StoryEpistemicRecord;
-    sourceId?: string;
-    derivedFromMemoryIds?: readonly string[];
-    isBoxSummary?: boolean;
-    supersededAt?: number;
-}
+export type StoryMemoryLineageNode = Pick<
+    MemoryNode,
+    'id' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
+    | 'derivedFromMemoryIds' | 'isBoxSummary' | 'supersededAt'
+>;
 
 /**
  * Verify a derived memory against every known parent before it enters recall.
