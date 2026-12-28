@@ -39,10 +39,10 @@ describe('story box → character memory',()=>{
    id:11,charId:storyTheaterThreadId(entry.id),role:'user',type:'text',content:'告知阿泽。',timestamp:200,
    metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1,theaterOriginMessageId:11,theaterOriginFloor:2,
     theaterOriginBranchId:entry.id,theaterOriginConfidence:'stable',theaterKnowledgeAudience:'recipients',
-    theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:char.id,
+    theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:'teller-1',
     theaterKnowledgeTellerPersonId:'person-azhe'},
   } as any;
-  const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],500);
+  const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500);
   expect(record).toMatchObject({
    holderPersonId:'person-azhe',
    scope:{storyId:'story-main',generationId:'life-1',branchId:entry.id},
@@ -54,10 +54,14 @@ describe('story box → character memory',()=>{
   expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-azhe'},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...recipientSource,metadata:{...recipientSource.metadata,theaterKnowledgeRecipientCharacterIds:['another-character']}},
-  ],500)).toBeUndefined();
+  ],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500)).toBeUndefined();
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...publicSource,metadata:{...publicSource.metadata,theaterOriginConfidence:'legacy_fallback'}},
-  ],500)).toBeUndefined();
+  ],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500)).toBeUndefined();
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[],500)).toBeUndefined();
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[
+   {fromPersonId:'person-azhe',toPersonId:'source-person',type:'reincarnation_of',reviewStatus:'user_confirmed'},
+  ],500)).toBeDefined();
  });
 
  it('转化只取选中的校对事件，回执不占用同批另一盒',async()=>{

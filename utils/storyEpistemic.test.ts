@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     canShareStoryEpistemicAcrossGenerations,
     evaluateStoryEpistemicAccess,
+    hasCompleteStoryEpistemicSourceAuthorization,
     filterStoryEpistemicRecordsForRequester,
     type StoryEpistemicIdentityLink,
     type StoryEpistemicRecord,
@@ -150,7 +151,11 @@ describe('Story Epistemic access gate', () => {
                 },
             },
         });
-        expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester()).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester())).toEqual({
+            allowed: false,
+            reason: 'source_authorization_mismatch',
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(holderFromRecipientSource)).toBe(false);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {

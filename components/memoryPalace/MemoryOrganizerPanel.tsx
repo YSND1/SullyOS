@@ -11,6 +11,7 @@ import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
+import { hasCompleteStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 
 interface Props {
     charId: string;
@@ -220,8 +221,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const original = node.epistemic;
         if (!original || original.reviewStatus !== 'ai_inferred' || original.status !== 'active'
             || original.audience !== 'holder_only' || node.supersededAt) return;
-        if (!original.source?.authorization || (original.sources || []).some(source => !source.authorization)) {
-            setError('这条记忆缺少完整的逐来源授权凭据，不能确认。');
+        if (!hasCompleteStoryEpistemicSourceAuthorization(original)) {
+            setError('这条记忆的逐来源授权不覆盖当前持有人，不能确认。');
             return;
         }
         const confirmed = await requestConfirm({
@@ -240,7 +241,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 || !currentEpistemic || currentEpistemic.id !== original.id
                 || currentEpistemic.reviewStatus !== 'ai_inferred'
                 || currentEpistemic.audience !== 'holder_only'
-                || currentEpistemic.status !== 'active') {
+                || currentEpistemic.status !== 'active'
+                || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)) {
                 throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
             }
             const updatedEpistemic = {

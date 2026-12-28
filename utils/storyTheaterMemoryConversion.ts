@@ -3,7 +3,7 @@ import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
 import {storyTheaterThreadId} from './storyTheater';
 import {buildStoryEpistemicRecallContextForCharacter} from './storyPersonGraph';
-import type {StoryEpistemicRecord,StoryEpistemicSource} from './storyEpistemic';
+import {canShareStoryEpistemicAcrossGenerations,type StoryEpistemicRecord,type StoryEpistemicSource,type StoryEpistemicIdentityLink} from './storyEpistemic';
 import {storyArchiveFloorTimes} from './storyChronology';
 import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {withMemorySourceDependencyKeys} from './memoryPalace/sourceDependency';
@@ -23,11 +23,12 @@ const running=new Set<string>();
 
 /** A third-person archive summary is a private, AI-inferred memory for one holder only. */
 export function buildStoryArchiveEpistemicRecord(
- entry:StoryTheaterEntry,charId:string,holderPersonId:string,sourceMessages:Message[],now=Date.now(),
+ entry:StoryTheaterEntry,charId:string,holderPersonId:string,sourceMessages:Message[],
+ resolveSourcePersonId:(profileId:string,sourceBranchId:string)=>string,
+ identityLinks:StoryEpistemicIdentityLink[],now=Date.now(),
 ):StoryEpistemicRecord|undefined{
  if(!entry.memoryIdentity||!holderPersonId||!sourceMessages.length||!entry.characterIds.includes(charId))return undefined;
  const sources:StoryEpistemicSource[]=[];
- const allowedTellers=new Set(entry.characterIds);
  for(const message of sourceMessages){
   const metadata=message.metadata||{};
   const audience=metadata.theaterKnowledgeAudience;
@@ -41,20 +42,25 @@ export function buildStoryArchiveEpistemicRecord(
   const sourceFloor=Number(metadata.theaterOriginFloor);
   const revision=Number(metadata.theaterRevision);
   const createdBy=message.role==='assistant'?'assistant':message.role==='user'?'user':undefined;
+  const sourceRecipientPersonIds: string[] = recipients
+   .map(profileId=>resolveSourcePersonId(profileId,sourceBranchId))
+   .filter((personId):personId is string=>!!personId);
+  const sourceHolderCharacterId=typeof metadata.theaterKnowledgeHolderCharacterId==='string'?metadata.theaterKnowledgeHolderCharacterId:'';
+  const sourceHolderPersonId=sourceHolderCharacterId?resolveSourcePersonId(sourceHolderCharacterId,sourceBranchId):'';
   const audienceAllowsHolder=audience==='public_story'
-   ||(audience==='recipients'&&recipients.includes(charId))
-   ||(audience==='holder_only'&&metadata.theaterKnowledgeHolderCharacterId===charId);
+   ||(audience==='recipients'&&sourceRecipientPersonIds.some(id=>id===holderPersonId||canShareStoryEpistemicAcrossGenerations(holderPersonId,id,identityLinks)))
+   ||(audience==='holder_only'&&!!sourceHolderPersonId&&(sourceHolderPersonId===holderPersonId||canShareStoryEpistemicAcrossGenerations(holderPersonId,sourceHolderPersonId,identityLinks)));
   if(metadata.source!=='story_theater'||metadata.theaterId!==entry.id
    ||!audienceAllowsHolder
    ||!['participant','seen','heard','overheard','reported','inferred'].includes(String(acquisition))
-   ||(acquisition==='reported'&&(!teller||!allowedTellers.has(teller)))
+   ||(acquisition==='reported'&&!teller)
    ||metadata.theaterOriginConfidence!=='stable'
    ||!sourceBranchId||!Number.isSafeInteger(originMessageId)||originMessageId<=0
    ||!Number.isSafeInteger(sourceFloor)||sourceFloor<=0
    ||!Number.isSafeInteger(revision)||revision<=0
    ||!Number.isSafeInteger(message.id)||message.id<=0
    ||!Number.isFinite(message.timestamp)||!createdBy)return undefined;
-  const tellerPersonId=typeof metadata.theaterKnowledgeTellerPersonId==='string'?metadata.theaterKnowledgeTellerPersonId:undefined;
+  const tellerPersonId=acquisition==='reported'?resolveSourcePersonId(teller,sourceBranchId):'';
   if(acquisition==='reported'&&!tellerPersonId)return undefined;
   const sourceId=`story-theater:${sourceBranchId}:${originMessageId}:r${revision}`;
   sources.push({
@@ -246,11 +252,20 @@ export async function convertStoryArchiveToMemory(options:{
   const personScope=entry.memoryIdentity?{
    storyId:entry.memoryIdentity.storyId,generationId:entry.memoryIdentity.generationId,branchId:entry.id,
   }:undefined;
-  const holderPersonId=personScope
-   ?buildStoryEpistemicRecallContextForCharacter(personRootEntry.personGraph,char.id,personScope,[],[],personScope.storyId,entry.branch?.personGraphSnapshot).requester.personId
-   :'';
+  const holderContext=personScope
+   ?buildStoryEpistemicRecallContextForCharacter(personRootEntry.personGraph,char.id,personScope,[],[],personScope.storyId,entry.branch?.personGraphSnapshot)
+   :undefined;
+  const holderPersonId=holderContext?.requester.personId||'';
+  const resolveSourcePersonId=(profileId:string,sourceBranchId:string)=>{
+   const sourceEntry=stories.find(item=>item.id===sourceBranchId);
+   if(!sourceEntry?.memoryIdentity)return '';
+   const sourceRootId=sourceEntry.branch?.rootId||sourceEntry.id;
+   const sourceRootEntry=stories.find(item=>item.id===sourceRootId)||sourceEntry;
+   const sourceScope={storyId:sourceEntry.memoryIdentity.storyId,generationId:sourceEntry.memoryIdentity.generationId,branchId:sourceEntry.id};
+   return buildStoryEpistemicRecallContextForCharacter(sourceRootEntry.personGraph,profileId,sourceScope,[],[],sourceScope.storyId,sourceEntry.branch?.personGraphSnapshot).requester.personId||'';
+  };
   const archiveEpistemicRecord=holderPersonId
-   ?buildStoryArchiveEpistemicRecord(entry,char.id,holderPersonId,sourceMessages,timestamp):undefined;
+   ?buildStoryArchiveEpistemicRecord(entry,char.id,holderPersonId,sourceMessages,resolveSourcePersonId,holderContext?.identityLinks||[],timestamp):undefined;
   const nodes=extracted.memories.map((node):MemoryNode=>({...node,charId:char.id,content:`【剧情《${entry.title}》的经历】${node.content}`,sourceRefs:conversionSourceRefs,...(storyScope?{storyScope}:{}),...(archiveEpistemicRecord?{epistemic:{...archiveEpistemicRecord,id:`${archiveEpistemicRecord.id}:${node.id}`}}:{}),createdAt:timestamp,lastAccessedAt:Date.now(),pinnedUntil:null,relativeTimeAnchor:undefined,origin:'system'}));
   let result:Awaited<ReturnType<typeof commitStoryMemoryConversion>>|undefined;
   if(char.memoryPalaceEnabled){

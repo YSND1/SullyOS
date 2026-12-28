@@ -32,6 +32,20 @@ import { memoryContentWithDates } from './relativeTime';
 const DEFAULT_MAX_OUTPUT_ITEMS = 15;
 const MAX_LIVE_NODES_PER_BOX = 8; // 单盒最多展开多少条活节点（防止超大盒污染）
 
+/** Keeps knowledge, observation, belief and narrative memory distinct in the prompt. */
+export function formatStoryEpistemicQualifier(epistemic: MemoryNode['epistemic']): string {
+    if (!epistemic) return '';
+    switch (epistemic.kind) {
+        case 'fact': return '【亲历/确认事实】 ';
+        case 'observation': return '【角色观察】 ';
+        case 'awareness': return '【角色听闻/察觉】 ';
+        case 'knowledge': return '【转述知识】 ';
+        case 'belief': return '【角色个人信念】 ';
+        case 'narrative_memory': return '【剧情记忆】 ';
+        default: return '';
+    }
+}
+
 interface RenderItem {
     /** 精确信号命中项在普通 score 排序前保底进入。 */
     guaranteed: boolean;
@@ -340,16 +354,16 @@ export async function expandAndFormat(
         output += `（这些是你这几天一直记着的事。记着不等于要一直说——话赶到那儿了顺口提一句就够了，没赶到就让它待在心里；同一件事不必每次聊天都追问进展，也不必替 ta 安排什么时候去做。）\n`;
         for (const node of pinnedNodes) {
             if (omitDates) {
-                output += `- ${node.content}\n`;
+                output += `- ${formatStoryEpistemicQualifier(node.epistemic)}${node.content}\n`;
             } else {
                 const daysLeft = Math.ceil((node.pinnedUntil! - now) / (24 * 60 * 60 * 1000));
                 const pinnedBox = !options?.epistemicAccess && node.isBoxSummary && node.eventBoxId
                     ? await EventBoxDB.getById(node.eventBoxId)
                     : null;
                 const dateLabel = formatMemoryNodeDate(node, now, pinnedBox, id => localNodeMap.get(id));
-                const content = (node.isBoxSummary || node.summaryDateRange !== undefined)
+                const content = `${formatStoryEpistemicQualifier(node.epistemic)}${(node.isBoxSummary || node.summaryDateRange !== undefined)
                     ? node.content
-                    : memoryContentWithDates(node);
+                    : memoryContentWithDates(node)}`;
                 output += dateLabel
                     ? `- [${dateLabel}] ${content}（剩余 ${daysLeft} 天）\n`
                     : `- ${content}（剩余 ${daysLeft} 天）\n`;
@@ -406,7 +420,7 @@ function buildStandaloneItem(
     const node = localNodeMap.get(r.node.id) || r.node;
     const isSummaryLike = Boolean(node.isBoxSummary || node.summaryDateRange !== undefined);
     const dateLabel = omitDates ? null : formatMemoryNodeDate(node, now);
-    const text = (omitDates || isSummaryLike) ? node.content : memoryContentWithDates(node);
+    const text = `${formatStoryEpistemicQualifier(node.epistemic)}${(omitDates || isSummaryLike) ? node.content : memoryContentWithDates(node)}`;
     const body = dateLabel
         ? `(${dateLabel}, 重要性: ${node.importance})\n${text}`
         : `(重要性: ${node.importance})\n${text}`;

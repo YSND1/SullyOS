@@ -185,6 +185,52 @@ export function canShareStoryEpistemicAcrossGenerations(
     return hasConfirmedIdentityLink(requesterPersonId, holderPersonId, identityLinks);
 }
 
+export function storyEpistemicSourceAuthorizationCoversRecord(
+    source: StoryEpistemicSource,
+    record: StoryEpistemicRecord,
+): boolean {
+    const authorization = source?.authorization;
+    if (!authorization || authorization.holderPersonId !== record.holderPersonId) return false;
+    switch (record.audience) {
+        case 'holder_only':
+            return authorization.audience === 'public_story'
+                || authorization.audience === 'holder_only'
+                || (authorization.audience === 'recipients'
+                    && authorization.recipientPersonIds.includes(record.holderPersonId));
+        case 'recipients':
+            return authorization.audience === 'public_story'
+                || (authorization.audience === 'recipients'
+                    && record.recipientPersonIds.every(id => authorization.recipientPersonIds.includes(id)));
+        case 'public_story':
+            return authorization.audience === 'public_story';
+        case 'narrator_only':
+            return authorization.audience === 'narrator_only' || authorization.audience === 'public_story';
+        case 'unknown':
+            return authorization.audience === 'unknown';
+        default:
+            return false;
+    }
+}
+
+export function hasCompleteStoryEpistemicSourceAuthorization(record: StoryEpistemicRecord): boolean {
+    if (!record || !nonEmpty(record.holderPersonId) || !AUDIENCES.includes(record.audience)
+        || !Array.isArray(record.recipientPersonIds) || !record.source) return false;
+    if (record.sources !== undefined && (!Array.isArray(record.sources) || record.sources.length === 0)) return false;
+    const evidence = record.sources ? [record.source, ...record.sources] : [record.source];
+    return evidence.every(source => {
+        const authorization = source?.authorization;
+        return !!authorization
+            && nonEmpty(authorization.holderPersonId)
+            && AUDIENCES.includes(authorization.audience)
+            && ACQUISITIONS.includes(authorization.acquisition)
+            && Array.isArray(authorization.recipientPersonIds)
+            && authorization.recipientPersonIds.every(nonEmpty)
+            && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
+            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
+            && storyEpistemicSourceAuthorizationCoversRecord(source, record);
+    });
+}
+
 export function evaluateStoryEpistemicAccess(
     record: StoryEpistemicRecord,
     requester: StoryEpistemicRequester,
@@ -240,29 +286,7 @@ export function evaluateStoryEpistemicAccess(
         return { allowed: false, reason: 'missing_source' };
     }
     const sourceEvidence = record.sources ? [record.source, ...record.sources] : [record.source];
-    const sourceAuthorizationCoversRecord = (source: StoryEpistemicSource): boolean => {
-        const authorization = source.authorization;
-        if (authorization.holderPersonId !== record.holderPersonId) return false;
-        switch (record.audience) {
-            case 'holder_only':
-                return authorization.audience === 'public_story'
-                    || authorization.audience === 'holder_only'
-                    || authorization.audience === 'recipients';
-            case 'recipients':
-                return authorization.audience === 'public_story'
-                    || (authorization.audience === 'recipients'
-                        && record.recipientPersonIds.every(id => authorization.recipientPersonIds.includes(id)));
-            case 'public_story':
-                return authorization.audience === 'public_story';
-            case 'narrator_only':
-                return authorization.audience === 'narrator_only' || authorization.audience === 'public_story';
-            case 'unknown':
-                return authorization.audience === 'unknown';
-            default:
-                return false;
-        }
-    };
-    if (sourceEvidence.some(source => !sourceAuthorizationCoversRecord(source))) {
+    if (sourceEvidence.some(source => !storyEpistemicSourceAuthorizationCoversRecord(source, record))) {
         return { allowed: false, reason: 'source_authorization_mismatch' };
     }
     if (sourceEvidence.some(source => source.createdBy === 'assistant' && !nonEmpty(source.generationRevisionId))) {
