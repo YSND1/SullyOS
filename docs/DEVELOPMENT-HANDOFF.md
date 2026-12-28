@@ -1883,3 +1883,13 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 - 不直接把 PR #3 整体合并到 PR #2；两个分支仍需以 PR #2 当前 HEAD 为 Core 基线建立新的 integration branch。
 - 本轮只清理了有源码证据支持的 review 状态，没有修改产品代码，也没有运行测试。
 - 当前 HEAD 的 CI 仍为空；下一步优先完成 sealed summary 数据模型 / 流程设计与 PR #3→PR #2 文件级移植矩阵，再选择可在 CI 证明的最小实现。
+
+
+## 2026-12-28 第二轮 Review Thread 清理｜outdated finding 逐条复核
+
+- 对 GitHub 标记为 outdated 的 16 条 unresolved threads 逐条对照 PR #3 当前 HEAD 的代码与调用链；其中 16 条均已找到当前实现或已移除的旧路径，并在核验后关闭。
+- 其中 StoryTheater 删除确认框的旧 finding 曾指出 Timeline / World Index 的 early-return 绕过弹窗。当前两个 `onDelete` 回调均会在设置 `deletingEntry` 的同时切回 `list`，因此组件重新渲染时进入包含删除确认弹窗的主视图；该修复已在当前代码中，不需要再改动。
+- upstream-sync 的“保留旧 Pages build assets” finding 对应的旧部署 / 上传步骤已从当前手动只读验证 workflow 中移除，不再适用。
+- 其余逐条核验并关闭的项目包括：Round-Robin 草稿统计在 orchestrate / dispatch 前记录、Cytoscape 失败脚本移除后可重试、Canon 搜索候选回到当前权威记录、PersonGraph / Canon 并发版本 CAS、分支世界 root 字段级 patch、角色面具 Worldbook 归属、图片轮次幂等重试、演员请求尊重已选 Worldbook、覆盖前完整备份走 shareOrDownloadFile、Canon 编辑按钮、稳定空 origin-key 数组、已转化记忆参与 generation identity lock、Memory Organizer 图模式过滤、upstream-sync merge Git identity。
+- 当前 PR #3 的 40 条 review threads：**38 resolved / 2 unresolved**。剩余两条当前有效项仍是角色专属 sealed summary 与第三方代码许可边界；不以关闭线程替代实现或 CI 验证。
+- 本轮只更新 GitHub review thread 状态，没有修改产品代码；PR #3 HEAD 仍为 `19b0b008fc6f9e0615f477ed80f2febdfbd48087`，该 HEAD 的 PR Actions runs 仍为空。
