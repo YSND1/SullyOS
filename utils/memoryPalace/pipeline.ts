@@ -3022,9 +3022,17 @@ async function storeStoryHolderMemoryProjections(
                 throw new Error('同一剧情镜像 ID 指向多个来源，拒绝构建人物知情归档');
             }
             const processed = central.metadata?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined;
+            const processedValue = processed?.[holderCharacterId];
+            if (processedValue === rawMirrorId) continue;
+            if (processedValue && typeof processedValue === 'object'
+                && (processedValue as { mirrorId?: unknown }).mirrorId === rawMirrorId) {
+                const processedPersonId = (processedValue as { holderPersonId?: unknown }).holderPersonId;
+                const currentPersonId = holderPersonIds[holderCharacterId];
+                if (!currentPersonId || currentPersonId === processedPersonId) continue;
+            }
             expectedMirrors.set(rawMirrorId, {
                 holderCharacterId, centralId: central.id,
-                ...(processed?.[holderCharacterId] !== undefined ? { processedValue: processed[holderCharacterId] } : {}),
+                ...(processedValue !== undefined ? { processedValue } : {}),
             });
         }
     }
