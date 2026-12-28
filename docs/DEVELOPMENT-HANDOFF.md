@@ -1,7 +1,7 @@
 ```text
 
 # SullyOS 二次开发｜当前权威交接状态
-# 更新日期：2026-12-27
+# 更新日期：2026-12-28
 
 本文件后续章节保留项目长期需求、历史设计决策和功能说明。若后续章节中的旧分支、PR、SHA、CI 状态与本节冲突，以本节和 GitHub 实时状态为准；旧状态仅作历史记录，不可当作当前状态。
 
@@ -29,16 +29,16 @@ https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
 - 最近一次功能代码提交：da6087756ad79acf972f02c5fced21e259fa1631；此后仅有交接文档更新提交。当前分支 HEAD 每轮仍须实时查询。
 - 状态：Open / Draft / Unmerged
-- 相对 PR #2 当前 HEAD：diverged，ahead 84 / behind 119，merge base f622ae139f7ea733cb11215932bfa2875942510f。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 95 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
-- 最近一次 review thread 核验：40 条，已解决 13 条，未解决 27 条；继续工作时须实时复核。
+- 当前 PR 返回 40 条 review threads；本轮接口未返回可用的 resolved 状态，不能据此统计已解决数量，必须逐条核对当前 HEAD。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
 - PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
-- PR #3 的功能代码提交及其后的文档更新提交均没有对应 GitHub Actions workflow run；当前分支 HEAD 必须按实时 refs 再查。
+- PR #3 当前 HEAD `56cbe86d76a65e10c20b3392e1a03f1530de400f` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
 - 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
-- 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下 push 一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
+- 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub Data API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下从本地 PR3 clone 推送一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
 
 当前工作纪律：
 - PR #2、PR #3 都保持 Open / Draft / Unmerged；不得合并，不得改 Ready。
@@ -100,13 +100,13 @@ PR #3 最近提交（按时间顺序）：
 P0：
 1. 触发并完成 PR #3 当前 HEAD 的类型检查、记忆与剧情回归测试、workers / production build；所有失败按当前 SHA 修复。
 2. 保护 PR #2 Core：核对 PR #2 分支与 PR #3 base 的实际 refs，制定 rebase 或 cherry-pick 方案；不要合并 PR。
-3. 审查 upstream-sync 工作流：候选分支代码执行必须无写权限、无持久化凭据；可信发布工作流负责 baseline advance 和 Pages 部署。修复前不得批准自动同步进入 master。
+3. upstream-sync 已降级为手动、只读候选验证：无 schedule、无写权限、checkout 不持久化凭据、候选脚本无 push、无 Pages 部署。下一步若要恢复自动发布，必须另建可信发布 job；在此之前不得将它称为自动更新器。
 4. 继续审查剩余 RoomPlate 路径：导出、覆盖、云端、合并、来源语义和 overflow 恢复队列；确认无静默数据丢失。
 5. 继续检查人物知情隔离、forkFloor / ancestor cutoff、story-scope filtering 和向量召回前过滤。
 
 P1：
-6. 完成 StoryTheater graph version 并发保护、StoryCanon 旧搜索结果保护、StoryPersonGraph 失败后保留表单、StoryTheaterSession worldbook / actor knowledge isolation。
-7. 检查图片消息部分提交恢复、摘要连续性、演员请求的世界书选择和 sealed summary 恢复。
+6. 已修复 StoryCanon 旧搜索结果覆盖当前记录及编辑按钮不进入编辑模式；继续完成 StoryTheater graph version 并发保护、StoryPersonGraph 失败后保留表单、StoryTheaterSession worldbook / actor knowledge isolation。
+7. 已修复虚构剧情重写时丢失角色知情 stamp；继续检查图片消息部分提交恢复、摘要连续性、演员请求的世界书选择和 sealed summary 恢复。
 8. 更新 DEVELOPMENT-HANDOFF 和第三方许可证 / 授权记录；历史状态必须明确标记为历史。
 
 P2：
@@ -1650,3 +1650,63 @@ Story Theater composer 新增「本轮角色知情范围」控制：
 - CI now explicitly includes utils/amsgPlateJob.test.ts and worker/amsg/src/plateFire.test.ts in addition to the full utils/memoryPalace suite.
 
 Remaining review items: verify TypeScript, new regression tests, worker build and production build on the exact PR #3 HEAD; inspect all direct RoomPlate write/read paths and ensure final prompt assembly cannot receive stale persisted entries; evaluate source invalidation for non-story deletion/edit flows and undo/restore semantics. This is an in-progress implementation, not a completed or merged feature.
+
+
+==============================
+十六、2026-12-28 最新工作状态覆盖（本节为当前权威记录）
+==============================
+
+### 最新 PR / 分支 / CI（2026-12-28）
+
+仓库：`YSND1/SullyOS`
+
+- PR #1：`feat/memory-organizer` → `master`，Open / Draft / Unmerged；HEAD `a196ce7afbac667777881f5754b81332e249758c`。仅保留为原始总集成参考。
+- PR #2：`review/memory-story-core` → `master`，Open / Draft / Unmerged；HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`。此前该 SHA 的自动标签、核心回归测试和类型检查成功。
+- PR #3：`review/memory-story-integration` → `review/memory-story-core`，Open / Draft / Unmerged；当前 HEAD `56cbe86d76a65e10c20b3392e1a03f1530de400f`；95 commits、69 changed files。
+- PR #3 相对 PR #2 当前 HEAD：ahead 95 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。不要直接合并或强制 rebase；先保护 PR #2，再做依赖分析和选择性移植。
+- 本轮查询 PR #3 当前 HEAD 没有对应的 pull_request workflow run。当前环境没有运行本地 pnpm tests / typecheck / build；新增测试仅代表已写入测试文件，不代表通过。
+- PR #3 review thread 当前返回 40 条；本轮接口没有提供可用的 resolved 状态统计。不得批量关闭或把旧状态当作当前状态。
+
+### 本轮新增提交
+
+- `2b66fd0dcc1c66bd9fe6ff36f1e3b9a0fbf54467` — upstream sync 安全降级为只读验证；更新工作流、脚本和设计文档。
+- `4dc296119fa047382727280161f53fe6e3bbd49a` — 虚构剧情重写保留楼层知情 stamp；仅在真实记忆写入模式下创建角色镜像；增加回归测试。
+- `1581e2f695f9ae3ec6a1b3bd5b2efa827f77f12a` — 语义搜索命中只定位当前正式设定，不再把过期搜索快照写回档案；增加回归测试。
+- `56cbe86d76a65e10c20b3392e1a03f1530de400f` — 修复“编辑设定”按钮进入编辑模式。
+
+### upstream-sync 当前安全状态
+
+- 仅保留 `workflow_dispatch` 手动验证，不再有 schedule。
+- Workflow 和 job 均只有 `contents: read`；checkout 使用 `persist-credentials: false`。
+- 移除了 Pages 写权限、OIDC 写权限、Pages artifact 上传和部署步骤。
+- `scripts/upstream-sync.mjs` 不再执行 git push；baseline advance 只在临时 runner 工作区发生，不持久化到远端。
+- 高风险路径新增 `utils/backupImportPolicy.ts`、`utils/backupTableRestore.ts` 和 `scripts/upstream-sync.mjs`。
+- merge 调用显式设置 Git identity；构建设置 `GITHUB_PAGES=true`。
+- 这是一项安全降级，不是完整的自动更新发布器。若要恢复自动发布，必须把候选验证和可信发布拆为两个 job：候选 job 无写凭据；发布 job 不执行候选代码，只把经校验的 commit/tree 当作数据导入。
+
+### 本轮功能修复与测试
+
+1. `utils/storyTheaterReply.ts`：知情 stamp 现在独立于 `writesToCharacterMemory` 解析。该开关只控制是否写角色镜像，不能清除虚构剧情中心楼层的 audience / recipient / teller 信息。
+   - 新增 `utils/storyTheaterReply.test.ts` 用例：虚构剧情重写保留知情范围，但不创建角色镜像。
+2. `utils/storyCanon.ts` / `StoryCanonPanel.tsx`：新增 `findCurrentStoryCanonRecord`，语义候选只用于定位当前 archive 中的正式记录；搜索快照不再覆盖当前版本、审核状态和 revision history。
+   - 新增 `utils/storyCanon.test.ts` 回归用例，验证旧候选解析到当前版本。
+3. `StoryCanonPanel.tsx`：编辑按钮调用 `openRecord(selected, true)`，真正进入编辑状态。
+4. 以上测试尚未在 CI 或本地执行；等待正常 Git push 触发当前 HEAD 的 Actions。
+
+### 已核实为当前代码中已有修复（不重复改动）
+
+- BranchWorldIndex 已通过 `filterStoryBranchesByRoot(entries, root?.id)` 按主线 root 限定分支列表，避免跨故事家族使用错误分类 / 标签目录。
+- RoomPlate 的 extra material 正文与 source IDs 已由 `normalizeExtraMaterialWithSources` 成对过滤。
+- RoomPlate duplicate-text provenance 已通过 `provenanceChanged` 单独追踪，避免没有新增文本时丢失来源更新。
+- scoped overwrite 已在同一事务内清理被删除节点的 RoomPlate 来源，并保留仍有效来源；导入 RoomPlate 来源 ID 已通过 node ID map 重映射。
+- 上述 review threads 即使仍显示未解决，也必须先核对当前代码与测试，再决定是否回复或关闭。
+
+### 下一步
+
+1. 继续逐条核对 StoryTheater / StoryCanon / StoryPersonGraph / RoomPlate 未解决 review findings，优先修复真实的数据丢失、跨世界线泄漏、角色知情越权和并发覆盖。
+2. 优先审查 `StoryTheaterSession.tsx`：character-mask-only sessions 的 worldbook、fictional floor reroll 的 stamp、summary-strategy actor continuity、图片 turn partial-save recovery、actor selectedWorldbookIds。
+3. 审查 `StoryTheater.tsx` / `StoryPersonGraphPanel.tsx` 的 graph version CAS 与字段级更新，避免多标签页丢失新记录。
+4. 继续检查 Memory Organizer graph 是否真正应用 generation / branch / query filters，以及 sharedWorldlines 的显式 opt-in 是否在写入路径被正确控制。
+5. 从本地 `D:\Projects\SullyOS-PR3` 正常 Git 凭据 push 一个空提交以触发 PR3 当前 HEAD 的 CI；不要操作旧仓库 `D:\Projects\SullyOS`、`D:\sullyos\SullyOS` 或备份目录。
+6. CI 通过前不做浏览器 / Android 实机验收，不合并 PR，不把 Draft 改为 Ready，不部署。
+
