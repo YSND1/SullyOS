@@ -246,10 +246,12 @@ export function buildStoryTheaterRecallScope(
         const sharedEntry = byId.get(branchId);
         return [branchId, sharedEntry ? buildStoryTheaterAncestorCutoffs(sharedEntry, familyEntries) : {}];
     }));
+    const revisionBranchIds = new Set([entry.id, ...sharedBranchIds]);
     const activeSourceRevisions: Record<string, number> = {};
     for (const message of activeMessages) {
+        const ownerBranchId = typeof message.metadata?.theaterId === 'string' ? message.metadata.theaterId : '';
         if (message.groupId || message.metadata?.source !== 'story_theater'
-            || message.metadata?.theaterId !== entry.id) continue;
+            || !revisionBranchIds.has(ownerBranchId)) continue;
         const revision = Number(message.metadata?.theaterRevision);
         if (!Number.isSafeInteger(revision) || revision < 1) continue;
         const originBranchId = typeof message.metadata?.theaterOriginBranchId === 'string'
@@ -257,7 +259,10 @@ export function buildStoryTheaterRecallScope(
         const originMessageId = Number.isSafeInteger(message.metadata?.theaterOriginMessageId)
             ? Number(message.metadata?.theaterOriginMessageId) : message.id;
         if (!originBranchId || !Number.isSafeInteger(originMessageId) || originMessageId <= 0) continue;
-        activeSourceRevisions[JSON.stringify([originBranchId, originMessageId])] = revision;
+        const pairKey = JSON.stringify([originBranchId, originMessageId]);
+        const branchKey = JSON.stringify([ownerBranchId, originBranchId, originMessageId]);
+        activeSourceRevisions[branchKey] = revision;
+        if (ownerBranchId === entry.id) activeSourceRevisions[pairKey] = revision;
     }
 
     return {
@@ -324,14 +329,19 @@ export function filterStoryMessagesForCharacter(
         if (audience !== 'public_story' && !(audience === 'recipients' && recipientIds.includes(characterId))) return false;
 
         const isCurrent = scope.branchId === requested.branchId;
-        if (!isCurrent && !allowedAncestors.has(scope.branchId)) return false;
+        const isSharedSibling = requested.sharedWorldlines === true
+            && (requested.sharedBranchIds || []).includes(scope.branchId);
+        if (isSharedSibling && audience !== 'public_story') return false;
+        if (!isCurrent && !allowedAncestors.has(scope.branchId) && !isSharedSibling) return false;
         const revision = Number(metadata.theaterRevision);
+        const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
+            ? metadata.theaterOriginBranchId : scope.branchId;
+        const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
+            ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
         if (requested.activeSourceRevisions) {
-            const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
-                ? metadata.theaterOriginBranchId : scope.branchId;
-            const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
-                ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
-            const key = JSON.stringify([originBranchId, originMessageId]);
+            const key = isSharedSibling
+                ? JSON.stringify([scope.branchId, originBranchId, originMessageId])
+                : JSON.stringify([originBranchId, originMessageId]);
             if (!Number.isSafeInteger(revision) || revision < 1
                 || requested.activeSourceRevisions[key] !== revision) return false;
         }
@@ -339,6 +349,15 @@ export function filterStoryMessagesForCharacter(
         if (metadata.theaterOriginConfidence !== 'stable'
             || typeof metadata.theaterOriginBranchId !== 'string'
             || !Number.isSafeInteger(metadata.theaterOriginMessageId)) return false;
+        if (isSharedSibling) {
+            const sourceFloor = Number(metadata.theaterOriginFloor);
+            if (!Number.isSafeInteger(sourceFloor) || sourceFloor < 1) return false;
+            const siblingCutoff = requested.sharedBranchAncestorCutoffs?.[scope.branchId]?.[originBranchId];
+            if (siblingCutoff !== undefined) return sourceFloor <= siblingCutoff;
+            return originBranchId === scope.branchId
+                || originBranchId === requested.branchId
+                || (requested.sharedBranchIds || []).includes(originBranchId);
+        }
         const key = storyFloorOriginKey(requested.storyId, {
             originMessageId: Number(metadata.theaterOriginMessageId),
             originBranchId: metadata.theaterOriginBranchId,
@@ -367,15 +386,19 @@ export function filterStoryMessagesForSharedScene(
             || scope.generationId !== requested.generationId
             || typeof scope.branchId !== 'string') return false;
         const isCurrent = scope.branchId === requested.branchId;
-        if (!isCurrent && !allowedAncestors.has(scope.branchId)) return false;
+        const isSharedSibling = requested.sharedWorldlines === true
+            && (requested.sharedBranchIds || []).includes(scope.branchId);
+        if (!isCurrent && !allowedAncestors.has(scope.branchId) && !isSharedSibling) return false;
 
         const revision = Number(metadata.theaterRevision);
+        const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
+            ? metadata.theaterOriginBranchId : scope.branchId;
+        const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
+            ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
         if (requested.activeSourceRevisions) {
-            const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
-                ? metadata.theaterOriginBranchId : scope.branchId;
-            const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
-                ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
-            const key = JSON.stringify([originBranchId, originMessageId]);
+            const key = isSharedSibling
+                ? JSON.stringify([scope.branchId, originBranchId, originMessageId])
+                : JSON.stringify([originBranchId, originMessageId]);
             if (!Number.isSafeInteger(revision) || revision < 1
                 || requested.activeSourceRevisions[key] !== revision) return false;
         }
@@ -384,6 +407,15 @@ export function filterStoryMessagesForSharedScene(
         if (metadata.theaterOriginConfidence !== 'stable'
             || typeof metadata.theaterOriginBranchId !== 'string'
             || !Number.isSafeInteger(metadata.theaterOriginMessageId)) return false;
+        if (isSharedSibling) {
+            const sourceFloor = Number(metadata.theaterOriginFloor);
+            if (!Number.isSafeInteger(sourceFloor) || sourceFloor < 1) return false;
+            const siblingCutoff = requested.sharedBranchAncestorCutoffs?.[scope.branchId]?.[originBranchId];
+            if (siblingCutoff !== undefined) return sourceFloor <= siblingCutoff;
+            return originBranchId === scope.branchId
+                || originBranchId === requested.branchId
+                || (requested.sharedBranchIds || []).includes(originBranchId);
+        }
         const key = storyFloorOriginKey(requested.storyId, {
             originMessageId: Number(metadata.theaterOriginMessageId),
             originBranchId: metadata.theaterOriginBranchId,

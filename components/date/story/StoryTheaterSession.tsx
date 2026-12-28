@@ -878,6 +878,31 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             : scope;
     }, [actors, familyEntries]);
 
+    const buildRecallScopeWithRecentMirrors = useCallback(async (
+        activeEntry: StoryTheaterEntry,
+        activeMessages: Message[],
+        recentMessages: Message[],
+        allowCharacterMemoryWrite = false,
+    ) => {
+        const baseScope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, allowCharacterMemoryWrite);
+        if (!baseScope?.sharedBranchIds.length) return baseScope;
+        const sharedBranches = new Set(baseScope.sharedBranchIds);
+        const centralIds = [...new Set(recentMessages
+            .filter(message => {
+                const metadata = message.metadata;
+                const branchId = metadata?.memoryStoryScope?.branchId;
+                return metadata?.source === 'story_theater_memory'
+                    && metadata.theaterKnowledgeAudience === 'public_story'
+                    && typeof branchId === 'string'
+                    && sharedBranches.has(branchId)
+                    && Number.isSafeInteger(metadata.theaterCentralId);
+            })
+            .map(message => Number(message.metadata?.theaterCentralId)))];
+        if (!centralIds.length) return baseScope;
+        const siblingCentralMessages = await DB.getMessagesByIds(centralIds);
+        return buildStoryTheaterRecallScope(activeEntry, familyEntries, [...activeMessages, ...siblingCentralMessages], allowCharacterMemoryWrite);
+    }, [familyEntries]);
+
     const buildActorContext = useCallback(async (
         actor: CharacterProfile,
         query: string,
@@ -900,12 +925,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 : bare;
         }
 
-        const recallScope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, branchWorld);
+        const baseRecallScope = scopedStoryContext
+            ? buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, branchWorld)
+            : undefined;
         // A branch world is always a bounded memory domain, even when the user
         // chose to write its floors into normal character memory streams.
-        const mayRecall = scopedStoryContext ? !!recallScope : true;
+        const mayRecall = scopedStoryContext ? !!baseRecallScope : true;
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[actor.id] ?? 100));
         const loadedRecent = mayRecall ? await loadStoryActorContext(actor, activeEntry.id, limit) : [];
+        const recallScope = scopedStoryContext
+            ? await buildRecallScopeWithRecentMirrors(activeEntry, activeMessages, loadedRecent, branchWorld)
+            : baseRecallScope;
         const recent = scopedStoryContext
             ? filterStoryMessagesForCharacter(loadedRecent, recallScope, actor.id)
             : loadedRecent;
@@ -961,7 +991,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return [core, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)]
             .filter(Boolean).join('\\n\\n').trim();
-    }, [actors, entry, familyEntries, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+    }, [actors, entry, familyEntries, mask.name, buildRecallScopeWithRecentMirrors, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
     const buildActorContexts = useCallback(async (
         query: string,
@@ -997,12 +1027,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 : '';
         }
         if (!shouldIncludeStoryTheaterMaskMemory(actors.length, branchWorld ? maskMemoryMode === 'retain' : carryUserMemory)) return '';
-        const recallScope = scopedStoryContext
+        const baseRecallScope = scopedStoryContext
             ? buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, branchWorld)
             : undefined;
-        if (scopedStoryContext && !recallScope) return '';
+        if (scopedStoryContext && !baseRecallScope) return '';
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[maskCharacter.id] ?? 100));
         const loadedRecent = actors.length > 1 ? [] : await loadStoryActorContext(maskCharacter, activeEntry.id, limit);
+        const recallScope = scopedStoryContext && actors.length <= 1
+            ? await buildRecallScopeWithRecentMirrors(activeEntry, activeMessages, loadedRecent, branchWorld)
+            : baseRecallScope;
         const recent = scopedStoryContext && actors.length <= 1
             ? filterStoryMessagesForCharacter(loadedRecent, recallScope, maskCharacter.id)
             : loadedRecent;
@@ -1058,7 +1091,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return `${core}\n${actors.length > 1 ? '' : formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)}`.trim();
-    }, [actors, characters, entry, familyEntries, sharedSceneEpistemicAccess, buildSharedRecallScope, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+    }, [actors, characters, entry, familyEntries, sharedSceneEpistemicAccess, buildSharedRecallScope, buildRecallScopeWithRecentMirrors, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
     const independentRecall = useCallback(async (
         query: string,

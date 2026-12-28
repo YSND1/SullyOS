@@ -260,10 +260,50 @@ describe('story memory isolation scope', () => {
             memoryIdentity: { ...root.memoryIdentity, generationId: 'first-life', generationLabel: '第一世' },
             writesToCharacterMemory: false,
         } as StoryTheaterEntry;
-        const scope = buildStoryTheaterRecallScope(child, [root, child, sibling, otherGeneration]);
+        const currentFloor = {
+            id: 120, charId: 'story-theater:white-tower', role: 'assistant', type: 'text',
+            content: '当前分支公开前情', timestamp: 1,
+            metadata: { source: 'story_theater', theaterId: 'white-tower', theaterRevision: 2,
+                theaterOriginBranchId: 'mainline', theaterOriginMessageId: 90, theaterOriginFloor: 12 },
+        } as Message;
+        const siblingFloor = {
+            id: 220, charId: 'story-theater:dream-branch', role: 'assistant', type: 'text',
+            content: '兄弟分支公开前情', timestamp: 1,
+            metadata: { source: 'story_theater', theaterId: 'dream-branch', theaterRevision: 3,
+                theaterOriginBranchId: 'mainline', theaterOriginMessageId: 70, theaterOriginFloor: 7 },
+        } as Message;
+        const scope = buildStoryTheaterRecallScope(child, [root, child, sibling, otherGeneration], [currentFloor, siblingFloor]);
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.sharedBranchIds).toEqual(['dream-branch']);
         expect(scope?.sharedBranchAncestorCutoffs).toEqual({ 'dream-branch': { mainline: 8 } });
+        expect(scope?.activeSourceRevisions).toEqual({
+            [JSON.stringify(['mainline', 90])]: 2,
+            [JSON.stringify(['white-tower', 'mainline', 90])]: 2,
+            [JSON.stringify(['dream-branch', 'mainline', 70])]: 3,
+        });
+
+        const siblingMirror = {
+            id: 901, charId: 'char-1', role: 'assistant', type: 'text', content: '兄弟分支公开记忆', timestamp: 1,
+            metadata: {
+                source: 'story_theater_memory',
+                memoryStoryScope: { storyId: 'suyu-main', generationId: 'second-life', branchId: 'dream-branch' },
+                theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen',
+                theaterOriginConfidence: 'stable', theaterOriginBranchId: 'mainline',
+                theaterOriginMessageId: 70, theaterOriginFloor: 7, theaterRevision: 3, theaterCentralId: 220,
+            },
+        } as Message;
+        expect(filterStoryMessagesForCharacter([siblingMirror], scope, 'char-1')).toEqual([siblingMirror]);
+        expect(filterStoryMessagesForSharedScene([siblingMirror], scope)).toEqual([siblingMirror]);
+        expect(filterStoryMessagesForCharacter([{
+            ...siblingMirror, metadata: { ...siblingMirror.metadata, theaterRevision: 2 },
+        } as Message], scope, 'char-1')).toEqual([]);
+        expect(filterStoryMessagesForCharacter([{
+            ...siblingMirror, metadata: { ...siblingMirror.metadata, theaterOriginFloor: 9 },
+        } as Message], scope, 'char-1')).toEqual([]);
+        expect(filterStoryMessagesForCharacter([{
+            ...siblingMirror, metadata: { ...siblingMirror.metadata, theaterKnowledgeAudience: 'recipients',
+                theaterKnowledgeRecipientCharacterIds: ['char-1'] },
+        } as Message], scope, 'char-1')).toEqual([]);
         const legacyChild = { ...child, branch: { ...child.branch, forkOriginKeys: [] } };
         const legacyScope = buildStoryTheaterRecallScope(legacyChild, [root, legacyChild, sibling]);
         expect(legacyScope?.allowedBranchIds).toEqual([]);
@@ -315,7 +355,10 @@ describe('story memory isolation scope', () => {
         const scope = buildStoryTheaterRecallScope(child, [root, child], [activeFloor]);
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.ancestorOriginKeys).toEqual([JSON.stringify(['suyu-main', 'mainline', 90])]);
-        expect(scope?.activeSourceRevisions).toEqual({ [JSON.stringify(['mainline', 90])]: 2 });
+        expect(scope?.activeSourceRevisions).toEqual({
+            [JSON.stringify(['mainline', 90])]: 2,
+            [JSON.stringify(['white-tower', 'mainline', 90])]: 2,
+        });
         expect(buildStoryTheaterAncestorCutoffs(child, [root, child])).toEqual({ mainline: 12 });
         const legacyChild = { ...child, branch: { ...child.branch, forkFloorOrdinal: undefined } };
         expect(buildStoryTheaterAncestorCutoffs(legacyChild, [root, legacyChild])).toEqual({});
