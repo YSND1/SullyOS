@@ -19,6 +19,37 @@ const entry = (id: string, text: string, extra: Partial<PlateEntry> = {}): Plate
   ...extra,
 });
 
+describe('RoomPlate 来源溯源', () => {
+  it('只把带完整普通来源 ID 的新条目标记为 verified_general', () => {
+    const merged = mergePlateEntries('user_room', [], [{ text: '普通长期事实' }], 20_000, {
+      sourceMemoryIds: ['memory-a', 'memory-b'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
+    expect(merged[0].provenanceStatus).toBe('verified_general');
+  });
+
+  it('legacy unknown 条目不会因为本轮出现普通来源就被自动洗白', () => {
+    const legacy = entry('pe_legacy', '来源不明的旧门牌');
+    const merged = mergePlateEntries('user_room', [legacy], [
+      { text: '来源不明的旧门牌，补充一条新细节', basedOn: 'U0' },
+    ], 20_000, {
+      sourceMemoryIds: ['memory-new'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged[0].provenanceStatus).toBe('legacy_unknown');
+    expect(merged[0].sourceMemoryIds).toEqual(['memory-new']);
+  });
+
+  it('自由文本候选的来源不明时保持隔离', () => {
+    const merged = mergePlateEntries('user_room', [], [{ text: '自由文本蒸馏候选' }], 20_000, {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'legacy_unknown',
+    });
+    expect(merged[0].provenanceStatus).toBe('legacy_unknown');
+  });
+});
+
 describe('Memory Organizer 规则接入门牌整理', () => {
   it('将用户设置的整理规范加入本地门牌 system prompt', () => {
     const prompt = buildPlateConsolidationPrompt({
