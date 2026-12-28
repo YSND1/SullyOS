@@ -281,6 +281,28 @@ export function buildStoryTheaterRecallScope(
     };
 }
 
+/**
+ * Restrict a participant's Story recall to the active branch.
+ *
+ * sealed/custom modes may read memories acquired inside this branch, but do not
+ * inherit mainline floors or sibling/shared branches. Identity resolution may
+ * still use the fork snapshot; memory visibility does not.
+ */
+export function restrictStoryRecallScopeForParticipant(
+    scope: MemoryStoryRecallScope,
+    memoryMode: 'retain' | 'sealed' | 'custom',
+): MemoryStoryRecallScope {
+    if (memoryMode === 'retain') return scope;
+    return {
+        ...scope,
+        allowedBranchIds: [],
+        ancestorOriginKeys: [],
+        sharedWorldlines: false,
+        sharedBranchIds: [],
+        sharedBranchAncestorCutoffs: {},
+    };
+}
+
 /** Per-ancestor source-floor cutoffs for the epistemic gate; never infer them from names or dates. */
 export function buildStoryTheaterAncestorCutoffs(
     entry: StoryTheaterEntry,
