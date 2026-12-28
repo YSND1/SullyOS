@@ -3293,6 +3293,9 @@ async function storeStoryHolderMemoryProjections(
                 }
 
                 if (nextMetadata.theaterKnowledgeHolderPersonId !== metadata.theaterKnowledgeHolderPersonId
+                    || metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId
+                    || Number(metadata.theaterCentralId) !== pointer.centralId
+                    || !mirrorScope
                     || JSON.stringify(nextMetadata.theaterKnowledgeRecipientPersonIds || []) !== JSON.stringify(metadata.theaterKnowledgeRecipientPersonIds || [])
                     || nextMetadata.theaterKnowledgeTellerPersonId !== metadata.theaterKnowledgeTellerPersonId) {
                     await DB.updateMessageMetadata(pointer.mirrorId, previous => ({
