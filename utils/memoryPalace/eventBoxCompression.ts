@@ -528,6 +528,10 @@ async function compressEventBox(
             embedded: false,  // 重新向量化
             eventBoxId: box.id,
             isBoxSummary: true,
+            derivedFromMemoryIds: [...new Set([
+                ...(previousSummary ? [previousSummary.id] : [...archivedNodeMap.keys()]),
+                ...liveNodes.map(node => node.id),
+            ])],
             archived: false,
             origin: 'system',
         };
@@ -544,6 +548,10 @@ async function compressEventBox(
             [...archivedNodeMap.values(), ...liveNodes],
             Boolean(box.storyScope),
         );
+        summaryNode.derivedFromMemoryIds = [...new Set([
+            ...archivedNodeMap.keys(),
+            ...liveNodes.map(node => node.id),
+        ])];
         if (!liveRange || !isSameDateRange(liveRange, dynamicAfterRange)) {
             summaryNode.summaryDateRange = liveRange;
         }
@@ -747,6 +755,7 @@ async function regenerateEventBoxSummaryUnlocked(
             embedded: false,
             eventBoxId: box.id,
             isBoxSummary: true,
+            derivedFromMemoryIds: sourceNodes.map(node => node.id),
             archived: false,
             origin: 'system',
             summaryDateRange: explicitRange,
@@ -754,6 +763,7 @@ async function regenerateEventBoxSummaryUnlocked(
         : {
             ...createSummaryNode(box, result, now),
             sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
+            derivedFromMemoryIds: sourceNodes.map(node => node.id),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
     const completeEpistemicSourceMembers = sourceNodes.length === sourceIds.length;
