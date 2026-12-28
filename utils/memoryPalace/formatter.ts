@@ -20,7 +20,7 @@ import { DB } from '../db';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
-import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isMemoryNodeSourceLineageEligibleForRecall, isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { recordRecallReceipt } from './recallReceipts';
 import {
     effectiveNodeEventTime,
@@ -98,15 +98,18 @@ export async function expandAndFormat(
             && isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot));
     };
     let blockedLineageIds = new Set<string>();
-    const isPromptEligibleNode = (node: MemoryNode): boolean =>
-        !node.supersededAt && !blockedLineageIds.has(node.id)
-        && isEpistemicallyEligibleNode(node) && isStoryScopeEligibleNode(node) && isSourceRevisionEligibleNode(node);
 
     // Load once, then build a small candidate set containing hits, pinned nodes, and
     // every member of a hit EventBox. This is the complete set that can reach the prompt.
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
     const currentNodeMap = new Map(allCharNodes.map(node => [node.id, node]));
+    const isPromptEligibleNode = (node: MemoryNode): boolean =>
+        !node.supersededAt && !blockedLineageIds.has(node.id)
+        && isEpistemicallyEligibleNode(node)
+        && isStoryScopeEligibleNode(node)
+        && isSourceRevisionEligibleNode(node)
+        && isMemoryNodeSourceLineageEligibleForRecall(node, allCharNodes, options?.epistemicAccess);
     // A node deleted while retrieval was running must not be rendered from the stale
     // ScoredMemory snapshot. Use the latest stored node row for every surviving hit.
     const currentResults = results.flatMap(result => {
@@ -115,7 +118,9 @@ export async function expandAndFormat(
     });
     const pinnedCandidates = allCharNodes.filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const potentialHitBoxIds = new Set(currentResults
-        .filter(result => isEpistemicallyEligibleNode(result.node) && isStoryScopeEligibleNode(result.node))
+        .filter(result => isEpistemicallyEligibleNode(result.node)
+            && isStoryScopeEligibleNode(result.node)
+            && isMemoryNodeSourceLineageEligibleForRecall(result.node, allCharNodes, options?.epistemicAccess))
         .map(result => result.node.eventBoxId)
         .filter((id): id is string => Boolean(id)));
     const revisionCandidates = new Map<string, MemoryNode>();
@@ -141,33 +146,37 @@ export async function expandAndFormat(
         if (summary && summary.charId === charId) revisionCandidates.set(summary.id, summary);
     }
     const candidateNodes = [...revisionCandidates.values()];
-    // Include the sourceId ancestry of every possible prompt candidate. A descendant
-    // may have no sourceRefs of its own, so validating only direct render candidates
-    // would miss a stale Story Theater ancestor if post-commit invalidation failed.
+    // Include every sourceId and derivedFromMemoryIds ancestor of every possible prompt
+    // candidate. Multi-source summaries must validate every parent, not only one sourceId.
     const lineageAncestors = new Map<string, MemoryNode>();
     const orphanedLineageCandidates = new Set<string>();
     for (const candidate of candidateNodes) {
         const seen = new Set<string>([candidate.id]);
         const candidateStoryScopes = getMemoryNodeStoryScopes(candidate);
-        let parentId = candidate.sourceId || undefined;
-        while (parentId) {
+        const queue = [...new Set([
+            ...(candidate.derivedFromMemoryIds || []),
+            ...(candidate.sourceId ? [candidate.sourceId] : []),
+        ])];
+        while (queue.length > 0) {
+            const parentId = queue.shift()!;
             if (seen.has(parentId)) {
                 orphanedLineageCandidates.add(candidate.id);
                 break;
             }
             seen.add(parentId);
             const parent = currentNodeMap.get(parentId);
-            if (!parent) {
+            if (!parent || (candidateStoryScopes.length
+                && !memoryNodeMatchesStoryScopes(parent, candidateStoryScopes))) {
                 orphanedLineageCandidates.add(candidate.id);
                 break;
             }
-            if (candidateStoryScopes.length && !memoryNodeMatchesStoryScopes(parent, candidateStoryScopes)) break;
             lineageAncestors.set(parent.id, parent);
             if (parent.supersededAt) {
                 orphanedLineageCandidates.add(candidate.id);
                 break;
             }
-            parentId = parent.sourceId || undefined;
+            queue.push(...(parent.derivedFromMemoryIds || []));
+            if (parent.sourceId) queue.push(parent.sourceId);
         }
     }
     const sourceValidationMap = new Map<string, MemoryNode>();
