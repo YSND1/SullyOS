@@ -142,16 +142,32 @@ describe('regenerateEventBoxSummary', () => {
         const sourceRef = (messageId: number, sourceRevision: number) => ({
             kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
             branchId: 'main', messageId, originMessageId: messageId,
-            originBranchId: 'main', originConfidence: 'stable' as const,
-            sourceRevision, recordedAt: messageId,
+            originBranchId: 'main', sourceFloor: messageId, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const, sourceRevision, recordedAt: messageId,
         });
         const storyScope = {
             storyId: 'story-1', generationId: 'life-2', branchId: 'main',
             confidence: 'user_confirmed' as const,
         };
+        const epistemic = (messageId: number, sourceRevision: number): NonNullable<MemoryNode['epistemic']> => ({
+            id: `epistemic-${messageId}`, kind: 'observation', holderPersonId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            acquisition: 'seen', audience: 'public_story', recipientPersonIds: [],
+            source: {
+                kind: 'story_message', sourceId: `story-theater:main:${messageId}:r${sourceRevision}`,
+                sourceBranchId: 'main', sourceFloor: messageId, sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: {
+                    holderPersonId: 'person-a', audience: 'public_story',
+                    recipientPersonIds: [], acquisition: 'seen',
+                },
+                generationRevisionId: `revision-${sourceRevision}`, createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified', status: 'active',
+            createdAt: messageId, updatedAt: messageId,
+        });
         await EventBoxDB.save({ ...box(), storyScope });
-        await MemoryNodeDB.save(memory('archived-1', '原文 A', { sourceRefs: [sourceRef(101, 1)] }));
-        await MemoryNodeDB.save(memory('live-1', '原文 B', { archived: false, sourceRefs: [sourceRef(102, 3)] }));
+        await MemoryNodeDB.save(memory('archived-1', '原文 A', { storyScope, sourceRefs: [sourceRef(101, 1)], epistemic: epistemic(101, 1) }));
+        await MemoryNodeDB.save(memory('live-1', '原文 B', { archived: false, storyScope, sourceRefs: [sourceRef(102, 3)], epistemic: epistemic(102, 3) }));
         mocks.responses.push(completion('同时覆盖 A 与 B 的摘要。'));
 
         const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
@@ -183,8 +199,8 @@ describe('regenerateEventBoxSummary', () => {
         const sourceRef = (messageId: number) => ({
             kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
             branchId: 'main', messageId, originMessageId: messageId,
-            originBranchId: 'main', originConfidence: 'stable' as const,
-            sourceRevision: 1, recordedAt: messageId,
+            originBranchId: 'main', sourceFloor: messageId, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const, sourceRevision: 1, recordedAt: messageId,
         });
         const epistemic = (messageId: number, audience: 'public_story' | 'recipients') => {
             const source = {
@@ -219,10 +235,10 @@ describe('regenerateEventBoxSummary', () => {
         };
         await EventBoxDB.save({ ...box(), storyScope });
         await MemoryNodeDB.save(memory('archived-1', '公开来源原文', {
-            sourceRefs: [sourceRef(1)], epistemic: epistemic(1, 'public_story'),
+            storyScope, sourceRefs: [sourceRef(1)], epistemic: epistemic(1, 'public_story'),
         }));
         await MemoryNodeDB.save(memory('live-1', '收件人来源原文', {
-            archived: false, sourceRefs: [sourceRef(2)], epistemic: epistemic(2, 'recipients'),
+            archived: false, storyScope, sourceRefs: [sourceRef(2)], epistemic: epistemic(2, 'recipients'),
         }));
         mocks.responses.push(completion('融合后的角色专属回忆。'));
 
@@ -305,18 +321,36 @@ describe('regenerateEventBoxSummary', () => {
     });
 
     it('从剩余有效成员局部重建过期摘要，并从盒子覆盖范围移除失效成员', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
         const staleRef = {
-            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
-            messageId: 201, originMessageId: 201, originConfidence: 'stable' as const,
-            sourceRevision: 1, recordedAt: 201,
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            messageId: 201, originMessageId: 201, originBranchId: 'main',
+            sourceFloor: 201, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const, sourceRevision: 1, recordedAt: 201,
         };
         const validRef = {
-            kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
-            messageId: 202, originMessageId: 202, originConfidence: 'stable' as const,
-            sourceRevision: 2, recordedAt: 202,
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            messageId: 202, originMessageId: 202, originBranchId: 'main',
+            sourceFloor: 202, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const, sourceRevision: 2, recordedAt: 202,
+        };
+        const validEpistemic: NonNullable<MemoryNode['epistemic']> = {
+            id: 'epistemic-202', kind: 'observation', holderPersonId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            acquisition: 'seen', audience: 'public_story', recipientPersonIds: [],
+            source: {
+                kind: 'story_message', sourceId: 'story-theater:main:202:r2',
+                sourceBranchId: 'main', sourceFloor: 202, sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: { holderPersonId: 'person-a', audience: 'public_story', recipientPersonIds: [], acquisition: 'seen' },
+                generationRevisionId: 'revision-2', createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified', status: 'active', createdAt: 202, updatedAt: 202,
         };
         await EventBoxDB.save({
-            ...box(),
+            ...box(), storyScope,
             archivedMemoryIds: ['archived-1'],
             liveMemoryIds: ['live-1'],
         });
@@ -324,7 +358,7 @@ describe('regenerateEventBoxSummary', () => {
             sourceRefs: [staleRef], supersededAt: 300,
         }));
         await MemoryNodeDB.save(memory('live-1', '仍然有效的原文', {
-            archived: false, sourceRefs: [validRef],
+            archived: false, storyScope, sourceRefs: [validRef], epistemic: validEpistemic,
         }));
         await MemoryNodeDB.save(memory('summary-1', '包含旧来源的过期摘要', {
             isBoxSummary: true, archived: false, supersededAt: 301,
@@ -352,8 +386,8 @@ describe('regenerateEventBoxSummary', () => {
         const sourceRef = (messageId: number) => ({
             kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
             branchId: 'main', messageId, originMessageId: messageId,
-            originBranchId: 'main', originConfidence: 'stable' as const,
-            sourceRevision: 1, recordedAt: messageId,
+            originBranchId: 'main', sourceFloor: messageId, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const, sourceRevision: 1, recordedAt: messageId,
         });
         const epistemic = (messageId: number): NonNullable<MemoryNode['epistemic']> => ({
             id: `epistemic-${messageId}`,
@@ -388,15 +422,16 @@ describe('regenerateEventBoxSummary', () => {
             liveMemoryIds: ['live-1'],
         });
         await MemoryNodeDB.save(memory('archived-1', '仍存在的归档原文', {
-            sourceRefs: [sourceRef(101)], epistemic: epistemic(101),
+            storyScope, sourceRefs: [sourceRef(101)], epistemic: epistemic(101),
         }));
         await MemoryNodeDB.save(memory('live-1', '仍存在的活跃原文', {
-            archived: false, sourceRefs: [sourceRef(102)], epistemic: epistemic(102),
+            archived: false, storyScope, sourceRefs: [sourceRef(102)], epistemic: epistemic(102),
         }));
         mocks.responses.push(completion('只覆盖了部分来源的摘要。'));
 
-        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
-        expect(result.summary.epistemic).toBeUndefined();
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('事件盒来源授权不完整或跨人物');
+        expect(mocks.safeFetchJson).not.toHaveBeenCalled();
     });
 
     it('有任一故事成员缺少来源 refs 时，summary 不得生成部分 allow-list', async () => {
@@ -436,7 +471,7 @@ describe('regenerateEventBoxSummary', () => {
             updatedAt: messageId,
         });
         await MemoryNodeDB.save(memory('archived-1', '有来源的原文', {
-            sourceRefs: [{
+            storyScope, sourceRefs: [{
                 kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
                 branchId: 'main', messageId: 101, originMessageId: 101,
                 originBranchId: 'main', originConfidence: 'stable',
@@ -447,15 +482,14 @@ describe('regenerateEventBoxSummary', () => {
         // live-1 deliberately has no sourceRefs despite having a valid Epistemic record:
         // a partial provenance allow-list must not authorize the blended summary.
         await MemoryNodeDB.save(memory('live-1', '缺少来源版本的原文', {
-            archived: false, epistemic: sourceEpistemic(102),
+            archived: false, storyScope, epistemic: sourceEpistemic(102),
         }));
         mocks.responses.push(completion('混合来源摘要。'));
 
-        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
-        expect(result.summary.sourceRefs).toEqual([]);
-        expect(canRecallMemoryStoryScope(activeScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
-        expect(result.summary.epistemic).toBeUndefined();
-        expect(result.summary.epistemic).toBeUndefined();
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('事件盒来源授权不完整或跨人物');
+        expect(mocks.safeFetchJson).not.toHaveBeenCalled();
+        expect(canRecallMemoryStoryScope(activeScope, storyScope, [])).toBe(false);
     });
 
     it('精简后仍超目标时完整保存、向量化，召回也包含末尾事实', async () => {
