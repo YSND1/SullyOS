@@ -3235,10 +3235,7 @@ async function storeStoryHolderMemoryProjections(
                 };
                 const resolvedMetadata = mirrorWithPointer.metadata;
 
-                const storedHolderPersonId = typeof resolvedMetadata.theaterKnowledgeHolderPersonId === 'string'
-                    && resolvedMetadata.theaterKnowledgeHolderPersonId.trim()
-                    ? resolvedMetadata.theaterKnowledgeHolderPersonId : '';
-                const holderPersonId = holderPersonIds[holderCharacterId] || storedHolderPersonId;
+                const holderPersonId = holderPersonIds[holderCharacterId] || '';
                 if (!holderPersonId?.trim()) {
                     await invalidateObsoleteStoryHolderProjectionNodes(mirrorWithPointer, holderCharacterId, storyScope, undefined, holderExistingNodes);
                     console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
@@ -3253,25 +3250,18 @@ async function storeStoryHolderMemoryProjections(
                 const mappedRecipientPersonIds: string[] = recipientCharacterIds
                     .map((id: string) => holderPersonIds[id])
                     .filter((id: string | undefined): id is string => Boolean(id?.trim()));
-                const existingRecipientPersonIds: string[] = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientPersonIds)
-                    ? resolvedMetadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
-                    : [];
-                const recipientPersonIds = recipientCharacterIds.length
-                    ? [...new Set(mappedRecipientPersonIds)]
-                    : existingRecipientPersonIds;
+                const recipientPersonIds = [...new Set(mappedRecipientPersonIds)];
                 const tellerCharacterId = typeof resolvedMetadata.theaterKnowledgeTellerCharacterId === 'string'
                     ? resolvedMetadata.theaterKnowledgeTellerCharacterId : '';
-                const storedTellerPersonId = typeof resolvedMetadata.theaterKnowledgeTellerPersonId === 'string'
-                    && resolvedMetadata.theaterKnowledgeTellerPersonId.trim() ? resolvedMetadata.theaterKnowledgeTellerPersonId : undefined;
-                const tellerPersonId = (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined) || storedTellerPersonId;
+                const tellerPersonId = tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined;
                 const nextMetadata = {
                     ...resolvedMetadata,
                     theaterKnowledgeHolderCharacterId: holderCharacterId,
                     theaterCentralId: pointer.centralId,
                     memoryStoryScope: mirrorScope || storyScope,
                     theaterKnowledgeHolderPersonId: holderPersonId,
-                    ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
-                    ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
+                    theaterKnowledgeRecipientPersonIds: recipientPersonIds,
+                    theaterKnowledgeTellerPersonId: tellerPersonId || '',
                 };
                 const projectedMirror = { ...mirrorWithPointer, metadata: nextMetadata };
                 const authorizationFingerprint = buildStoryMirrorAuthorizationFingerprint(projectedMirror, storyScope);
@@ -3316,8 +3306,8 @@ async function storeStoryHolderMemoryProjections(
                         theaterCentralId: pointer.centralId,
                         memoryStoryScope: mirrorScope || storyScope,
                         theaterKnowledgeHolderPersonId: holderPersonId,
-                        ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
-                        ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
+                        theaterKnowledgeRecipientPersonIds: recipientPersonIds,
+                        theaterKnowledgeTellerPersonId: tellerPersonId || '',
                     }));
                 }
                 holderMessages.push(projectedMirror);
