@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -19,6 +19,31 @@ const secondLife: MemoryStoryScope = {
 };
 
 describe('story memory isolation scope', () => {
+    it('keeps same-branch recall for sealed/custom while removing ancestor and sibling grants', () => {
+        const scope: MemoryStoryRecallScope = {
+            storyId: 'story', generationId: 'life', branchId: 'branch-b',
+            confidence: 'user_confirmed',
+            allowedBranchIds: ['mainline'],
+            ancestorOriginKeys: ['mainline:floor-4'],
+            sharedWorldlines: true,
+            sharedBranchIds: ['branch-c'],
+            sharedBranchAncestorCutoffs: { 'branch-c': { mainline: 3 } },
+        };
+        expect(restrictStoryRecallScopeForParticipant(scope, 'retain')).toEqual(scope);
+        for (const mode of ['sealed', 'custom'] as const) {
+            const restricted = restrictStoryRecallScopeForParticipant(scope, mode);
+            expect(restricted.storyId).toBe('story');
+            expect(restricted.generationId).toBe('life');
+            expect(restricted.branchId).toBe('branch-b');
+            expect(restricted.allowedBranchIds).toEqual([]);
+            expect(restricted.ancestorOriginKeys).toEqual([]);
+            expect(restricted.sharedWorldlines).toBe(false);
+            expect(restricted.sharedBranchIds).toEqual([]);
+            expect(restricted.sharedBranchAncestorCutoffs).toEqual({});
+        }
+    });
+
+
     it('keeps First Life and Second Life separate even when they share one story continuity', () => {
         expect(canShareMemoryStoryScope(firstLife, secondLife)).toBe(false);
         expect(canGroupStoryScopedMemories([firstLife, secondLife])).toBe(false);
