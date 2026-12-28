@@ -283,8 +283,8 @@ describe('regenerateEventBoxSummary', () => {
                 sourceRefs: [{
                     kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
                     branchId: 'main', messageId, originMessageId: messageId,
-                    originBranchId: 'main', originConfidence: 'stable',
-                    sourceRevision: 1, recordedAt: messageId,
+                    originBranchId: 'main', sourceFloor: messageId, sourceFloorBasis: 'branch_ordinal_v1',
+                    originConfidence: 'stable', sourceRevision: 1, recordedAt: messageId,
                 }] as any,
                 epistemic: {
                     id: `ep-${id}`, kind: 'observation', holderPersonId,
@@ -474,8 +474,8 @@ describe('regenerateEventBoxSummary', () => {
             storyScope, sourceRefs: [{
                 kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
                 branchId: 'main', messageId: 101, originMessageId: 101,
-                originBranchId: 'main', originConfidence: 'stable',
-                sourceRevision: 1, recordedAt: 101,
+                originBranchId: 'main', sourceFloor: 101, sourceFloorBasis: 'branch_ordinal_v1',
+                originConfidence: 'stable', sourceRevision: 1, recordedAt: 101,
             }],
             epistemic: sourceEpistemic(101),
         }));
