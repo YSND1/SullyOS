@@ -33,7 +33,7 @@ import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
 import { readMemoryOrganizerPrompt } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
-import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
+import { buildHolderOnlyDerivedStoryEpistemicRecord, hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
 import { canRecallMemoryStoryScope } from './storyScope';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import {
@@ -406,6 +406,7 @@ function hasAuthorizedStoryCompressionSourceSet(box: EventBox, sourceNodes: Memo
         || !node.epistemic
         || !Array.isArray(node.sourceRefs)
         || node.sourceRefs.length === 0
+        || !hasCompleteStoryEpistemicSourceLineage(node)
         || !canRecallMemoryStoryScope(box.storyScope!, node.storyScope, node.sourceRefs),
     )) return false;
     return Boolean(buildHolderOnlyDerivedStoryEpistemicRecord(
@@ -423,6 +424,7 @@ function canReuseEventBoxSummary(
     if (!hasStoryCompressionProvenance(summary)) return !box.storyScope;
     if (!box.storyScope || !summary.storyScope || !summary.epistemic
         || !Array.isArray(summary.sourceRefs) || summary.sourceRefs.length === 0
+        || !hasCompleteStoryEpistemicSourceLineage(summary)
         || !canRecallMemoryStoryScope(box.storyScope, summary.storyScope, summary.sourceRefs)) return false;
     const sourceProjection = buildHolderOnlyDerivedStoryEpistemicRecord(
         sourceNodes, box.storyScope, `event-box-source-preflight:${box.id}`, 0,
