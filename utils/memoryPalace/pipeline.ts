@@ -3152,7 +3152,8 @@ async function storeStoryHolderMemoryProjections(
     llm: LightLLMConfig,
     userName: string,
     onProgress?: (stage: string) => void,
-    holderPersonIds: Readonly<Record<string, string>> = {},
+    holderPersonIdsByScope: Readonly<Record<string, string>>
+        | ((scope: MemoryStoryScope) => Readonly<Record<string, string>>) = {},
 ): Promise<void> {
     const expectedMirrors = new Map<number, { holderCharacterId: string; centralId: number; processedValue?: unknown }>();
     for (const central of rows) {
@@ -3429,12 +3430,15 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
         rowsByScope.set(key, bucket);
     }
     for (const { scope, rows: scopedRows } of rowsByScope.values()) {
-        const isCurrentIdentity = scope.storyId === entry.memoryIdentity?.storyId
-            && scope.generationId === entry.memoryIdentity?.generationId
-            && scope.branchId === entry.id;
+        const holderPersonIds = typeof holderPersonIdsByScope === 'function'
+            ? holderPersonIdsByScope(scope)
+            : (scope.storyId === entry.memoryIdentity?.storyId
+                && scope.generationId === entry.memoryIdentity?.generationId
+                && scope.branchId === entry.id)
+                ? holderPersonIdsByScope
+                : {};
         await storeStoryHolderMemoryProjections(
-            scopedRows, scope, embedding, llm, userName, onProgress,
-            isCurrentIdentity ? holderPersonIds : {},
+            scopedRows, scope, embedding, llm, userName, onProgress, holderPersonIds,
         );
     }
 }
