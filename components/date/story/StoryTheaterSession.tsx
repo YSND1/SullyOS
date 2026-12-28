@@ -84,6 +84,7 @@ import {
     selectSharedStoryTheaterWorldbooks,
     selectStoryTheaterPublicMessages,
     storyTheaterThreadId,
+    makeStoryTheaterId,
     type StoryAffinityInput,
     type StoryApiMessage,
     type StoryGenerationSettings,
@@ -884,10 +885,22 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return content;
     }, [apiConfig, entry.omitSamplingParams, theaterCharMeta]);
 
-    const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}, type: Message['type'] = 'text'): Promise<number> => {
+    const saveCentralAndMirrors = useCallback(async (
+        role: 'user' | 'assistant',
+        content: string,
+        centralMetadata: Record<string, unknown> = {},
+        type: Message['type'] = 'text',
+        deliveryId?: string,
+    ): Promise<number> => {
         const now = Date.now();
         const stampedMetadata = { ...centralMetadata, theaterRevision: 1 };
-        const centralId = await DB.saveMessage({ charId: threadId, role, type, content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...stampedMetadata } });
+        const centralMessage = {
+            charId: threadId, role, type, content, timestamp: now,
+            metadata: { source: 'story_theater', theaterId: entry.id, ...stampedMetadata },
+        };
+        const centralId = deliveryId
+            ? await DB.saveMessageOnce(deliveryId, centralMessage)
+            : await DB.saveMessage(centralMessage);
         // Stamp every newly-created floor with its stable first-origin identity.
         // Forked inherited floors already carry their ancestor identity; new
         // branch-local floors use their own branch + id for future nested forks.
@@ -921,7 +934,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         if (!approvedKnowledgeStamp) return centralId;
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of mirrorActors) {
-            theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
+            const mirrorMessage = createStoryTheaterMirrorMessage(
                 entry, actor.id, {
                     id: centralId, role, type, content, timestamp: now,
                     metadata: { ...stampedMetadata, theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
@@ -929,7 +942,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         theaterKnowledgeRecipientCharacterIds: approvedKnowledgeStamp.recipientCharacterIds,
                         ...(approvedKnowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: approvedKnowledgeStamp.tellerCharacterId } : {}) },
                 },
-            ));
+            );
+            theaterMirrorIds[actor.id] = deliveryId
+                ? await DB.saveMessageOnce(`${deliveryId}:mirror:${actor.id}`, mirrorMessage)
+                : await DB.saveMessage(mirrorMessage);
         }
         // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, theaterMirrorIds }))
@@ -1365,8 +1381,32 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (!text && !hasSelectedImages) return;
             const pendingUserTurn = latest?.role === 'user' ? collectUserTurn(before, before.length) : [];
             const pendingTextRow = [...pendingUserTurn].reverse().find(message => message.type !== 'image');
-            const retry = !isReroll && !hasSelectedImages && latest?.role === 'user'
-                && (latest.content === text || pendingTextRow?.content === text || (!typedText && Boolean(getPendingStoryRetryInput(before))));
+            const selectedImageDescriptors = selectedFiles.map(selected => ({
+                name: selected.file.name,
+                size: selected.file.size,
+                lastModified: selected.file.lastModified,
+                original: selected.original,
+            }));
+            const pendingImageTurnId = typeof pendingTextRow?.metadata?.theaterImageTurnId === 'string'
+                ? pendingTextRow.metadata.theaterImageTurnId
+                : '';
+            const retryImageTurn = hasSelectedImages
+                && pendingTextRow?.metadata?.theaterImageIncomplete === true
+                && Boolean(pendingImageTurnId)
+                && JSON.stringify(pendingTextRow.metadata?.theaterImageFiles || []) === JSON.stringify(selectedImageDescriptors);
+            const retry = !isReroll && latest?.role === 'user' && (
+                retryImageTurn
+                || (!hasSelectedImages && (
+                    latest.content === text
+                    || pendingTextRow?.content === text
+                    || (!typedText && Boolean(getPendingStoryRetryInput(before)))
+                ))
+            );
+            if (!isReroll && pendingTextRow?.metadata?.theaterImageIncomplete === true
+                && hasSelectedImages && !retryImageTurn && !typedText) {
+                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片后重试，避免重复写入剧情。', 'warning');
+                return;
+            }
             const retryUserTurn = retry ? pendingUserTurn : [];
             // 重新生成与失败重试都从消息标记恢复“继续”，模型始终收到模式专属调度词；
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
@@ -1387,30 +1427,47 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const userTurnRows = isReroll ? previousUserTurn : retry ? retryUserTurn : [];
             const userMessageIds = new Set<number>(userTurnRows.map(message => message.id));
             const imageRefs = userTurnRows.filter(message => message.type === 'image').map(message => String(message.content || '')).filter(Boolean);
-            if (!isReroll && !assistantOpening && !retry) {
-                // Prepare and persist every image first. A decode/compression failure must not
-                // leave a text-only turn in the story that looks like a successful image send.
+            if (!isReroll && !assistantOpening && (!retry || retryImageTurn)) {
+                // Prepare image blobs before writing the turn. Each row gets a stable delivery
+                // key so a partial IndexedDB failure can be retried without duplicating text,
+                // image floors, or character mirrors.
                 const selectedImageTokens: string[] = [];
                 for (const selected of selectedFiles) {
                     const blob = selected.original ? selected.file : await processImageToBlob(selected.file, { maxWidth: 600, quality: 0.6, forceJpeg: true });
                     const { token } = await putImageBlobDeduped(blob);
                     selectedImageTokens.push(token);
                 }
+                const imageTurnId = hasSelectedImages
+                    ? (retryImageTurn ? pendingImageTurnId : makeStoryTheaterId())
+                    : '';
                 const userMessageId = await saveCentralAndMirrors('user', text, {
                     ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
                     ...(isContinueTurn ? { theaterContinue: true } : {}),
-                });
+                    ...(imageTurnId ? {
+                        theaterImageTurnId: imageTurnId,
+                        theaterImageCount: selectedImageTokens.length,
+                        theaterImageFiles: selectedImageDescriptors,
+                        theaterImageIncomplete: true,
+                    } : {}),
+                }, 'text', imageTurnId ? `${imageTurnId}:text` : undefined);
                 userMessageIds.add(userMessageId);
                 for (const [index, token] of selectedImageTokens.entries()) {
                     const imageMessageId = await saveCentralAndMirrors('user', token, {
                         theaterImageAttachment: true,
+                        theaterImageTurnId: imageTurnId,
                         theaterImageIndex: index + 1,
                         theaterImageCount: selectedImageTokens.length,
-                    }, 'image');
+                    }, 'image', imageTurnId ? `${imageTurnId}:image:${index + 1}` : undefined);
                     userMessageIds.add(imageMessageId);
-                    imageRefs.push(token);
+                    if (!imageRefs.includes(token)) imageRefs.push(token);
                 }
-                if (hasSelectedImages) setSelectedImages([]);
+                if (imageTurnId) {
+                    await DB.updateMessageMetadata(userMessageId, previous => ({
+                        ...previous,
+                        theaterImageIncomplete: false,
+                    }));
+                    setSelectedImages([]);
+                }
                 savedInput = !continueRequested && (!!typedText || hasSelectedImages);
             }
             if (!isReroll && !assistantOpening && (typedText || hasSelectedImages) && entry.branch?.world && !entry.branch.world.entryRequestSent) {
