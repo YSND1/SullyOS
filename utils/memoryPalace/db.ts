@@ -433,13 +433,18 @@ export const MemoryNodeDB = {
                 const drain = () => {
                     while (queue.length > 0) {
                         const parent = queue.shift()!;
-                        const processChildren = (request: IDBRequest<MemoryNode[]>) => {
+                        const processChildren = (request: IDBRequest<MemoryNode[]>, explicitDerived: boolean) => {
                             request.onsuccess = () => {
                                 for (const node of request.result as MemoryNode[]) {
                                     if (charId && node.charId !== charId) continue;
                                     if (rootIds.has(node.id) || descendants.has(node.id)) continue;
-                                    const childScopes = intersectMemoryNodeStoryScopes(node, parent.scopes);
-                                    if (childScopes === null) continue;
+                                    // An explicit derivedFromMemoryIds edge is authoritative even
+                                    // when legacy source scopes disagree: the child depends on
+                                    // this source and must be invalidated with it.
+                                    const childScopes = explicitDerived
+                                        ? parent.scopes
+                                        : intersectMemoryNodeStoryScopes(node, parent.scopes);
+                                    if (!explicitDerived && childScopes === null) continue;
                                     descendants.set(node.id, node);
                                     if (!scheduled.has(node.id)) {
                                         scheduled.add(node.id);
@@ -453,8 +458,8 @@ export const MemoryNodeDB = {
                                 try { tx.abort(); } catch {}
                             };
                         };
-                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)));
-                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)));
+                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)), false);
+                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)), true);
                     }
                 };
                 tx.oncomplete = () => resolve([...descendants.values()]);
@@ -549,13 +554,15 @@ export const MemoryNodeDB = {
                 const drain = () => {
                     while (queue.length > 0) {
                         const parent = queue.shift()!;
-                        const processChildren = (request: IDBRequest<MemoryNode[]>) => {
+                        const processChildren = (request: IDBRequest<MemoryNode[]>, explicitDerived: boolean) => {
                             descendantPending += 1;
                             request.onsuccess = () => {
                                 for (const child of request.result as MemoryNode[]) {
                                     if (child.charId !== parent.charId || nodeMap.has(child.id)) continue;
-                                    const childScopes = intersectMemoryNodeStoryScopes(child, parent.scopes);
-                                    if (childScopes === null) continue;
+                                    const childScopes = explicitDerived
+                                        ? parent.scopes
+                                        : intersectMemoryNodeStoryScopes(child, parent.scopes);
+                                    if (!explicitDerived && childScopes === null) continue;
                                     nodeMap.set(child.id, child);
                                     const childKey = JSON.stringify([child.id, child.charId]);
                                     if (!scheduled.has(childKey)) {
@@ -568,8 +575,8 @@ export const MemoryNodeDB = {
                             };
                             request.onerror = () => fail(request);
                         };
-                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)));
-                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)));
+                        processChildren(sourceIndex.getAll(IDBKeyRange.only(parent.id)), false);
+                        processChildren(derivedIndex.getAll(IDBKeyRange.only(parent.id)), true);
                     }
                     finalize();
                 };
