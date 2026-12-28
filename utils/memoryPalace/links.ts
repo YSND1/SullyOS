@@ -236,8 +236,11 @@ export async function buildLinks(
     // No holder-aware requester is available in the link builder. Exclude Story-derived
     // nodes on both sides so neither deterministic links nor decision-model prompts
     // can join or expose different holders' private memories.
+    const containsStoryNewMemory = newNodes.some(hasStoryMemoryProvenance);
     const safeNewNodes = newNodes.filter(node => !hasStoryMemoryProvenance(node));
-    const safeExistingNodes = existingNodes.filter(node => !hasStoryMemoryProvenance(node));
+    const safeExistingNodes = containsStoryNewMemory
+        ? []
+        : existingNodes.filter(node => !hasStoryMemoryProvenance(node));
     const links: MemoryLink[] = [];
     const linkSet = new Set<string>();
 
