@@ -33,7 +33,7 @@ export function buildStoryArchiveEpistemicRecord(
   const metadata=message.metadata||{};
   const audience=metadata.theaterKnowledgeAudience;
   const acquisition=metadata.theaterKnowledgeAcquisition;
-  const recipients=Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+  const recipients: string[] = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
    ?metadata.theaterKnowledgeRecipientCharacterIds.filter((id:unknown):id is string=>typeof id==='string'):[];
   const teller=typeof metadata.theaterKnowledgeTellerCharacterId==='string'
    ?metadata.theaterKnowledgeTellerCharacterId:'';
