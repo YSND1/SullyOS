@@ -3021,7 +3021,7 @@ async function storeStoryHolderMemoryProjections(
                 throw new Error('同一剧情镜像 ID 指向多个来源，拒绝构建人物知情归档');
             }
             const processed = central.metadata?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined;
-            if (processed?.[holderCharacterId] === true) continue;
+            if (processed?.[holderCharacterId] === rawMirrorId) continue;
             expectedMirrors.set(rawMirrorId, { holderCharacterId, centralId: central.id });
         }
     }
@@ -3107,15 +3107,17 @@ async function storeStoryHolderMemoryProjections(
                     { skipDedup: true, dedupBySourceRefs: true },
                 )
                 : { stored: 0, skipped: 0 };
-            const processedCentralIds = [...new Set(authorizedMessages
-                .map(message => Number(message.metadata?.theaterCentralId))
-                .filter(id => Number.isSafeInteger(id) && id > 0))];
-            for (const centralId of processedCentralIds) {
+            const processedPointers = new Map<number, number>();
+            for (const message of authorizedMessages) {
+                const centralId = Number(message.metadata?.theaterCentralId);
+                if (Number.isSafeInteger(centralId) && centralId > 0) processedPointers.set(centralId, message.id);
+            }
+            for (const [centralId, mirrorId] of processedPointers) {
                 await DB.updateMessageMetadata(centralId, previous => ({
                     ...previous,
                     theaterHolderArchiveProcessed: {
                         ...((previous?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined) || {}),
-                        [holderCharacterId]: true,
+                        [holderCharacterId]: mirrorId,
                     },
                 }));
             }
