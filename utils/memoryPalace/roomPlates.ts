@@ -359,8 +359,11 @@ export async function updatePlateFromBoxSummary(
     userName?: string,
 ): Promise<void> {
     if (!isPlateRoom(room)) return;
-    if (!isStoryMemoryNodeEpistemicallyEligible(sourceNode)) return;
     if (!summaryContent?.trim()) return;
+    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    if (sourceNode.charId !== charId
+        || !isStoryMemoryNodeEpistemicallyEligible(sourceNode)
+        || !isRoomPlateSourceNodeSafe(sourceNode, allNodes)) return;
     await consolidatePlates(
         charId, charName, userName || '用户',
         [{
@@ -389,7 +392,9 @@ const MATERIAL_ANCHOR_CAP = 5;
  * 排除 archived（已被压进 summary）。sinceTs=0 时全部算新节点（老行为兼容）。
  */
 export function pickMaterialNodes(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): MemoryNode[] {
-    const candidates = nodes.filter(n => n.room === room && !n.archived && isStoryMemoryNodeEpistemicallyEligible(n));
+    const verifier = nodes.length ? createRoomPlateSourceVerifier(nodes[0].charId, nodes) : undefined;
+    const candidates = nodes.filter(n => n.room === room && !n.archived && !n.supersededAt
+        && isStoryMemoryNodeEpistemicallyEligible(n) && Boolean(verifier?.verifyNode(n)));
     const summaries = candidates.filter(n => n.isBoxSummary);
     const fresh = candidates
         .filter(n => !n.isBoxSummary && n.createdAt > sinceTs)
@@ -469,7 +474,9 @@ export function collectBootstrapNodes(
     maxLines: number = BOOTSTRAP_MAX_LINES_PER_ROOM,
 ): { nodes: MemoryNode[]; dropped: number } {
     const candidates = nodes
-        .filter(n => n.room === room && !n.archived && isStoryMemoryNodeEpistemicallyEligible(n))
+        .filter(n => n.room === room && !n.archived && !n.supersededAt
+            && isStoryMemoryNodeEpistemicallyEligible(n)
+            && Boolean(nodes.length && createRoomPlateSourceVerifier(n.charId, nodes).verifyNode(n)))
         .sort((a, b) => a.createdAt - b.createdAt);
     const dropped = Math.max(0, candidates.length - maxLines);
     return { nodes: dropped > 0 ? candidates.slice(dropped) : candidates, dropped };
@@ -662,15 +669,11 @@ ${sections.join('\n\n')}
 }
 
 /** 加载某角色的全部门牌并格式化（纯 IDB 读，不调 LLM，供 pipeline 每轮注入用） */
-export function collectVerifiedRoomPlateSourceMemoryIds(
-    charId: string,
-    nodes: MemoryNode[],
-    plates: RoomPlate[],
-): Set<string> {
+function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
     const nodeById = new Map(nodes.map(node => [node.id, node]));
     const verified = new Map<string, boolean>();
     const visiting = new Set<string>();
-    const verifyGeneralSource = (id: string): boolean => {
+    const verifyId = (id: string): boolean => {
         const cached = verified.get(id);
         if (cached !== undefined) return cached;
         if (visiting.has(id)) return false;
@@ -682,15 +685,34 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
             && !node.storyScope
             && !node.epistemic
             && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
-            && (!node.sourceId || verifyGeneralSource(node.sourceId)));
+            && (!node.sourceId || verifyId(node.sourceId)));
         visiting.delete(id);
         verified.set(id, safe);
         return safe;
     };
+    const verifyNode = (node: MemoryNode): boolean => {
+        if (node.charId !== charId || node.supersededAt || node.storyScope || node.epistemic
+            || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)) return false;
+        return !node.sourceId || verifyId(node.sourceId);
+    };
+    return { verifyId, verifyNode };
+}
+
+/** A node is general only when it and its entire transitive sourceId chain are known, active, and non-Story. */
+export function isRoomPlateSourceNodeSafe(node: MemoryNode, allNodes: MemoryNode[]): boolean {
+    return createRoomPlateSourceVerifier(node.charId, allNodes).verifyNode(node);
+}
+
+export function collectVerifiedRoomPlateSourceMemoryIds(
+    charId: string,
+    nodes: MemoryNode[],
+    plates: RoomPlate[],
+): Set<string> {
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
     const result = new Set<string>();
     for (const entry of plates.flatMap(plate => plate.entries)) {
         for (const id of entry.sourceMemoryIds || []) {
-            if (verifyGeneralSource(id)) result.add(id);
+            if (verifier.verifyId(id)) result.add(id);
         }
     }
     return result;
