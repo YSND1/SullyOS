@@ -19,6 +19,10 @@ export function splitMemoryOrganizerNodes(nodes: MemoryNode[]): {
 }
 
 /** Match an imported / legacy memory against only metadata already present on the node. */
+export function filterMemoryOrganizerNodes(
+    nodes: MemoryNode[],
+    filters: { query?: string; branchId?: string; generationId?: string }
+
 export function matchesMemoryOrganizerFilters(
     node: MemoryNode,
     options: { query?: string; branchId?: string; generationId?: string },
