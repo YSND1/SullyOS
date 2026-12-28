@@ -427,6 +427,8 @@ describe('story person graph foundations', () => {
         };
         const secondLife = {
             ...person('same-character-second-life', 'main', 'life-2'),
+            firstSeenRefs: [source('main', 2, 'life-2')],
+            sourceRefs: [source('main', 2, 'life-2')],
             characterProfileId: 'char-1',
             characterProfileLinkStatus: 'user_confirmed' as const,
         };
