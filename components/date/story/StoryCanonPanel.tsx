@@ -11,6 +11,8 @@ import type {
     StoryTheaterEntry,
 } from '../../../types';
 import { makeStoryTheaterId } from '../../../utils/storyTheater';
+
+const EMPTY_CANON_ORIGIN_KEYS: string[] = [];
 import { DB } from '../../../utils/db';
 import { matchesAllSearchTerms } from '../../../utils/storyTextSearch';
 import { getEmbeddingConfig } from '../../../utils/memoryPalace/embedding';
@@ -159,7 +161,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         ? record.createdInBranchId !== activeBranch.id
         : Boolean(activeBranch.branch && !(record.scope.level === 'branch' && record.scope.branchId === activeBranch.id));
     const ancestorIds = useMemo(() => getAncestorIds(activeBranch, family), [activeBranch, family]);
-    const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || [];
+    const ancestorOriginKeys = activeBranch.branch?.forkOriginKeys || EMPTY_CANON_ORIGIN_KEYS;
     const originKeyStoryId = activeBranch.memoryIdentity?.storyId || rootEntry.memoryIdentity?.storyId || rootEntry.id;
     const forkSnapshotRecordVersions = activeBranch.branch
         ? activeBranch.branch.forkSnapshot?.canonRecordVersions || {}

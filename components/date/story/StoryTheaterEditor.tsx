@@ -42,7 +42,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
     const [generationMode, setGenerationMode] = useState<'existing' | 'new'>(initial.memoryIdentity ? 'existing' : 'new');
     const [identityError, setIdentityError] = useState('');
     const [hasExistingMirroredMessages, setHasExistingMirroredMessages] = useState(false);
-    const hasConvertedMemory = draft.archives.some(archive => Object.keys(archive.memoryConversions || {}).length > 0);
+    const hasConvertedMemory = storySummaryBoxes(draft.archives).some(box => Object.keys(box.memoryConversions || {}).length > 0);
     const hasMemoryData = hasConvertedMemory || (draft.writesToCharacterMemory && hasExistingMirroredMessages);
     const generationStoryId = draft.memoryIdentity?.storyId || draft.branch?.rootId || draft.id;
     useEffect(() => {
