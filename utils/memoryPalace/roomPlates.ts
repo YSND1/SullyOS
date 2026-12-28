@@ -20,7 +20,7 @@ import { ContextBuilder } from '../context';
  */
 
 import { readMaintenanceSettings } from './maintenanceMode';
-import type { MemoryNode, PlateRoom, RoomPlate } from './types';
+import type { MemoryNode, PlateEntry, PlateRoom, RoomPlate } from './types';
 import { PLATE_ROOMS, PLATE_TITLES } from './types';
 import { MemoryNodeDB, RoomPlateDB, loadOrCreatePlate, mutatePlate } from './db';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
