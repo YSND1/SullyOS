@@ -74,10 +74,9 @@ if (mode === 'prepare') {
         writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
         git(['add', configPath]);
         git(['-c', 'user.name=SullyOS Upstream Sync', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', `chore(upstream): advance base to ${upstreamSha.slice(0, 12)}`]);
-        git(['push', 'origin', 'HEAD:master']);
-        summary(`## Upstream sync: 基线已追平\n\nFork 已经包含上游提交 \`${upstreamSha}\`，本次只更新同步基线，没有重复合并代码。`);
+        summary(`## Upstream sync: 基线已追平（仅本次验证环境）\n\nFork 已经包含上游提交 \`${upstreamSha}\`。本次只在临时工作区更新同步基线，不推送、不部署；如需持久化基线，须由可信维护者单独审核提交。`);
         output('needs_tests', 'false');
-        output('status', 'baseline_advanced');
+        output('status', 'baseline_advanced_unpublished');
         process.exit(0);
     }
 
@@ -91,6 +90,9 @@ if (mode === 'prepare') {
         /^utils\/db\.ts$/,
         /^utils\/memoryPalace\//,
         /^utils\/backupFormat\.ts$/,
+        /^utils\/backupImportPolicy\.ts$/,
+        /^utils\/backupTableRestore\.ts$/,
+        /^scripts\/upstream-sync\.mjs$/,
         /^utils\/storyTheater/,
         /^utils\/storyChronology\.ts$/,
         /^utils\/characterMemory/,
@@ -109,7 +111,7 @@ if (mode === 'prepare') {
     }
 
     try {
-        git(['merge', '--no-commit', '--no-ff', upstreamRef]);
+        git(['-c', 'user.name=SullyOS Upstream Validation', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'merge', '--no-commit', '--no-ff', upstreamRef]);
     } catch (error) {
         try { git(['merge', '--abort']); } catch { /* no merge state to abort */ }
         block('三方合并失败', `尝试合并上游提交 \`${upstreamSha}\` 失败。Git 已尝试中止合并；没有推送任何更新。请查看本次 Actions 日志。`);
@@ -132,9 +134,8 @@ if (mode === 'finalize') {
     writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
     git(['add', '-A']);
     git(['-c', 'user.name=SullyOS Upstream Sync', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', `chore(upstream): sync ${config.upstream} at ${pending.upstreamSha.slice(0, 12)}`]);
-    git(['push', 'origin', 'HEAD:master']);
-    summary(`## Upstream sync: 更新成功\n\n已将 \`${config.upstream}/${config.branch}\` 同步到 \`${pending.upstreamSha}\`。类型检查、单元测试与构建均已通过；更新已推送至 master，后续部署由仓库现有 Pages 工作流处理。`);
-    output('status', 'updated');
+    summary(`## Upstream sync: 候选验证通过（未发布）\n\n上游 \`${config.upstream}/${config.branch}\` 的候选提交 \`${pending.upstreamSha}\` 已通过类型检查、单元测试与构建。本工作流仅验证，不推送、不部署；请由可信维护者审查候选差异后另行发布。`);
+    output('status', 'verified_unpublished');
     process.exit(0);
 }
 

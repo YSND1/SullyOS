@@ -1,40 +1,36 @@
-name: Safe upstream SullyOS sync
+name: Safe upstream SullyOS validation
 
 on:
-  schedule:
-    - cron: '17 */12 * * *'
+  # Manual validation only. Publishing remains a separate, reviewed operation.
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
-  group: safe-upstream-sync
+  group: safe-upstream-validation
   cancel-in-progress: false
 
 jobs:
-  sync:
+  validate:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
     steps:
-      - name: Checkout fork default branch
+      - name: Checkout trusted default branch
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
           node-version: 22
 
-      - name: Check upstream and prepare a conservative merge
+      - name: Check upstream and prepare a conservative candidate
         id: plan
         run: node scripts/upstream-sync.mjs prepare
 
@@ -55,41 +51,25 @@ jobs:
         if: steps.plan.outputs.needs_tests == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Type check merged candidate
+      - name: Type check candidate
         if: steps.plan.outputs.needs_tests == 'true'
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
 
-      - name: Run tests
+      - name: Run candidate tests
         if: steps.plan.outputs.needs_tests == 'true'
         run: pnpm test:run
 
-      - name: Build merged candidate
+      - name: Build candidate
         if: steps.plan.outputs.needs_tests == 'true'
         env:
+          GITHUB_PAGES: 'true'
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm run build
 
-      - name: Commit and push the verified update
-        if: steps.plan.outputs.needs_tests == 'true'
-        run: node scripts/upstream-sync.mjs finalize
-
-      # GITHUB_TOKEN pushes do not start other workflow runs. Deploy the verified build
-      # in this same run instead of relying on deploy-pages.yml's push trigger.
-      - name: Upload verified Pages artifact
-        if: steps.plan.outputs.needs_tests == 'true'
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: ./dist
-
-      - name: Deploy verified Pages build
-        if: steps.plan.outputs.needs_tests == 'true'
-        id: deployment
-        uses: actions/deploy-pages@v5
-
-      - name: Report result
+      - name: Report validation result
         if: always()
         run: |
           echo "Workflow status: ${{ steps.plan.outputs.status || 'failed before planning' }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Only non-overlapping, non-core changes are eligible for automatic sync. Core, overlapping, or unmergeable changes remain untouched for manual review." >> "$GITHUB_STEP_SUMMARY"
+          echo "Candidate code is validated without write credentials. This workflow never pushes, updates the baseline on the remote, or deploys Pages." >> "$GITHUB_STEP_SUMMARY"

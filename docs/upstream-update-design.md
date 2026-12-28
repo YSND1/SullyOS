@@ -1,50 +1,50 @@
-# 上游 SullyOS 安全更新器
+# 上游 SullyOS 安全更新验证器
 
 上游仓库：qegj567-cloud/SullyOS  
 本 Fork：YSND1/SullyOS  
-开发分支：feat/memory-organizer
+当前维护分支：以 PR / 默认分支实际状态为准
 
 ## 当前工作方式
 
-- GitHub Actions 每 12 小时检查一次上游 master，也允许从 Actions 页面手动触发。
-- 检查器保存上次成功同步的 upstream commit SHA。
-- 以该 SHA 为共同基线，对比 Fork 与上游两边各自修改了哪些文件。
-- 上游更新文件与 Fork 自改文件完全不重叠，且没有触及核心路径时，才自动进行三方合并。
-- 合并后运行 pnpm typecheck、pnpm test:run、pnpm build；全部成功才提交并推送 Fork master。
-- 使用同一次工作流部署已验证的 Pages 构建产物，避免 GITHUB_TOKEN 推送不会触发其他 push 工作流的问题。
+- 工作流仅允许维护者从仓库默认分支手动触发。
+- 工作流只拥有 `contents: read`；checkout 不持久化 Git 凭据。
+- 检查器读取上次记录的 upstream commit SHA，对比 Fork 与上游两边的文件变化。
+- 上游更新与 Fork 自改文件重叠，或触及核心路径时，停止候选合并并生成报告。
+- 低风险候选在临时工作区三方合并，然后运行类型检查、单元测试和构建。
+- 构建使用 `GITHUB_PAGES=true`，保证 Vite 使用 GitHub Pages 所需的相对资源路径。
+- 工作流只验证候选，不推送、不部署，也不持久化同步基线的变更。
 
-## 自动停下的情况
+## 安全边界
 
-以下文件/变更属于高风险，检测到就只生成报告，不自动应用：
-- types.ts、utils/db.ts、IndexedDB 与记忆宫殿数据库；
+候选依赖安装脚本、测试、构建脚本和候选代码都视为不可信输入。它们只能在没有写权限、没有持久化 Git 凭据的 job 中运行。测试通过不构成代码可信证明。
+
+发布必须由可信维护者在独立审查后执行。发布端不得执行候选工作区中的脚本；应验证候选 commit/tree 与预期基线、上游 SHA 的关系，再将经过审查的内容作为 Git 数据导入。不得把候选脚本、测试或构建产物当作可信发布指令。
+
+## 自动停止的情况
+
+以下变更必须人工审核，不自动纳入候选：
+- 类型定义、数据库、IndexedDB 与记忆宫殿数据库；
 - MemoryNode、EventBox、记忆提取/召回/压缩；
 - Story Theater、剧情时间、分支模型；
-- backup、export、import、migration；
+- 备份格式、导入策略、表恢复、迁移；
 - package.json、pnpm-lock.yaml 和依赖变更；
-- GitHub Actions workflows；
-- 同一文件被 Fork 与上游同时修改；
+- GitHub Actions 工作流与上游同步脚本；
+- Fork 与上游同时修改同一文件；
 - 同步基线不再是共同祖先，或三方合并失败。
-
-这比简单按版本号自动覆盖更保守。上游对记忆系统的改动非常可能触碰上述高风险路径，因此这类更新需要人工看差异后再决定怎么移植。
-
-## 启用与操作
-
-1. 先将 feat/memory-organizer 的 PR #1 审核通过并合入 master。
-2. 合并后到 GitHub 仓库 Actions 页，确认 “Safe upstream SullyOS sync” 工作流已启用。
-3. 可以等待计划任务，或手动选择 Run workflow。
-4. 低风险更新完成后，工作流摘要会显示上游 SHA 和检查结果；高风险/冲突则会列出文件并保持当前版本不变。
 
 ## 当前限制
 
-- 这是仓库级 GitHub Actions 自动更新器，不是应用内设置页。
-- 目前没有“只提醒”/“低风险自动合并”两个 GUI 开关；要改变行为需修改工作流或停用该 workflow。
-- GitHub Actions 需要仓库允许 workflow 写入 contents，Pages environment 允许部署。若仓库启用了 branch protection / required approvals，推送会失败且不会覆盖受保护分支。
-- 自动同步只同步程序源码和静态资源；绝不上传用户聊天、记忆、向量、API Key 或角色资料。
-- 它不做用户数据 schema 自动迁移；凡涉及核心 schema/备份路径的上游更新均停止，留给人工处理。
+- 这是只读候选验证器，不是自动更新器。
+- 不会自动提交、推送 Fork master、更新线上 Pages，也不会自动推进持久化 upstream 基线。
+- 需要发布时，由维护者单独审查差异、测试结果和目标 SHA，再进行独立发布。
+- 不上传用户聊天、记忆、向量、API Key 或角色资料。
+- 不执行用户私有记忆文本作为测试数据。
 
-## 安全回滚
+## 后续安全演进
 
-- 同步失败的合并会中止，不推送到 master。
-- 自动更新只会在验证通过后创建同步提交。
-- 若部署步骤失败，源码提交可能已经成功推送，但网站仍保持上一个已部署版本；工作流会显示部署失败，需要手动重试部署。
-- 上游基线文件只记录 commit SHA，不保存用户数据。
+若未来需要自动发布，必须采用独立发布 job：
+1. 候选 job 无写权限、无持久化凭据，完成 install、typecheck、test、build。
+2. 发布 job 只运行默认分支上的可信脚本，不 checkout 或执行候选工作区代码。
+3. 候选 commit/tree 仅作为数据导入；发布 job 校验父提交、上游 SHA、基线及允许的路径范围。
+4. 发布权限最小化，并且 Pages 部署与 Git 推送分别审计。
+5. 只有在端到端安全测试完成后，才考虑启用自动触发。
