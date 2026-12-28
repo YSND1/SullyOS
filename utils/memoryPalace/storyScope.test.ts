@@ -255,7 +255,12 @@ describe('story memory isolation scope', () => {
             branch: { rootId: 'mainline', parentId: 'mainline', name: '梦境', forkFloor: 8,
                 forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 70])] },
         } as StoryTheaterEntry;
-        const scope = buildStoryTheaterRecallScope(child, [root, child, sibling]);
+        const otherGeneration = {
+            id: 'first-life-branch',
+            memoryIdentity: { ...root.memoryIdentity, generationId: 'first-life', generationLabel: '第一世' },
+            writesToCharacterMemory: false,
+        } as StoryTheaterEntry;
+        const scope = buildStoryTheaterRecallScope(child, [root, child, sibling, otherGeneration]);
         expect(scope?.allowedBranchIds).toEqual(['mainline']);
         expect(scope?.sharedBranchIds).toEqual(['dream-branch']);
         const legacyChild = { ...child, branch: { ...child.branch, forkOriginKeys: [] } };

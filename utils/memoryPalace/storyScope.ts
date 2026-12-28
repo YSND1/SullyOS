@@ -261,6 +261,7 @@ export function buildStoryTheaterRecallScope(
         sharedBranchIds: entry.memoryRecallMode === 'shared_story'
             ? familyEntries.filter(item => item.id !== entry.id
                 && item.memoryIdentity?.storyId === identity.storyId
+                && item.memoryIdentity?.generationId === identity.generationId
                 && !ancestorBranchIds.has(item.id))
                 .map(item => item.id)
             : [],
