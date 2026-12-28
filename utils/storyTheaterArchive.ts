@@ -494,6 +494,7 @@ async function runCommitArchiveBatchTx(options: {
     batch: Message[];
     summary?: string;
     requireAutoMode?: boolean;
+    allowEmptyVectors?: boolean;
 }): Promise<StoryTheaterEntry> {
     const { entryId, strategy, batch, summary, requireAutoMode = false } = options;
     const threadId = storyTheaterThreadId(entryId);
@@ -551,7 +552,7 @@ async function runCommitArchiveBatchTx(options: {
                     throw new Error('归档期间出现新的待归档楼层，请重新归档');
                 }
                 if (options.vectors) {
-                    if (!options.vectors.length) throw new Error('本批没有可保存的独立向量');
+                    if (!options.vectors.length && !options.allowEmptyVectors) throw new Error('本批没有可保存的独立向量');
                     const eligible = selectStoryArchiveBatch(allStoryRows.filter(row => !row.metadata?.theaterArchived),
                         fresh.archiveAfter, fresh.archiveKeepRecent ?? 5);
                     if (eligible.length < freshBatch.length) throw new Error('待归档层数已变更，已保留最近楼层');
@@ -649,9 +650,12 @@ export async function runStoryAutoArchive(
         if (produced.strategy === 'summary') return await runCommitArchiveBatchTx({ ...options, summary: produced.summary });
         let committed: StoryTheaterEntry | undefined;
         try {
-            await produced.storeVectors(async vectors => {
-                committed = await runCommitArchiveBatchTx({ ...options, vectors, memoryNodeIds: vectors.map(({ node }) => node.id) });
-                notifyStoryVectorsSaved(threadId, vectors.map(({ node }) => node));
+            await produced.storeVectors(async (vectors, commitOptions) => {
+                committed = await runCommitArchiveBatchTx({
+                    ...options, vectors, memoryNodeIds: vectors.map(({ node }) => node.id),
+                    allowEmptyVectors: commitOptions?.allowEmpty === true,
+                });
+                if (vectors.length) notifyStoryVectorsSaved(threadId, vectors.map(({ node }) => node));
             });
         } catch (error) {
             if (!committed) throw error;
