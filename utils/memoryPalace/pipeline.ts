@@ -3187,11 +3187,12 @@ async function storeStoryHolderMemoryProjections(
                 if (!mirror
                     || mirror.charId !== holderCharacterId
                     || metadata.source !== 'story_theater_memory'
-                    || metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId
-                    || Number(metadata.theaterCentralId) !== pointer.centralId
-                    || mirrorScope?.storyId !== storyScope.storyId
-                    || mirrorScope?.generationId !== storyScope.generationId
-                    || mirrorScope?.branchId !== storyScope.branchId) {
+                    || (metadata.theaterKnowledgeHolderCharacterId
+                        && metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId)
+                    || (metadata.theaterCentralId && Number(metadata.theaterCentralId) !== pointer.centralId)
+                    || (mirrorScope && (mirrorScope.storyId !== storyScope.storyId
+                        || mirrorScope.generationId !== storyScope.generationId
+                        || mirrorScope.branchId !== storyScope.branchId))) {
                     throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
                 }
 
@@ -3225,6 +3226,9 @@ async function storeStoryHolderMemoryProjections(
                 const tellerPersonId = (tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined) || storedTellerPersonId;
                 const nextMetadata = {
                     ...metadata,
+                    theaterKnowledgeHolderCharacterId: holderCharacterId,
+                    theaterCentralId: pointer.centralId,
+                    memoryStoryScope: mirrorScope || storyScope,
                     theaterKnowledgeHolderPersonId: holderPersonId,
                     ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
                     ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
@@ -3265,6 +3269,9 @@ async function storeStoryHolderMemoryProjections(
                     || nextMetadata.theaterKnowledgeTellerPersonId !== metadata.theaterKnowledgeTellerPersonId) {
                     await DB.updateMessageMetadata(pointer.mirrorId, previous => ({
                         ...previous,
+                        theaterKnowledgeHolderCharacterId: holderCharacterId,
+                        theaterCentralId: pointer.centralId,
+                        memoryStoryScope: mirrorScope || storyScope,
                         theaterKnowledgeHolderPersonId: holderPersonId,
                         ...(recipientCharacterIds.length ? { theaterKnowledgeRecipientPersonIds: recipientPersonIds } : {}),
                         ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
