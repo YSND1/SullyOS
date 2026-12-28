@@ -85,8 +85,8 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
         ? metadata.theaterKnowledgeHolderPersonId : '';
     const audience = metadata.theaterKnowledgeAudience;
     const acquisition = metadata.theaterKnowledgeAcquisition;
-    const recipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
-        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string')
+    const recipientPersonIds: string[] = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+        ? (metadata.theaterKnowledgeRecipientPersonIds as unknown[]).filter((id): id is string => typeof id === 'string')
         : [];
     const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
         ? metadata.theaterKnowledgeTellerPersonId : undefined;
@@ -143,7 +143,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
         scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
         acquisition: acquisition as StoryEpistemicRecord['acquisition'],
         audience: audience as StoryEpistemicRecord['audience'],
-        recipientPersonIds: [...new Set(recipientPersonIds)],
+        recipientPersonIds: [...new Set<string>(recipientPersonIds)],
         ...(tellerPersonId ? { tellerPersonId } : {}),
         source: sources[0],
         sources,
