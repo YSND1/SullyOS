@@ -824,11 +824,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     ) => {
         const scope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages);
         if (!scope) return undefined;
-        const participantIds = [...new Set([
-            'user',
-            ...actors.map(actor => actor.id),
-            ...(mask.characterId ? [mask.characterId] : []),
-        ])];
+        const participantIds = [...new Set(['user', ...actors.map(actor => actor.id)])];
         const hasRestrictedParticipant = participantIds.some(id =>
             resolveBranchParticipantMemoryMode(activeEntry.branch?.world, id) !== 'retain'
         );
@@ -837,7 +833,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         return hasRestrictedParticipant
             ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [] }
             : scope;
-    }, [actors, familyEntries, mask.characterId]);
+    }, [actors, familyEntries]);
 
     const buildActorContext = useCallback(async (
         actor: CharacterProfile,
