@@ -232,7 +232,7 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
   if (typeof o.jobId !== 'string' || typeof o.charId !== 'string' || !o.charId) return null;
   if (!Array.isArray(o.items) || !Array.isArray(o.rooms)) return null;
 
-  const rooms: Array<{ room: PlateRoom; entryIds: string[] }> = [];
+  const rooms: Array<{ room: PlateRoom; entryIds: string[]; sourceMemoryIds?: string[]; provenanceStatus?: 'verified_general' | 'legacy_unknown' }> = [];
   for (const r of o.rooms) {
     if (!r || typeof r !== 'object') return null;
     const row = r as Record<string, unknown>;
