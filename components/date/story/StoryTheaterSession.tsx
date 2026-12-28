@@ -885,7 +885,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         allowCharacterMemoryWrite = false,
     ) => {
         const baseScope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, allowCharacterMemoryWrite);
-        if (!baseScope?.sharedBranchIds.length) return baseScope;
+        if (!baseScope?.sharedBranchIds?.length) return baseScope;
         const sharedBranches = new Set(baseScope.sharedBranchIds);
         const centralIds = [...new Set(recentMessages
             .filter(message => {
