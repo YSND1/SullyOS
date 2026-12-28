@@ -1893,3 +1893,34 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 - 其余逐条核验并关闭的项目包括：Round-Robin 草稿统计在 orchestrate / dispatch 前记录、Cytoscape 失败脚本移除后可重试、Canon 搜索候选回到当前权威记录、PersonGraph / Canon 并发版本 CAS、分支世界 root 字段级 patch、角色面具 Worldbook 归属、图片轮次幂等重试、演员请求尊重已选 Worldbook、覆盖前完整备份走 shareOrDownloadFile、Canon 编辑按钮、稳定空 origin-key 数组、已转化记忆参与 generation identity lock、Memory Organizer 图模式过滤、upstream-sync merge Git identity。
 - 当前 PR #3 的 40 条 review threads：**38 resolved / 2 unresolved**。剩余两条当前有效项仍是角色专属 sealed summary 与第三方代码许可边界；不以关闭线程替代实现或 CI 验证。
 - 本轮只更新 GitHub review thread 状态，没有修改产品代码；PR #3 HEAD 仍为 `19b0b008fc6f9e0615f477ed80f2febdfbd48087`，该 HEAD 的 PR Actions runs 仍为空。
+
+
+---
+
+## 2026-12-28 PR #2 Core 上的选择性集成分支
+
+### Integration branch / draft PR
+- 新建分支：`integration/pr2-core-pr3-ui`，严格从 PR #2 Core HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef` 创建；未改动 PR #2 或 PR #3 原分支。
+- 新建 Draft PR #4：[Selective PR3 UI port on PR2 Core](https://github.com/YSND1/SullyOS/pull/4)，base `review/memory-story-core`，head `integration/pr2-core-pr3-ui`。
+- PR #4 是暂存集成 / CI 验证 PR，不代表准备合并；保持 Draft / Unmerged。
+- 当前集成分支 head：`afcc8aca89cc884629a8ce02539ed6fcc6e81861`；29 commits、23 changed files。
+- PR #4 创建后 GitHub Actions workflow runs 与 combined status 均为空；不能声称类型检查已运行或通过。GitHub Contents API 创建的提交没有触发 pull_request workflow；需后续正常 push 触发。
+
+### 已选择性移植到 integration branch
+1. 项目文档 7 项：`DEVELOPMENT-HANDOFF.md`、`memory-architecture-decisions.md`、`memory-feature-reuse-matrix.md`、`memory-review-and-extras-design.md`、`memory-worldline-roadmap.md`、`third-party-license-obligations.md`、`upstream-update-design.md`。
+2. 图谱静态资源与许可：`public/vendor/README.md`、Cytoscape-Dagre / Dagre LICENSE、Cytoscape / Dagre vendor JS。
+3. UI 面板 10 项：BranchWorldIndexPanel、CompassWizard、MemoryEventGraphPanel、StoryBranchGraph、StoryCanonPanel、StoryPersonGraphPanel、StoryPlotSearchPanel、StoryTimelinePanel、MemoryOrganizerPanel、MemoryOrganizerRulesPanel。
+
+### 仍未完成的集成
+- 尚未将 PR #3 的 `StoryTheater.tsx` 导航与面板入口完整接入 PR #2 的现有 StoryTheaterSession。
+- PR #3 的 `StoryTheaterSession.tsx` 与 PR #2 Core 版本存在大量差异（PR #2 文件约 104 KB，PR #3 文件约 169 KB），不得整文件覆盖。需要围绕 worldline navigation、Compass、Canon / PersonGraph、per-actor prompt 与图片持久化 helper 做逐段适配。
+- PR #3 `storyTheaterArchive.ts` 有 PR #2 尚缺的 CAS / field-patch helper：`saveStoryPersonGraphAtomic`、`patchStoryTheaterRootTriggerConfig`、`patchStoryTheaterBranchWorld` 等；需逐个对照 PR #2 的事务与归档实现后移植，不可用 PR #3 整个文件覆盖 PR #2 Core。
+- 需要核对所有 UI 面板在 PR #2 类型和 API 下的 TypeScript 兼容性；目前尚未获得 PR #4 CI 结果。
+- sealed summary / per-holder archive projection 仍是未实现的独立阻断项。
+
+### 下一步
+1. 为 PR #2 Core 的 `storyTheaterArchive.ts` 逐个移植缺失的事务 helper，并新增并发 / 字段保留测试。
+2. 以 PR #2 的 `StoryTheater.tsx` 为基线，选择性接入 Branch World Index、Canon、Person Graph UI；先不覆盖 Session。
+3. 对 StoryTheaterSession 只移植单个经过审查的功能片段，每一片段都核对 PR #2 的 knowledge / provenance / source revision 契约。
+4. 在可用的正常 Git push 环境触发 PR #4 typecheck、相关 Vitest 与 build；无 CI 前不把该分支标记为可合并。
+5. 保持 PR #2 / PR #3 / PR #4 全部 Draft / Unmerged，直至集成和回归验收完成。
