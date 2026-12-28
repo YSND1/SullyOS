@@ -24,9 +24,9 @@ import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, Care
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
-import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
-import { buildBranchWorldPrompt, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
+import { applyBranchStateUpdates, buildBranchWorldPrompt, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
@@ -103,6 +103,7 @@ interface Props {
     onEntryChange: (entry: StoryTheaterEntry) => Promise<void> | void;
     worldTriggerConfig?: StoryBranchTriggerConfig;
     onEnterBranch?: (entry: StoryTheaterEntry) => Promise<void> | void;
+    onReturnToMainline?: (entry: StoryTheaterEntry, summary: string) => Promise<void> | void;
 }
 
 const STORY_PAGE_SIZE = 10;
@@ -294,10 +295,11 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, worldTriggerConfig, onEnterBranch }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, worldTriggerConfig, onEnterBranch, onReturnToMainline }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
+    const statusParticipants = useMemo(() => [{ id: 'user', name: promptIdentityName }, ...actors.map(actor => ({ id: actor.id, name: actor.name }))], [actors, promptIdentityName]);
     const memoryActors = useMemo(() => {
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
@@ -325,6 +327,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
     const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
+    const [showReturnReview, setShowReturnReview] = useState(false);
+    const [returnSummaryDraft, setReturnSummaryDraft] = useState('');
+    const [returningToMainline, setReturningToMainline] = useState(false);
     const [sending, setSending] = useState(false);
     const [canStop, setCanStop] = useState(false);
     const generationRef = useRef<MeetingGeneration | null>(null);
@@ -880,6 +885,20 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
     };
 
+    const confirmReturnToMainline = async () => {
+        if (!onReturnToMainline || !entry.branch?.world || returningToMainline) return;
+        setReturningToMainline(true);
+        try {
+            await onReturnToMainline(entry, entry.branch.world.exitCarryover === 'review' ? returnSummaryDraft.trim() : '');
+            setShowReturnReview(false);
+            setReturnSummaryDraft('');
+        } catch (error) {
+            addToast('返回主线失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setReturningToMainline(false);
+        }
+    };
+
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
         if (sendLock.current || !canStart) return;
         const preflightText = input.trim();
@@ -1044,16 +1063,22 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setCanStop(false);
             const prefill = compiled.assistantPrefill?.content || '';
             const rawContent = prefill && !generated.startsWith(prefill) ? `${prefill}${generated}` : generated;
+            const stateParsed = promptEntry.branch?.world
+                ? extractBranchStateUpdates(rawContent)
+                : { content: rawContent, updates: { add: [], resolve: [] } };
+            const worldControlParsed = promptEntry.branch?.world
+                ? extractStoryWorldControl(stateParsed.content)
+                : { content: stateParsed.content, control: undefined };
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
-                    rawContent,
+                    worldControlParsed.content,
                     previousAssistantContent,
                     affinityInputs,
                     actors.map(actor => ({ id: actor.id, name: actor.name })),
                 )
-                : rawContent;
+                : worldControlParsed.content;
             const replyMetadata = {
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
@@ -1064,6 +1089,25 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata, promptEntry);
             } else {
                 await saveCentralAndMirrors('assistant', content, replyMetadata);
+            }
+            if (stateParsed.updates.add.length || stateParsed.updates.resolve.length) {
+                const nextStatuses = applyBranchStateUpdates(promptEntry.branchWorldStatusTags || [], stateParsed.updates, statusParticipants);
+                if (nextStatuses.length !== (promptEntry.branchWorldStatusTags || []).length
+                    || nextStatuses.some((tag, index) => tag.updatedAt !== promptEntry.branchWorldStatusTags?.[index]?.updatedAt)) {
+                    await onEntryChange({ ...promptEntry, branchWorldStatusTags: nextStatuses, updatedAt: Date.now() });
+                }
+            }
+            if (worldControlParsed.control?.action === 'end'
+                && (promptEntry.branch?.world?.endControl === 'character' || promptEntry.branch?.world?.endControl === 'either')
+                && onReturnToMainline) {
+                if (promptEntry.branch.world.exitCarryover === 'review') {
+                    setReturnSummaryDraft(worldControlParsed.control.summary || '');
+                    setShowReturnReview(true);
+                    addToast('角色提出结束这个分支世界，请确认要带回主线的内容', 'info');
+                } else {
+                    addToast('角色已经结束分支世界，正在返回主线', 'info');
+                    await onReturnToMainline(promptEntry, '');
+                }
             }
             if (!isContinueTurn) setInput('');
             setAffinityDrafts({});
@@ -1096,7 +1140,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
@@ -1141,6 +1185,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {onOpenVectorMemory && <button onClick={onOpenVectorMemory} className='w-9 h-9 rounded-full grid place-items-center text-violet-600' title='本剧情向量记忆' aria-label='本剧情向量记忆'><Database size={18} /></button>}
                 <button disabled={exporting || messages.length === 0} onClick={() => void exportStory()} className='w-9 h-9 rounded-full grid place-items-center text-violet-600 disabled:opacity-30' title='导出全部剧情原文' aria-label='导出全部剧情原文'>{exporting ? <SpinnerGap size={18} className='animate-spin' /> : <DownloadSimple size={18} />}</button>
                 <StoryAppearanceButton />
+                {entry.branch?.world && onReturnToMainline && <button type='button' onClick={() => { setReturnSummaryDraft(''); setShowReturnReview(true); }} className='w-9 h-9 rounded-full grid place-items-center text-amber-700' title='结束分支并返回主线' aria-label='结束分支并返回主线'><Compass size={18} /></button>}
                 <button aria-label='剧情设置' disabled={sending || !!memoryStatus} onClick={() => { if (!sendLock.current && !archiveLock.current) onEdit(); }} className='w-9 h-9 rounded-full grid place-items-center'><GearSix size={19} /></button>
             </div>
             <details className='group'>
@@ -1334,6 +1379,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='text-[9px] tracking-[.18em] font-bold text-rose-500'>删除楼层</div><h2 className='mt-1 text-lg font-semibold'>只删除选中的这一层？</h2><p className='mt-3 text-[10px] leading-5 text-slate-500'>相邻楼层会保留。{entry.writesToCharacterMemory ? '尚未归档的角色陪伴记录会一并删除；已经整理进长期记忆的旧内容不受影响。' : '本剧情已生成的事件盒或归档记忆不受影响。'}</p>
                 <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={mutatingMessage} onClick={() => setDeletingMessage(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={mutatingMessage} onClick={() => void deleteStoryMessage()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-30'>{mutatingMessage ? '正在删除…' : '确认删除'}</button></div>
             </div>
+        </div>}
+        {showReturnReview && entry.branch?.world && <div className='fixed inset-0 z-[88] flex items-end justify-center bg-slate-950/50 sm:items-center sm:p-5' onClick={() => !returningToMainline && setShowReturnReview(false)}>
+            <section className='story-safe-sheet w-full max-w-lg rounded-t-3xl bg-stone-100 p-5 shadow-2xl sm:rounded-3xl' onClick={event => event.stopPropagation()}>
+                <div className='text-[9px] font-bold uppercase tracking-[.2em] text-amber-700'>Return to mainline</div>
+                <h2 className='mt-1 text-lg font-serif font-semibold'>结束「{entry.branch.world.worldName || entry.branch.name}」并返回主线？</h2>
+                <p className='mt-2 text-[10px] leading-5 text-slate-500'>当前分支会被标记为已返回，原文和分支状态仍保留在世界索引中。主线不会自动继承分支身份。</p>
+                {entry.branch.world.exitCarryover === 'review' && <label className='mt-4 block text-[10px] font-bold text-slate-600'>确认带回主线的记忆、关系或后果<textarea value={returnSummaryDraft} onChange={event => setReturnSummaryDraft(event.target.value)} rows={4} placeholder='只填写你明确希望主线保留的部分；留空表示不带回任何变化。' className='mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5'/></label>}
+                <div className='mt-4 flex gap-2'><button type='button' disabled={returningToMainline} onClick={() => setShowReturnReview(false)} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600'>继续留在世界中</button><button type='button' disabled={returningToMainline} onClick={() => void confirmReturnToMainline()} className='h-11 flex-1 rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{returningToMainline ? '正在返回…' : '结束并返回主线'}</button></div>
+            </section>
         </div>}
         {compassTrigger && <CompassWizard
             promptText={compassTrigger.text}
