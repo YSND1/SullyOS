@@ -701,12 +701,29 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
 
     const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}): Promise<number> => {
         const now = Date.now();
-        const centralId = await DB.saveMessage({ charId: threadId, role, type: 'text', content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
+        const revision = Number.isSafeInteger(centralMetadata.theaterRevision) && Number(centralMetadata.theaterRevision) > 0
+            ? Number(centralMetadata.theaterRevision) : 1;
+        const centralId = await DB.saveMessage({
+            charId: threadId, role, type: 'text', content, timestamp: now,
+            metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata, theaterRevision: revision },
+        });
+        const provenanceMetadata = {
+            ...centralMetadata,
+            theaterRevision: revision,
+            theaterOriginMessageId: Number.isSafeInteger(centralMetadata.theaterOriginMessageId)
+                ? Number(centralMetadata.theaterOriginMessageId) : centralId,
+            theaterOriginBranchId: typeof centralMetadata.theaterOriginBranchId === 'string'
+                ? centralMetadata.theaterOriginBranchId : entry.id,
+            theaterOriginConfidence: centralMetadata.theaterOriginConfidence === 'legacy_fallback'
+                ? 'legacy_fallback' : 'stable',
+        };
+        await DB.updateMessageMetadata(centralId, previous => ({ ...previous, ...provenanceMetadata }))
+            .catch(error => console.warn('[StoryTheater] 来源版本标记写入失败，相关记忆将保持不可召回', { messageId: centralId, error }));
         if (!entry.writesToCharacterMemory) return centralId;
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of memoryActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
-                entry, actor.id, { id: centralId, role, content, timestamp: now },
+                entry, actor.id, { id: centralId, role, content, timestamp: now, metadata: provenanceMetadata },
             ));
         }
         // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
