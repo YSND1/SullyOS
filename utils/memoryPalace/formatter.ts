@@ -159,10 +159,7 @@ export async function expandAndFormat(
         ])];
         while (queue.length > 0) {
             const parentId = queue.shift()!;
-            if (seen.has(parentId)) {
-                orphanedLineageCandidates.add(candidate.id);
-                break;
-            }
+            if (seen.has(parentId)) continue;
             seen.add(parentId);
             const parent = currentNodeMap.get(parentId);
             if (!parent || (candidateStoryScopes.length
@@ -175,8 +172,12 @@ export async function expandAndFormat(
                 orphanedLineageCandidates.add(candidate.id);
                 break;
             }
-            queue.push(...(parent.derivedFromMemoryIds || []));
-            if (parent.sourceId) queue.push(parent.sourceId);
+            for (const ancestorId of [
+                ...(parent.derivedFromMemoryIds || []),
+                ...(parent.sourceId ? [parent.sourceId] : []),
+            ]) {
+                if (!seen.has(ancestorId)) queue.push(ancestorId);
+            }
         }
     }
     const sourceValidationMap = new Map<string, MemoryNode>();
