@@ -28,6 +28,8 @@ import TokenImg from '../../os/TokenImg';
 import ChatImage from '../../chat/ChatImage';
 import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
+import { processImageToBlob } from '../../../utils/file';
+import { putImageBlobDeduped } from '../../../utils/blobRef';
 import { persistStoryTheaterImageTurn } from '../../../utils/storyTheaterImagePersistence';
 import type { CharacterProfile, Message, StoryBranchStatusTag, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { MemoryStoryRecallScope } from '../../../utils/memoryPalace/types';

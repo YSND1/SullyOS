@@ -6,7 +6,7 @@ function image(name: string): StoryTheaterImageSelection {
         name,
         size: name.length * 10,
         lastModified: 123,
-    } as File;
+    } as unknown as File;
     return { file, original: true };
 }
 
