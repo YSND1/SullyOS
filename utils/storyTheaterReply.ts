@@ -202,10 +202,13 @@ export async function replaceStoryTheaterReply(
             const previousRevision = Number.isSafeInteger(current.metadata?.theaterRevision)
                 ? Math.max(1, Number(current.metadata?.theaterRevision)) : 1;
             const centralMetadata = { ...current.metadata, ...metadata, theaterRevision: previousRevision + 1 };
-            const stamp = entry.writesToCharacterMemory
-                ? resolveStoryTheaterKnowledgeStamp(entry, centralMetadata)
-                : undefined;
-            const recipients = stamp?.recipientCharacterIds || [];
+            // Knowledge scope belongs to the fictional floor itself. The real-memory
+            // mirror toggle controls only whether recipient mirrors are written; it must
+            // never erase a valid audience stamp from the central story history.
+            const stamp = resolveStoryTheaterKnowledgeStamp(entry, centralMetadata);
+            const recipients = entry.writesToCharacterMemory
+                ? stamp?.recipientCharacterIds || []
+                : [];
             const nextMirrorIds: Record<string, number> = {};
 
             // A reroll is a new source revision. Replace every old mirror with a

@@ -264,4 +264,50 @@ describe('剧情重写上下文和保存', () => {
         }
     });
 
+
+    it('虚构剧情重写保留楼层知情范围，但不创建角色镜像', async () => {
+        const entry: StoryTheaterEntry = {
+            ...createStoryTheaterDraft(100),
+            id: 'fictional-preserve-knowledge',
+            writesToCharacterMemory: false,
+            characterIds: ['actor-a', 'actor-b'],
+        };
+        const centralId = await DB.saveMessage({
+            charId: entry.id,
+            role: 'assistant',
+            type: 'text',
+            content: '原始虚构剧情回复',
+            metadata: {
+                source: 'story_theater',
+                theaterId: entry.id,
+                theaterRevision: 1,
+                theaterKnowledgeAudience: 'recipients',
+                theaterKnowledgeAcquisition: 'reported',
+                theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+                theaterKnowledgeTellerCharacterId: 'actor-a',
+                theaterMirrorIds: {},
+            },
+        });
+        const original = (await DB.getMessagesByCharId(entry.id, true))[0];
+
+        await replaceStoryTheaterReply(original, '修改后的虚构剧情回复', {}, entry);
+
+        const central = (await DB.getMessagesByCharId(entry.id, true))[0];
+        expect(central).toMatchObject({
+            id: centralId,
+            content: '修改后的虚构剧情回复',
+            metadata: {
+                theaterRevision: 2,
+                theaterKnowledgeAudience: 'recipients',
+                theaterKnowledgeAcquisition: 'reported',
+                theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+                theaterKnowledgeTellerCharacterId: 'actor-a',
+                theaterMirrorIds: {},
+            },
+        });
+        expect(await DB.getMessagesByCharId('actor-a', true)).toHaveLength(0);
+        expect(await DB.getMessagesByCharId('actor-b', true)).toHaveLength(0);
+    });
+
+
 });
