@@ -492,14 +492,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     useEffect(() => {
         if (historyState !== 'ready'
             || entry.writesToCharacterMemory
-            || entry.archiveStrategy !== 'vector'
-            || !entry.memoryIdentity?.storyId
-            || !entry.memoryIdentity.generationId) return;
+            || entry.archiveStrategy !== 'vector') return;
         const embedding = memoryPalaceConfig?.embedding;
         const light = resolveMemoryPalaceLlm(memoryPalaceConfig?.lightLLM, apiConfig);
         if (!embedding?.baseUrl?.trim() || !embedding.apiKey?.trim() || !embedding.model?.trim()
             || !hasRunnableMemoryPalaceLlm(light)) return;
-        const key = `${entry.id}:${entry.memoryIdentity.storyId}:${entry.memoryIdentity.generationId}:${holderPersonMapKey}`;
+        const key = `${entry.id}:${entry.memoryIdentity?.storyId || 'legacy'}:${entry.memoryIdentity?.generationId || 'legacy'}:${holderPersonMapKey}`;
         if (holderProjectionBackfillKeyRef.current === key) return;
         holderProjectionBackfillKeyRef.current = key;
         let cancelled = false;
