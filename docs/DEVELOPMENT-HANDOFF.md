@@ -27,16 +27,16 @@ https://github.com/YSND1/SullyOS/pull/1
 PR #3（Integration）：
 https://github.com/YSND1/SullyOS/pull/3
 - 分支：review/memory-story-integration → review/memory-story-core
-- 最近一次功能代码提交：da6087756ad79acf972f02c5fced21e259fa1631；此后仅有交接文档更新提交。当前分支 HEAD 每轮仍须实时查询。
+- 当前 PR #3 HEAD：`3427f850b4c10de324f0c9fe6c133e8cf20950eb`；当前分支为 98 commits、71 changed files。
 - 状态：Open / Draft / Unmerged
-- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 95 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，ahead 98 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 的 base ref 仍是 `review/memory-story-core`；不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
 - 当前 PR 返回 40 条 review threads；本轮接口未返回可用的 resolved 状态，不能据此统计已解决数量，必须逐条核对当前 HEAD。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
 
 CI：
 - PR #2 的 SHA 01e22111d43a32603ba2ab6c0fca30b9833124ef：自动标签、核心回归测试、类型检查均成功。
-- PR #3 当前 HEAD `56cbe86d76a65e10c20b3392e1a03f1530de400f` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
+- PR #3 当前 HEAD `3427f850b4c10de324f0c9fe6c133e8cf20950eb` 没有对应的 pull_request workflow run；本轮新增回归测试尚未获得 CI 验证。
 - 历史 SHA ff5c1748ca66ad0b6fac265a48ef1b5ee49ccbe8 的类型检查失败，报错是 RoomPlate 云端合并参数缺少 room 字段；后续代码已调整签名，但当前 HEAD 尚无 CI 证明修复有效。
 - 当前 typecheck workflow 只监听 pull_request，没有 workflow_dispatch。通过 GitHub Data API 更新 ref 的提交没有产生新 workflow run。需要在正常 Git 凭据下从本地 PR3 clone 推送一个空提交或其他最小提交，才能触发当前 HEAD 的 CI；不得把旧 SHA 的结果借给新 SHA。
 
@@ -105,8 +105,8 @@ P0：
 5. 继续检查人物知情隔离、forkFloor / ancestor cutoff、story-scope filtering 和向量召回前过滤。
 
 P1：
-6. 已修复 StoryCanon 旧搜索结果覆盖当前记录及编辑按钮不进入编辑模式；继续完成 StoryTheater graph version 并发保护、StoryPersonGraph 失败后保留表单、StoryTheaterSession worldbook / actor knowledge isolation。
-7. 已修复虚构剧情重写时丢失角色知情 stamp；继续检查图片消息部分提交恢复、摘要连续性、演员请求的世界书选择和 sealed summary 恢复。
+6. 已修复 StoryCanon 旧搜索结果覆盖当前记录及编辑按钮不进入编辑模式；StoryPersonGraph 保存失败不再清空新增表单；继续完成 StoryTheater graph version 并发保护。
+7. 已修复虚构剧情重写时丢失角色知情 stamp、演员请求越过用户已选世界书范围、角色面具单人模式无法选取其角色卡世界书；继续检查图片消息部分提交恢复、摘要连续性和 sealed summary 恢复。
 8. 更新 DEVELOPMENT-HANDOFF 和第三方许可证 / 授权记录；历史状态必须明确标记为历史。
 
 P2：
@@ -1709,4 +1709,39 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 4. 继续检查 Memory Organizer graph 是否真正应用 generation / branch / query filters，以及 sharedWorldlines 的显式 opt-in 是否在写入路径被正确控制。
 5. 从本地 `D:\Projects\SullyOS-PR3` 正常 Git 凭据 push 一个空提交以触发 PR3 当前 HEAD 的 CI；不要操作旧仓库 `D:\Projects\SullyOS`、`D:\sullyos\SullyOS` 或备份目录。
 6. CI 通过前不做浏览器 / Android 实机验收，不合并 PR，不把 Draft 改为 Ready，不部署。
+
+
+==============================
+十七、2026-12-28 继续开发覆盖：世界书选择与人物关系图保存失败恢复
+==============================
+
+### 最新 PR / CI
+
+- PR #3：Open / Draft / Unmerged；HEAD `3427f850b4c10de324f0c9fe6c133e8cf20950eb`。
+- 分支 `review/memory-story-integration`；98 commits、71 changed files。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：ahead 98 / behind 119；merge base `f622ae139f7ea733cb11215932bfa2875942510f`。
+- 当前 HEAD 没有对应的 pull_request workflow run；本轮没有执行本地测试、typecheck 或 build。不要把新增测试写成已通过。
+
+### 新增修复
+
+- `97140b17186adc3d2143bceff9ff3855c65eab46` — Story Theater Worldbook 选择与人物知情边界：
+  - actor 专属 Prompt 只接收用户明确选中的世界书 ID，不再把角色挂载的全部私人世界书自动注入。
+  - 世界书按实际接收角色过滤；不同角色的私人世界书不互相泄漏。
+  - 将角色面具对应的角色卡纳入可选 Worldbook owner，修复无演员、仅角色面具会话无法解析该角色世界书的问题。
+  - 新增 `utils/storyTheater.test.ts` 用例，覆盖选择 ID 限制与 mask-only 角色。
+- `3427f850b4c10de324f0c9fe6c133e8cf20950eb` — Story Person Graph 保存失败时保留用户输入：
+  - `persist` 现在返回明确的 boolean 成功结果。
+  - 新增人物 / 新增关系只有在保存成功后才清空表单。
+  - 角色卡绑定只有在图谱写入成功后才更新本地草稿状态。
+  - 保存失败时保留表单内容，用户可以修正后重试。
+
+### 仍需继续处理
+
+1. Story Person Graph / Story Canon / Story Theater 的并发更新：当前字段级更新、版本号和 CAS 必须逐条审计，避免多标签页覆盖。
+2. Summary strategy 的 actor continuity：当前对有演员的剧情不直接注入无 audience provenance 的 omniscient summary，避免泄漏；但需要设计逐角色摘要或安全回放方案，不能简单重新打开全局摘要。
+3. sealed summary / archive revision 的失效与恢复。
+4. 图片楼层部分保存、重掷、撤销和失败恢复。
+5. Memory Organizer 的 sharedWorldlines 显式 opt-in、筛选器和召回范围必须贯通 UI、持久化、向量 topK 前过滤。
+6. PR3 与 PR2 仍 diverged 98 / 119；禁止直接合并或强制重置 PR2。先分析 PR2 与 PR3 的依赖交集，再设计选择性 cherry-pick / rebase 方案。
+7. 等待正常 Git push 触发当前 HEAD CI，再依据首个真实失败点修复。PR 仍保持 Draft，不合并、不部署。
 
