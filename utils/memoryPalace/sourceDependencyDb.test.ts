@@ -109,9 +109,11 @@ describe('MemoryNodeDB source dependency index', () => {
             await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
         }
         const invalidated = await MemoryNodeDB.supersedeBySourceRefs(root.sourceRefs || []);
-        expect(invalidated.sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+        expect(invalidated.sort()).toEqual(['derived-grand-summary', 'derived-root', 'derived-summary']);
+        expect((await MemoryNodeDB.getById(root.id))?.supersededAt).toBeTruthy();
         expect((await MemoryNodeDB.getById(summary.id))?.supersededAt).toBeTruthy();
         expect((await MemoryNodeDB.getById(grandSummary.id))?.supersededAt).toBeTruthy();
+        expect(await MemoryVectorDB.getByMemoryId(root.id)).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(grandSummary.id)).toBeUndefined();
         expect((await MemoryNodeDB.getById(unrelatedParent.id))?.supersededAt).toBeUndefined();
