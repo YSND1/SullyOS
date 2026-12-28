@@ -47,3 +47,18 @@ must ship it:
     node scripts/fetch-live2d-core.mjs --force  # download again
 
 Any build made while the file is present copies it into the output.
+
+
+## Third-party graph runtime
+
+- \`sullyos-cytoscape.min.js\`: Cytoscape.js 3.26.0 browser distribution, vendored for the Story Theater branch graph.
+- Original project: https://github.com/cytoscape/cytoscape.js
+- Copyright: The Cytoscape Consortium. MIT License; the original license header is retained in the vendored file.
+- The branch graph adapts the interactive graph-navigation approach from https://github.com/SillyTavern/SillyTavern-Timelines and uses SullyOS-native Story Theater data and navigation APIs.
+
+
+## Dagre graph layout
+
+- `sullyos-dagre.js`: the Dagre browser bundle copied from https://github.com/SillyTavern/SillyTavern-Timelines/blob/master/dagre.js. The original MIT license notice is retained in the bundle and in `dagre.LICENSE.txt`.
+- `sullyos-cytoscape-dagre.min.js`: the Cytoscape Dagre layout plugin 2.5.0 copied from https://github.com/SillyTavern/SillyTavern-Timelines/blob/master/cytoscape-dagre.min.js. It registers the `dagre` layout on the vendored Cytoscape 3.26.0 runtime; see `cytoscape-dagre.LICENSE.txt`.
+- The scripts are loaded locally in dependency order: Cytoscape → Dagre → Cytoscape-Dagre. This uses no SillyTavern runtime APIs.
