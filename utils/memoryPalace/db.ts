@@ -408,9 +408,9 @@ export const MemoryNodeDB = {
     },
 
     /**
-     * Return all transitive digestion descendants of the supplied node IDs.
-     * Each generation is expanded through the IndexedDB sourceId index; no
-     * character-wide MemoryNode scan is performed. Roots are excluded.
+     * Return all transitive descendants of the supplied node IDs.
+     * Each generation is expanded through sourceId and derivedFromMemoryIds indexes;
+     * explicit multi-source edges remain authoritative across legacy scope mismatches. Roots are excluded.
      */
     getDescendantsBySourceIds: async (sourceIds: string[], charId?: string): Promise<MemoryNode[]> => {
         const roots = [...new Set(sourceIds.filter(id => typeof id === 'string' && id.length > 0))];
@@ -499,9 +499,9 @@ export const MemoryNodeDB = {
         await new Promise<void>((resolve, reject) => {
             let tx: IDBTransaction;
             try {
-                // Discover the direct sourceRefs and the full sourceId closure while
-                // holding one readwrite transaction, closing the race where a new
-                // digestion child could be written between lookup and invalidation.
+                // Discover the direct sourceRefs and the full sourceId / derivedFromMemoryIds closure
+                // while holding one readwrite transaction, closing the race where a new
+                // derived child could be written between lookup and invalidation.
                 tx = db.transaction([STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_MEMORY_LINKS], 'readwrite');
                 const nodes = tx.objectStore(STORE_MEMORY_NODES);
                 const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
