@@ -1814,6 +1814,8 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
             ...(Number.isSafeInteger(central.metadata?.theaterRevision) && Number(central.metadata?.theaterRevision) > 0
                 ? { theaterRevision: Number(central.metadata?.theaterRevision) } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginFloor) && Number(central.metadata?.theaterOriginFloor) > 0
+                ? { theaterOriginFloor: Number(central.metadata?.theaterOriginFloor) } : {}),
             ...(typeof central.metadata?.theaterOriginBranchId === 'string'
                 ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
             ...(central.metadata?.theaterOriginConfidence === 'stable' || central.metadata?.theaterOriginConfidence === 'legacy_fallback'

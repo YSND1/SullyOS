@@ -376,6 +376,11 @@ describe('Story Theater 人物知情镜像边界', () => {
                 content: '谢寻告诉苏予一件事。',
                 timestamp: 100,
                 metadata: {
+                    theaterOriginBranchId: 'theater-1',
+                    theaterOriginMessageId: 10,
+                    theaterOriginFloor: 7,
+                    theaterOriginConfidence: 'stable',
+                    theaterRevision: 2,
                     theaterKnowledgeAudience: 'recipients',
                     theaterKnowledgeAcquisition: 'reported',
                     theaterKnowledgeRecipientCharacterIds: ['actor-b'],
@@ -388,6 +393,11 @@ describe('Story Theater 人物知情镜像边界', () => {
         );
         expect(mirror.metadata).toMatchObject({
             source: 'story_theater_memory',
+            theaterOriginBranchId: 'theater-1',
+            theaterOriginMessageId: 10,
+            theaterOriginFloor: 7,
+            theaterOriginConfidence: 'stable',
+            theaterRevision: 2,
             theaterKnowledgeHolderCharacterId: 'actor-b',
             theaterKnowledgeAudience: 'recipients',
             theaterKnowledgeAcquisition: 'reported',
