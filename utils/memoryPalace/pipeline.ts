@@ -3020,11 +3020,13 @@ async function storeStoryHolderMemoryProjections(
             if (previous && (previous.holderCharacterId !== holderCharacterId || previous.centralId !== central.id)) {
                 throw new Error('同一剧情镜像 ID 指向多个来源，拒绝构建人物知情归档');
             }
+            const processed = central.metadata?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined;
+            if (processed?.[holderCharacterId] === true) continue;
             expectedMirrors.set(rawMirrorId, { holderCharacterId, centralId: central.id });
         }
     }
     if (expectedMirrors.size === 0) {
-        console.log('[StoryTheater] 本批没有明确授权的角色镜像；仅保留隔离的中央剧情归档');
+        console.log('[StoryTheater] 本批没有待补齐的人物知情镜像；中央剧情归档保持隔离');
         return;
     }
 
@@ -3099,18 +3101,62 @@ async function storeStoryHolderMemoryProjections(
             // Do not bind cross-holder EventBoxes or links here. Raw per-holder
             // memories are safe to retrieve; derived side effects need their own
             // holder-aware grouping and remain fail-closed for now.
-            const stored = await vectorizeAndStore(
-                extracted.memories, embedding, getRemoteVectorConfig(),
-                { skipDedup: true, dedupBySourceRefs: true },
-            );
+            const stored = extracted.memories.length
+                ? await vectorizeAndStore(
+                    extracted.memories, embedding, getRemoteVectorConfig(),
+                    { skipDedup: true, dedupBySourceRefs: true },
+                )
+                : { stored: 0, skipped: 0 };
+            const processedCentralIds = [...new Set(authorizedMessages
+                .map(message => Number(message.metadata?.theaterCentralId))
+                .filter(id => Number.isSafeInteger(id) && id > 0))];
+            for (const centralId of processedCentralIds) {
+                await DB.updateMessageMetadata(centralId, previous => ({
+                    ...previous,
+                    theaterHolderArchiveProcessed: {
+                        ...((previous?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined) || {}),
+                        [holderCharacterId]: true,
+                    },
+                }));
+            }
             console.log('[StoryTheater] 人物知情归档完成', {
                 holderCharacterId, extracted: extracted.memories.length,
                 stored: stored.stored, skipped: stored.skipped,
+                processedCentralIds: processedCentralIds.length,
             });
         } finally {
             processingLocks.delete(holderCharacterId);
         }
     }
+}
+
+/**
+ * One-time/retryable backfill for already archived central Story floors.
+ * Central rows carry per-character mirror pointers; per-holder processed markers
+ * prevent re-running extraction on every session open.
+ */
+export async function backfillStoryHolderMemoryProjectionsForEntry(
+    entry: StoryTheaterEntry,
+    embedding: EmbeddingConfig,
+    llm: LightLLMConfig,
+    userName: string,
+    onProgress?: (stage: string) => void,
+): Promise<void> {
+    if (!entry.memoryIdentity?.storyId || !entry.memoryIdentity.generationId) {
+        throw new Error('剧情尚未确认 Story / Generation 身份，拒绝回填人物知情归档');
+    }
+    const charId = `story-theater:${entry.id}`;
+    const rows = (await DB.getMessagesByCharId(charId, true))
+        .filter(row => !row.groupId && row.metadata?.source === 'story_theater');
+    const scope: MemoryStoryScope = {
+        storyId: entry.memoryIdentity.storyId,
+        ...(entry.memoryIdentity.storyLabel ? { storyLabel: entry.memoryIdentity.storyLabel } : {}),
+        generationId: entry.memoryIdentity.generationId,
+        ...(entry.memoryIdentity.generationLabel ? { generationLabel: entry.memoryIdentity.generationLabel } : {}),
+        branchId: entry.id,
+        confidence: 'user_confirmed',
+    };
+    await storeStoryHolderMemoryProjections(rows, scope, embedding, llm, userName, onProgress);
 }
 
 export async function storeStoryVectorArchive(
@@ -3149,7 +3195,9 @@ export async function storeStoryVectorArchive(
     try {
         // Build holder-specific projections before the central archive advances its high-water mark.
         // Exact source/content dedup makes already-written holder batches idempotent on retry.
-        await storeStoryHolderMemoryProjections(rows, storyScope, embedding, llm, userName, onProgress);
+        const allCentralRows = (await DB.getMessagesByCharId(charId, true))
+            .filter(row => !row.groupId && row.metadata?.source === 'story_theater');
+        await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
         const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
             scope: storyScope,
             sourceRefs: storySourceRefs,
