@@ -272,9 +272,9 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
         setFeedback('');
     };
 
-    const openRecord = (record: StoryCanonRecord) => {
+    const openRecord = (record: StoryCanonRecord, edit = false) => {
         setSelectedId(record.id);
-        setEditing(false);
+        setEditing(edit);
         setFormTitle(record.title);
         setFormCategory(record.category);
         setFormContent(record.content);
@@ -553,7 +553,7 @@ export default function StoryCanonPanel({ rootEntry, entries, initialBranchId, o
                         {!selectedCanIndex && <p className='mt-1 text-[8px] text-amber-700'>只有用户确认、或有来源证据的原文核实设定，且设定仍有效时，才能生成正式索引。</p>}
                     </div>
                     <div className='mt-3 flex flex-wrap gap-2'>
-                        <button type='button' disabled={saving} onClick={() => openRecord(selected)} className={`${buttonClass} bg-violet-50 text-violet-700`}>编辑设定</button>
+                        <button type='button' disabled={saving} onClick={() => openRecord(selected, true)} className={`${buttonClass} bg-violet-50 text-violet-700`}>编辑设定</button>
                         {selected.reviewStatus !== 'user_confirmed' && <button type='button' disabled={saving} onClick={() => void setReviewStatus(selected, 'user_confirmed')} className={`${buttonClass} bg-emerald-50 text-emerald-700`}><Check size={13} /> 用户确认</button>}
                         {selected.reviewStatus !== 'pending_review' && <button type='button' disabled={saving} onClick={() => void setReviewStatus(selected, 'pending_review')} className={`${buttonClass} bg-amber-50 text-amber-800`}>退回待审核</button>}
                         {selected.reviewStatus !== 'rejected' && <button type='button' disabled={saving} onClick={() => void setReviewStatus(selected, 'rejected')} className={`${buttonClass} bg-rose-50 text-rose-700`}>否定</button>}
