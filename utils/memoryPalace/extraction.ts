@@ -8,6 +8,7 @@
 import type { Message } from '../../types';
 import type { MemoryEntity, MemoryNode, MemoryRoom, MemoryStoryScope, MemorySourceRef } from './types';
 import type { LightLLMConfig } from './pipeline';
+import type { StoryEpistemicRecord, StoryEpistemicSource } from '../storyEpistemic';
 import { extractContent, safeFetchJson } from '../safeApi';
 import { parseCompleteExternalMemoryReply } from './externalMemory';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
@@ -26,6 +27,122 @@ import { readMemoryOrganizerPrompt } from './organizerRules';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Keep extraction batches homogeneous by explicit holder/audience authorization. */
+export function groupMessagesByStoryEpistemicScope(messages: Message[]): Message[][] {
+    const groups = new Map<string, Message[]>();
+    for (const message of messages) {
+        const metadata = message.metadata || {};
+        let key = 'ordinary';
+        if (metadata.source === 'story_theater_memory') {
+            const scope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+            const holderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+                ? metadata.theaterKnowledgeHolderPersonId : '';
+            const audience = metadata.theaterKnowledgeAudience;
+            const acquisition = metadata.theaterKnowledgeAcquisition;
+            const recipients = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+                ? metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string').sort()
+                : [];
+            const recipientCharacterIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+                ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string').sort()
+                : [];
+            const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+                ? metadata.theaterKnowledgeTellerPersonId : '';
+            const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+                ? metadata.theaterKnowledgeTellerCharacterId : '';
+            const holderCharacterId = typeof metadata.theaterKnowledgeHolderCharacterId === 'string'
+                ? metadata.theaterKnowledgeHolderCharacterId : '';
+            const validScope = !!scope && typeof scope.storyId === 'string'
+                && typeof scope.generationId === 'string' && typeof scope.branchId === 'string';
+            const validAudience = audience === 'public_story' || audience === 'recipients';
+            const validAcquisition = ['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'].includes(String(acquisition));
+            key = validScope && holderPersonId && holderCharacterId && validAudience && validAcquisition
+                ? `story:${JSON.stringify([
+                    scope.storyId, scope.generationId, scope.branchId,
+                    holderPersonId, holderCharacterId, audience, acquisition,
+                    recipients, recipientCharacterIds, tellerPersonId, tellerCharacterId,
+                ])}`
+                : `legacy:${message.charId || ''}`;
+        }
+        const bucket = groups.get(key) || [];
+        bucket.push(message);
+        groups.set(key, bucket);
+    }
+    return [...groups.values()];
+}
+
+/** Build one fail-closed Epistemic record for a homogeneous mirror extraction batch. */
+export function buildStoryEpistemicRecordFromMirrorBatch(
+    messages: Message[],
+    now = Date.now(),
+): StoryEpistemicRecord | undefined {
+    if (!messages.length || groupMessagesByStoryEpistemicScope(messages).length !== 1) return undefined;
+    const first = messages[0];
+    const metadata = first.metadata || {};
+    const scope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+    const holderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+        ? metadata.theaterKnowledgeHolderPersonId : '';
+    const audience = metadata.theaterKnowledgeAudience;
+    const acquisition = metadata.theaterKnowledgeAcquisition;
+    const recipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string')
+        : [];
+    const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+        ? metadata.theaterKnowledgeTellerPersonId : undefined;
+    if (!scope || !scope.storyId || !scope.generationId || !scope.branchId || !holderPersonId
+        || (audience !== 'public_story' && audience !== 'recipients')
+        || !['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'].includes(String(acquisition))
+        || (acquisition === 'reported' && !tellerPersonId)) return undefined;
+
+    const sources: StoryEpistemicSource[] = [];
+    for (const message of messages) {
+        const item = message.metadata || {};
+        const originBranchId = typeof item.theaterOriginBranchId === 'string' ? item.theaterOriginBranchId : '';
+        const originMessageId = Number(item.theaterOriginMessageId);
+        const revision = Number(item.theaterRevision);
+        const createdBy = message.role === 'assistant' ? 'assistant' : message.role === 'user' ? 'user' : undefined;
+        if (item.source !== 'story_theater_memory'
+            || item.theaterOriginConfidence !== 'stable'
+            || !originBranchId
+            || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || !Number.isSafeInteger(revision) || revision <= 0
+            || !createdBy
+            || item.theaterKnowledgeHolderPersonId !== holderPersonId
+            || item.theaterKnowledgeAudience !== audience
+            || item.theaterKnowledgeAcquisition !== acquisition
+            || item.theaterKnowledgeTellerPersonId !== tellerPersonId) return undefined;
+        const sourceId = `story-theater:${originBranchId}:${originMessageId}:r${revision}`;
+        sources.push({
+            kind: 'story_message',
+            sourceId,
+            sourceBranchId: originBranchId,
+            sourceFloor: originMessageId,
+            createdBy,
+            ...(createdBy === 'assistant' ? { generationRevisionId: sourceId } : {}),
+        });
+    }
+    if (!sources.length) return undefined;
+    const kind: StoryEpistemicRecord['kind'] = acquisition === 'participant' ? 'fact'
+        : acquisition === 'seen' ? 'observation'
+            : acquisition === 'heard' || acquisition === 'overheard' ? 'awareness'
+                : acquisition === 'reported' ? 'knowledge' : 'belief';
+    return {
+        id: generateId(),
+        kind,
+        holderPersonId,
+        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+        acquisition: acquisition as StoryEpistemicRecord['acquisition'],
+        audience: audience as StoryEpistemicRecord['audience'],
+        recipientPersonIds: [...new Set(recipientPersonIds)],
+        ...(tellerPersonId ? { tellerPersonId } : {}),
+        source: sources[0],
+        sources,
+        reviewStatus: 'user_confirmed',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+    };
 }
 
 /** Bound batches by actual prompt text; keep every message intact, including long scenes. */
@@ -532,6 +649,23 @@ export async function extractMemoriesFromBuffer(
         return result;
     }
 
+    const epistemicGroups = groupMessagesByStoryEpistemicScope(messages);
+    if (epistemicGroups.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const group of epistemicGroups) {
+            const groupScope = resolveMemoryStoryScopeFromMessages(group);
+            const groupRelated = filterExtractionContextForScope(groupScope, relatedMemories || []);
+            const groupPinned = filterExtractionContextForScope(groupScope, pinnedMemories || []);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, groupRelated, groupPinned, storyTimes);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
+
     const extractionStoryScope = resolveMemoryStoryScopeFromMessages(messages);
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
@@ -678,9 +812,11 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         const mirrorStoryScope = resolveMemoryStoryScopeFromMessages(messages);
         if (mirrorStoryScope) {
             const sourceRefs = buildStoryMirrorMemorySourceRefs(messages, mirrorStoryScope);
+            const epistemicRecord = buildStoryEpistemicRecordFromMirrorBatch(messages);
             for (const memory of memories) {
                 memory.storyScope = { ...mirrorStoryScope };
                 if (sourceRefs.length > 0) memory.sourceRefs = sourceRefs;
+                if (epistemicRecord) memory.epistemic = { ...epistemicRecord, id: generateId() };
             }
         }
 
