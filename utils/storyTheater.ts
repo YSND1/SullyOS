@@ -1753,8 +1753,8 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterRevision: Number(central.metadata?.theaterRevision) } : {}),
             ...(typeof central.metadata?.theaterOriginBranchId === 'string'
                 ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
-            ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
-                ? { theaterOriginConfidence: 'legacy_fallback' } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'stable' || central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { theaterOriginConfidence: central.metadata.theaterOriginConfidence } : {}),
             // Copy only explicit message-level knowledge metadata; the mirror recipient
             // itself is not evidence unless resolveStoryTheaterKnowledgeStamp approved it.
             theaterKnowledgeHolderCharacterId: charId,
