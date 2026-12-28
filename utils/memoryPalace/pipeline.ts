@@ -73,7 +73,7 @@ function getRerankConfig(): { baseUrl: string; apiKey: string; model: string; to
         };
     } catch { return undefined; }
 }
-import { extractMemoriesFromBuffer, hasStoryScopedExtractionSource } from './extraction';
+import { buildStoryEpistemicRecordFromMirrorBatch, extractMemoriesFromBuffer, groupMessagesByStoryEpistemicScope, hasStoryScopedExtractionSource } from './extraction';
 import type { RelatedMemoryRef, PinnedMemoryRef } from './extraction';
 import { fetchRelatedMemoriesForExtraction, sampleSnippetsFromMessages, splitMessagesToSpikes } from './relatedMemories';
 import { getReceiptIdsInRange } from './recallReceipts';
@@ -87,7 +87,7 @@ import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
-    buildStoryMemorySourceRefs, buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    buildStoryMemorySourceRefs, buildStorySourceRevisionSnapshot, hasCompleteStoryEpistemicSourceLineage, isMemoryNodeSourceRevisionCurrent,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { runConsolidation } from './consolidation';
@@ -2348,6 +2348,7 @@ async function extractAndStoreMemories(
         let committingStory = false;
         const vectorResult = await vectorizeAndStore(memories, embeddingConfig, getRemoteVectorConfig(), {
             skipDedup,
+            dedupBySourceRefs: hasStoryScopedExtractionSource(toProcess) || Boolean(storyCommit),
             commit: storyCommit && (async entries => {
                 committingStory = true;
                 onProgress?.('正在将独立向量和剧情楼层一起写入本机…');
@@ -2993,6 +2994,125 @@ export async function processMessageRange(
 }
 
 /** Fictional floors are the idempotency boundary. Similar scenes in separate batches can both matter. */
+/**
+ * Project central Story floors into each character's own authorized memory stream.
+ * The central archive may contain mixed audiences, so only explicit per-character
+ * mirror rows are eligible for projection.
+ */
+async function storeStoryHolderMemoryProjections(
+    rows: Message[],
+    storyScope: MemoryStoryScope,
+    embedding: EmbeddingConfig,
+    llm: LightLLMConfig,
+    userName: string,
+    onProgress?: (stage: string) => void,
+): Promise<void> {
+    const expectedMirrors = new Map<number, { holderCharacterId: string; centralId: number }>();
+    for (const central of rows) {
+        const mapping = central.metadata?.theaterMirrorIds;
+        if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) continue;
+        for (const [holderCharacterId, rawMirrorId] of Object.entries(mapping as Record<string, unknown>)) {
+            if (!holderCharacterId.trim() || typeof rawMirrorId !== 'number'
+                || !Number.isSafeInteger(rawMirrorId) || rawMirrorId <= 0) {
+                throw new Error('剧情角色镜像索引无效，拒绝构建人物知情归档');
+            }
+            const previous = expectedMirrors.get(rawMirrorId);
+            if (previous && (previous.holderCharacterId !== holderCharacterId || previous.centralId !== central.id)) {
+                throw new Error('同一剧情镜像 ID 指向多个来源，拒绝构建人物知情归档');
+            }
+            expectedMirrors.set(rawMirrorId, { holderCharacterId, centralId: central.id });
+        }
+    }
+    if (expectedMirrors.size === 0) {
+        console.log('[StoryTheater] 本批没有明确授权的角色镜像；仅保留隔离的中央剧情归档');
+        return;
+    }
+
+    const mirrors = await DB.getMessagesByIds([...expectedMirrors.keys()]);
+    const mirrorById = new Map(mirrors.map(message => [message.id, message]));
+    if (mirrorById.size !== expectedMirrors.size) {
+        throw new Error('剧情角色镜像记录缺失，拒绝提交中央归档水位');
+    }
+
+    const byHolder = new Map<string, Message[]>();
+    for (const [mirrorId, pointer] of expectedMirrors) {
+        const mirror = mirrorById.get(mirrorId);
+        const metadata = mirror?.metadata || {};
+        const mirrorScope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+        if (!mirror
+            || mirror.charId !== pointer.holderCharacterId
+            || metadata.source !== 'story_theater_memory'
+            || metadata.theaterKnowledgeHolderCharacterId !== pointer.holderCharacterId
+            || Number(metadata.theaterCentralId) !== pointer.centralId
+            || mirrorScope?.storyId !== storyScope.storyId
+            || mirrorScope?.generationId !== storyScope.generationId
+            || mirrorScope?.branchId !== storyScope.branchId) {
+            throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
+        }
+        if (typeof metadata.theaterKnowledgeHolderPersonId !== 'string'
+            || !metadata.theaterKnowledgeHolderPersonId.trim()) {
+            console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
+                holderCharacterId: pointer.holderCharacterId, mirrorId,
+            });
+            continue;
+        }
+        if (!isMessageSemanticallyRelevant(mirror)) continue;
+        const bucket = byHolder.get(pointer.holderCharacterId) || [];
+        bucket.push(mirror);
+        byHolder.set(pointer.holderCharacterId, bucket);
+    }
+
+    for (const [holderCharacterId, holderMessages] of byHolder) {
+        const character = await DB.getCharacter(holderCharacterId);
+        if (!character || !character.memoryPalaceEnabled) continue;
+        if (processingLocks.has(holderCharacterId)) {
+            throw new Error('角色记忆正在被其他任务整理，暂不提交人物知情归档');
+        }
+        processingLocks.add(holderCharacterId);
+        try {
+            const epistemicGroups = groupMessagesByStoryEpistemicScope(holderMessages);
+            const authorizedGroups = epistemicGroups.filter(group => Boolean(buildStoryEpistemicRecordFromMirrorBatch(group)));
+            const rejectedGroups = epistemicGroups.length - authorizedGroups.length;
+            if (rejectedGroups > 0) {
+                console.warn('[StoryTheater] 部分角色镜像缺少完整 Epistemic 授权，已在提取前隔离', {
+                    holderCharacterId, rejectedGroups,
+                });
+            }
+            const authorizedMessages = authorizedGroups.flat();
+            if (!authorizedMessages.length) continue;
+
+            onProgress?.(`正在为角色「${character.name}」建立人物知情归档…`);
+            const extracted = await extractMemoriesFromBuffer(
+                authorizedMessages, holderCharacterId, character.name, llm,
+                undefined, userName, [], [],
+            );
+            const invalidNodes = extracted.memories.filter(node =>
+                node.charId !== holderCharacterId
+                || !node.epistemic
+                || !hasCompleteStoryEpistemicSourceLineage(node)
+            );
+            if (invalidNodes.length > 0) {
+                throw new Error('角色镜像提取结果缺少逐来源 Epistemic 授权，拒绝向量化');
+            }
+            if (!extracted.memories.length) continue;
+
+            // Do not bind cross-holder EventBoxes or links here. Raw per-holder
+            // memories are safe to retrieve; derived side effects need their own
+            // holder-aware grouping and remain fail-closed for now.
+            const stored = await vectorizeAndStore(
+                extracted.memories, embedding, getRemoteVectorConfig(),
+                { skipDedup: true, dedupBySourceRefs: true },
+            );
+            console.log('[StoryTheater] 人物知情归档完成', {
+                holderCharacterId, extracted: extracted.memories.length,
+                stored: stored.stored, skipped: stored.skipped,
+            });
+        } finally {
+            processingLocks.delete(holderCharacterId);
+        }
+    }
+}
+
 export async function storeStoryVectorArchive(
     batch: Message[], title: string, embedding: EmbeddingConfig, llm: LightLLMConfig, userName: string,
     onProgress: ((stage: string) => void) | undefined, dates: ReadonlyMap<number, string>, commit: VectorBatchCommit,
@@ -3027,6 +3147,9 @@ export async function storeStoryVectorArchive(
     if (processingLocks.has(charId)) throw new Error('这个分支已有记忆整理任务，请稍后重试');
     processingLocks.add(charId);
     try {
+        // Build holder-specific projections before the central archive advances its high-water mark.
+        // Exact source/content dedup makes already-written holder batches idempotent on retry.
+        await storeStoryHolderMemoryProjections(rows, storyScope, embedding, llm, userName, onProgress);
         const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
             scope: storyScope,
             sourceRefs: storySourceRefs,
