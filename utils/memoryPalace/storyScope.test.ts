@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -266,7 +266,7 @@ describe('story memory isolation scope', () => {
         const publicAncestor = {
             id: 900, charId: 'char-1', role: 'assistant', type: 'text', content: '公开前情', timestamp: 1,
             metadata: {
-                source: 'story_theater_memory', theaterKnowledgeAudience: 'public_story',
+                source: 'story_theater_memory', theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen',
                 memoryStoryScope: { storyId: 'suyu-main', generationId: 'second-life', branchId: 'mainline' },
                 theaterOriginConfidence: 'stable', theaterOriginBranchId: 'mainline',
                 theaterOriginMessageId: 90, theaterRevision: 2, theaterCentralId: 120,
@@ -291,6 +291,22 @@ describe('story memory isolation scope', () => {
 
         expect(filterStoryMessagesForSharedScene(
             [publicAncestor, privateAncestor, sibling, staleRevision, legacy], scope,
+        )).toEqual([publicAncestor]);
+
+        const recipientMirror = {
+            ...publicAncestor, id: 905,
+            metadata: {
+                ...publicAncestor.metadata,
+                theaterKnowledgeAudience: 'recipients',
+                theaterKnowledgeRecipientCharacterIds: ['char-1'],
+                theaterKnowledgeAcquisition: 'heard',
+            },
+        } as Message;
+        expect(filterStoryMessagesForCharacter(
+            [publicAncestor, recipientMirror, privateAncestor, sibling, staleRevision, legacy], scope, 'char-1',
+        )).toEqual([publicAncestor, recipientMirror]);
+        expect(filterStoryMessagesForCharacter(
+            [publicAncestor, recipientMirror], scope, 'char-2',
         )).toEqual([publicAncestor]);
         expect(buildStoryTheaterRecallScope({ ...child, memoryIdentity: undefined } as StoryTheaterEntry, [child])).toBeUndefined();
     });
