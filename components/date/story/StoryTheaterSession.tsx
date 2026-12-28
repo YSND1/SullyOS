@@ -27,7 +27,7 @@ import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter } from '../../../utils/memoryPalace/storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, restrictStoryRecallScopeForParticipant } from '../../../utils/memoryPalace/storyScope';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
