@@ -29,12 +29,14 @@ https://github.com/YSND1/SullyOS/pull/3
 - 标题：Review 2/2: UI, docs and integration。
 - 分支：review/memory-story-integration → review/memory-story-core
 - 最新功能代码提交：`a77046393f4bf40330cbc06d493246d61a98de78`（图片轮次幂等持久化抽取与故障注入测试）；本节文档刷新会再产生一个 handoff-only 提交，精确 PR HEAD 以 GitHub 实时查询为准。
-- 本次 handoff 刷新前：119 commits、80 changed files；刷新提交后预计 120 commits、80 changed files。
+- 本次 handoff 刷新前：120 commits、80 changed files；刷新提交后预计 121 commits、80 changed files。
 - 状态：Open / Draft / Unmerged；GitHub 返回 mergeable=false、mergeable_state=dirty。
-- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，刷新前 ahead 119 / behind 119；本节文档提交后 ahead 120 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 base SHA 快照仍停在 merge base；PR #2 当前 head 已前进。不能把 merge-base 当成当前 base tip。
+- 相对 PR #2 当前 HEAD `01e22111d43a32603ba2ab6c0fca30b9833124ef`：diverged，刷新前 ahead 120 / behind 119；本节文档提交后 ahead 121 / behind 119，merge base `f622ae139f7ea733cb11215932bfa2875942510f`。PR #3 base SHA 快照仍停在 merge base；PR #2 当前 head 已前进。不能把 merge-base 当成当前 base tip。
 - 不得直接合并 PR #3；先保护 PR #2 Core，再制定 rebase 或选择性移植方案。
 - GitHub 当前返回 40 条 review threads，40 条均为 unresolved。源码逐条复核显示：35 条已有当前代码修复或安全缓解；#19、#20 因部署路径已移除而过时；#15 已抽取幂等保存 helper 并加入两种故障注入测试；#16 角色专属 sealed summary 仍未实现；#32 是第三方授权与许可证政策边界。上述代码复核分类不等于 GitHub thread 已关闭。
 - CodeRabbit 对该 base branch 的 review 被跳过；不能把 skipped 当作通过。
+- **PR #2 / PR #3 文件重叠矩阵：** PR #2 当前 diff 为 99 个文件，PR #3 为 80 个文件；共同修改 36 个文件，PR #2 独有 63 个，PR #3 独有 44 个。主要重叠热点包括 `StoryTheaterSession.tsx`、`MemoryPalaceApp.tsx`、memory palace `db / organizer / overwrite / roomPlateCore / roomPlateCloud`，以及 `storyTheater / storyTheaterArchive / storyTheaterReply`。PR #2 独有的核心依赖包括 `hybridSearch / pipeline / storyScope / storyEpistemic / storyPersonGraph / storyProvenance / vectorStore`；PR #3 独有部分主要是 Branch World Index、Compass、Canon、Person Graph、Timeline、Memory Organizer UI 与文档/上游同步工具。
+- **集成策略：** 两个分支从同一 merge base 分别演进，比较区间内没有共享 commit；PR #3 不是可直接 fast-forward 或整段 cherry-pick 的普通 stacked PR。不要把 120 个 PR #3 commits 整段 rebase/cherry-pick 到 PR #2。推荐以 PR #2 当前 HEAD 为基线建立新的 integration branch：先移植 PR #3 独有 UI/docs 文件，再逐个审查 36 个重叠文件，只移植与 PR #2 core API 兼容且经测试证明必要的改动；RoomPlate / Recall / Story Theater 数据层以 PR #2 的已验证 core 为基线，避免重复实现覆盖。
 
 CI：
 - PR #2 的 SHA `01e22111d43a32603ba2ab6c0fca30b9833124ef`：PR 自动标签、记忆与剧情核心回归测试、类型检查均 completed / success。
