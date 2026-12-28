@@ -521,7 +521,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         const preset = presets.find(item => item.id === activeEntry.presetId) || BUILTIN_NIGHT_SCREENING_PRESET;
         const hasVectorArchive = (!activeEntry.writesToCharacterMemory && activeEntry.archiveStrategy === 'vector') || activeEntry.archives.some(archive => archive.strategy === 'vector');
         const failure = archiveErrors.get(activeEntry.id);
-        return <StoryTheaterSession key={activeEntry.id} entry={activeEntry} preset={preset} masks={masks}
+        return <StoryTheaterSession key={activeEntry.id} entry={activeEntry} familyEntries={entries} preset={preset} masks={masks}
             initialFocusFloorId={plotSearchFloorId}
             onOpenPlotSearch={activeEntry.writesToCharacterMemory ? undefined : () => setView('plotSearch')}
             worldTriggerConfig={entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id))?.branchWorldTriggerConfig || activeEntry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()}
