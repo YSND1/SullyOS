@@ -516,6 +516,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             familyEntries={entries}
             worldTriggerConfig={entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id))?.branchWorldTriggerConfig || activeEntry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()}
             onEnterBranch={enterBranchWorld}
+            onReturnToMainline={returnWorldToMainline}
             onBack={() => { setActiveEntry(null); setView('list'); }} onEdit={() => void openEntryEditor(activeEntry)}
             onOpenArchives={() => setView('archives')} onOpenVectorMemory={hasVectorArchive ? () => setView('vectors') : undefined}
             onOpenTimeline={activeEntry.writesToCharacterMemory ? undefined : floorId => {
