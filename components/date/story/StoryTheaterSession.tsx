@@ -846,7 +846,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, theaterMirrorIds }))
             .catch(error => console.warn('[StoryTheater] 镜像对照表写入失败', { messageId: centralId, error }));
         return centralId;
-    }, [addToast, entry, memoryActors, threadId]);
+    }, [addToast, entry, familyEntries, memoryActors, threadId]);
 
     const buildSharedRecallScope = useCallback((
         activeEntry: StoryTheaterEntry,
