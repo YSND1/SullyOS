@@ -620,7 +620,21 @@ export function markPlateBootstrapDone(charId: string): void {
  * 注入框架是设计核心：这些是 constraint（认知底色，防说错话），
  * 不是 topic（不要老念叨）——对应人脑"背景知识常在但低激活"的状态。
  */
-export function formatRoomPlatesSection(plates: RoomPlate[], userName?: string): string {
+export function isRoomPlateEntrySafeForInjection(
+    entry: RoomPlate['entries'][number],
+    verifiedSourceMemoryIds: ReadonlySet<string> = new Set(),
+): boolean {
+    if (entry.provenanceStatus === 'legacy_unknown') return false;
+    const sourceIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    if (sourceIds.length === 0) return entry.provenanceStatus === 'user_confirmed';
+    return sourceIds.every(id => verifiedSourceMemoryIds.has(id));
+}
+
+export function formatRoomPlatesSection(
+    plates: RoomPlate[],
+    userName?: string,
+    verifiedSourceMemoryIds: ReadonlySet<string> = new Set(),
+): string {
     const userLabel = userName || '用户';
     const byRoom = new Map(plates.map(p => [p.room, p]));
     const sections: string[] = [];
@@ -628,11 +642,13 @@ export function formatRoomPlatesSection(plates: RoomPlate[], userName?: string):
     for (const room of PLATE_ROOMS) {
         const plate = byRoom.get(room);
         if (!plate || plate.entries.length === 0) continue;
+        const safeEntries = plate.entries.filter(entry => isRoomPlateEntrySafeForInjection(entry, verifiedSourceMemoryIds));
+        if (safeEntries.length === 0) continue;
         const title = room === 'user_room' ? `关于${userLabel}` : PLATE_TITLES[room];
         const suffix = room === 'bedroom' ? '（没有名字，也不需要名字——只有质地）' : '';
         sections.push(
             `**${title}**${suffix}\n` +
-            plate.entries.map(e => `- ${e.text}`).join('\n')
+            safeEntries.map(e => `- ${e.text}`).join('\n')
         );
     }
 
@@ -648,8 +664,37 @@ ${sections.join('\n\n')}
 /** 加载某角色的全部门牌并格式化（纯 IDB 读，不调 LLM，供 pipeline 每轮注入用） */
 export async function buildRoomPlatesInjection(charId: string, userName?: string): Promise<string> {
     try {
-        const plates = await RoomPlateDB.getByCharId(charId);
-        return formatRoomPlatesSection(plates, userName);
+        const [plates, nodes] = await Promise.all([
+            RoomPlateDB.getByCharId(charId),
+            MemoryNodeDB.getByCharId(charId),
+        ]);
+        const nodeById = new Map(nodes.map(node => [node.id, node]));
+        const verified = new Map<string, boolean>();
+        const visiting = new Set<string>();
+        const verifyGeneralSource = (id: string): boolean => {
+            const cached = verified.get(id);
+            if (cached !== undefined) return cached;
+            if (visiting.has(id)) return false;
+            visiting.add(id);
+            const node = nodeById.get(id);
+            const safe = Boolean(node
+                && node.charId === charId
+                && !node.supersededAt
+                && !node.storyScope
+                && !node.epistemic
+                && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+                && (!node.sourceId || verifyGeneralSource(node.sourceId)));
+            visiting.delete(id);
+            verified.set(id, safe);
+            return safe;
+        };
+        const verifiedSourceMemoryIds = new Set<string>();
+        for (const entry of plates.flatMap(plate => plate.entries)) {
+            for (const id of entry.sourceMemoryIds || []) {
+                if (verifyGeneralSource(id)) verifiedSourceMemoryIds.add(id);
+            }
+        }
+        return formatRoomPlatesSection(plates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
         console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
         return '';
