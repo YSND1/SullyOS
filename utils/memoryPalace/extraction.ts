@@ -21,7 +21,7 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
-import { canRecallMemoryStoryScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
 import { readMemoryOrganizerPrompt } from './organizerRules';
 
@@ -541,14 +541,26 @@ export interface PinnedMemoryRef {
     sourceRefs?: MemorySourceRef[];
 }
 
-/** Only supply context that belongs to this exact extraction scope (or verified readable ancestry). */
+/** Story-derived context is denied until extraction has a holder-aware Epistemic requester. */
 export function filterExtractionContextForScope<T extends {
     storyScope?: MemoryStoryScope;
     sourceRefs?: MemorySourceRef[];
+    epistemic?: unknown;
 }>(scope: MemoryStoryScope | undefined, refs: T[]): T[] {
-    return refs.filter(ref => scope
-        ? canRecallMemoryStoryScope(scope, ref.storyScope, ref.sourceRefs)
-        : !ref.storyScope);
+    return refs.filter(ref => !scope
+        && !ref.storyScope
+        && !ref.epistemic
+        && !(Array.isArray(ref.sourceRefs) && ref.sourceRefs.length > 0));
+}
+
+/** Central and mirrored Story messages must never inherit unscoped character context. */
+export function hasStoryScopedExtractionSource(messages: Message[]): boolean {
+    return messages.some(message => {
+        const metadata = message.metadata || {};
+        return metadata.source === 'story_theater'
+            || metadata.source === 'story_theater_memory'
+            || Boolean(metadata.memoryStoryScope);
+    });
 }
 
 /**
@@ -648,6 +660,14 @@ export async function extractMemoriesFromBuffer(
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
 
+    // Extraction has no holder-aware Epistemic requester yet. Story source batches
+    // therefore receive only their current source messages, never old memories,
+    // pinned notes, receipts, or a global character/user profile.
+    const hasStorySource = hasStoryScopedExtractionSource(messages);
+    const safeCharContext = hasStorySource ? undefined : charContext;
+    const safeRelatedMemories = hasStorySource ? [] : filterExtractionContextForScope(undefined, relatedMemories || []);
+    const safePinnedMemories = hasStorySource ? [] : filterExtractionContextForScope(undefined, pinnedMemories || []);
+
     // Do not let a high-water-mark buffer that spans two Story Theater generations
     // become one LLM extraction batch. Split in message order first; legacy/ordinary
     // chat messages remain unclassified and are extracted separately.
@@ -656,9 +676,9 @@ export async function extractMemoriesFromBuffer(
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const group of scopeGroups) {
             const groupScope = resolveMemoryStoryScopeFromMessages(group);
-            const groupRelated = filterExtractionContextForScope(groupScope, relatedMemories || []);
-            const groupPinned = filterExtractionContextForScope(groupScope, pinnedMemories || []);
-            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, groupRelated, groupPinned, storyTimes);
+            const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
+            const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -673,9 +693,9 @@ export async function extractMemoriesFromBuffer(
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const group of epistemicGroups) {
             const groupScope = resolveMemoryStoryScopeFromMessages(group);
-            const groupRelated = filterExtractionContextForScope(groupScope, relatedMemories || []);
-            const groupPinned = filterExtractionContextForScope(groupScope, pinnedMemories || []);
-            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, charContext, userName, groupRelated, groupPinned, storyTimes);
+            const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
+            const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -690,7 +710,7 @@ export async function extractMemoriesFromBuffer(
     if (batches.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const batch of batches) {
-            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, storyTimes);
+            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, safeCharContext, userName, safeRelatedMemories, safePinnedMemories, storyTimes);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -709,23 +729,23 @@ export async function extractMemoriesFromBuffer(
         fictionalDates ? `${userLabel}的推进` : userLabel, linkDates, fictionalDates);
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(conversationText);
 
-    const contextBlock = charContext
-        ? `\n## 你的人设（供参考，帮助你理解对话中的关系和角色定位）\n${charContext}\n`
+    const contextBlock = safeCharContext
+        ? `\n## 你的人设（供参考，帮助你理解对话中的关系和角色定位）\n${safeCharContext}\n`
         : '';
 
     // 构建已有记忆引用块（带 O-编号，供 LLM 输出 relatedTo）
-    const hasRelated = relatedMemories && relatedMemories.length > 0;
+    const hasRelated = safeRelatedMemories.length > 0;
     const relatedBlock = hasRelated
-        ? buildRelatedMemoriesBlock(relatedMemories!)
+        ? buildRelatedMemoriesBlock(safeRelatedMemories)
         : '';
     const relatedToRule = hasRelated ? buildRelatedToRule() : '';
     const relatedToFormat = hasRelated ? buildRelatedToFormatHint() : '';
 
     // 便利贴摘除判断
-    const hasPinned = pinnedMemories && pinnedMemories.length > 0;
+    const hasPinned = safePinnedMemories.length > 0;
     const pinnedBlock = hasPinned
         ? `\n## 当前便利贴（如果对话内容表明某条便利贴已失效，在输出末尾用 unpin 标注）\n${
-            pinnedMemories!.map((p, i) => `P${i}. ${p.content}`).join('\n')
+            safePinnedMemories.map((p, i) => `P${i}. ${p.content}`).join('\n')
           }\n`
         : '';
 
@@ -841,7 +861,7 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
 
         // 解析跨时间关联（→ EventBox 绑定信号）+ eventName/eventTags 提示
         const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(
-            parsed, memories, hasRelated ? relatedMemories! : [],
+            parsed, memories, hasRelated ? safeRelatedMemories : [],
         );
 
         // 解析便利贴摘除指令：{ "unpin": "P0" } → 真实 ID
@@ -850,9 +870,9 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
             for (const item of parsed) {
                 if (item.unpin && typeof item.unpin === 'string') {
                     const idx = parseInt(item.unpin.replace(/^P/i, ''), 10);
-                    if (idx >= 0 && idx < pinnedMemories!.length) {
+                    if (idx >= 0 && idx < safePinnedMemories.length) {
                         unpinIds.push({
-                            id: pinnedMemories![idx].id,
+                            id: safePinnedMemories[idx].id,
                             ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
                         });
                     }
@@ -872,9 +892,9 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
                 const note = typeof item.note === 'string' ? item.note.trim() : '';
                 if (!note) continue;
                 const idx = parseInt(item.correct.replace(/^O/i, ''), 10);
-                if (idx >= 0 && idx < relatedMemories!.length) {
+                if (idx >= 0 && idx < safeRelatedMemories.length) {
                     corrections.push({
-                        targetId: relatedMemories![idx].id,
+                        targetId: safeRelatedMemories[idx].id,
                         note,
                         ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
                     });
