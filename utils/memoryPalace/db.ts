@@ -178,7 +178,7 @@ export interface GuardedMemoryEdit {
      * 'content'：只看正文，给只依赖正文的向量用；'exists'：只要还在，给用户自己的保存用（以这次保存为准）。
      * 'scope'：Story / Generation / Branch 与 sourceRefs 必须保持不变，给提取产生的定向修改用。
      */
-    check?: 'edits' | 'content' | 'exists' | 'scope';
+    check?: 'edits' | 'content' | 'exists' | 'scope' | 'epistemic';
 }
 
 /** 后台整理由几条源记忆产出的新记忆（合并、反刍出的困惑等） */
@@ -276,6 +276,8 @@ export const MemoryNodeDB = {
                     storyScope: edit.snapshot.storyScope || null,
                     sourceRefs: edit.snapshot.sourceRefs || [],
                 })) return;
+                if (check === 'epistemic' && JSON.stringify(current.epistemic || null)
+                    !== JSON.stringify(edit.snapshot.epistemic || null)) return;
                 result.intactIds.add(current.id);
                 if (edit.patch) {
                     const next: MemoryNode = withMemorySourceDependencyKeys({ ...current, ...edit.patch, id: current.id, charId: current.charId });

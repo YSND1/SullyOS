@@ -243,15 +243,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 || currentEpistemic.status !== 'active') {
                 throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
             }
-            const updated: MemoryNode = {
-                ...fresh,
-                epistemic: {
-                    ...currentEpistemic,
-                    reviewStatus: 'user_confirmed',
-                    updatedAt: Date.now(),
-                },
+            const updatedEpistemic = {
+                ...currentEpistemic,
+                reviewStatus: 'user_confirmed' as const,
+                updatedAt: Date.now(),
             };
-            await MemoryNodeDB.save(updated);
+            const result = await MemoryNodeDB.commitGuarded([{
+                snapshot: fresh,
+                patch: { epistemic: updatedEpistemic },
+                check: 'epistemic',
+            }]);
+            const updated = result.written[0];
+            if (!updated) throw new Error('这条记忆的知情凭据已变化，请刷新后重新核对。');
             setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '确认角色记忆失败，请重试。');
