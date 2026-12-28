@@ -1351,6 +1351,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const replyMetadata = {
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
+                ...knowledgeScopeMetadata,
                 ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
             };
             if (isReroll && rerollTarget) {
