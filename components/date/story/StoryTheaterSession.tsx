@@ -83,6 +83,7 @@ import {
     type StoryGenerationSettings,
 } from '../../../utils/storyTheater';
 import {
+    backfillStoryHolderMemoryProjectionsForEntry,
     hasRunnableMemoryPalaceLlm,
     storeStoryVectorArchive,
     resolveMemoryPalaceLlm,
@@ -427,6 +428,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const failedArchiveThisTurn = useRef(false);
     const [newReviewId, setNewReviewId] = useState('');
     const memoryPipelineLock = useRef(false);
+    const holderProjectionBackfillKeyRef = useRef('');
+    const holderProjectionBackfillStatusRef = useRef('');
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
@@ -455,6 +458,47 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         void loadMessages().catch(error => console.warn('[StoryTheater] 楼层读取失败', error));
     }, [loadMessages]);
     useEffect(reloadHistory, [reloadHistory]);
+
+    // Backfill already-committed independent Story floors into per-holder streams.
+    // The helper ignores unarchived/pending-review rows and checkpoints each holder
+    // on the central message, so reopening the same story is idempotent.
+    useEffect(() => {
+        if (historyState !== 'ready'
+            || entry.writesToCharacterMemory
+            || entry.archiveStrategy !== 'vector'
+            || !entry.memoryIdentity?.storyId
+            || !entry.memoryIdentity.generationId) return;
+        const embedding = memoryPalaceConfig?.embedding;
+        const light = resolveMemoryPalaceLlm(memoryPalaceConfig?.lightLLM, apiConfig);
+        if (!embedding?.baseUrl?.trim() || !embedding.apiKey?.trim() || !embedding.model?.trim()
+            || !hasRunnableMemoryPalaceLlm(light)) return;
+        const key = `${entry.id}:${entry.memoryIdentity.storyId}:${entry.memoryIdentity.generationId}`;
+        if (holderProjectionBackfillKeyRef.current === key) return;
+        holderProjectionBackfillKeyRef.current = key;
+        let cancelled = false;
+        void backfillStoryHolderMemoryProjectionsForEntry(
+            entry, embedding, light, mask.name,
+            stage => {
+                if (cancelled) return;
+                holderProjectionBackfillStatusRef.current = stage;
+                setMemoryStatus(stage);
+            },
+        ).catch(error => {
+            if (!cancelled) {
+                console.warn('[StoryTheater] holder-aware memory backfill failed', error);
+                addToast(`人物知情记忆补齐失败：${error?.message || error}`, 'warning');
+            }
+        }).finally(() => {
+            if (cancelled) return;
+            const ownedStatus = holderProjectionBackfillStatusRef.current;
+            holderProjectionBackfillStatusRef.current = '';
+            if (ownedStatus) setMemoryStatus(current => current === ownedStatus ? '' : current);
+        });
+        return () => { cancelled = true; };
+    }, [
+        addToast, apiConfig, entry, historyState, mask.name, memoryPalaceConfig?.embedding,
+        memoryPalaceConfig?.lightLLM,
+    ]);
     useEffect(() => {
         void retryPendingStoryTheaterArchiveChoices(entry.id).then(result => {
             if (result.remaining > 0) {
