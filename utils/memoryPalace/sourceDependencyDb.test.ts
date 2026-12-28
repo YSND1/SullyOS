@@ -89,7 +89,7 @@ describe('MemoryNodeDB source dependency index', () => {
 
     it('walks and invalidates multi-source derivedFromMemoryIds descendants', async () => {
         const root = makeNode('derived-root', makeRef('branch-a', 501, 1));
-        const unrelatedParent = makeNode('derived-other-parent', makeRef('branch-a', 502, 1));
+        const unrelatedParent = makeNode('derived-other-parent', makeRef('branch-b', 502, 1));
         const summary = {
             ...makeNode('derived-summary', makeRef('branch-a', 503, 1)),
             derivedFromMemoryIds: [root.id, unrelatedParent.id],
@@ -104,6 +104,8 @@ describe('MemoryNodeDB source dependency index', () => {
 
         const descendants = await MemoryNodeDB.getDescendantsBySourceIds([root.id], root.charId);
         expect(descendants.map(node => node.id).sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+        const crossScopeDescendants = await MemoryNodeDB.getDescendantsBySourceIds([unrelatedParent.id], root.charId);
+        expect(crossScopeDescendants.map(node => node.id).sort()).toEqual(['derived-grand-summary', 'derived-summary']);
 
         for (const node of [root, unrelatedParent, summary, grandSummary]) {
             await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
