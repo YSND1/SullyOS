@@ -376,6 +376,7 @@ export function mergeSubmissionsIntoEntries(
             firstLearnedAt: now,
             updatedAt: now,
             sourceCount: 1,
+            provenanceStatus: 'legacy_unknown',
         });
         added++;
     }
