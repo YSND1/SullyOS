@@ -42,7 +42,7 @@ describe('story box → character memory',()=>{
     theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:'teller-1',
     theaterKnowledgeTellerPersonId:'person-azhe'},
   } as any;
-  const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500);
+  const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500);
   expect(record).toMatchObject({
    holderPersonId:'person-azhe',
    scope:{storyId:'story-main',generationId:'life-1',branchId:entry.id},
@@ -54,10 +54,10 @@ describe('story box → character memory',()=>{
   expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-teller'},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...recipientSource,metadata:{...recipientSource.metadata,theaterKnowledgeRecipientCharacterIds:['another-character']}},
-  ],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500)).toBeUndefined();
+  ],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500)).toBeUndefined();
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...publicSource,metadata:{...publicSource.metadata,theaterOriginConfidence:'legacy_fallback'}},
-  ],(profileId)=>profileId==='teller-1'?'person-teller':'person-azhe',[],500)).toBeUndefined();
+  ],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500)).toBeUndefined();
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[],500)).toBeUndefined();
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[
    {fromPersonId:'person-azhe',toPersonId:'source-person',type:'reincarnation_of',reviewStatus:'user_confirmed'},
