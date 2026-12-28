@@ -732,13 +732,33 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         return centralId;
     }, [entry, memoryActors, threadId]);
 
+    const buildSharedRecallScope = useCallback((
+        activeEntry: StoryTheaterEntry,
+        activeMessages: Message[] = [],
+    ) => {
+        const scope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages);
+        if (!scope) return undefined;
+        const participantIds = [...new Set([
+            ...actors.map(actor => actor.id),
+            ...(mask.characterId ? [mask.characterId] : []),
+        ])];
+        const hasRestrictedParticipant = participantIds.some(id =>
+            resolveBranchParticipantMemoryMode(activeEntry.branch?.world, id) !== 'retain'
+        );
+        // One completion sees every actor block. If any participant is sealed/custom,
+        // no actor block may carry inherited parent knowledge into this shared request.
+        return hasRestrictedParticipant
+            ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [] }
+            : scope;
+    }, [actors, familyEntries, mask.characterId]);
+
     const buildActorContexts = useCallback(async (
         query: string,
         activeEntry: StoryTheaterEntry = entry,
         activeMessages: Message[] = [],
     ): Promise<string> => {
         const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
-        const recallScope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages);
+        const recallScope = buildSharedRecallScope(activeEntry, activeMessages);
         const epistemicAccess = recallScope ? {
             requester: {
                 perspective: 'shared_scene' as const,
@@ -795,7 +815,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             blocks.push(`${core}\n${formatActorRecentMessages(actor, recent, userProfile.name, mask.name)}`.trim());
         }
         return blocks.join('\n\n---\n\n');
-    }, [actors, entry, familyEntries, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+    }, [actors, entry, familyEntries, buildSharedRecallScope, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
     const buildMaskMemoryContext = useCallback(async (
         query: string,
@@ -806,7 +826,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const maskCharacter = characters.find(char => char.id === mask.characterId);
         if (!maskCharacter) return '';
         const independentStory = !activeEntry.writesToCharacterMemory;
-        const recallScope = buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages);
+        const recallScope = buildSharedRecallScope(activeEntry, activeMessages);
         const memoryMode = resolveBranchParticipantMemoryMode(activeEntry.branch?.world, maskCharacter.id);
         if (independentStory && (memoryMode !== 'retain' || !recallScope)) return '';
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[maskCharacter.id] ?? 100));
@@ -855,14 +875,34 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             headerOverride: `[你当前身份的既有记忆：${maskCharacter.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
         return `${core}\n${formatActorRecentMessages(maskCharacter, recent, userProfile.name, mask.name)}`.trim();
-    }, [actors, characters, entry, familyEntries, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+    }, [actors, characters, entry, familyEntries, buildSharedRecallScope, mask.characterId, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
-    const independentRecall = useCallback(async (query: string, recent: Message[], activeEntry: StoryTheaterEntry = entry): Promise<string> => {
+    const independentRecall = useCallback(async (
+        query: string,
+        recent: Message[],
+        activeEntry: StoryTheaterEntry = entry,
+        activeMessages: Message[] = [],
+    ): Promise<string> => {
         if (activeEntry.writesToCharacterMemory || !activeEntry.archives.some(archive => archive.strategy === 'vector')) return '';
+        const recallScope = buildSharedRecallScope(activeEntry, activeMessages);
+        if (!recallScope) return '';
         const embedding = memoryPalaceConfig.embedding;
-        if (!embedding?.baseUrl || !embedding?.apiKey) return '（本剧情存在向量归档，但当前没有可用的向量记忆配置。）';
-        return retrieveMemories(recent, threadId, embedding, undefined, 'emotional', 0.3, query, mask.name, remoteVectorConfig, activeEntry.title, undefined, { omitDates: true });
-    }, [entry, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId]);
+        if (!embedding?.baseUrl || !embedding?.apiKey) return '';
+        const epistemicAccess = {
+            requester: {
+                perspective: 'shared_scene' as const,
+                scope: {
+                    storyId: recallScope.storyId,
+                    generationId: recallScope.generationId,
+                    branchId: recallScope.branchId,
+                },
+                ancestorCutoffs: buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
+            },
+        };
+        return retrieveMemories(recent, threadId, embedding, undefined, 'emotional', 0.3, query, mask.name, remoteVectorConfig, activeEntry.title, undefined, {
+            omitDates: true, storyScope: recallScope, epistemicAccess,
+        });
+    }, [buildSharedRecallScope, entry, familyEntries, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, threadId]);
 
     const applyActorMemoryPipeline = useCallback(async () => {
         if (!entry.writesToCharacterMemory || memoryPipelineLock.current) return;
@@ -1089,7 +1129,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const [actorContext, maskMemoryContext, vectorRecall] = await generation.wait(Promise.all([
                 buildActorContexts(modelText, promptEntry, current),
                 buildMaskMemoryContext(modelText, promptEntry, current),
-                independentRecall(modelText, visibleHistory.slice(-8), promptEntry),
+                independentRecall(modelText, visibleHistory.slice(-8), promptEntry, current),
             ]));
             const summaries = storySummaryBoxes(promptEntry.archives).map((box, index) => `事件盒 ${index + 1}：${box.summary}`).join('\n\n');
             const scenario = [
