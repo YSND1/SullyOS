@@ -251,6 +251,59 @@ describe('regenerateEventBoxSummary', () => {
         }, requester)).toEqual({ allowed: true, reason: 'allowed' });
     });
 
+    it('refuses mixed-holder EventBox sources before either summary model path is called', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const storySource = (id: string, holderPersonId: string, messageId: number, archived: boolean) => {
+            const authorization = {
+                holderPersonId, audience: 'holder_only' as const,
+                recipientPersonIds: [], acquisition: 'seen' as const,
+            };
+            return memory(id, `private source ${id}`, {
+                archived,
+                storyScope,
+                sourceRefs: [{
+                    kind: 'story_theater', storyId: 'story-1', generationId: 'life-2',
+                    branchId: 'main', messageId, originMessageId: messageId,
+                    originBranchId: 'main', originConfidence: 'stable',
+                    sourceRevision: 1, recordedAt: messageId,
+                }] as any,
+                epistemic: {
+                    id: `ep-${id}`, kind: 'observation', holderPersonId,
+                    scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+                    acquisition: 'seen', audience: 'holder_only', recipientPersonIds: [],
+                    source: {
+                        kind: 'story_message', sourceId: `story-theater:main:${messageId}:r1`,
+                        sourceBranchId: 'main', sourceFloor: messageId,
+                        sourceFloorBasis: 'branch_ordinal_v1', createdBy: 'user',
+                        authorization,
+                    },
+                    reviewStatus: 'source_verified', status: 'active',
+                    createdAt: messageId, updatedAt: messageId,
+                } as any,
+            });
+        };
+        await EventBoxDB.save({
+            ...box(),
+            storyScope,
+            liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
+        });
+        await MemoryNodeDB.save(storySource('archived-1', 'person-a', 1, true));
+        for (let i = 1; i <= 4; i += 1) {
+            await MemoryNodeDB.save(storySource(`live-${i}`, 'person-b', i + 1, false));
+        }
+
+        const automatic = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
+        expect(automatic).toEqual({ compressed: 0, skipped: 1 });
+        expect(mocks.safeFetchJson).not.toHaveBeenCalled();
+
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('事件盒来源授权不完整或跨人物');
+        expect(mocks.safeFetchJson).not.toHaveBeenCalled();
+    });
+
     it('从剩余有效成员局部重建过期摘要，并从盒子覆盖范围移除失效成员', async () => {
         const staleRef = {
             kind: 'story_theater' as const, storyId: 'story-1', branchId: 'main',
