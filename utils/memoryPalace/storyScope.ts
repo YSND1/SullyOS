@@ -247,7 +247,7 @@ export function buildStoryTheaterRecallScope(
         confidence: 'user_confirmed',
         allowedBranchIds,
         ancestorOriginKeys: originKeys,
-        ...(Object.keys(activeSourceRevisions).length ? { activeSourceRevisions } : {}),
+        activeSourceRevisions,
     };
 }
 
