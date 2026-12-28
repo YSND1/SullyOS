@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readShareFile } from '../../../utils/pngShare';
 import { storyArchiveRecipientIds } from '../../../utils/storySummaryBoxes';
-import { Archive, ArrowLeft, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
+import { Archive, ArrowLeft, BookOpen, Compass, Database, DownloadSimple, FilmSlate, Plus, SpinnerGap, Trash, UploadSimple, UsersThree, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
-import type { StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
+import type { StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import {
     BUILTIN_NIGHT_SCREENING_PRESET,
@@ -20,7 +20,7 @@ import {
 } from '../../../utils/storyTheater';
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
-import { archiveStoryManually, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import { archiveStoryManually, patchStoryTheaterBranchWorld, patchStoryTheaterRootTriggerConfig, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -32,13 +32,17 @@ import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
 import { trackEvent } from '../../../utils/analytics';
 import StoryTimelinePanel from './StoryTimelinePanel';
 import StoryReviewPanel from './StoryReviewPanel';
+import BranchWorldIndexPanel from './BranchWorldIndexPanel';
+import StoryPersonGraphPanel from './StoryPersonGraphPanel';
+import StoryCanonPanel from './StoryCanonPanel';
+import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
 interface Props {
     onSwitchCompanion: () => void;
     onClose: () => void;
 }
 
-type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review';
+type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph' | 'canon';
 
 const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) => {
     const { characters, userProfile, addToast, remoteVectorConfig, apiConfig } = useOS();
@@ -104,11 +108,159 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
 
     const persistEntryInSession = useCallback(async (next: StoryTheaterEntry) => {
         const normalized = normalizeStoryTheater(next);
-        const saved = await saveStoryTheaterPreservingArchives(normalized);
+        const currentEntry = entries.find(item => item.id === normalized.id)
+            || (activeEntry?.id === normalized.id ? activeEntry : undefined);
+        const currentWorld = currentEntry?.branch?.world;
+        const nextWorld = normalized.branch?.world;
+        const savedBase = await saveStoryTheaterPreservingArchives(normalized);
+        let saved = savedBase;
+
+        // The generic saver protects immutable fork identity. Apply only fields changed
+        // by this session against the latest DB record, so a stale world-editor draft
+        // cannot overwrite unrelated concurrent category/tag/status changes.
+        if (nextWorld) {
+            const worldPatch = Object.fromEntries(
+                Object.entries(nextWorld).filter(([key, value]) =>
+                    JSON.stringify(value) !== JSON.stringify(currentWorld?.[key as keyof StoryBranchWorldConfig]),
+                ),
+            ) as Partial<StoryBranchWorldConfig>;
+            if (Object.keys(worldPatch).length) {
+                saved = await patchStoryTheaterBranchWorld(savedBase.id, worldPatch, currentWorld ? undefined : nextWorld);
+            }
+        }
+
         // 归档可能在用户已经返回列表或进入另一场剧情后才结束。
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+    }, [activeEntry, entries]);
+
+    const savePersonGraph = useCallback(async (rootId: string, graph: StoryPersonGraph, expectedUpdatedAt: number | null) => {
+        const saved = await saveStoryPersonGraphAtomic(rootId, graph, expectedUpdatedAt);
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        addToast('人物关系网已保存', 'success');
+    }, [addToast]);
+
+    const saveStoryCanon = useCallback(async (rootId: string, archive: StoryCanonArchive, expectedUpdatedAt: number) => {
+        const saved = await saveStoryCanonArchiveAtomic(rootId, archive, expectedUpdatedAt);
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        addToast('正式设定库已保存', 'success');
+    }, [addToast]);
+
+    const saveRootWorldTriggers = useCallback(async (root: StoryTheaterEntry, config: StoryBranchTriggerConfig) => {
+        const normalized = normalizeBranchWorldTriggerConfig(config);
+        const baseConfig = normalizeBranchWorldTriggerConfig(root.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig());
+        // Update only changed config fields against the latest root record. A stale world-index
+        // panel must not overwrite a newer Story Canon archive or another root-level setting.
+        const saved = await patchStoryTheaterRootTriggerConfig(root.id, baseConfig, normalized);
+        const validIds = new Set((normalized.categories || []).map(category => category.id));
+        const validTagIds = new Set((normalized.tags || []).map(tag => tag.id));
+        const latestEntries = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+        const affected = latestEntries.filter(item => {
+            const world = item.branch?.world;
+            if (item.branch?.rootId !== root.id || !world) return false;
+            const effectiveCategoryId = world.categoryId || world.kind;
+            const categoryRemoved = effectiveCategoryId !== 'unclassified' && !validIds.has(effectiveCategoryId);
+            const tagRemoved = (world.tagIds || []).some(id => !validTagIds.has(id));
+            return categoryRemoved || tagRemoved;
+        });
+        const reassigned: StoryTheaterEntry[] = [];
+        for (const item of affected) {
+            const world = item.branch!.world!;
+            const effectiveCategoryId = world.categoryId || world.kind;
+            const categoryValid = effectiveCategoryId === 'unclassified' || validIds.has(effectiveCategoryId);
+            const next = await patchStoryTheaterBranchWorld(item.id, {
+                ...(!categoryValid ? { categoryId: 'unclassified' } : {}),
+                tagIds: normalizeBranchWorldTagIds(world.tagIds, normalized.tags || []),
+            });
+            reassigned.push(next);
+        }
+        setEntries(current => [saved, ...reassigned, ...current.filter(item => item.id !== saved.id && !reassigned.some(next => next.id === item.id))].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current ? current.id === saved.id ? saved : reassigned.find(item => item.id === current.id) || current : current);
+        addToast('主线世界索引设置已保存；已安全清理失效的分类和标签关联', 'success');
+    }, [addToast, entries]);
+
+    const enterBranchWorld = useCallback(async (next: StoryTheaterEntry) => {
+        const saved = normalizeStoryTheater(next);
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(saved);
+        setView('session');
     }, []);
+
+    const classifyLegacyBranch = useCallback(async (entry: StoryTheaterEntry, categoryId: string | null) => {
+        if (!entry.branch) return;
+        const root = entries.find(item => item.id === entry.branch?.rootId);
+        const existing = entry.branch.world;
+        const legacyKinds = ['compass', 'natural_dream', 'roleplay', 'hypothesis', 'other'];
+        const legacyKind = categoryId && legacyKinds.includes(categoryId)
+            ? categoryId as 'compass' | 'natural_dream' | 'roleplay' | 'hypothesis' | 'other'
+            : 'other';
+        const saved = categoryId
+            ? await patchStoryTheaterBranchWorld(
+                entry.id,
+                { categoryId },
+                existing ? undefined : { ...createLegacyBranchWorldConfig(entry, legacyKind), categoryId },
+            )
+            : existing
+                ? await patchStoryTheaterBranchWorld(entry.id, { categoryId: 'unclassified' })
+                : entry;
+        setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current?.id === saved.id ? saved : current);
+        const categoryLabel = categoryId
+            ? root?.branchWorldTriggerConfig?.categories?.find(item => item.id === categoryId)?.label || '自定义分类'
+            : '';
+        addToast(categoryId ? `已将世界归入「${categoryLabel}」` : '世界已转为未分类；原始剧情和记忆均保留', 'success');
+    }, [addToast, entries]);
+
+    const updateBranchWorldTags = useCallback(async (entry: StoryTheaterEntry, tagIds: string[], tagCatalog: import('../../../types').StoryBranchWorldTag[]) => {
+        if (!entry.branch) return;
+        const root = entries.find(item => item.id === entry.branch?.rootId);
+        if (!root) return;
+        const currentConfig = normalizeBranchWorldTriggerConfig(root.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig());
+        const nextConfig = normalizeBranchWorldTriggerConfig({ ...currentConfig, tags: tagCatalog });
+        await saveRootWorldTriggers(root, { ...currentConfig, tags: nextConfig.tags || [] });
+        const existingWorld = entry.branch.world;
+        const baseWorld = existingWorld || { ...createLegacyBranchWorldConfig(entry, 'other'), categoryId: 'unclassified' as const };
+        const savedBranch = await patchStoryTheaterBranchWorld(
+            entry.id,
+            { tagIds: normalizeBranchWorldTagIds(tagIds, nextConfig.tags || []) },
+            existingWorld ? undefined : baseWorld,
+        );
+        setEntries(current => [savedBranch, ...current.filter(item => item.id !== savedBranch.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(current => current?.id === savedBranch.id ? savedBranch : current);
+        addToast('世界标签已更新', 'success');
+    }, [addToast, entries, saveRootWorldTriggers]);
+
+    const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
+        const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
+        const freshBranch = all.find(item => item.id === branch.id);
+        if (!freshBranch?.branch?.world) throw new Error('这个分支没有可返回的世界记录');
+        const rootId = freshBranch.branch.rootId;
+        const root = all.find(item => item.id === rootId);
+        if (!root) throw new Error('找不到世界所属的主线，未执行返回操作');
+        const now = Date.now();
+        const worldName = freshBranch.branch.world.worldName || freshBranch.branch.name;
+        const updatedBranch = await patchStoryTheaterBranchWorld(freshBranch.id, {
+            status: 'returned',
+            returnedAt: now,
+            returnSummary: summary.trim(),
+        });
+        const updatedRoot = summary.trim()
+            ? await saveStoryTheaterPreservingArchives({
+                ...root,
+                branchWorldReturnNotes: [
+                    ...(root.branchWorldReturnNotes || []),
+                    { id: `branch-return-${freshBranch.id}-${now}`, sourceBranchId: freshBranch.id, worldName, summary: summary.trim().slice(0, 4000), createdAt: now },
+                ].slice(-30),
+                updatedAt: now,
+            })
+            : root;
+        setEntries(current => [updatedBranch, ...(updatedRoot.id === updatedBranch.id ? [] : [updatedRoot]), ...current.filter(item => item.id !== updatedBranch.id && item.id !== updatedRoot.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        setActiveEntry(updatedRoot);
+        setView('session');
+        addToast(summary.trim() ? '已返回主线，确认的经历已记录在主线中' : '已返回主线，分支经历仍独立保存在世界索引', 'success');
+    }, [addToast]);
 
     const savePreset = useCallback(async (next: StoryTheaterPreset) => {
         if (next.builtIn) return;
@@ -288,6 +440,46 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     if (view === 'vectors' && activeEntry) return <StoryVectorMemoryPanel entry={activeEntry} onBack={() => setView('session')} />;
     if (view === 'archives' && activeEntry) return <StoryArchivePanel entry={activeEntry} masks={masks} onBack={() => setView('session')} onUpdated={next => {setActiveEntry(next);setEntries(current => current.map(item => item.id === next.id ? next : item));}} />;
 
+    if (view === 'personGraph' && activeEntry) {
+        const graphRoot = entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id) && !item.branch);
+        if (graphRoot) return <StoryPersonGraphPanel
+            key={graphRoot.id}
+            rootEntry={graphRoot}
+            entries={entries}
+            initialBranchId={activeEntry.id}
+            onBack={() => setView('list')}
+            onSaveGraph={(graph, expectedUpdatedAt) => savePersonGraph(graphRoot.id, graph, expectedUpdatedAt)}
+        />;
+    }
+
+    if (view === 'canon' && activeEntry) {
+        const canonRoot = entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id) && !item.branch);
+        if (canonRoot) return <StoryCanonPanel
+            key={canonRoot.id}
+            rootEntry={canonRoot}
+            entries={entries}
+            initialBranchId={activeEntry.id}
+            onBack={() => setView('list')}
+            onSaveArchive={(archive, expectedUpdatedAt) => saveStoryCanon(canonRoot.id, archive, expectedUpdatedAt)}
+        />;
+    }
+
+    if (view === 'worldIndex') return <BranchWorldIndexPanel
+        entries={entries}
+        activeEntryId={activeEntry?.id}
+        onBack={() => setView('list')}
+        onOpen={item => { setActiveEntry(item); setView('session'); }}
+        onCreateWorld={root => {
+            setActiveEntry(root);
+            addToast('世界创建入口正在接入剧情会话；现有世界索引和分类管理可正常使用。', 'info');
+            setView('session');
+        }}
+        onSaveRootTriggerConfig={saveRootWorldTriggers}
+        onClassifyLegacyBranch={classifyLegacyBranch}
+        onUpdateWorldTags={updateBranchWorldTags}
+        onDelete={item => { setDeletingEntry(item); setView('list'); }}
+    />;
+
     if ((view === 'session' || view === 'review') && activeEntry) {
         const preset = presets.find(item => item.id === activeEntry.presetId) || BUILTIN_NIGHT_SCREENING_PRESET;
         const hasVectorArchive = (!activeEntry.writesToCharacterMemory && activeEntry.archiveStrategy === 'vector') || activeEntry.archives.some(archive => archive.strategy === 'vector');
@@ -308,6 +500,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                 <button onClick={onClose} className='w-9 h-9 rounded-full grid place-items-center'><ArrowLeft size={20} /></button>
                 <div><div className='text-[9px] uppercase tracking-[.24em] font-bold text-violet-500'>Meet</div><h1 className='font-semibold'>见面</h1></div>
                 <StoryAppearanceButton className='ml-auto bg-white border border-slate-200' />
+                <button type='button' onClick={() => setView('worldIndex')} title='分支世界索引' aria-label='分支世界索引' className='w-10 h-10 rounded-full border border-violet-200 bg-violet-50 text-violet-700 grid place-items-center'><Compass size={19} /></button>
                 <button onClick={() => { setMaskLocked(false); setActiveEntry({ ...createStoryTheaterDraft(), presetId: presets[0]?.id }); setView('editor'); }} className='w-10 h-10 rounded-full bg-slate-900 text-white grid place-items-center'><Plus size={19} /></button>
             </div>
             <div className='mx-5 mb-4 grid grid-cols-2 p-1 rounded-xl bg-slate-200'>
@@ -336,6 +529,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
                                 <div className='min-w-0 flex-1'><h3 className='font-serif font-semibold truncate'>{item.title}{item.branch && ' · ' + item.branch.name}</h3><p className='mt-1 text-[10px] text-slate-400 truncate'>{youLabel} · 角色：{cast.map(char => char.name).join('、') || '暂无'} · {item.writesToCharacterMemory ? '进入角色记忆' : vectorEnabled ? '独立向量剧场' : '独立事件盒'}</p></div>
                                 <time className='text-[9px] text-slate-400'>{new Date(item.updatedAt).toLocaleDateString()}</time>
                             </button>
+                            <button onClick={() => { setActiveEntry(item); setView('personGraph'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-emerald-600' title='人物关系网' aria-label={`查看人物关系网：${item.title}`}><UsersThree size={17} /></button>
+                            <button onClick={() => { setActiveEntry(item); setView('canon'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-amber-700' title='正式设定库' aria-label={`查看正式设定库：${item.title}`}><BookOpen size={17} /></button>
                             {item.archives.some(archive => archive.strategy === 'summary') && <button onClick={() => { setActiveEntry(item); setView('archives'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情事件盒' aria-label='查看本剧情事件盒'><Archive size={17} /></button>}
                             {hasVectorArchive && <button onClick={() => { setActiveEntry(item); setView('vectors'); }} className='w-10 h-10 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-violet-600' title='查看本剧情向量记忆' aria-label='查看本剧情向量记忆'><Database size={17} /></button>}
                             <button onClick={() => setDeletingEntry(item)} className='w-10 h-10 shrink-0 rounded-full grid place-items-center text-rose-400 active:bg-rose-50' title='删除整个剧情' aria-label={`删除剧情 ${item.title}`}><Trash size={17} /></button>
