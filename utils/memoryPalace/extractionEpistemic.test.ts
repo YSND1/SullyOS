@@ -106,6 +106,12 @@ describe('Story Theater mirror Epistemic extraction', () => {
         ])).toBeUndefined();
     });
 
+    it('does not substitute Message.id when the stable origin floor ordinal is missing', () => {
+        expect(buildStoryEpistemicRecordFromMirrorBatch([
+            mirror(1, { theaterOriginFloor: undefined }),
+        ])).toBeUndefined();
+    });
+
     it('fails closed when a source pointer is missing or the same central floor appears twice', () => {
         expect(buildStoryEpistemicRecordFromMirrorBatch([
             mirror(1, { theaterCentralId: undefined }),

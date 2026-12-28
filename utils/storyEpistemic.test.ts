@@ -242,6 +242,20 @@ describe('Story Epistemic access gate', () => {
         });
     });
 
+    it('rejects legacy message-id source floors without an ordinal basis', () => {
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 12 },
+        });
+        const legacy = record({
+            source: { ...record().source, sourceFloorBasis: undefined },
+        });
+        expect(evaluateStoryEpistemicAccess(legacy, child)).toEqual({
+            allowed: false,
+            reason: 'branch_cutoff_missing',
+        });
+    });
+
     it('does not infer branch ancestry from Story membership alone', () => {
         const result = evaluateStoryEpistemicAccess(record(), requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },

@@ -64,16 +64,22 @@ const floors = (entry: StoryTheaterEntry) => DB.getMessagesByCharId(storyTheater
 describe('fictional story branches', () => {
     it('forks a historical floor with only complete prefix summaries and vectors; a partial box remains original text', async () => {
         const { entry, ids } = await seed();
+        const parentRows = await floors(entry);
+        const sourceOrdinals = [2, 4, 7, 9, 12, 14, 17];
+        for (const [index, row] of parentRows.entries()) {
+            await DB.updateMessageMetadata(row.id, previous => ({ ...previous, theaterBranchFloor: sourceOrdinals[index] }));
+        }
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '梦境' });
         const rows = await floors(fork);
-        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, forkFloorOrdinal: 5, storyDate: '上元节', forkOriginKeys: [JSON.stringify([entry.id, entry.id, ids[0]]), JSON.stringify([entry.id, entry.id, ids[1]]), JSON.stringify([entry.id, entry.id, ids[2]]), JSON.stringify([entry.id, entry.id, ids[3]]), JSON.stringify([entry.id, entry.id, ids[4]])] });
+        expect(fork.branch).toMatchObject({ parentId: entry.id, rootId: entry.id, forkFloor: 5, forkFloorOrdinal: 12, storyDate: '上元节', forkOriginKeys: [JSON.stringify([entry.id, entry.id, ids[0]]), JSON.stringify([entry.id, entry.id, ids[1]]), JSON.stringify([entry.id, entry.id, ids[2]]), JSON.stringify([entry.id, entry.id, ids[3]]), JSON.stringify([entry.id, entry.id, ids[4]])] });
         expect(rows.map(row => row.content)).toEqual(['1', '2', '3', '4', '5']);
         expect(rows.every(row => row.metadata.theaterId === fork.id && row.metadata.theaterInheritedFloor)).toBe(true);
         expect(rows.map(row => row.metadata.theaterBranchFloor)).toEqual([1, 2, 3, 4, 5]);
-        expect(rows.map(row => row.metadata.theaterOriginFloor)).toEqual([1, 2, 3, 4, 5]);
+        expect(rows.map(row => row.metadata.theaterOriginFloor)).toEqual([2, 4, 7, 9, 12]);
         expect(rows[2].metadata).toMatchObject({
             theaterOriginMessageId: ids[2],
             theaterOriginBranchId: entry.id,
+            theaterOriginFloor: 7,
             theaterOriginConfidence: 'stable',
         });
         expect(rows.at(-1)?.metadata.theaterArchived).toBeUndefined();
