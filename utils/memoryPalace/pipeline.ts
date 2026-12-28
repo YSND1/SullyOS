@@ -3373,15 +3373,18 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
     const rows = (await DB.getMessagesByCharId(charId, true))
         .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
             && row.metadata?.theaterArchived === true);
-    const scope: MemoryStoryScope = {
-        storyId: entry.memoryIdentity.storyId,
-        ...(entry.memoryIdentity.storyLabel ? { storyLabel: entry.memoryIdentity.storyLabel } : {}),
-        generationId: entry.memoryIdentity.generationId,
-        ...(entry.memoryIdentity.generationLabel ? { generationLabel: entry.memoryIdentity.generationLabel } : {}),
-        branchId: entry.id,
-        confidence: 'user_confirmed',
-    };
-    await storeStoryHolderMemoryProjections(rows, scope, embedding, llm, userName, onProgress, holderPersonIds);
+    const rowsByScope = new Map<string, { scope: MemoryStoryScope; rows: Message[] }>();
+    for (const row of rows) {
+        const rawScope = row.metadata?.memoryStoryScope as MemoryStoryScope | undefined;
+        if (!rawScope?.storyId || !rawScope.generationId || !rawScope.branchId) continue;
+        const key = JSON.stringify([rawScope.storyId, rawScope.generationId, rawScope.branchId]);
+        const bucket = rowsByScope.get(key) || { scope: rawScope, rows: [] };
+        bucket.rows.push(row);
+        rowsByScope.set(key, bucket);
+    }
+    for (const { scope, rows: scopedRows } of rowsByScope.values()) {
+        await storeStoryHolderMemoryProjections(scopedRows, scope, embedding, llm, userName, onProgress, holderPersonIds);
+    }
 }
 
 export async function storeStoryVectorArchive(
@@ -3435,7 +3438,10 @@ export async function storeStoryVectorArchive(
         }
         const allCentralRows = (await DB.getMessagesByCharId(charId, true))
             .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
-                && row.metadata?.theaterArchived === true);
+                && row.metadata?.theaterArchived === true
+                && row.metadata?.memoryStoryScope?.storyId === storyScope.storyId
+                && row.metadata?.memoryStoryScope?.generationId === storyScope.generationId
+                && row.metadata?.memoryStoryScope?.branchId === storyScope.branchId);
         await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
         await applyMemorySideEffects(charId, title, core.memories, core.crossTimeLinks, core.eventBoxHints, core.corrections, embedding, llm, userName);
     } finally {
