@@ -406,7 +406,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
 
             {loading ? (
                 <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取记忆宫殿记忆与剧情来源…</div>
-            ) : error ? (
+            ) : (memoryReloadError || error) ? (
                 <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{memoryReloadError || error}</div>
             ) : timelineMode === 'graph' ? (
                 visibleEventBoxes.length === 0 ? (
