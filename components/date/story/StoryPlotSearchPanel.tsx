@@ -7,6 +7,7 @@ import { matchesAllSearchTerms } from '../../../utils/storyTextSearch';
 import { getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
 
 interface SearchHit {
+    id: string;
     entry: StoryTheaterEntry;
     floorId: number;
     content: string;
@@ -46,6 +47,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
             const messageHits = messages
                 .filter(message => !message.groupId && message.metadata?.source === 'story_theater')
                 .map(message => ({
+                    id: `message:${entry.id}:${message.id}`,
                     entry,
                     floorId: message.id,
                     content: message.content,
@@ -55,6 +57,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
             const archiveHits = (entry.archives || []).flatMap((archive, index) => {
                 const rows: SearchHit[] = [];
                 if (archive.summary?.trim()) rows.push({
+                    id: `archive:${entry.id}:${archive.id}:summary`,
                     entry,
                     floorId: archive.toMessageId,
                     content: archive.summary,
@@ -64,6 +67,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
                 for (const item of archive.reviewItems || []) {
                     if (!item.content?.trim()) continue;
                     rows.push({
+                        id: `archive:${entry.id}:${archive.id}:review:${item.id}`,
                         entry,
                         floorId: archive.toMessageId,
                         content: item.content,
@@ -105,7 +109,7 @@ export default function StoryPlotSearchPanel({ currentEntry, familyEntries, onCl
                         : error ? <p role='alert' className='py-8 text-center text-xs text-rose-600'>{error}</p>
                         : !query.trim() ? <p className='py-8 text-center text-[10px] leading-5 text-slate-400'>例如搜索“白塔 圣子”“图书馆 期末”“失忆”。<br/>点击结果会打开相应分支并定位到原始楼层。</p>
                         : results.length === 0 ? <p className='py-8 text-center text-xs text-slate-400'>没有找到同时包含这些关键词的楼层。</p>
-                        : <div className='space-y-2'>{results.map(hit => <button key={hit.entry.id + ':' + hit.floorId + ':' + hit.sourceLabel + ':' + hit.recordedAt} type='button' onClick={()=>onJump(hit.entry,hit.floorId)} className='w-full rounded-xl border border-slate-200 bg-white p-3 text-left'>
+                        : <div className='space-y-2'>{results.map(hit => <button key={hit.id} type='button' onClick={()=>onJump(hit.entry,hit.floorId)} className='w-full rounded-xl border border-slate-200 bg-white p-3 text-left'>
                             <div className='flex items-center gap-2'><strong className='min-w-0 flex-1 truncate text-[10px] text-violet-700'>{hit.entry.branch?.name || '主线'}</strong><span className='shrink-0 text-[9px] text-slate-400'>{hit.sourceLabel} · 第 #{hit.floorId} 层</span></div>
                             <p className='mt-1.5 text-[11px] leading-5 text-slate-700'>{snippetFor(hit.content,query)}</p>
                             <div className='mt-2 flex items-center justify-between text-[9px] text-slate-400'><span>{new Date(hit.recordedAt).toLocaleString('zh-CN',{hour12:false})}</span><span className='inline-flex items-center gap-1 text-violet-600'>跳到原文 <ArrowRight size={12}/></span></div>
