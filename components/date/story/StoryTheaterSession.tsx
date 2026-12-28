@@ -957,7 +957,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             recallScope?.ancestorOriginKeys || [],
             recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
             activeEntry.branch?.personGraphSnapshot,
-        buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
+        memoryMode === 'retain' ? buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries) : {},
         recallScope?.sharedBranchIds || [],
         recallScope?.sharedBranchAncestorCutoffs || {},
         );
