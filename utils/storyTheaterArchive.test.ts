@@ -68,6 +68,56 @@ describe('story summary final channel', () => {
     });
 });
 
+describe('story vector archive empty retry commit', () => {
+    async function prepareVectorAutoArchive() {
+        entry = {
+            ...entry,
+            archives: [],
+            archiveMode: 'auto',
+            archiveStrategy: 'vector',
+            archiveAfter: 1,
+            archiveKeepRecent: 0,
+            writesToCharacterMemory: false,
+        };
+        await DB.saveStoryTheater(entry);
+        for (const message of messages) {
+            await DB.updateMessageMetadata(message.id, previous => ({
+                ...previous,
+                theaterArchived: false,
+                theaterArchiveStrategy: undefined,
+            }));
+        }
+    }
+
+    it('commits floor flags when all vectors were exact retry duplicates and allowEmpty is explicit', async () => {
+        await prepareVectorAutoArchive();
+        const committed = await runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
+            strategy: 'vector',
+            batch: unarchivedRows,
+            storeVectors: async commit => commit([], { allowEmpty: true }),
+        }));
+        expect(committed?.archives).toHaveLength(1);
+        expect(committed?.archives[0]).toMatchObject({
+            strategy: 'vector',
+            memoryNodeIds: [],
+            fromMessageId: messages[0].id,
+            toMessageId: messages[1].id,
+        });
+        const archivedRows = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
+        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(2);
+    });
+
+    it('still rejects an empty vector batch without the explicit retry flag', async () => {
+        await prepareVectorAutoArchive();
+        await expect(runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
+            strategy: 'vector',
+            batch: unarchivedRows,
+            storeVectors: async commit => commit([]),
+        }))).rejects.toThrow('本批没有可保存的独立向量');
+        expect((await fresh()).archives).toHaveLength(0);
+    });
+});
+
 describe('story archive regeneration', () => {
     it('regenerates only the exact archived source, saves in place and preserves concurrent unrelated edits/receipts', async () => {
         const { id: _id, ...newMessage } = messages[0];
