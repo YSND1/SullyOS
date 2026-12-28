@@ -67,6 +67,57 @@ export interface MemoryStorySourceScope {
 }
 
 /**
+ * Require exact correspondence between every Story Theater source pointer and
+ * the story_message authorization records carried by the same memory node.
+ * Scope/revision checks alone do not prove that the Epistemic allow-list covers
+ * every source ref that contributed to the node's content.
+ */
+export function hasCompleteStoryEpistemicSourceLineage(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'epistemic'>,
+): boolean {
+    const { storyScope, sourceRefs, epistemic } = node;
+    if (!storyScope || !epistemic || !Array.isArray(sourceRefs) || sourceRefs.length === 0
+        || epistemic.scope?.storyId !== storyScope.storyId
+        || epistemic.scope?.generationId !== storyScope.generationId
+        || epistemic.scope?.branchId !== storyScope.branchId
+        || !hasCompleteStoryEpistemicSourceAuthorization(epistemic)) return false;
+
+    const refKeys = new Set<string>();
+    for (const ref of sourceRefs) {
+        const originBranchId = ref?.originBranchId || ref?.branchId;
+        const originMessageId = ref?.originMessageId || ref?.messageId;
+        if (!ref || ref.kind !== 'story_theater'
+            || ref.storyId !== storyScope.storyId
+            || ref.generationId !== storyScope.generationId
+            || ref.branchId !== storyScope.branchId
+            || ref.originConfidence !== 'stable'
+            || !originBranchId
+            || typeof originMessageId !== 'number' || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || typeof ref.sourceRevision !== 'number' || !Number.isSafeInteger(ref.sourceRevision) || ref.sourceRevision <= 0
+            || typeof ref.sourceFloor !== 'number' || !Number.isSafeInteger(ref.sourceFloor) || ref.sourceFloor <= 0
+            || ref.sourceFloorBasis !== 'branch_ordinal_v1') return false;
+        refKeys.add(JSON.stringify([
+            originBranchId, originMessageId, ref.sourceRevision, ref.sourceFloor, ref.sourceFloorBasis,
+        ]));
+    }
+
+    const sources = [epistemic.source, ...(epistemic.sources || [])]
+        .filter(source => source.kind === 'story_message');
+    if (sources.length === 0) return false;
+    const sourceKeys = new Set<string>();
+    for (const source of sources) {
+        const match = /^story-theater:(.*):(\\d+):r(\\d+)$/.exec(source.sourceId || '');
+        if (!match || source.sourceBranchId !== match[1]
+            || typeof source.sourceFloor !== 'number' || !Number.isSafeInteger(source.sourceFloor) || source.sourceFloor <= 0
+            || source.sourceFloorBasis !== 'branch_ordinal_v1') return false;
+        sourceKeys.add(JSON.stringify([
+            match[1], Number(match[2]), Number(match[3]), source.sourceFloor, source.sourceFloorBasis,
+        ]));
+    }
+    return refKeys.size === sourceKeys.size && [...refKeys].every(key => sourceKeys.has(key));
+}
+
+/**
  * Build a holder-only Epistemic projection for a multi-source derived memory.
  * Every input node must carry complete, compatible source authorization; one
  * missing or foreign source rejects the whole projection rather than creating
