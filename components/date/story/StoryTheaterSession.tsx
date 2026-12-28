@@ -330,34 +330,31 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         generationId: entry.memoryIdentity?.generationId || '',
         branchId: entry.id,
     }), [entry.id, entry.branch?.rootId, entry.memoryIdentity?.generationId]);
-    const holderPersonIds = useMemo<Record<string, string>>(() => {
+    const personRootEntry = useMemo(() => {
         const rootId = entry.branch?.rootId || entry.id;
-        const personRootEntry = familyEntries.find(item => item.id === rootId) || entry;
-        const personScope = {
-            storyId: entry.memoryIdentity?.storyId || storyPersonScope.storyId,
-            generationId: entry.memoryIdentity?.generationId || storyPersonScope.generationId,
-            branchId: entry.id,
-        };
-        if (!personScope.storyId || !personScope.generationId) return {};
+        return familyEntries.find(item => item.id === rootId) || entry;
+    }, [entry, familyEntries]);
+    const resolveHolderPersonIds = useCallback((scope: { storyId: string; generationId: string; branchId: string }) => {
+        const scopeEntry = familyEntries.find(item => item.id === scope.branchId) || entry;
+        const graph = personRootEntry.personGraph || scopeEntry.personGraph;
+        const forkSnapshotGraph = scopeEntry.branch?.personGraphSnapshot
+            || (scope.branchId === entry.id ? entry.branch?.personGraphSnapshot : undefined);
+        if (!graph) return {};
         const resolved: Record<string, string> = {};
-        for (const actor of actors) {
+        for (const character of characters) {
             const personId = buildStoryEpistemicRecallContextForCharacter(
-                personRootEntry.personGraph,
-                actor.id,
-                personScope,
+                graph,
+                character.id,
+                scope,
                 [],
                 [],
-                personScope.storyId,
-                entry.branch?.personGraphSnapshot,
+                scope.storyId,
+                forkSnapshotGraph,
             ).requester.personId;
-            if (personId) resolved[actor.id] = personId;
+            if (personId) resolved[character.id] = personId;
         }
         return resolved;
-    }, [actors, entry, familyEntries, storyPersonScope]);
-    const holderPersonMapKey = useMemo(
-        () => Object.entries(holderPersonIds).sort(([a], [b]) => a.localeCompare(b)).map(([id, personId]) => `${id}=${personId}`).join('|'),
-        [holderPersonIds],
-    );
+    }, [characters, entry, familyEntries, personRootEntry]);
     const sharedSceneEpistemicAccess = useMemo<StoryEpistemicRecallContext>(() => ({
         requester: {
             perspective: 'shared_scene',
@@ -456,7 +453,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const failedArchiveThisTurn = useRef(false);
     const [newReviewId, setNewReviewId] = useState('');
     const memoryPipelineLock = useRef(false);
-    const holderProjectionBackfillKeyRef = useRef('');
+
     const holderProjectionBackfillStatusRef = useRef('');
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -498,9 +495,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const light = resolveMemoryPalaceLlm(memoryPalaceConfig?.lightLLM, apiConfig);
         if (!embedding?.baseUrl?.trim() || !embedding.apiKey?.trim() || !embedding.model?.trim()
             || !hasRunnableMemoryPalaceLlm(light)) return;
-        const key = `${entry.id}:${entry.memoryIdentity?.storyId || 'legacy'}:${entry.memoryIdentity?.generationId || 'legacy'}:${holderPersonMapKey}`;
-        if (holderProjectionBackfillKeyRef.current === key) return;
-        holderProjectionBackfillKeyRef.current = key;
         let cancelled = false;
         void backfillStoryHolderMemoryProjectionsForEntry(
             entry, embedding, light, mask.name,
@@ -509,7 +503,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 holderProjectionBackfillStatusRef.current = stage;
                 setMemoryStatus(stage);
             },
-            holderPersonIds,
+            resolveHolderPersonIds,
         ).catch(error => {
             if (!cancelled) {
                 console.warn('[StoryTheater] holder-aware memory backfill failed', error);
@@ -523,8 +517,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         });
         return () => { cancelled = true; };
     }, [
-        actors, addToast, apiConfig, entry, familyEntries, historyState, holderPersonIds,
-        holderPersonMapKey, mask.name, memoryPalaceConfig?.embedding, memoryPalaceConfig?.lightLLM,
+        addToast, apiConfig, entry, familyEntries, historyState, resolveHolderPersonIds,
+        mask.name, memoryPalaceConfig?.embedding, memoryPalaceConfig?.lightLLM,
     ]);
     useEffect(() => {
         void retryPendingStoryTheaterArchiveChoices(entry.id).then(result => {
