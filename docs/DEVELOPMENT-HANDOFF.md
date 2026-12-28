@@ -1862,7 +1862,7 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 ### 当前仍需处理的 2 条有效 review threads
 
 1. **角色专属 sealed summary / 归档连续性**
-   - Thread：`PRRT_kwDOWhFowc7JTD b6`（路径 `components/date/story/StoryTheaterSession.tsx`，当前仍 unresolved）。
+   - Thread：`PRRT_kwDOWhFowc7JTDb6`（路径 `components/date/story/StoryTheaterSession.tsx`，当前仍 unresolved）。
    - 当前实现：`StoryTheaterArchive` 只保存一个全局 `summary` 或逐条 reviewItems；没有 holder / audience / per-recipient summary / source revision manifest。
    - `StoryTheaterKnowledgeStamp` 已存在，字段包括 audience（public_story / recipients）、acquisition、recipientCharacterIds、tellerCharacterId；`selectStoryTheaterMessagesVisibleToCharacter` 与 `selectStoryTheaterPublicMessages` 已提供按角色和公共受众筛选助手楼层的基础规则。
    - `StoryTheaterSession` 当前仅在无 actors 且 user mask 的场景注入全局 summary；有 actors 时排除 summary，避免把未分级的全知摘要泄漏给角色。这一保护必须保留，不能通过重新打开全局摘要注入来“修复”连续性。
