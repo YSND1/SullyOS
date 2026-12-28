@@ -211,6 +211,7 @@ export async function fetchRelatedMemoriesForExtraction(
             content: (r.node.content || '').slice(0, contentTruncate),
             ...(r.node.storyScope ? { storyScope: { ...r.node.storyScope } } : {}),
             ...(Array.isArray(r.node.sourceRefs) ? { sourceRefs: r.node.sourceRefs.map((ref: any) => ({ ...ref })) } : {}),
+            ...(r.node.epistemic ? { epistemic: r.node.epistemic } : {}),
         }));
     } catch (e: any) {
         console.warn(`🏰 [RelatedMemories] 检索失败（不影响主流程）: ${e?.message || e}`);
