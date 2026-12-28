@@ -237,10 +237,11 @@ export async function buildLinks(
     // nodes on both sides so neither deterministic links nor decision-model prompts
     // can join or expose different holders' private memories.
     const containsStoryNewMemory = newNodes.some(hasStoryMemoryProvenance);
+    const containsStoryExistingMemory = existingNodes.some(hasStoryMemoryProvenance);
     const safeNewNodes = newNodes.filter(node => !hasStoryMemoryProvenance(node));
-    const safeExistingNodes = containsStoryNewMemory
+    const safeExistingNodes = containsStoryNewMemory || containsStoryExistingMemory
         ? []
-        : existingNodes.filter(node => !hasStoryMemoryProvenance(node));
+        : existingNodes;
     const links: MemoryLink[] = [];
     const linkSet = new Set<string>();
 
