@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     mergePlateEntries,
+    backfillRoomPlateEntrySources,
     violatesBedroomRule,
     formatRoomPlatesSection,
     isRoomPlateEntrySafeForInjection,
@@ -275,6 +276,44 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(out).toContain('不要主动提起');
         expect(out).toContain('关于小明');
         expect(out).toContain('- 父母离异');
+    });
+
+    it('旧门牌只按精确文本回填来源，无法证明的条目保持隔离', () => {
+        const general = {
+            id: 'general-source', charId: 'c1', content: '普通长期事实',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const story = {
+            id: 'story-source', charId: 'c1', content: '剧情私人事实',
+            room: 'user_room', tags: [], importance: 8, mood: 'neutral',
+            createdAt: 2, lastAccessedAt: 2, accessCount: 0, embedded: true,
+            storyScope: { storyId: 's', generationId: 'g', branchId: 'b' },
+            sourceRefs: [{ kind: 'story_theater' }],
+        } as unknown as MemoryNode;
+        const legacyPlate = {
+            id: 'c1:user_room', charId: 'c1', room: 'user_room',
+            entries: [
+                entry('exact-general', '  普通长期事实  '),
+                entry('exact-story', '剧情私人事实'),
+                entry('unknown-legacy', '对旧摘要的改写版本'),
+                entry('manual-approval', '用户明确确认的通用条目', { provenanceStatus: 'user_confirmed' }),
+            ],
+            updatedAt: NOW, version: 1,
+        } as RoomPlate;
+
+        const result = backfillRoomPlateEntrySources([legacyPlate], [general, story]);
+        const entries = new Map(result.plates[0].entries.map(item => [item.id, item]));
+        expect(entries.get('exact-general')).toMatchObject({
+            sourceMemoryIds: ['general-source'], provenanceStatus: 'verified_general',
+        });
+        expect(entries.get('exact-story')).toMatchObject({
+            sourceMemoryIds: ['story-source'], provenanceStatus: 'legacy_unknown',
+        });
+        expect(entries.get('unknown-legacy')).toMatchObject({ provenanceStatus: 'legacy_unknown' });
+        expect(entries.get('unknown-legacy')?.sourceMemoryIds).toBeUndefined();
+        expect(entries.get('manual-approval')).toMatchObject({ provenanceStatus: 'user_confirmed' });
+        expect(result.changedPlateIds).toEqual(['c1:user_room']);
     });
 
     it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
