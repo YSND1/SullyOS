@@ -1829,6 +1829,12 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterKnowledgeRecipientCharacterIds: central.metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string') } : {}),
             ...(typeof central.metadata?.theaterKnowledgeTellerCharacterId === 'string'
                 ? { theaterKnowledgeTellerCharacterId: central.metadata.theaterKnowledgeTellerCharacterId } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeHolderPersonId === 'string'
+                ? { theaterKnowledgeHolderPersonId: central.metadata.theaterKnowledgeHolderPersonId } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientPersonIds)
+                ? { theaterKnowledgeRecipientPersonIds: central.metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerPersonId === 'string'
+                ? { theaterKnowledgeTellerPersonId: central.metadata.theaterKnowledgeTellerPersonId } : {}),
         },
     };
 };

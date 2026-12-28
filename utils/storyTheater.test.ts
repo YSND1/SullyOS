@@ -379,6 +379,9 @@ describe('Story Theater 人物知情镜像边界', () => {
                     theaterKnowledgeAcquisition: 'reported',
                     theaterKnowledgeRecipientCharacterIds: ['actor-b'],
                     theaterKnowledgeTellerCharacterId: 'actor-a',
+                    theaterKnowledgeHolderPersonId: 'person-b',
+                    theaterKnowledgeRecipientPersonIds: ['person-b'],
+                    theaterKnowledgeTellerPersonId: 'person-a',
                 },
             },
         );
@@ -389,6 +392,9 @@ describe('Story Theater 人物知情镜像边界', () => {
             theaterKnowledgeAcquisition: 'reported',
             theaterKnowledgeRecipientCharacterIds: ['actor-b'],
             theaterKnowledgeTellerCharacterId: 'actor-a',
+            theaterKnowledgeHolderPersonId: 'person-b',
+            theaterKnowledgeRecipientPersonIds: ['person-b'],
+            theaterKnowledgeTellerPersonId: 'person-a',
         });
     });
 

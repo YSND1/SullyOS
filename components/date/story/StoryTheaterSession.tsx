@@ -801,8 +801,32 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         }
 
         const approvedKnowledgeStamp = knowledgeStamp;
+        const personRootId = entry.branch?.rootId || entry.id;
+        const personRootEntry = familyEntries.find(item => item.id === personRootId) || entry;
+        const personScope = entry.memoryIdentity ? {
+            storyId: entry.memoryIdentity.storyId,
+            generationId: entry.memoryIdentity.generationId,
+            branchId: entry.id,
+        } : undefined;
+        const resolvePersonId = (characterProfileId: string): string => {
+            if (!personScope) return '';
+            return buildStoryEpistemicRecallContextForCharacter(
+                personRootEntry.personGraph,
+                characterProfileId,
+                personScope,
+                [],
+                [],
+                personScope.storyId,
+                entry.branch?.personGraphSnapshot,
+            ).requester.personId || '';
+        };
+        const recipientPersonIds = approvedKnowledgeStamp.recipientCharacterIds
+            .map(resolvePersonId).filter((id): id is string => Boolean(id));
+        const tellerPersonId = approvedKnowledgeStamp.tellerCharacterId
+            ? resolvePersonId(approvedKnowledgeStamp.tellerCharacterId) : '';
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of mirrorActors) {
+            const holderPersonId = resolvePersonId(actor.id);
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
                 entry, actor.id, {
                     id: centralId, role, content, timestamp: now,
@@ -811,7 +835,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
                         theaterKnowledgeAcquisition: approvedKnowledgeStamp.acquisition,
                         theaterKnowledgeRecipientCharacterIds: approvedKnowledgeStamp.recipientCharacterIds,
+                        ...(holderPersonId ? { theaterKnowledgeHolderPersonId: holderPersonId } : {}),
+                        theaterKnowledgeRecipientPersonIds: recipientPersonIds,
                         ...(approvedKnowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: approvedKnowledgeStamp.tellerCharacterId } : {}),
+                        ...(tellerPersonId ? { theaterKnowledgeTellerPersonId: tellerPersonId } : {}),
                     },
                 },
             ));
