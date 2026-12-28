@@ -141,6 +141,8 @@ describe('Story Theater live user instruction boundary', () => {
         expect(wrapped).toContain('让甲知道乙已经离开。');
         expect(wrapped).toContain('不自动使任何角色知情');
         expect(wrapped).toContain('只对被明确指定的角色建立该设定');
+        expect(wrapped).toContain('\n\n');
+        expect(wrapped).not.toContain('\\n\\n');
     });
 });
 
