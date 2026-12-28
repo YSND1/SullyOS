@@ -28,6 +28,30 @@ describe('门牌快照时间随任务和结果往返', () => {
     expect(parsePlateConsolidateResult(result())).toEqual(result());
   });
 
+  it('RoomPlate source IDs and provenance status survive cloud job and result round-trips', () => {
+    const provenanceInput = buildPlateJobInput({
+      ...input(),
+      rooms: [{
+        room: 'user_room', entries: ['旧事实'], entryIds: ['e1'],
+        sourceMemoryIds: ['memory-a', 'memory-b'], provenanceStatus: 'verified_general',
+      }],
+      materials: [{
+        room: 'user_room', lines: ['新事实'],
+        sourceMemoryIds: ['memory-a', 'memory-b'], provenanceStatus: 'verified_general',
+      }],
+    });
+    const restoredInput = parsePlateJobInput(JSON.parse(JSON.stringify(provenanceInput)))!;
+    expect(restoredInput.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
+    expect(restoredInput.materials[0].provenanceStatus).toBe('verified_general');
+    const payload = buildPlateConsolidateResult({
+      ...restoredInput, jobId: 'j-provenance',
+      items: [{ room: 'user_room', text: '新事实', basedOn: 'U0' }],
+    });
+    const restoredResult = parsePlateConsolidateResult(JSON.parse(JSON.stringify(payload)))!;
+    expect(restoredResult.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
+    expect(restoredResult.rooms[0].provenanceStatus).toBe('verified_general');
+  });
+
   it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
     const organizerRules = '本次整理先核对用户确认过的世代，不得把来源不明的记忆自动归类。';
     const job = buildPlateJobInput({ ...input(), organizerRules });
