@@ -233,8 +233,8 @@ describe('regenerateEventBoxSummary', () => {
             recipientPersonIds: [],
             acquisition: 'inferred',
             reviewStatus: 'ai_inferred',
+            source: { authorization: { audience: 'public_story' } },
             sources: [
-                { authorization: { audience: 'public_story' } },
                 { authorization: { audience: 'recipients', recipientPersonIds: ['person-b'] } },
             ],
         });
