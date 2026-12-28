@@ -35,6 +35,7 @@ import StoryReviewPanel from './StoryReviewPanel';
 import BranchWorldIndexPanel from './BranchWorldIndexPanel';
 import StoryPersonGraphPanel from './StoryPersonGraphPanel';
 import StoryCanonPanel from './StoryCanonPanel';
+import StoryPlotSearchPanel from './StoryPlotSearchPanel';
 import CompassWizard from './CompassWizard';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 
@@ -43,7 +44,7 @@ interface Props {
     onClose: () => void;
 }
 
-type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph' | 'canon';
+type View = 'list' | 'editor' | 'session' | 'preset' | 'masks' | 'vectors' | 'archives' | 'timeline' | 'review' | 'worldIndex' | 'personGraph' | 'canon' | 'plotSearch';
 
 const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) => {
     const { characters, userProfile, addToast, remoteVectorConfig, apiConfig } = useOS();
@@ -54,6 +55,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const [activeEntry, setActiveEntry] = useState<StoryTheaterEntry | null>(null);
     const [archiveErrors, setArchiveErrors] = useState(new Map<string, { lastArchiveId?: string; reason: string }>());
     const [timelineFloor, setTimelineFloor] = useState<number>();
+    const [plotSearchFloorId, setPlotSearchFloorId] = useState<number>();
     const [editingPreset, setEditingPreset] = useState<StoryTheaterPreset | null>(null);
     const [maskLocked, setMaskLocked] = useState(false);
     const [deletingEntry, setDeletingEntry] = useState<StoryTheaterEntry | null>(null);
@@ -496,6 +498,13 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         />;
     }
 
+    if (view === 'plotSearch' && activeEntry) return <StoryPlotSearchPanel
+        currentEntry={activeEntry}
+        familyEntries={entries}
+        onClose={() => { setPlotSearchFloorId(undefined); setView('session'); }}
+        onJump={(targetEntry, floorId) => { setActiveEntry(targetEntry); setPlotSearchFloorId(floorId); setView('session'); }}
+    />;
+
     if (view === 'worldIndex') return <BranchWorldIndexPanel
         entries={entries}
         activeEntryId={activeEntry?.id}
@@ -513,6 +522,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         const hasVectorArchive = (!activeEntry.writesToCharacterMemory && activeEntry.archiveStrategy === 'vector') || activeEntry.archives.some(archive => archive.strategy === 'vector');
         const failure = archiveErrors.get(activeEntry.id);
         return <StoryTheaterSession key={activeEntry.id} entry={activeEntry} preset={preset} masks={masks}
+            initialFocusFloorId={plotSearchFloorId}
+            onOpenPlotSearch={activeEntry.writesToCharacterMemory ? undefined : () => setView('plotSearch')}
             worldTriggerConfig={entries.find(item => item.id === (activeEntry.branch?.rootId || activeEntry.id))?.branchWorldTriggerConfig || activeEntry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()}
             onEnterBranch={enterBranchWorld}
             onReturnToMainline={returnWorldToMainline}
