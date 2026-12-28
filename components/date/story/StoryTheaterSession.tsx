@@ -20,12 +20,15 @@ import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } 
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
-import type { CharacterProfile, Message, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
+import { buildBranchWorldPrompt, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
+import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
+import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
 import { safeResponseJson, extractContent } from '../../../utils/safeApi';
 import {
@@ -98,6 +101,8 @@ interface Props {
     onArchiveError: (entry: StoryTheaterEntry, reason: string) => void;
     onArchiveSaved: (entry: StoryTheaterEntry) => void;
     onEntryChange: (entry: StoryTheaterEntry) => Promise<void> | void;
+    worldTriggerConfig?: StoryBranchTriggerConfig;
+    onEnterBranch?: (entry: StoryTheaterEntry) => Promise<void> | void;
 }
 
 const STORY_PAGE_SIZE = 10;
@@ -289,7 +294,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline, onOpenArchiveReview, archiveError, onArchiveError, onArchiveSaved, onEntryChange, worldTriggerConfig, onEnterBranch }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
@@ -317,6 +322,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [messages, setMessages] = useState<Message[]>([]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState('');
+    const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
+    const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
+    const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const [sending, setSending] = useState(false);
     const [canStop, setCanStop] = useState(false);
     const generationRef = useRef<MeetingGeneration | null>(null);
@@ -850,8 +858,42 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
     }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onArchiveError, onArchiveSaved, theaterCharMeta]);
 
+    const createCompassBranch = async (world: StoryBranchWorldConfig) => {
+        if (creatingBranchWorld) return;
+        setCreatingBranchWorld(true);
+        try {
+            const history = (await DB.getMessagesByCharId(threadId, true))
+                .filter(message => !message.groupId && message.metadata?.source === 'story_theater')
+                .sort((a, b) => a.id - b.id);
+            const latestFloor = history.at(-1)?.id ?? null;
+            const worldConfig = { ...world, status: 'active' as const };
+            const timestamp = new Date().toLocaleDateString('zh-CN');
+            const branchName = worldConfig.worldName.trim() || `${BRANCH_WORLD_KIND_LABELS[worldConfig.kind]} · ${timestamp}`;
+            const child = await forkStoryBranch({ entryId: entry.id, afterMessageId: latestFloor, name: branchName, world: worldConfig });
+            setCompassTrigger(null);
+            addToast(`已开启分支世界「${branchName}」，主线保持不变`, 'success');
+            await onEnterBranch?.(child);
+        } catch (error) {
+            addToast('造梦罗盘开启失败：' + (error instanceof Error ? error.message : String(error)), 'error');
+        } finally {
+            setCreatingBranchWorld(false);
+        }
+    };
+
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
         if (sendLock.current || !canStart) return;
+        const preflightText = input.trim();
+        if (!rerollTarget && !continueRequested && preflightText && !compassTrigger && preflightText !== ignoredCompassTriggerText) {
+            const trigger = matchBranchWorldTrigger(
+                preflightText,
+                worldTriggerConfig || entry.branchWorldTriggerConfig,
+                Boolean(entry.branch?.world && entry.branch.world.status !== 'returned'),
+            );
+            if (trigger) {
+                setCompassTrigger({ phrase: trigger.phrase, kind: trigger.kind, text: preflightText });
+                return;
+            }
+        }
         if (archiveLock.current) return;
         sendLock.current = true;
         failedArchiveThisTurn.current = false;
@@ -929,6 +971,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const scenario = [
                 `### 当前剧情\n标题：${entry.title}\n前提：${entry.premise || '沿用已经发生的正文自然继续。'}`,
                 storyTimelinePrompt(promptEntry, current),
+                buildBranchWorldPrompt(promptEntry.branch?.world, promptEntry.branchWorldStatusTags, (worldTriggerConfig || entry.branchWorldTriggerConfig)?.categories || [], (worldTriggerConfig || entry.branchWorldTriggerConfig)?.tags || []),
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
                 vectorRecall ? buildStoryArchiveMemoryEnvelope(vectorRecall) : '',
             ].filter(Boolean).join('\n\n');
@@ -1053,7 +1096,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, ignoredCompassTriggerText, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
@@ -1292,6 +1335,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={mutatingMessage} onClick={() => setDeletingMessage(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={mutatingMessage} onClick={() => void deleteStoryMessage()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-30'>{mutatingMessage ? '正在删除…' : '确认删除'}</button></div>
             </div>
         </div>}
+        {compassTrigger && <CompassWizard
+            promptText={compassTrigger.text}
+            defaultKind={compassTrigger.kind}
+            participants={[{ id: 'user', name: promptIdentityName }, ...actors.map(actor => ({ id: actor.id, name: actor.name }))]}
+            busy={creatingBranchWorld}
+            onCancel={() => { setIgnoredCompassTriggerText(compassTrigger.text); setCompassTrigger(null); }}
+            onCreate={world => void createCompassBranch(world)}
+        />}
         {confirmDialog}
     </div>;
 };
