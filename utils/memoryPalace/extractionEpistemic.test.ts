@@ -29,8 +29,8 @@ const mirror = (id: number, overrides: Record<string, unknown> = {}, role: 'user
         theaterKnowledgeHolderPersonId: 'person-a',
         theaterKnowledgeAudience: 'recipients',
         theaterKnowledgeAcquisition: 'reported',
-        theaterKnowledgeRecipientCharacterIds: ['char-b'],
-        theaterKnowledgeRecipientPersonIds: ['person-b'],
+        theaterKnowledgeRecipientCharacterIds: ['char-a', 'char-b'],
+        theaterKnowledgeRecipientPersonIds: ['person-a', 'person-b'],
         theaterKnowledgeTellerCharacterId: 'char-c',
         theaterKnowledgeTellerPersonId: 'person-c',
         theaterOriginMessageId: id + 100,
@@ -91,6 +91,14 @@ describe('Story Theater mirror Epistemic extraction', () => {
         expect(groups).toHaveLength(3);
     });
 
+    it('rejects a recipients mirror when its holder is absent from the explicit recipient allow-list', () => {
+        const notActuallyAddressed = mirror(9, {
+            theaterKnowledgeRecipientCharacterIds: ['char-b'],
+            theaterKnowledgeRecipientPersonIds: ['person-b'],
+        });
+        expect(buildStoryEpistemicRecordFromMirrorBatch([notActuallyAddressed], 500)).toBeUndefined();
+    });
+
     it('records every source floor and immutable assistant revision in a homogeneous batch', () => {
         const assistantSource = mirror(1);
         const userSource = mirror(2, {
@@ -105,7 +113,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-child' },
             audience: 'recipients',
             acquisition: 'reported',
-            recipientPersonIds: ['person-b'],
+            recipientPersonIds: ['person-a', 'person-b'],
             tellerPersonId: 'person-c',
             reviewStatus: 'user_confirmed',
             status: 'active',
@@ -114,7 +122,7 @@ describe('Story Theater mirror Epistemic extraction', () => {
         });
         expect(record?.sources).toHaveLength(2);
         expect(record?.sources?.[0]).toMatchObject({
-            authorization: { holderPersonId: 'person-a', audience: 'recipients', recipientPersonIds: ['person-b'], acquisition: 'reported', tellerPersonId: 'person-c' },
+            authorization: { holderPersonId: 'person-a', audience: 'recipients', recipientPersonIds: ['person-a', 'person-b'], acquisition: 'reported', tellerPersonId: 'person-c' },
             sourceBranchId: 'branch-parent',
             sourceFloor: 11,
             sourceFloorBasis: 'branch_ordinal_v1',
