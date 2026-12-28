@@ -66,13 +66,24 @@ export interface MemoryStorySourceScope {
 }
 
 /** Copy a parent's Story provenance to a newly derived MemoryNode without crossing scopes. */
-export function inheritMemorySourceLineage<T extends Pick<MemoryNode, 'sourceRefs' | 'storyScope'>>(
+type MemoryLineageShape = Pick<MemoryNode, 'sourceRefs' | 'storyScope'>
+    & Partial<Pick<MemoryNode, 'id' | 'createdAt' | 'epistemic'>>;
+
+/**
+ * Copy Story provenance without crossing scopes. Derived cognition is always
+ * narrowed to the holder: an interpretation of a public fact is not itself public.
+ */
+export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
     child: T,
-    parent: Pick<MemoryNode, 'sourceRefs' | 'storyScope'>,
+    parent: MemoryLineageShape,
 ): T | null {
     const parentScopes = getMemoryNodeStoryScopes(parent);
     const childScopes = getMemoryNodeStoryScopes(child);
     if (parentScopes.length && childScopes.length && !memoryNodeMatchesStoryScopes(child, parentScopes)) return null;
+
+    // A child that already carries an independent authorization cannot be
+    // merged with another parent by copying one side's permissions.
+    if (child.epistemic) return null;
 
     const refs = new Map<string, MemorySourceRef>();
     for (const ref of [...(parent.sourceRefs || []), ...(child.sourceRefs || [])]) {
@@ -81,10 +92,31 @@ export function inheritMemorySourceLineage<T extends Pick<MemoryNode, 'sourceRef
         refs.set(key, ref);
     }
     const storyScope = child.storyScope || parent.storyScope;
+    const parentEpistemic = parent.epistemic;
+    const canInheritEpistemic = !!parentEpistemic
+        && parentEpistemic.status === 'active'
+        && parentEpistemic.reviewStatus !== 'pending_review'
+        && parentEpistemic.reviewStatus !== 'rejected'
+        && ['public_story', 'recipients', 'holder_only'].includes(parentEpistemic.audience);
+    const inheritedEpistemic = canInheritEpistemic && parentEpistemic ? {
+        ...parentEpistemic,
+        id: child.id ? `derived:${child.id}` : `derived:${parentEpistemic.id}:${child.createdAt ?? Date.now()}`,
+        kind: 'belief' as const,
+        acquisition: 'inferred' as const,
+        audience: 'holder_only' as const,
+        recipientPersonIds: [],
+        tellerPersonId: undefined,
+        reviewStatus: 'ai_inferred' as const,
+        status: 'active' as const,
+        createdAt: Number.isFinite(child.createdAt) ? child.createdAt as number : parentEpistemic.createdAt,
+        updatedAt: Number.isFinite(child.createdAt) ? child.createdAt as number : parentEpistemic.updatedAt,
+        sources: parentEpistemic.sources ? [...parentEpistemic.sources] : undefined,
+    } : undefined;
     return {
         ...child,
         ...(storyScope ? { storyScope } : {}),
         ...(refs.size ? { sourceRefs: [...refs.values()] } : {}),
+        ...(inheritedEpistemic ? { epistemic: inheritedEpistemic } : {}),
     };
 }
 
