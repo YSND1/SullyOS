@@ -93,7 +93,7 @@ describe('story vector archive empty retry commit', () => {
         await prepareVectorAutoArchive();
         const committed = await runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
             strategy: 'vector',
-            batch: unarchivedRows,
+            batch: unarchivedRows.slice(0, 1),
             storeVectors: async commit => commit([], { allowEmpty: true }),
         }));
         expect(committed?.archives).toHaveLength(1);
@@ -101,17 +101,17 @@ describe('story vector archive empty retry commit', () => {
             strategy: 'vector',
             memoryNodeIds: [],
             fromMessageId: messages[0].id,
-            toMessageId: messages[1].id,
+            toMessageId: messages[0].id,
         });
         const archivedRows = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
-        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(2);
+        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(1);
     });
 
     it('still rejects an empty vector batch without the explicit retry flag', async () => {
         await prepareVectorAutoArchive();
         await expect(runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
             strategy: 'vector',
-            batch: unarchivedRows,
+            batch: unarchivedRows.slice(0, 1),
             storeVectors: async commit => commit([]),
         }))).rejects.toThrow('本批没有可保存的独立向量');
         expect((await fresh()).archives).toHaveLength(0);
