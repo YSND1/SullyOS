@@ -1,4 +1,4 @@
-import type { Message } from '../../types';
+import type { Message, StoryTheaterEntry } from '../../types';
 import { storyFloorOriginKey } from './storyLineage';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
 
@@ -188,4 +188,108 @@ export function canRecallMemoryStoryScope(
     if (requested.sharedWorldlines === true) return true;
     if (requested.generationId !== candidate.generationId) return false;
     return isCurrentBranch || isAncestor;
+}
+
+
+/**
+ * Build a fail-closed recall boundary for one independent Story Theater entry.
+ * Ancestors are admitted only when the active child carries a verified fork
+ * origin-key snapshot. Missing story identity means no recall scope is granted.
+ */
+export function buildStoryTheaterRecallScope(
+    entry: StoryTheaterEntry,
+    familyEntries: StoryTheaterEntry[],
+    activeMessages: Message[] = [],
+): MemoryStoryRecallScope | undefined {
+    if (entry.writesToCharacterMemory) return undefined;
+    const identity = entry.memoryIdentity;
+    if (!identity?.storyId?.trim() || !identity.generationId?.trim()) return undefined;
+
+    const byId = new Map(familyEntries.map(item => [item.id, item]));
+    const allowedBranchIds: string[] = [];
+    const visited = new Set([entry.id]);
+    const originKeys = Array.isArray(entry.branch?.forkOriginKeys)
+        ? [...new Set(entry.branch!.forkOriginKeys.filter(key => typeof key === 'string' && key.trim()))]
+        : [];
+
+    if (originKeys.length > 0) {
+        let current: StoryTheaterEntry | undefined = entry;
+        while (current?.branch?.parentId) {
+            const parentId = current.branch.parentId;
+            if (visited.has(parentId)) break;
+            visited.add(parentId);
+            allowedBranchIds.push(parentId);
+            current = byId.get(parentId);
+            if (!current) break;
+        }
+    }
+
+    const activeSourceRevisions: Record<string, number> = {};
+    for (const message of activeMessages) {
+        if (message.groupId || message.metadata?.source !== 'story_theater'
+            || message.metadata?.theaterId !== entry.id) continue;
+        const revision = Number(message.metadata?.theaterRevision);
+        if (!Number.isSafeInteger(revision) || revision < 1) continue;
+        const originBranchId = typeof message.metadata?.theaterOriginBranchId === 'string'
+            ? message.metadata.theaterOriginBranchId : entry.id;
+        const originMessageId = Number.isSafeInteger(message.metadata?.theaterOriginMessageId)
+            ? Number(message.metadata?.theaterOriginMessageId) : message.id;
+        if (!originBranchId || !Number.isSafeInteger(originMessageId) || originMessageId <= 0) continue;
+        activeSourceRevisions[JSON.stringify([originBranchId, originMessageId])] = revision;
+    }
+
+    return {
+        storyId: identity.storyId,
+        storyLabel: identity.storyLabel,
+        generationId: identity.generationId,
+        generationLabel: identity.generationLabel,
+        branchId: entry.id,
+        confidence: 'user_confirmed',
+        allowedBranchIds,
+        ancestorOriginKeys: originKeys,
+        ...(Object.keys(activeSourceRevisions).length ? { activeSourceRevisions } : {}),
+    };
+}
+
+/** Only explicitly public_story mirror floors may enter a shared multi-character request. */
+export function filterStoryMessagesForSharedScene(
+    messages: Message[],
+    requested?: MemoryStoryRecallScope,
+): Message[] {
+    if (!requested) return [];
+    const allowedAncestors = new Set(requested.allowedBranchIds || []);
+    const allowedOriginKeys = new Set(requested.ancestorOriginKeys || []);
+    return messages.filter(message => {
+        const metadata = message.metadata;
+        if (message.groupId || metadata?.source !== 'story_theater_memory'
+            || metadata?.theaterKnowledgeAudience !== 'public_story') return false;
+        const scope = metadata.memoryStoryScope;
+        if (!scope || scope.storyId !== requested.storyId
+            || scope.generationId !== requested.generationId
+            || typeof scope.branchId !== 'string') return false;
+        const isCurrent = scope.branchId === requested.branchId;
+        if (!isCurrent && !allowedAncestors.has(scope.branchId)) return false;
+
+        const revision = Number(metadata.theaterRevision);
+        if (requested.activeSourceRevisions) {
+            const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
+                ? metadata.theaterOriginBranchId : scope.branchId;
+            const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
+                ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
+            const key = JSON.stringify([originBranchId, originMessageId]);
+            if (!Number.isSafeInteger(revision) || revision < 1
+                || requested.activeSourceRevisions[key] !== revision) return false;
+        }
+        if (isCurrent) return true;
+
+        if (metadata.theaterOriginConfidence !== 'stable'
+            || typeof metadata.theaterOriginBranchId !== 'string'
+            || !Number.isSafeInteger(metadata.theaterOriginMessageId)) return false;
+        const key = storyFloorOriginKey(requested.storyId, {
+            originMessageId: Number(metadata.theaterOriginMessageId),
+            originBranchId: metadata.theaterOriginBranchId,
+            confidence: 'stable',
+        });
+        return !!key && allowedOriginKeys.has(key);
+    });
 }
