@@ -118,6 +118,13 @@ describe('buildLinks · 决策模型判深层关联', () => {
         );
         expect(links).toEqual([]);
         expect(calls).toHaveLength(0);
+
+        respond({ N0_O0_person: 1 });
+        const ordinaryNew = makeNode('ordinary-new', oldTime + 401 * day);
+        const storyExisting = storyNode('story-old', 'person-b', oldTime);
+        const legacyLinks = await buildLinks([ordinaryNew], [storyExisting, legacyUnscopedOld], null, api);
+        expect(legacyLinks).toEqual([]);
+        expect(calls).toHaveLength(0);
     });
 
     it('概率 ≥ 0.8 才建关联，一对可以同时有几种，强度线性换算到 0.3–0.8', async () => {
