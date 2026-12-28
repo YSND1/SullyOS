@@ -222,19 +222,29 @@ async function decideDeepLinks(
  * @param llmConfig 可选。传入则启用 LLM 深层关联判断。
  * @param decisionApi 可选。没传 llmConfig 时，配好了就用决策模型判深层关联。
  */
+function hasStoryMemoryProvenance(node: MemoryNode): boolean {
+    return Boolean(node.storyScope || node.epistemic
+        || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0));
+}
+
 export async function buildLinks(
     newNodes: MemoryNode[],
     existingNodes: MemoryNode[],
     llmConfig?: LightLLMConfig | null,
     decisionApi?: Pick<APIConfig, 'baseUrl' | 'decisionApi'>,
 ): Promise<MemoryLink[]> {
+    // No holder-aware requester is available in the link builder. Exclude Story-derived
+    // nodes on both sides so neither deterministic links nor decision-model prompts
+    // can join or expose different holders' private memories.
+    const safeNewNodes = newNodes.filter(node => !hasStoryMemoryProvenance(node));
+    const safeExistingNodes = existingNodes.filter(node => !hasStoryMemoryProvenance(node));
     const links: MemoryLink[] = [];
     const linkSet = new Set<string>();
 
-    for (const newNode of newNodes) {
+    for (const newNode of safeNewNodes) {
         // ─── 自动规则关联 ─────────────────────────
 
-        for (const existing of existingNodes) {
+        for (const existing of safeExistingNodes) {
             if (newNode.id === existing.id) continue;
 
             // 1. Temporal: 24h 内创建
@@ -259,7 +269,7 @@ export async function buildLinks(
 
         // 同批次内的节点：新提取和外部搬入节点默认不带旧版 boxId，
         // 需显式同盒或创建时间落在 24 小时内才建立时间链，避免跨月跨年的同批导入被两两全连。
-        for (const other of newNodes) {
+        for (const other of safeNewNodes) {
             if (newNode.id === other.id) continue;
 
             const sameBox = Boolean(
@@ -290,15 +300,15 @@ export async function buildLinks(
     // ─── 深层关联（causal / person / metaphor）── 生成模型一次调用，或决策模型逐对是非题
 
     const useDecisionModel = !llmConfig && Boolean(decisionApi && canAskDecisions(decisionApi, 'memoryLinks'));
-    if ((llmConfig || useDecisionModel) && existingNodes.length > 0 && newNodes.length > 0) {
-        const candidates = existingNodes
+    if ((llmConfig || useDecisionModel) && safeExistingNodes.length > 0 && safeNewNodes.length > 0) {
+        const candidates = safeExistingNodes
             .sort((a, b) => b.createdAt - a.createdAt)
             .slice(0, 8); // 最近 8 条旧记忆作为候选
 
         if (candidates.length > 0) {
             const deepLinks = llmConfig
-                ? await batchClassifyDeepLinks(newNodes, candidates, llmConfig)
-                : await decideDeepLinks(newNodes, candidates, decisionApi!);
+                ? await batchClassifyDeepLinks(safeNewNodes, candidates, llmConfig)
+                : await decideDeepLinks(safeNewNodes, candidates, decisionApi!);
 
             for (const dl of deepLinks) {
                 const key = makeKey(dl.sourceId, dl.targetId, dl.type);
