@@ -1402,9 +1402,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     || (!typedText && Boolean(getPendingStoryRetryInput(before)))
                 ))
             );
-            if (!isReroll && pendingTextRow?.metadata?.theaterImageIncomplete === true
-                && hasSelectedImages && !retryImageTurn && !typedText) {
-                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片后重试，避免重复写入剧情。', 'warning');
+            const pendingImageIncomplete = pendingTextRow?.metadata?.theaterImageIncomplete === true;
+            const isSamePendingText = !typedText || typedText === String(pendingTextRow?.content || '').trim();
+            if (!isReroll && pendingImageIncomplete && !retryImageTurn && isSamePendingText) {
+                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'warning');
                 return;
             }
             const retryUserTurn = retry ? pendingUserTurn : [];
