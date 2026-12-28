@@ -486,7 +486,9 @@ async function compressEventBox(
         }
     }
 
-    const epistemicSourceNodes = previousSummary ? [previousSummary, ...liveNodes] : [...archivedNodes, ...liveNodes];
+    const epistemicSourceNodes = archivedNodeMap.size === box.archivedMemoryIds.length
+        ? [...archivedNodes, ...liveNodes]
+        : [];
     const derivedEpistemic = box.storyScope
         ? buildHolderOnlyDerivedStoryEpistemicRecord(epistemicSourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
         : undefined;

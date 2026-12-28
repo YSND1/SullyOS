@@ -317,6 +317,7 @@ describe('regenerateEventBoxSummary', () => {
         const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
         expect(result.summary.sourceRefs).toEqual([]);
         expect(canRecallMemoryStoryScope(activeScope, result.summary.storyScope, result.summary.sourceRefs)).toBe(false);
+        expect(result.summary.epistemic).toBeUndefined();
     });
 
     it('精简后仍超目标时完整保存、向量化，召回也包含末尾事实', async () => {
