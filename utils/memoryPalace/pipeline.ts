@@ -27,6 +27,7 @@ import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, Memory
 import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
 import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isRoomPlateSourceNodeSafe } from './roomPlates';
 import { isGeneralMemoryAnticipation } from './anticipation';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
@@ -2131,7 +2132,8 @@ async function extractAndStoreMemories(
         // holder-aware requester exists, isolate the whole extraction context.
         const storySourceBatch = hasStoryScopedExtractionSource(toProcess);
         const allCharNodes = storyCommit || storySourceBatch ? [] : await MemoryNodeDB.getByCharId(charId);
-        const hasStoryHistory = allCharNodes.some(node => !isStoryMemoryNodeEpistemicallyEligible(node));
+        const hasStoryHistory = allCharNodes.some(node => !node.supersededAt
+            && (!isStoryMemoryNodeEpistemicallyEligible(node) || !isRoomPlateSourceNodeSafe(node, allCharNodes)));
         if (!storyCommit && !storySourceBatch && !hasStoryHistory) try {
             const charProfile = await DB.getCharacter(charId);
             const userProfile = await DB.getUserProfile();
