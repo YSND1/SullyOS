@@ -531,6 +531,7 @@ export interface RelatedMemoryRef {
     content: string;  // 截断的内容摘要
     storyScope?: MemoryStoryScope;
     sourceRefs?: MemorySourceRef[];
+    epistemic?: StoryEpistemicRecord;
 }
 
 /** 当前生效的便利贴引用 */
@@ -539,6 +540,7 @@ export interface PinnedMemoryRef {
     content: string;
     storyScope?: MemoryStoryScope;
     sourceRefs?: MemorySourceRef[];
+    epistemic?: StoryEpistemicRecord;
 }
 
 /** Story-derived context is denied until extraction has a holder-aware Epistemic requester. */
