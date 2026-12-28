@@ -3057,6 +3057,9 @@ function getMemoryNodeMirrorAuthorizationFingerprint(
     return JSON.stringify([
         STORY_HOLDER_PROJECTION_POLICY_VERSION,
         nodeRef.messageId,
+        node.storyScope?.storyId || null,
+        node.storyScope?.generationId || null,
+        node.storyScope?.branchId || null,
         nodeRef.storyId,
         nodeRef.generationId,
         nodeRef.branchId,
