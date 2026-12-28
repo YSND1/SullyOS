@@ -76,6 +76,7 @@ describe('Story Theater archive summary visibility', () => {
 describe('Story Theater prompt-level history isolation', () => {
     const entry = {
         id: 'branch-a',
+        characterIds: ['actor-a', 'actor-b'],
         branch: { world: { participants: [] } },
     } as unknown as import('../types').StoryTheaterEntry;
     const publicFloor = {
