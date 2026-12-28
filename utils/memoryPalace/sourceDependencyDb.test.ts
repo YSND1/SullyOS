@@ -119,6 +119,10 @@ describe('MemoryNodeDB source dependency index', () => {
         expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeUndefined();
         expect(await MemoryVectorDB.getByMemoryId(grandSummary.id)).toBeUndefined();
         expect((await MemoryNodeDB.getById(unrelatedParent.id))?.supersededAt).toBeUndefined();
+        for (const id of [root.id, unrelatedParent.id, summary.id, grandSummary.id]) {
+            await MemoryNodeDB.delete(id);
+            await MemoryVectorDB.delete(id);
+        }
     });
 
     it('supersedes direct and transitive descendants while removing only their vectors and links', async () => {
