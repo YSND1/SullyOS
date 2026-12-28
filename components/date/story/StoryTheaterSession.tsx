@@ -513,7 +513,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         ).catch(error => {
             if (!cancelled) {
                 console.warn('[StoryTheater] holder-aware memory backfill failed', error);
-                addToast(`人物知情记忆补齐失败：${error?.message || error}`, 'warning');
+                addToast(`人物知情记忆补齐失败：${error?.message || error}`, 'error');
             }
         }).finally(() => {
             if (cancelled) return;
