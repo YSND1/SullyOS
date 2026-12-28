@@ -763,34 +763,62 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const now = Date.now();
         const revision = Number.isSafeInteger(centralMetadata.theaterRevision) && Number(centralMetadata.theaterRevision) > 0
             ? Number(centralMetadata.theaterRevision) : 1;
+        const stampedMetadata = { ...centralMetadata, theaterRevision: revision };
         const centralId = await DB.saveMessage({
             charId: threadId, role, type: 'text', content, timestamp: now,
-            metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata, theaterRevision: revision },
+            metadata: { source: 'story_theater', theaterId: entry.id, ...stampedMetadata },
         });
         const provenanceMetadata = {
-            ...centralMetadata,
-            theaterRevision: revision,
+            ...stampedMetadata,
             theaterOriginMessageId: Number.isSafeInteger(centralMetadata.theaterOriginMessageId)
                 ? Number(centralMetadata.theaterOriginMessageId) : centralId,
             theaterOriginBranchId: typeof centralMetadata.theaterOriginBranchId === 'string'
                 ? centralMetadata.theaterOriginBranchId : entry.id,
             theaterOriginConfidence: centralMetadata.theaterOriginConfidence === 'legacy_fallback'
                 ? 'legacy_fallback' : 'stable',
+            theaterInheritedFloor: false,
         };
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, ...provenanceMetadata }))
             .catch(error => console.warn('[StoryTheater] 来源版本标记写入失败，相关记忆将保持不可召回', { messageId: centralId, error }));
         if (!entry.writesToCharacterMemory) return centralId;
+
+        const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, stampedMetadata);
+        const mirrorActors = knowledgeStamp
+            ? memoryActors.filter(actor => knowledgeStamp.recipientCharacterIds.includes(actor.id))
+            : [];
+        if (mirrorActors.length === 0) {
+            await DB.updateMessageMetadata(centralId, previous => ({
+                ...previous,
+                theaterKnowledgeAudience: 'unknown',
+                theaterMemoryMirrorSkipped: 'missing_explicit_knowledge_scope',
+            })).catch(error => console.warn('[StoryTheater] 知情范围标记写入失败', { messageId: centralId, error }));
+            if (!missingKnowledgeScopeWarningShown.current) {
+                missingKnowledgeScopeWarningShown.current = true;
+                addToast('本轮已保存到剧情原文；由于没有明确标记哪些人物看见、听见或被告知，不会自动写入角色个人记忆。', 'info');
+            }
+            return centralId;
+        }
+
+        const approvedKnowledgeStamp = knowledgeStamp;
         const theaterMirrorIds: Record<string, number> = {};
-        for (const actor of memoryActors) {
+        for (const actor of mirrorActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
-                entry, actor.id, { id: centralId, role, content, timestamp: now, metadata: provenanceMetadata },
+                entry, actor.id, {
+                    id: centralId, role, content, timestamp: now,
+                    metadata: {
+                        ...provenanceMetadata,
+                        theaterKnowledgeAudience: approvedKnowledgeStamp.audience,
+                        theaterKnowledgeAcquisition: approvedKnowledgeStamp.acquisition,
+                        theaterKnowledgeRecipientCharacterIds: approvedKnowledgeStamp.recipientCharacterIds,
+                        ...(approvedKnowledgeStamp.tellerCharacterId ? { theaterKnowledgeTellerCharacterId: approvedKnowledgeStamp.tellerCharacterId } : {}),
+                    },
+                },
             ));
         }
-        // 镜像消息已经存好，对照表写不进去不能拦住这一轮剧情
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, theaterMirrorIds }))
             .catch(error => console.warn('[StoryTheater] 镜像对照表写入失败', { messageId: centralId, error }));
         return centralId;
-    }, [entry, memoryActors, threadId]);
+    }, [addToast, entry, memoryActors, threadId]);
 
     const buildSharedRecallScope = useCallback((
         activeEntry: StoryTheaterEntry,
