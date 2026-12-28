@@ -1048,7 +1048,10 @@ export async function detectPersonalityStyle(
 ): Promise<{ style: PersonalityStyle; ruminationTendency: number; reasoning: string }> {
     // 收集已有记忆作为参考（最多20条，按重要性排序）
     const allNodes = await MemoryNodeDB.getByCharId(charId);
+    // Personality inference is a global character-level model call, not a Story
+    // holder view. Never let Story-derived memories bias the global personality sample.
     const sampleNodes = allNodes
+        .filter(node => !node.supersededAt && isStoryMemoryNodeEpistemicallyEligible(node))
         .sort((a, b) => b.importance - a.importance)
         .slice(0, 20);
 
