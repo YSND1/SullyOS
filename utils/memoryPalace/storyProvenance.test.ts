@@ -96,6 +96,7 @@ describe('story memory provenance', () => {
             originMessageId: 42,
             originBranchId: 'source-root',
             sourceFloor: 2,
+            sourceFloorBasis: 'branch_ordinal_v1',
             originConfidence: 'stable',
             sourceRevision: 2,
             recordedAt: message.timestamp,
@@ -150,6 +151,7 @@ describe('story memory provenance', () => {
                 theaterId: 'branch-modern',
                 theaterCentralId: 42,
                 theaterOriginFloor: 7,
+                theaterOriginConfidence: 'stable',
                 theaterRevision: 3,
                 memoryStoryScope: scope,
                 theaterStoryDate: '兰历三十二年六月',
@@ -168,6 +170,7 @@ describe('story memory provenance', () => {
             originConfidence: 'stable',
             sourceRevision: 3,
             sourceFloor: 7,
+            sourceFloorBasis: 'branch_ordinal_v1',
             recordedAt: 1_710_000_000_000,
             storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
         });

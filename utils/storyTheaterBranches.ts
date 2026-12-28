@@ -76,10 +76,10 @@ async function copyFloors(tx: IDBTransaction, prefix: number[], parent: StoryThe
         const storedOriginFloor = Number(sourceMetadata.theaterOriginFloor);
         const originFloor = Number.isSafeInteger(storedOriginFloor) && storedOriginFloor > 0
             ? storedOriginFloor : isNewBranchFloor ? parentBranchFloor : undefined;
-        const originConfidence = sourceMetadata.theaterOriginConfidence === 'legacy_fallback' || originFloor === undefined
-            ? 'legacy_fallback' : 'stable';
         const originBranchId = typeof sourceMetadata.theaterOriginBranchId === 'string'
             ? sourceMetadata.theaterOriginBranchId : isNewBranchFloor && originFloor !== undefined ? parent.id : undefined;
+        const originConfidence = sourceMetadata.theaterOriginConfidence === 'legacy_fallback' || originFloor === undefined || !originBranchId
+            ? 'legacy_fallback' : 'stable';
         nextMetadata.theaterOriginMessageId = originMessageId;
         nextMetadata.theaterOriginConfidence = originConfidence;
         if (originFloor !== undefined && originConfidence === 'stable') nextMetadata.theaterOriginFloor = originFloor;

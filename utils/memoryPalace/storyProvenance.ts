@@ -99,7 +99,7 @@ export function buildStoryMemorySourceRefs(
             originMessageId: origin.originMessageId,
             ...(originBranchId ? { originBranchId } : {}),
             ...(Number.isSafeInteger(message.metadata?.theaterOriginFloor) && Number(message.metadata?.theaterOriginFloor) > 0
-                ? { sourceFloor: Number(message.metadata.theaterOriginFloor) } : {}),
+                ? { sourceFloor: Number(message.metadata.theaterOriginFloor), sourceFloorBasis: 'branch_ordinal_v1' as const } : {}),
             originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
             ...(sourceBatchId ? { sourceBatchId } : {}),
             ...(Number.isSafeInteger(message.metadata?.theaterRevision) && Number(message.metadata?.theaterRevision) > 0
@@ -156,8 +156,8 @@ export function buildStoryMirrorMemorySourceRefs(
             originMessageId,
             originBranchId,
             ...(Number.isSafeInteger(metadata?.theaterOriginFloor) && Number(metadata?.theaterOriginFloor) > 0
-                ? { sourceFloor: Number(metadata.theaterOriginFloor) } : {}),
-            originConfidence: metadata?.theaterOriginConfidence === 'legacy_fallback' ? 'legacy_fallback' : 'stable',
+                ? { sourceFloor: Number(metadata.theaterOriginFloor), sourceFloorBasis: 'branch_ordinal_v1' as const } : {}),
+            originConfidence: metadata?.theaterOriginConfidence === 'stable' ? 'stable' : 'legacy_fallback',
             ...(Number.isSafeInteger(metadata?.theaterRevision) && Number(metadata?.theaterRevision) > 0
                 ? { sourceRevision: Number(metadata?.theaterRevision) } : {}),
             recordedAt: message.timestamp,

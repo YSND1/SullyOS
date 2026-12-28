@@ -281,7 +281,7 @@ export function buildStoryTheaterAncestorCutoffs(
     while (current?.branch?.parentId) {
         const parentId = current.branch.parentId;
         const forkFloor = current.branch.forkFloorOrdinal;
-        if (visited.has(parentId) || !Number.isSafeInteger(forkFloor) || forkFloor < 0) break;
+        if (visited.has(parentId) || typeof forkFloor !== 'number' || !Number.isSafeInteger(forkFloor) || forkFloor < 0) break;
         if (!(current.branch.forkOriginKeys || []).length) break;
         visited.add(parentId);
         cutoffs[parentId] = forkFloor;
