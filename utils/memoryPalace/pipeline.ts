@@ -23,7 +23,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  *   帮主模型理解当下话语的承接方式，不额外调用 LLM，也不改变旧召回排序
  */
 
-import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
+import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message, StoryTheaterEntry } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
 import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
@@ -87,7 +87,7 @@ import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
-    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    buildStoryMemorySourceRefs, buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { runConsolidation } from './consolidation';
@@ -2082,6 +2082,11 @@ function makeSkipResult(reason: 'lock' | 'hot_zone' | 'threshold' | 'manual'): P
 }
 
 /** extractAndStoreMemories 的产出：供 caller 决定是否更新水位线 / 跑副作用 */
+interface StoryArchiveExtractionContext {
+    scope: MemoryStoryScope;
+    sourceRefs: MemorySourceRef[];
+}
+
 interface ExtractCoreResult {
     /** 向量化真正存库的条数 */
     stored: number;
@@ -2116,11 +2121,15 @@ async function extractAndStoreMemories(
     requireAllBatches: boolean = false,
     fictionalDates?: ReadonlyMap<number, string>,
     storyCommit?: VectorBatchCommit,
+    storyContext?: StoryArchiveExtractionContext,
 ): Promise<ExtractCoreResult> {
         // 5. 构建精简上下文：角色档案 + 用户档案 + 相关已有记忆
         let charContext = '';
         let relatedMemoryRefs: RelatedMemoryRef[] = [];
-        try {
+        // A Story Theater vector partition contains multiple holders. Until a
+        // holder-specific recall context is supplied, never feed its old nodes,
+        // pinned notes, receipts, or global character/user profiles into extraction.
+        if (!storyCommit) try {
             const charProfile = await DB.getCharacter(charId);
             const userProfile = await DB.getUserProfile();
 
@@ -2204,7 +2213,7 @@ async function extractAndStoreMemories(
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
-        const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+        const allCharNodes = storyCommit ? [] : await MemoryNodeDB.getByCharId(charId);
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
             .filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({
@@ -2240,6 +2249,16 @@ async function extractAndStoreMemories(
                 const extractionResult = await extractMemoriesFromBuffer(
                     chunk, charId, charName, llmConfig, charContext, userName, relatedMemoryRefs, pinnedRefs, fictionalDates,
                 );
+                if (storyCommit) {
+                    if (!storyContext) throw new Error('剧情向量归档缺少 Story scope / sourceRefs，拒绝写入未分类记忆');
+                    for (const memory of extractionResult.memories) {
+                        memory.storyScope = { ...storyContext.scope };
+                        memory.sourceRefs = storyContext.sourceRefs.map(source => ({ ...source }));
+                        // Central archive text has no per-holder mirror stamp. Keep it quarantined
+                        // from character recall until a holder-specific Epistemic projection exists.
+                        delete memory.epistemic;
+                    }
+                }
                 allMemories.push(...extractionResult.memories);
                 allCrossTimeLinks.push(...extractionResult.crossTimeLinks);
                 allEventBoxHints.push(...extractionResult.eventBoxHints);
@@ -2973,6 +2992,7 @@ export async function processMessageRange(
 export async function storeStoryVectorArchive(
     batch: Message[], title: string, embedding: EmbeddingConfig, llm: LightLLMConfig, userName: string,
     onProgress: ((stage: string) => void) | undefined, dates: ReadonlyMap<number, string>, commit: VectorBatchCommit,
+    storyEntry: StoryTheaterEntry,
 ): Promise<void> {
     const charId = batch[0]?.charId;
     if (!charId?.startsWith('story-theater:') || batch.some(row => row.charId !== charId || row.groupId || row.metadata?.source !== 'story_theater')) {
@@ -2980,10 +3000,33 @@ export async function storeStoryVectorArchive(
     }
     const rows = batch.filter(isMessageSemanticallyRelevant);
     if (!rows.length) throw new Error('这一批没有可提取的剧情正文');
+    if (!storyEntry.memoryIdentity?.storyId || !storyEntry.memoryIdentity.generationId) {
+        throw new Error('剧情尚未确认 Story / Generation 身份，拒绝写入未分类向量记忆');
+    }
+    const storyScope: MemoryStoryScope = {
+        storyId: storyEntry.memoryIdentity.storyId,
+        ...(storyEntry.memoryIdentity.storyLabel ? { storyLabel: storyEntry.memoryIdentity.storyLabel } : {}),
+        generationId: storyEntry.memoryIdentity.generationId,
+        ...(storyEntry.memoryIdentity.generationLabel ? { generationLabel: storyEntry.memoryIdentity.generationLabel } : {}),
+        branchId: storyEntry.id,
+        confidence: 'user_confirmed',
+    };
+    const storySourceRefs = buildStoryMemorySourceRefs(storyEntry, rows, dates);
+    if (storySourceRefs.length !== rows.length || storySourceRefs.some(source =>
+        source.originConfidence !== 'stable'
+        || !Number.isSafeInteger(source.sourceFloor)
+        || source.sourceFloor === undefined
+        || !Number.isSafeInteger(source.sourceRevision)
+    )) {
+        throw new Error('剧情原文缺少稳定的来源分支楼层或修订标记，拒绝写入未分类向量记忆');
+    }
     if (processingLocks.has(charId)) throw new Error('这个分支已有记忆整理任务，请稍后重试');
     processingLocks.add(charId);
     try {
-        const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit);
+        const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
+            scope: storyScope,
+            sourceRefs: storySourceRefs,
+        });
         if (!core.stored) throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
         await applyMemorySideEffects(charId, title, core.memories, core.crossTimeLinks, core.eventBoxHints, core.corrections, embedding, llm, userName);
     } finally {

@@ -1196,7 +1196,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     strategy: 'vector',
                     batch,
                     storeVectors: commit => storeStoryVectorArchive(batch, latestEntry.title, embedding, light,
-                        mask.name, setMemoryStatus, storyArchiveFloorTimes(latestEntry, history, batch), commit),
+                        mask.name, setMemoryStatus, storyArchiveFloorTimes(latestEntry, history, batch), commit, latestEntry),
                 };
             });
             if (!next) return null;
