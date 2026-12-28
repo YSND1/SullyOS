@@ -288,7 +288,7 @@ export const submitPlateConsolidation = async (args: {
   const credRow = buildPlateCredRow(args.charId, args.lightLLM);
   if (!credRow) throw new Error('记忆宫殿副 API 没配齐，门牌整理交不了云端');
 
-  const materialByRoom = new Map(args.materials.map(material => [material.room, material]));
+  const materialByRoom = new Map<PlateRoom, PlateMaterial>(args.materials.map(material => [material.room, material] as const));
   const rooms: PlateJobRoom[] = args.plates.map((p) => {
     const material = materialByRoom.get(p.room);
     return {
