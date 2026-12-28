@@ -69,4 +69,17 @@ describe('门牌快照时间随任务和结果往返', () => {
       expect(parsePlateConsolidateResult({ ...result(), snapshotAt })).toEqual(result());
     },
   );
+
+  it('preserves legacy items without sourceMemoryIds but normalizes malformed provenance to an empty list', () => {
+    const legacy = parsePlateConsolidateResult(result())!;
+    expect(legacy.items[0]).not.toHaveProperty('sourceMemoryIds');
+
+    const malformed = parsePlateConsolidateResult({
+      ...result(),
+      items: [{ room: 'user_room', text: '新事实', basedOn: 'U0', sourceMemoryIds: 'not-an-array' }],
+      allowedSourceIdsByRoom: { user_room: ['memory-real-1'] },
+    })!;
+    expect(malformed.items[0].sourceMemoryIds).toEqual([]);
+  });
+
 });

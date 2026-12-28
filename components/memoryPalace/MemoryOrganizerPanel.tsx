@@ -54,12 +54,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const [selectedTimelineGroup, setSelectedTimelineGroup] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [memoryReloadError, setMemoryReloadError] = useState('');
     const [showUnlinkedMemories, setShowUnlinkedMemories] = useState(true);
 
     useEffect(() => {
         let active = true;
         setLoading(true);
         setError('');
+        setMemoryReloadError('');
         const reload = async () => {
             // Source-backed generation repair only fills empty scopes. It never infers from
             // timestamps, names, or unverified legacy floors, and preserves any existing scope.
@@ -75,17 +77,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             if (!active) return;
             setNodes(memoryRows);
             setEventBoxes(boxes);
+            setMemoryReloadError('');
         };
         const handleChanged = (event: Event) => {
             const detail = (event as CustomEvent<{ charId?: string }>).detail;
             if (!detail?.charId || detail.charId === charId) {
                 void reload().catch(reason => {
-                    if (active) setError(reason instanceof Error ? reason.message : '刷新导入记忆失败');
+                    if (active) setMemoryReloadError(reason instanceof Error ? reason.message : '刷新导入记忆失败');
                 });
             }
         };
         void reload().catch(reason => {
-            if (active) setError(reason instanceof Error ? reason.message : '读取记忆失败');
+            if (active) setMemoryReloadError(reason instanceof Error ? reason.message : '读取记忆失败');
         }).finally(() => {
             if (active) setLoading(false);
         });
@@ -404,7 +407,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             {loading ? (
                 <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取记忆宫殿记忆与剧情来源…</div>
             ) : error ? (
-                <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{error}</div>
+                <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{memoryReloadError || error}</div>
             ) : timelineMode === 'graph' ? (
                 visibleEventBoxes.length === 0 ? (
                     <div style={{ padding: 28, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 13, background: '#fff', color: '#64748b', fontSize: 12 }}>
