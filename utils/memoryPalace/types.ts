@@ -126,6 +126,8 @@ export interface MemoryStoryRecallScope extends MemoryStoryScope {
      * branch-local; this only broadens recall, never merges source facts.
      */
     sharedWorldlines?: boolean;
+    /** Explicit non-ancestor branches admitted by shared-story mode; Epistemic limits them to public_story. */
+    sharedBranchIds?: string[];
 }
 
 export interface MemoryNode {

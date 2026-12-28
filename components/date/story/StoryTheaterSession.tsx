@@ -332,6 +332,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             perspective: 'shared_scene',
             scope: storyPersonScope,
             ancestorCutoffs: buildStoryTheaterAncestorCutoffs(entry, familyEntries),
+            sharedBranchIds: buildStoryTheaterRecallScope(entry, familyEntries)?.sharedBranchIds || [],
         },
     }), [entry, familyEntries, storyPersonScope]);
     const memoryActors = useMemo(() => {
@@ -832,7 +833,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         // One completion sees every actor block. If any participant is sealed/custom,
         // no actor block may carry inherited parent knowledge into this shared request.
         return hasRestrictedParticipant
-            ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [] }
+            ? { ...scope, allowedBranchIds: [], ancestorOriginKeys: [], sharedWorldlines: false, sharedBranchIds: [] }
             : scope;
     }, [actors, familyEntries]);
 
@@ -879,6 +880,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
             activeEntry.branch?.personGraphSnapshot,
         buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
+        recallScope?.sharedBranchIds || [],
         );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
@@ -959,6 +961,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 recallScope?.storyId || personRootEntry.memoryIdentity?.storyId || personScope.storyId,
                 activeEntry.branch?.personGraphSnapshot,
             buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
+            recallScope?.sharedBranchIds || [],
             );
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
@@ -1017,6 +1020,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     branchId: recallScope.branchId,
                 },
                 ancestorCutoffs: buildStoryTheaterAncestorCutoffs(activeEntry, familyEntries),
+                sharedBranchIds: recallScope.sharedBranchIds || [],
             },
         };
         return retrieveMemories(recent, threadId, embedding, undefined, 'emotional', 0.3, query, mask.name, remoteVectorConfig, activeEntry.title, undefined, {

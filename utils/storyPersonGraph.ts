@@ -382,6 +382,7 @@ export function buildStoryEpistemicRecallContextForCharacter(
     originKeyStoryId: string = target.storyId,
     forkSnapshotGraph?: StoryPersonGraph,
     ancestorCutoffs?: Record<string, number>,
+    sharedBranchIds?: string[],
 ): StoryEpistemicRecallContext {
     const baseGraph = graph || forkSnapshotGraph;
     const person = baseGraph
@@ -436,6 +437,7 @@ export function buildStoryEpistemicRecallContextForCharacter(
                 branchId: target.branchId,
             },
             ...(ancestorCutoffs ? { ancestorCutoffs: { ...ancestorCutoffs } } : {}),
+            ...(sharedBranchIds ? { sharedBranchIds: [...sharedBranchIds] } : {}),
         },
         identityLinks,
     };

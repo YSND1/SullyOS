@@ -397,6 +397,8 @@ describe('story person graph foundations', () => {
         expect(known.requester.personId).toBe('confirmed');
         const cutoffContext = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target, [], [], 'story-1', undefined, { main: 12 });
         expect(cutoffContext.requester.ancestorCutoffs).toEqual({ main: 12 });
+        const sharedContext = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target, [], [], 'story-1', undefined, { main: 12 }, ['sibling']);
+        expect(sharedContext.requester.sharedBranchIds).toEqual(['sibling']);
         const unknown = buildStoryEpistemicRecallContextForCharacter(graph, 'same-name-char', target);
         expect(unknown.requester.personId).toBe('');
     });

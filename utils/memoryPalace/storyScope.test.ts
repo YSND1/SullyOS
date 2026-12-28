@@ -234,6 +234,32 @@ describe('story memory isolation scope', () => {
         expect(resolveMemoryStoryScopeFromMessages([{ metadata: { source: 'story_theater_memory' } }])).toBeUndefined();
     });
 
+    it('lists shared sibling branches without treating ancestors as siblings', () => {
+        const root = {
+            id: 'mainline',
+            memoryIdentity: { storyId: 'suyu-main', generationId: 'second-life', generationLabel: '第二世', confirmedBy: 'user', updatedAt: 1 },
+            writesToCharacterMemory: false,
+        } as StoryTheaterEntry;
+        const child = {
+            id: 'white-tower',
+            memoryIdentity: root.memoryIdentity,
+            memoryRecallMode: 'shared_story',
+            writesToCharacterMemory: false,
+            branch: { rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12,
+                forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])] },
+        } as StoryTheaterEntry;
+        const sibling = {
+            id: 'dream-branch',
+            memoryIdentity: root.memoryIdentity,
+            writesToCharacterMemory: false,
+            branch: { rootId: 'mainline', parentId: 'mainline', name: '梦境', forkFloor: 8,
+                forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 70])] },
+        } as StoryTheaterEntry;
+        const scope = buildStoryTheaterRecallScope(child, [root, child, sibling]);
+        expect(scope?.allowedBranchIds).toEqual(['mainline']);
+        expect(scope?.sharedBranchIds).toEqual(['dream-branch']);
+    });
+
     it('builds a revision-bound branch scope and only keeps explicitly public inherited floors', () => {
         const root = {
             id: 'mainline',

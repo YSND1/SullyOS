@@ -95,6 +95,8 @@ export interface StoryEpistemicRequester {
      * A bare ancestor branch ID is insufficient because it loses the fork cutoff.
      */
     ancestorCutoffs?: Record<string, number>;
+    /** Explicitly shared sibling/other branches; this never grants private audiences. */
+    sharedBranchIds?: string[];
 }
 
 export interface StoryEpistemicRecallContext {
@@ -224,6 +226,10 @@ export function evaluateStoryEpistemicAccess(
     )) {
         return { allowed: false, reason: 'branch_cutoff_missing' };
     }
+    if (requester.sharedBranchIds !== undefined && (!Array.isArray(requester.sharedBranchIds)
+        || requester.sharedBranchIds.some(id => !nonEmpty(id)))) {
+        return { allowed: false, reason: 'branch_cutoff_missing' };
+    }
 
     const sameGeneration = requester.scope.generationId === record.scope.generationId;
     if (!sameGeneration) {
@@ -236,6 +242,9 @@ export function evaluateStoryEpistemicAccess(
     // authorizes personal continuity, not facts created after this branch forked.
     const recordIsInherited = requester.scope.branchId !== record.scope.branchId;
     const sourceIsInherited = requester.scope.branchId !== record.source.sourceBranchId;
+    const sharedPublicBranches = record.audience === 'public_story'
+        ? new Set(requester.sharedBranchIds || [])
+        : new Set<string>();
     if (recordIsInherited || sourceIsInherited) {
         const recordBranchCutoff = recordIsInherited
             ? requester.ancestorCutoffs?.[record.scope.branchId]
@@ -243,13 +252,23 @@ export function evaluateStoryEpistemicAccess(
         const sourceBranchCutoff = sourceIsInherited
             ? requester.ancestorCutoffs?.[record.source.sourceBranchId]
             : Number.POSITIVE_INFINITY;
-        if ((recordIsInherited && !Number.isFinite(recordBranchCutoff))
-            || (sourceIsInherited && !Number.isFinite(sourceBranchCutoff))) {
+        // Only explicitly shared non-ancestor branches may bypass a missing cutoff,
+        // and only for public_story. Ancestors remain governed by their forkFloor.
+        if (recordIsInherited && !Number.isFinite(recordBranchCutoff)
+            && !sharedPublicBranches.has(record.scope.branchId)) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
-        if (sourceIsInherited && (!Number.isFinite(record.source.sourceFloor)
-            || (record.source.sourceFloor as number) > (sourceBranchCutoff as number))) {
-            return { allowed: false, reason: 'branch_cutoff_exceeded' };
+        if (sourceIsInherited) {
+            if (!Number.isSafeInteger(record.source.sourceFloor) || (record.source.sourceFloor as number) < 0) {
+                return { allowed: false, reason: 'branch_cutoff_missing' };
+            }
+            if (!Number.isFinite(sourceBranchCutoff)) {
+                if (!sharedPublicBranches.has(record.source.sourceBranchId)) {
+                    return { allowed: false, reason: 'branch_cutoff_missing' };
+                }
+            } else if ((record.source.sourceFloor as number) > (sourceBranchCutoff as number)) {
+                return { allowed: false, reason: 'branch_cutoff_exceeded' };
+            }
         }
     }
 

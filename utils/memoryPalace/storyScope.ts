@@ -247,6 +247,12 @@ export function buildStoryTheaterRecallScope(
         allowedBranchIds,
         ancestorOriginKeys: [...ancestorOriginKeys],
         sharedWorldlines: entry.memoryRecallMode === 'shared_story',
+        sharedBranchIds: entry.memoryRecallMode === 'shared_story'
+            ? familyEntries.filter(item => item.id !== entry.id
+                && item.memoryIdentity?.storyId === identity.storyId
+                && !new Set([entry.id, ...allowedBranchIds]).has(item.id))
+                .map(item => item.id)
+            : [],
         activeSourceRevisions,
     };
 }

@@ -176,6 +176,34 @@ describe('Story Epistemic access gate', () => {
         });
     });
 
+    it('allows only public facts from explicitly shared sibling branches while preserving ancestor fork floors', () => {
+        const siblingPublic = record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            source: { ...record().source, sourceBranchId: 'sibling', sourceFloor: 5 },
+            audience: 'public_story',
+        });
+        const child = requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+            sharedBranchIds: ['sibling'],
+        });
+        expect(evaluateStoryEpistemicAccess(siblingPublic, child).allowed).toBe(true);
+        expect(evaluateStoryEpistemicAccess(siblingPublic, requester({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { main: 10 },
+        }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+        expect(evaluateStoryEpistemicAccess(record({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            source: { ...record().source, sourceBranchId: 'sibling', sourceFloor: 5 },
+            audience: 'holder_only',
+            holderPersonId: 'person-b',
+        }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+        expect(evaluateStoryEpistemicAccess(record({
+            audience: 'public_story',
+            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
+        }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
+    });
+
     it('does not infer branch ancestry from Story membership alone', () => {
         const result = evaluateStoryEpistemicAccess(record(), requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
