@@ -43,6 +43,22 @@ describe('Story Theater worldbook isolation', () => {
         expect(selectSharedStoryTheaterWorldbooks([a, b], ['common'])).toEqual([]);
     });
 
+    it('respects partial selection independently for each owner and the director', () => {
+        const shared = book('shared', 'common lore');
+        const privateA = book('private-a', 'A only');
+        const privateB = book('private-b', 'B only');
+        const a = actor('a', [shared, privateA]);
+        const b = actor('b', [book('shared', 'common lore'), privateB]);
+        const selected = ['shared', 'private-a'];
+
+        expect(selectStoryTheaterWorldbooksForPrompt([a, b], [shared], 'a', selected).map(item => item.id).sort())
+            .toEqual(['private-a', 'shared']);
+        expect(selectStoryTheaterWorldbooksForPrompt([a, b], [shared], 'b', selected).map(item => item.id))
+            .toEqual(['shared']);
+        expect(selectStoryTheaterWorldbooksForPrompt([a, b], [shared], undefined, selected).map(item => item.id))
+            .toEqual(['shared']);
+    });
+
     it('does not inject unselected private books into a character prompt', () => {
         const privateBook = book('private-a', 'private');
         const a = actor('a', [privateBook]);
