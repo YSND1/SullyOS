@@ -8,6 +8,8 @@ import {
 import type { PlateEntry, PlateRoom, RoomPlate } from '../../utils/memoryPalace/types';
 import { PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from '../../utils/memoryPalace/types';
 import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate } from '../../utils/memoryPalace/db';
+import { MemoryNodeDB } from '../../utils/memoryPalace/db';
+import { backfillRoomPlateEntrySources } from '../../utils/memoryPalace/roomPlates';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { FIELD_CLASS } from '../os/fieldStyles';
 
@@ -102,9 +104,17 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         missedUpdateRef.current = false;
         const load = async () => {
             try {
-                const loaded = await RoomPlateDB.getByCharId(charId);
+                const [loaded, nodes] = await Promise.all([
+                    RoomPlateDB.getByCharId(charId),
+                    MemoryNodeDB.getByCharId(charId),
+                ]);
+                const backfilled = backfillRoomPlateEntrySources(loaded, nodes);
+                const changed = new Set(backfilled.changedPlateIds);
+                for (const plate of backfilled.plates) {
+                    if (changed.has(plate.id)) await RoomPlateDB.save(plate);
+                }
                 if (!cancelled) {
-                    setPlates(new Map(loaded.map(p => [p.room, p])));
+                    setPlates(new Map(backfilled.plates.map(p => [p.room, p])));
                 }
             } catch (e) {
                 console.warn('[RoomPlatePanel] 加载门牌失败', e);
