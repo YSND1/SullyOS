@@ -3,6 +3,8 @@ import {
     mergePlateEntries,
     violatesBedroomRule,
     formatRoomPlatesSection,
+    isRoomPlateEntrySafeForInjection,
+    collectVerifiedRoomPlateSourceMemoryIds,
     pickMaterialLines,
     parseSubmissionLine,
     collectBootstrapLines,
@@ -255,7 +257,7 @@ describe('formatRoomPlatesSection — 注入格式', () => {
     function plate(room: RoomPlate['room'], texts: string[]): RoomPlate {
         return {
             id: `c1:${room}`, charId: 'c1', room,
-            entries: texts.map((t, i) => entry(`pe_${room}_${i}`, t)),
+            entries: texts.map((t, i) => entry(`pe_${room}_${i}`, t, { provenanceStatus: 'user_confirmed' })),
             updatedAt: NOW, version: 1,
         };
     }
@@ -271,6 +273,58 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(out).toContain('不要主动提起');
         expect(out).toContain('关于小明');
         expect(out).toContain('- 父母离异');
+    });
+
+    it('旧条目没有来源或人工确认记录时默认隔离', () => {
+        const legacy = plate('user_room', ['可能来自旧剧情分支的私人经历']);
+        delete legacy.entries[0].provenanceStatus;
+        expect(formatRoomPlatesSection([legacy], '小明')).toBe('');
+        expect(isRoomPlateEntrySafeForInjection(legacy.entries[0])).toBe(false);
+    });
+
+    it('带来源 ID 的条目必须验证所有来源；人工确认的无来源条目可显式放行', () => {
+        const linked = entry('pe_linked', '可验证的普通事实', {
+            sourceMemoryIds: ['memory-general'],
+            provenanceStatus: 'verified_general',
+        });
+        const manuallyReviewed = entry('pe-reviewed', '用户明确审阅的通用事实', {
+            provenanceStatus: 'user_confirmed',
+        });
+        expect(isRoomPlateEntrySafeForInjection(linked)).toBe(false);
+        expect(isRoomPlateEntrySafeForInjection(linked, new Set(['memory-general']))).toBe(true);
+        expect(isRoomPlateEntrySafeForInjection(manuallyReviewed)).toBe(true);
+        expect(isRoomPlateEntrySafeForInjection({
+            ...linked, provenanceStatus: 'legacy_unknown',
+        }, new Set(['memory-general']))).toBe(false);
+    });
+
+    it('来源验证递归检查 sourceId，拒绝剧情节点、派生剧情节点、缺失来源和循环', () => {
+        const node = (id: string, extra: Partial<MemoryNode> = {}) => ({
+            id, charId: 'c1', content: id, room: 'user_room', tags: [], importance: 1,
+            mood: 'neutral', createdAt: 1, lastAccessedAt: 1, accessCount: 0,
+            embedded: true, ...extra,
+        } as unknown as MemoryNode);
+        const nodes = [
+            node('memory-general'),
+            node('story-private', {
+                storyScope: { storyId: 's', generationId: 'g', branchId: 'b' },
+                sourceRefs: [{ kind: 'story_theater' } as any],
+            }),
+            node('derived-from-story', { sourceId: 'story-private' }),
+            node('missing-parent', { sourceId: 'deleted-source' }),
+            node('cycle-a', { sourceId: 'cycle-b' }),
+            node('cycle-b', { sourceId: 'cycle-a' }),
+            node('wrong-character', { charId: 'c2' }),
+        ];
+        const plate: RoomPlate = {
+            id: 'c1:user_room', charId: 'c1', room: 'user_room',
+            entries: [entry('e1', 'fact', {
+                sourceMemoryIds: nodes.map(n => n.id),
+                provenanceStatus: 'verified_general',
+            })],
+            updatedAt: NOW, version: 1,
+        };
+        expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [plate])).toEqual(new Set(['memory-general']));
     });
 
     it('卧室段标注"没有名字也不需要名字"，空门牌跳过', () => {
