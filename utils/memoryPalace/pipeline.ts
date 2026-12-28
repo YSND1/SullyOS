@@ -2195,6 +2195,7 @@ async function extractAndStoreMemories(
                                 content: (node.content || '').slice(0, 100),
                                 ...(node.storyScope ? { storyScope: { ...node.storyScope } } : {}),
                                 ...(Array.isArray(node.sourceRefs) ? { sourceRefs: node.sourceRefs.map(ref => ({ ...ref })) } : {}),
+                                ...(node.epistemic ? { epistemic: node.epistemic } : {}),
                             });
                         }
                         if (receiptRefs.length > 0) {
@@ -2221,6 +2222,7 @@ async function extractAndStoreMemories(
                 content: n.content.slice(0, 80),
                 ...(n.storyScope ? { storyScope: { ...n.storyScope } } : {}),
                 ...(Array.isArray(n.sourceRefs) ? { sourceRefs: n.sourceRefs.map(ref => ({ ...ref })) } : {}),
+                ...(n.epistemic ? { epistemic: n.epistemic } : {}),
             }));
 
         // 7. LLM 提取记忆 — 大缓冲区分批处理（每批 ~250 条消息）
