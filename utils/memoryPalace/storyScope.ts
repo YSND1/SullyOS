@@ -273,6 +273,56 @@ export function buildStoryTheaterAncestorCutoffs(
     return cutoffs;
 }
 
+/** Holder-specific mirror history. Unknown audience, unscoped legacy rows and sibling branches are never inferred as knowledge. */
+export function filterStoryMessagesForCharacter(
+    messages: Message[],
+    requested: MemoryStoryRecallScope | undefined,
+    characterId: string,
+): Message[] {
+    if (!requested || !characterId) return [];
+    const allowedAncestors = new Set(requested.allowedBranchIds || []);
+    const allowedOriginKeys = new Set(requested.ancestorOriginKeys || []);
+    const validAcquisitions = new Set(['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred']);
+    return messages.filter(message => {
+        const metadata = message.metadata;
+        if (message.groupId || metadata?.source !== 'story_theater_memory') return false;
+        const scope = metadata.memoryStoryScope;
+        if (!scope || scope.storyId !== requested.storyId
+            || scope.generationId !== requested.generationId
+            || typeof scope.branchId !== 'string') return false;
+        const audience = metadata.theaterKnowledgeAudience;
+        const acquisition = metadata.theaterKnowledgeAcquisition;
+        if (!validAcquisitions.has(String(acquisition))) return false;
+        const recipientIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+            ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string')
+            : [];
+        if (audience !== 'public_story' && !(audience === 'recipients' && recipientIds.includes(characterId))) return false;
+
+        const isCurrent = scope.branchId === requested.branchId;
+        if (!isCurrent && !allowedAncestors.has(scope.branchId)) return false;
+        const revision = Number(metadata.theaterRevision);
+        if (requested.activeSourceRevisions) {
+            const originBranchId = typeof metadata.theaterOriginBranchId === 'string'
+                ? metadata.theaterOriginBranchId : scope.branchId;
+            const originMessageId = Number.isSafeInteger(metadata.theaterOriginMessageId)
+                ? Number(metadata.theaterOriginMessageId) : Number(metadata.theaterCentralId);
+            const key = JSON.stringify([originBranchId, originMessageId]);
+            if (!Number.isSafeInteger(revision) || revision < 1
+                || requested.activeSourceRevisions[key] !== revision) return false;
+        }
+        if (isCurrent) return true;
+        if (metadata.theaterOriginConfidence !== 'stable'
+            || typeof metadata.theaterOriginBranchId !== 'string'
+            || !Number.isSafeInteger(metadata.theaterOriginMessageId)) return false;
+        const key = storyFloorOriginKey(requested.storyId, {
+            originMessageId: Number(metadata.theaterOriginMessageId),
+            originBranchId: metadata.theaterOriginBranchId,
+            confidence: 'stable',
+        });
+        return !!key && allowedOriginKeys.has(key);
+    });
+}
+
 /** Only explicitly public_story mirror floors may enter a shared multi-character request. */
 export function filterStoryMessagesForSharedScene(
     messages: Message[],
