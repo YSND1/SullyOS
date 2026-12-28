@@ -1,4 +1,4 @@
-import { hasCompleteStoryEpistemicSourceAuthorization } from '../storyEpistemic';
+import { hasCompleteStoryEpistemicSourceAuthorization, type StoryEpistemicRecord } from '../storyEpistemic';
 import type { MemoryNode, MemorySourceRef } from './types';
 
 /**
@@ -64,6 +64,68 @@ export interface MemoryStorySourceScope {
     storyId: string;
     branchId: string;
     generationId?: string;
+}
+
+/**
+ * Build a holder-only Epistemic projection for a multi-source derived memory.
+ * Every input node must carry complete, compatible source authorization; one
+ * missing or foreign source rejects the whole projection rather than creating
+ * a partial allow-list. The derived record stays ai_inferred until reviewed.
+ */
+export function buildHolderOnlyDerivedStoryEpistemicRecord(
+    sourceNodes: readonly MemoryNode[],
+    targetScope: MemoryStorySourceScope,
+    id: string,
+    now: number,
+): StoryEpistemicRecord | undefined {
+    if (!sourceNodes.length || !id || !Number.isFinite(now) || now < 0
+        || !targetScope || !targetScope.storyId || !targetScope.generationId || !targetScope.branchId) return undefined;
+    const records = sourceNodes.map(node => node.epistemic);
+    if (records.some((record): record is undefined => !record)) return undefined;
+    const holderPersonId = records[0]!.holderPersonId;
+    if (!holderPersonId) return undefined;
+
+    const evidence = new Map<string, StoryEpistemicRecord['source']>();
+    for (const record of records as StoryEpistemicRecord[]) {
+        if (record.holderPersonId !== holderPersonId
+            || record.scope?.storyId !== targetScope.storyId
+            || record.scope?.generationId !== targetScope.generationId
+            || !record.scope?.branchId
+            || record.status !== 'active'
+            || record.reviewStatus === 'pending_review'
+            || record.reviewStatus === 'rejected'
+            || !['public_story', 'recipients', 'holder_only'].includes(record.audience)
+            || !hasCompleteStoryEpistemicSourceAuthorization(record)) return undefined;
+        for (const source of [record.source, ...(record.sources || [])]) {
+            const key = JSON.stringify([
+                source.sourceId, source.generationRevisionId || '', source.sourceBranchId,
+                source.sourceFloor ?? null, source.sourceFloorBasis || '', source.authorization,
+            ]);
+            if (!evidence.has(key)) evidence.set(key, source);
+        }
+    }
+    const sources = [...evidence.values()];
+    if (!sources.length) return undefined;
+    const derived: StoryEpistemicRecord = {
+        id,
+        kind: 'narrative_memory',
+        holderPersonId,
+        scope: {
+            storyId: targetScope.storyId,
+            generationId: targetScope.generationId,
+            branchId: targetScope.branchId,
+        },
+        acquisition: 'inferred',
+        audience: 'holder_only',
+        recipientPersonIds: [],
+        source: sources[0],
+        ...(sources.length > 1 ? { sources: sources.slice(1) } : {}),
+        reviewStatus: 'ai_inferred',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+    };
+    return hasCompleteStoryEpistemicSourceAuthorization(derived) ? derived : undefined;
 }
 
 /** Copy a parent's Story provenance to a newly derived MemoryNode without crossing scopes. */

@@ -33,6 +33,7 @@ import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
 import { readMemoryOrganizerPrompt } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
+import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
 import {
     computeBoxArchivedDateRange,
     computeNodesDateRange,
@@ -485,6 +486,13 @@ async function compressEventBox(
         }
     }
 
+    const epistemicSourceNodes = previousSummary ? [previousSummary, ...liveNodes] : [...archivedNodes, ...liveNodes];
+    const derivedEpistemic = box.storyScope
+        ? buildHolderOnlyDerivedStoryEpistemicRecord(epistemicSourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
+        : undefined;
+    if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;
+    else delete summaryNode.epistemic;
+
     // 5~8. 先生成向量；总结、向量、活节点归档标记和盒子成员列表在同一个事务里提交。
     // 提交时重读盒子和每条活节点：期间被删/被改/移出盒的、盒子被删或被合并、旧总结被改，
     // 都整次作废（原总结和活节点保持不动，下次再压缩）；期间新加入盒的成员留在活池里。
@@ -671,6 +679,11 @@ async function regenerateEventBoxSummaryUnlocked(
             sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
+    const derivedEpistemic = box.storyScope
+        ? buildHolderOnlyDerivedStoryEpistemicRecord(sourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
+        : undefined;
+    if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;
+    else delete summaryNode.epistemic;
     if (summaryNode.summaryDateRange === undefined) {
         delete summaryNode.summaryDateRange;
     }

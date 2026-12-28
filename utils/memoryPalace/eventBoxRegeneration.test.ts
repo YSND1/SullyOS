@@ -36,6 +36,7 @@ import {
 import { EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './db';
 import { bulkSetArchived } from './supabaseVector';
 import { canRecallMemoryStoryScope } from './storyScope';
+import { evaluateStoryEpistemicAccess } from '../storyEpistemic';
 
 const llmConfig = { baseUrl: 'https://llm.example/v1', apiKey: 'key', model: 'flash' };
 const embeddingConfig = {
@@ -172,6 +173,82 @@ describe('regenerateEventBoxSummary', () => {
             'char-1', [], undefined, 15, { storyScope: staleScope },
         );
         expect(recalled).not.toContain('同时覆盖 A 与 B 的摘要');
+    });
+
+    it('只把完整且同一持有人的多来源授权投影为待审核 holder-only 摘要', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const sourceRef = (messageId: number) => ({
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
+            branchId: 'main', messageId, originMessageId: messageId,
+            originBranchId: 'main', originConfidence: 'stable' as const,
+            sourceRevision: 1, recordedAt: messageId,
+        });
+        const epistemic = (messageId: number, audience: 'public_story' | 'recipients') => {
+            const source = {
+                kind: 'story_message' as const,
+                sourceId: `story-theater:main:${messageId}:r1`,
+                sourceBranchId: 'main',
+                sourceFloor: messageId,
+                sourceFloorBasis: 'branch_ordinal_v1' as const,
+                authorization: {
+                    holderPersonId: 'person-a',
+                    audience,
+                    recipientPersonIds: audience === 'recipients' ? ['person-b'] : [],
+                    acquisition: 'seen' as const,
+                },
+                generationRevisionId: `revision-${messageId}`,
+                createdBy: 'assistant' as const,
+            };
+            return {
+                id: `epistemic-${messageId}`,
+                kind: 'observation' as const,
+                holderPersonId: 'person-a',
+                scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+                acquisition: 'seen' as const,
+                audience,
+                recipientPersonIds: audience === 'recipients' ? ['person-b'] : [],
+                source,
+                reviewStatus: 'source_verified' as const,
+                status: 'active' as const,
+                createdAt: messageId,
+                updatedAt: messageId,
+            };
+        };
+        await EventBoxDB.save({ ...box(), storyScope });
+        await MemoryNodeDB.save(memory('archived-1', '公开来源原文', {
+            sourceRefs: [sourceRef(1)], epistemic: epistemic(1, 'public_story'),
+        }));
+        await MemoryNodeDB.save(memory('live-1', '收件人来源原文', {
+            archived: false, sourceRefs: [sourceRef(2)], epistemic: epistemic(2, 'recipients'),
+        }));
+        mocks.responses.push(completion('融合后的角色专属回忆。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.epistemic).toMatchObject({
+            holderPersonId: 'person-a',
+            audience: 'holder_only',
+            recipientPersonIds: [],
+            acquisition: 'inferred',
+            reviewStatus: 'ai_inferred',
+            sources: [
+                { authorization: { audience: 'public_story' } },
+                { authorization: { audience: 'recipients', recipientPersonIds: ['person-b'] } },
+            ],
+        });
+        const requester = {
+            perspective: 'character' as const,
+            personId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+        };
+        expect(evaluateStoryEpistemicAccess(result.summary.epistemic!, requester))
+            .toEqual({ allowed: false, reason: 'unreviewed' });
+        expect(evaluateStoryEpistemicAccess({
+            ...result.summary.epistemic!,
+            reviewStatus: 'user_confirmed',
+        }, requester)).toEqual({ allowed: true, reason: 'allowed' });
     });
 
     it('从剩余有效成员局部重建过期摘要，并从盒子覆盖范围移除失效成员', async () => {
