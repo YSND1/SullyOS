@@ -1308,14 +1308,20 @@ export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     ].join('\n');
 };
 
-export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => [
-    '### 当前用户侧执笔身份',
-    `- 名字：${mask.name || '你'}`,
-    `- 身份/外在设定：${mask.description || '无'}`,
-    mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\n${mask.coreInstruction.trim()}` : '',
-    mask.worldview?.trim() ? `- 所属世界观：\n${mask.worldview.trim()}` : '',
-    '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
-].join('\n');
+export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => {
+    // A selected existing character is a user-side identity, not permission to disclose
+    // that character's hidden system prompt or private worldview to the cast.
+    // Custom masks are explicitly authored for this role and may carry their own guidance.
+    const includeCustomGuidance = mask.selection.type === 'custom';
+    return [
+        '### 当前用户侧执笔身份',
+        `- 名字：${mask.name || '你'}`,
+        `- 身份/外在设定：${mask.description || '无'}`,
+        includeCustomGuidance && mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\\n${mask.coreInstruction.trim()}` : '',
+        includeCustomGuidance && mask.worldview?.trim() ? `- 所属世界观：\\n${mask.worldview.trim()}` : '',
+        '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
+    ].filter(Boolean).join('\\n');
+};
 
 export type StoryTheaterKnowledgeAcquisition = 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred';
 export type StoryTheaterKnowledgeAudience = 'public_story' | 'recipients' | 'narrator_only' | 'unknown';
