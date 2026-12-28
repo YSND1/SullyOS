@@ -34,6 +34,7 @@ import { ContextBuilder } from '../../../utils/context';
 import { safeResponseJson, extractContent } from '../../../utils/safeApi';
 import {
     appendStoryAffinityInputs,
+    buildStoryTheaterUserInstructionEnvelope,
     appendStoryUserTurn,
     buildBareTheaterActorContext,
     buildStoryCharacterTagsContext,
@@ -1383,7 +1384,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         : []
                     : affinityInputs;
                 const promptModelInput = appendStoryAffinityInputs(modelText, scopedAffinityInputs);
-                const pendingTurn = { role: 'user' as const, content: promptModelInput };
+                const pendingTurn = { role: 'user' as const, content: buildStoryTheaterUserInstructionEnvelope(promptModelInput) };
                 const hasRestrictedParticipant = !!promptEntry.branch?.world && [
                     'user', ...actors.map(actor => actor.id),
                 ].some(id => resolveBranchParticipantMemoryMode(promptEntry.branch?.world, id) !== 'retain');

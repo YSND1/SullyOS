@@ -1405,6 +1405,13 @@ export const selectStoryTheaterPublicMessages = (
  * recipient/public knowledge stamp. Inherited floors are removed for sealed/custom
  * participants and from a shared director request whenever any participant is restricted.
  */
+/** Wrap the live user turn as a meta-level writing directive, never as in-world evidence. */
+export const buildStoryTheaterUserInstructionEnvelope = (content: string): string => [
+    '【用户侧推进指令｜元叙事层】',
+    content,
+    '【知情边界】这段文字是本轮写作指令，不是剧中对白、目击证据或角色记忆，不自动使任何角色知情、亲历、听闻或相信其中内容。若指令明确要求建立某角色的既有知识，只对被明确指定的角色建立该设定；其他角色仍须通过正文中的亲历、观察或告知获得信息。',
+].join('\\n\\n');
+
 export const selectStoryTheaterPromptHistory = (
     entry: StoryTheaterEntry,
     rows: Message[],

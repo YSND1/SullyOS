@@ -57,6 +57,7 @@ import {
     shouldIncludeStoryTheaterArchiveSummaries,
     selectStoryTheaterPublicMessages,
     selectStoryTheaterPromptHistory,
+    buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
     formatStoryTheaterExport,
@@ -130,6 +131,16 @@ describe('Story Theater prompt-level history isolation', () => {
             hasRestrictedParticipant: false,
         });
         expect(director.map(row => row.id)).toEqual([1, 2, 4]);
+    });
+});
+
+describe('Story Theater live user instruction boundary', () => {
+    it('labels the live turn as meta-level direction, not character knowledge evidence', () => {
+        const wrapped = buildStoryTheaterUserInstructionEnvelope('让甲知道乙已经离开。');
+        expect(wrapped).toContain('【用户侧推进指令｜元叙事层】');
+        expect(wrapped).toContain('让甲知道乙已经离开。');
+        expect(wrapped).toContain('不自动使任何角色知情');
+        expect(wrapped).toContain('只对被明确指定的角色建立该设定');
     });
 });
 
