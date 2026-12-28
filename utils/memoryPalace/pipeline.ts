@@ -2996,7 +2996,7 @@ export async function processMessageRange(
 }
 
 /** Fictional floors are the idempotency boundary. Similar scenes in separate batches can both matter. */
-const STORY_HOLDER_PROJECTION_POLICY_VERSION = 1;
+const STORY_HOLDER_PROJECTION_POLICY_VERSION = 2;
 
 function buildStoryMirrorAuthorizationFingerprint(
     message: Message,
@@ -3016,10 +3016,18 @@ function buildStoryMirrorAuthorizationFingerprint(
     return JSON.stringify([
         STORY_HOLDER_PROJECTION_POLICY_VERSION,
         centralId,
+        scope.storyId,
+        scope.generationId,
+        scope.branchId,
+        ref?.storyId || scope.storyId,
+        ref?.generationId || scope.generationId,
+        ref?.branchId || scope.branchId,
         ref?.originBranchId || scope.branchId,
         ref?.originMessageId || centralId,
         ref?.sourceRevision || null,
         ref?.sourceFloor || null,
+        ref?.sourceFloorBasis || null,
+        ref?.originConfidence || null,
         holderPersonId,
         metadata.theaterKnowledgeAudience || null,
         metadata.theaterKnowledgeAcquisition || null,
@@ -3049,10 +3057,15 @@ function getMemoryNodeMirrorAuthorizationFingerprint(
     return JSON.stringify([
         STORY_HOLDER_PROJECTION_POLICY_VERSION,
         nodeRef.messageId,
+        nodeRef.storyId,
+        nodeRef.generationId,
+        nodeRef.branchId,
         nodeRef.originBranchId || nodeRef.branchId,
         nodeRef.originMessageId || nodeRef.messageId,
         nodeRef.sourceRevision || null,
         nodeRef.sourceFloor || null,
+        nodeRef.sourceFloorBasis || null,
+        nodeRef.originConfidence || null,
         node.epistemic.holderPersonId,
         node.epistemic.audience,
         node.epistemic.acquisition,
