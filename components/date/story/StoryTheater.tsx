@@ -377,7 +377,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
             setTimelineFloor(undefined);
             setView('session');
         }}
-        onDelete={item => setDeletingEntry(item)}
+        onDelete={item => { setDeletingEntry(item); setView('list'); }}
     />;
     if (view === 'review' && activeEntry?.pendingArchiveReview && !activeEntry.writesToCharacterMemory) return <StoryReviewPanel
         key={activeEntry.pendingArchiveReview.id} entry={activeEntry} draft={activeEntry.pendingArchiveReview}
@@ -478,7 +478,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         onSaveRootTriggerConfig={saveRootWorldTriggers}
         onClassifyLegacyBranch={classifyLegacyBranch}
         onUpdateWorldTags={updateBranchWorldTags}
-        onDelete={item => setDeletingEntry(item)}
+        onDelete={item => { setDeletingEntry(item); setView('list'); }}
     />;
 
     if ((view === 'session' || view === 'review') && activeEntry) {
