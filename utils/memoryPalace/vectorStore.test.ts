@@ -57,6 +57,23 @@ describe('Story source/content retry dedup', () => {
         expect(result.skippedIds).toEqual([]);
     });
 
+    it('does not deduplicate the same source/content across different holder authorizations', () => {
+        const holderA = node('holder-a', '同一来源事实');
+        holderA.epistemic = {
+            id: 'ep-a', kind: 'observation', holderPersonId: 'person-a',
+            scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+            acquisition: 'seen', audience: 'public_story', recipientPersonIds: [],
+            source: { kind: 'story_message', sourceId: 'story-theater:branch-a:10:r1', sourceBranchId: 'branch-a',
+                sourceFloor: 10, sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: { holderPersonId: 'person-a', audience: 'public_story', recipientPersonIds: [], acquisition: 'seen' },
+                generationRevisionId: 'r1', createdBy: 'assistant' },
+            reviewStatus: 'source_verified', status: 'active', createdAt: 10, updatedAt: 10,
+        } as any;
+        const holderB = { ...holderA, id: 'holder-b', epistemic: { ...holderA.epistemic!, holderPersonId: 'person-b' } };
+        expect(storySourceContentDedupKey(holderA)).not.toBe(storySourceContentDedupKey(holderB));
+        expect(filterDuplicateStorySourceNodes([holderB], [holderA]).nodes).toEqual([holderB]);
+    });
+
     it('treats a new source revision as a new extraction identity', () => {
         const existing = [node('old', '她在雨天离开了。', [source(10, 1)])];
         const revised = node('new', '她在雨天离开了。', [source(10, 2)]);
