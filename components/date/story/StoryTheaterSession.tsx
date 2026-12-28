@@ -26,7 +26,7 @@ import TokenImg from '../../os/TokenImg';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
-import { applyBranchStateUpdates, buildBranchWorldPrompt, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
+import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS } from '../../../utils/storyBranchWorld';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
@@ -991,6 +991,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 `### 当前剧情\n标题：${entry.title}\n前提：${entry.premise || '沿用已经发生的正文自然继续。'}`,
                 storyTimelinePrompt(promptEntry, current),
                 buildBranchWorldPrompt(promptEntry.branch?.world, promptEntry.branchWorldStatusTags, (worldTriggerConfig || entry.branchWorldTriggerConfig)?.categories || [], (worldTriggerConfig || entry.branchWorldTriggerConfig)?.tags || []),
+                buildBranchWorldReturnContext(promptEntry.branchWorldReturnNotes || [], !promptEntry.branch),
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
                 vectorRecall ? buildStoryArchiveMemoryEnvelope(vectorRecall) : '',
             ].filter(Boolean).join('\n\n');
