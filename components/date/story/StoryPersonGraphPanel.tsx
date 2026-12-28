@@ -27,7 +27,7 @@ interface Props {
     entries: StoryTheaterEntry[];
     initialBranchId: string;
     onBack: () => void;
-    onSaveGraph: (graph: StoryPersonGraph) => Promise<void>;
+    onSaveGraph: (graph: StoryPersonGraph, expectedUpdatedAt: number | null) => Promise<void>;
 }
 
 const RELATION_OPTIONS: Array<{ value: StoryPersonRelationshipType; label: string }> = [
@@ -90,6 +90,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
     const [graph, setGraph] = useState<StoryPersonGraph>(() =>
         normalizeStoryPersonGraph(rootEntry.personGraph || createEmptyStoryPersonGraph(rootEntry.id), rootEntry.id)
     );
+    const [expectedGraphUpdatedAt, setExpectedGraphUpdatedAt] = useState<number | null>(() => rootEntry.personGraph?.updatedAt ?? null);
     const [query, setQuery] = useState('');
     const [selectedPersonId, setSelectedPersonId] = useState('');
     const [selectedRelationshipId, setSelectedRelationshipId] = useState('');
@@ -121,6 +122,7 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
             rootEntry.personGraph || createEmptyStoryPersonGraph(rootEntry.id),
             rootEntry.id,
         ));
+        setExpectedGraphUpdatedAt(rootEntry.personGraph?.updatedAt ?? null);
     }, [rootEntry.id, rootEntry.personGraph]);
 
     useEffect(() => {
@@ -303,8 +305,9 @@ export default function StoryPersonGraphPanel({ rootEntry, entries, initialBranc
         setSaving(true);
         setFeedback('');
         try {
-            await onSaveGraph(next);
+            await onSaveGraph(next, expectedGraphUpdatedAt);
             setGraph(next);
+            setExpectedGraphUpdatedAt(next.updatedAt);
             setFeedback(successMessage);
             return true;
         } catch (error) {

@@ -20,7 +20,7 @@ import {
 } from '../../../utils/storyTheater';
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
-import { archiveStoryManually, patchStoryTheaterBranchWorld, saveStoryCanonArchiveAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import { archiveStoryManually, patchStoryTheaterBranchWorld, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -135,16 +135,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
     }, [activeEntry, entries]);
 
-    const savePersonGraph = useCallback(async (rootId: string, graph: StoryPersonGraph) => {
-        // Always re-read the root record before saving so concurrent branch/session updates are preserved.
-        const latestEntries = await DB.getStoryTheaters();
-        const latestRoot = latestEntries.find(item => item.id === rootId && !item.branch);
-        if (!latestRoot) throw new Error('找不到人物关系网所属的故事主线。');
-        const saved = await saveStoryTheaterPreservingArchives({
-            ...normalizeStoryTheater(latestRoot),
-            personGraph: graph,
-            updatedAt: Date.now(),
-        });
+    const savePersonGraph = useCallback(async (rootId: string, graph: StoryPersonGraph, expectedUpdatedAt: number | null) => {
+        const saved = await saveStoryPersonGraphAtomic(rootId, graph, expectedUpdatedAt);
         setEntries(current => [saved, ...current.filter(item => item.id !== saved.id)].sort((a, b) => b.updatedAt - a.updatedAt));
         setActiveEntry(current => current?.id === saved.id ? saved : current);
         addToast('人物关系网已保存', 'success');

@@ -4,6 +4,7 @@ import type { MemoryNode } from './memoryPalace/types';
 import { MemoryNodeDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft, storyTheaterThreadId } from './storyTheater';
+import { createEmptyStoryPersonGraph } from './storyPersonGraph';
 import {
     archiveStoryManually,
     buildUnpackStoryArchiveConfirmMessage,
@@ -15,6 +16,7 @@ import {
     restoreTrailingOrphanStoryMessages,
     runStoryAutoArchive,
     saveStoryTheaterPreservingArchives,
+    saveStoryPersonGraphAtomic,
     patchStoryTheaterBranchWorld,
     truncateStoryTheaterFrom,
     unpackLatestStoryArchive,
@@ -510,4 +512,53 @@ describe('unpacking latest story archive and rewinding floors', () => {
   expect(vectorMsg).toContain('自动向量归档');
   expect(summaryMsg).toContain('换一种写法');
  });
+});
+
+describe('story person graph atomic persistence', () => {
+    it('rejects stale tabs instead of replacing a graph written by another tab', async () => {
+        const initialGraph = createEmptyStoryPersonGraph(entry.id, 20);
+        const firstSave = await saveStoryPersonGraphAtomic(entry.id, initialGraph, null);
+        expect(firstSave.personGraph?.updatedAt).toBe(20);
+
+        const latestGraph = {
+            ...initialGraph,
+            updatedAt: 30,
+            people: [{
+                id: 'person-from-tab-a',
+                scope: { storyId: entry.id, branchId: entry.id },
+                name: 'Tab A',
+                aliases: [],
+                state: 'active' as const,
+                firstSeenRefs: [],
+                sourceRefs: [],
+                reviewStatus: 'user_confirmed' as const,
+                createdAt: 30,
+                updatedAt: 30,
+            }],
+        };
+        const secondSave = await saveStoryPersonGraphAtomic(entry.id, latestGraph, 20);
+        expect(secondSave.personGraph?.people.map(item => item.id)).toEqual(['person-from-tab-a']);
+
+        const staleGraph = {
+            ...initialGraph,
+            updatedAt: 40,
+            people: [{
+                id: 'person-from-tab-b',
+                scope: { storyId: entry.id, branchId: entry.id },
+                name: 'Tab B',
+                aliases: [],
+                state: 'active' as const,
+                firstSeenRefs: [],
+                sourceRefs: [],
+                reviewStatus: 'user_confirmed' as const,
+                createdAt: 40,
+                updatedAt: 40,
+            }],
+        };
+        await expect(saveStoryPersonGraphAtomic(entry.id, staleGraph, 20))
+            .rejects.toThrow('人物关系网已在其他页面更新');
+        const persisted = await fresh();
+        expect(persisted.personGraph?.people.map(item => item.id)).toEqual(['person-from-tab-a']);
+        expect(persisted.archives).toEqual(entry.archives);
+    });
 });

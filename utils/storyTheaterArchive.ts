@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryBranchWorldConfig, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -14,6 +14,7 @@ import { hasSummaryReasoningLeak } from './summaryReasoning';
 import { storyArchiveRecipientIds, storySummaryBoxes } from './storySummaryBoxes';
 import { storyArchiveTimeContext } from './storyChronology';
 import { normalizeStoryCanonArchive } from './storyCanon';
+import { normalizeStoryPersonGraph } from './storyPersonGraph';
 
 /** Summaries must come from the final channel, never a reasoning-only fallback. */
 export function parseStoryArchiveSummary(data: any): string {
@@ -384,6 +385,51 @@ export function describeStoryMessageFloorActions(
  * retained from the same IndexedDB transaction snapshot. A version mismatch
  * aborts rather than overwriting another tab's edits.
  */
+
+/** Compare-and-swap the root-owned person graph so stale tabs cannot replace newer records. */
+export async function saveStoryPersonGraphAtomic(
+    rootId: string,
+    graph: StoryPersonGraph,
+    expectedUpdatedAt: number | null,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => saved ? resolve(saved) : reject(new Error('人物关系网没有保存结果'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('人物关系网保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到人物关系网所属的故事主线。');
+                }
+                const currentVersion = existing.personGraph?.updatedAt ?? null;
+                if (currentVersion !== expectedUpdatedAt) {
+                    throw new Error('人物关系网已在其他页面更新。请重新打开关系图后再保存，避免覆盖新人物或关系。');
+                }
+                if (graph.schema !== 'sullyos.story-person-graph' || graph.storyId !== rootId) {
+                    throw new Error('人物关系网与当前故事主线不匹配，已拒绝保存。');
+                }
+                const nextGraph = normalizeStoryPersonGraph(graph, rootId, Date.now());
+                saved = { ...existing, personGraph: nextGraph, updatedAt: Date.now() };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
 export async function saveStoryCanonArchiveAtomic(
     rootId: string,
     archive: StoryCanonArchive,
