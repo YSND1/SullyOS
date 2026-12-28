@@ -418,3 +418,22 @@ export function filterStoryEpistemicRecordsForRequester(
 ): StoryEpistemicRecord[] {
     return records.filter(record => evaluateStoryEpistemicAccess(record, requester, identityLinks).allowed);
 }
+
+
+/**
+ * Story-derived memories require both an explicit story scope and holder-level
+ * Epistemic access. Ordinary memories remain available without either context.
+ * Shared by retrieval, vector ranking and final prompt formatting.
+ */
+export function isStoryMemoryNodeEpistemicallyEligible(
+    node: { storyScope?: unknown; sourceRefs?: readonly unknown[]; epistemic?: StoryEpistemicRecord } | undefined,
+    context?: StoryEpistemicRecallContext,
+): boolean {
+    if (!node || typeof node !== 'object') return false;
+    const hasStoryProvenance = Boolean(node.storyScope)
+        || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+        || Boolean(node.epistemic);
+    if (!hasStoryProvenance) return true;
+    if (!context || !node.epistemic) return false;
+    return evaluateStoryEpistemicAccess(node.epistemic, context.requester, context.identityLinks || []).allowed;
+}

@@ -62,7 +62,10 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'mainline' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, { ...secondLife, branchId: 'other-branch' })).toBe(false);
         expect(canRecallMemoryStoryScope(current, firstLife)).toBe(false);
-        expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(true);
+        const legacySource = [{ kind: 'story_theater' as const, storyId: 'suyu-main', generationId: 'first-life', branchId: 'mainline', messageId: 1, originMessageId: 1, originBranchId: 'mainline', originConfidence: 'legacy_fallback' as const, recordedAt: 1 }];
+        expect(canRecallMemoryStoryScope(undefined, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryScope(undefined, undefined)).toBe(true);
+        expect(canRecallMemoryStoryScope(undefined, undefined, legacySource)).toBe(false);
     });
 
     it('checks EventBox container visibility separately from member source revisions', () => {
@@ -74,6 +77,8 @@ describe('story memory isolation scope', () => {
         expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'mainline' })).toBe(true);
         expect(canRecallMemoryStoryContainerScope(current, { ...secondLife, branchId: 'sibling' })).toBe(false);
         expect(canRecallMemoryStoryContainerScope(current, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryContainerScope(undefined, firstLife)).toBe(false);
+        expect(canRecallMemoryStoryContainerScope(undefined, undefined)).toBe(true);
         expect(canRecallMemoryStoryContainerScope({ ...current, sharedWorldlines: true }, firstLife)).toBe(true);
     });
 

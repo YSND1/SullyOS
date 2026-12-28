@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     canShareStoryEpistemicAcrossGenerations,
     evaluateStoryEpistemicAccess,
+    isStoryMemoryNodeEpistemicallyEligible,
     hasCompleteStoryEpistemicSourceAuthorization,
     filterStoryEpistemicRecordsForRequester,
     type StoryEpistemicIdentityLink,
@@ -155,6 +156,14 @@ describe('Story Epistemic access gate', () => {
         // recipient list names only other characters.
         expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester()).allowed).toBe(true);
         expect(hasCompleteStoryEpistemicSourceAuthorization(holderFromRecipientSource)).toBe(true);
+    });
+
+    it('keeps story-derived memory out of ordinary recall without a holder context', () => {
+        expect(isStoryMemoryNodeEpistemicallyEligible({})).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: { storyId: 's', generationId: 'g', branchId: 'b' } })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ sourceRefs: [{ kind: 'story_theater' }] })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ epistemic: record() })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: {}, epistemic: record() }, requester())).toBe(true);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {

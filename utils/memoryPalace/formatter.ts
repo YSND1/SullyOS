@@ -20,7 +20,7 @@ import { DB } from '../db';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
-import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { recordRecallReceipt } from './recallReceipts';
 import {
     effectiveNodeEventTime,
@@ -85,14 +85,10 @@ export async function expandAndFormat(
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
-    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !options?.epistemicAccess
-        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
-            node.epistemic,
-            options.epistemicAccess.requester,
-            options.epistemicAccess.identityLinks || [],
-        ).allowed);
-    const isStoryScopeEligibleNode = (node: MemoryNode): boolean => !options?.storyScope
-        || canRecallMemoryStoryScope(options.storyScope, node.storyScope, node.sourceRefs);
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean =>
+        isStoryMemoryNodeEpistemicallyEligible(node, options?.epistemicAccess);
+    const isStoryScopeEligibleNode = (node: MemoryNode): boolean =>
+        canRecallMemoryStoryScope(options?.storyScope, node.storyScope, node.sourceRefs);
     // The pipeline snapshot filters ranking candidates. Refresh the exact source rows
     // immediately before prompt rendering as rerolls/edits may complete while ranking runs.
     let activeSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
@@ -250,7 +246,7 @@ export async function expandAndFormat(
             renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
             continue;
         }
-        if (options?.storyScope && !canRecallMemoryStoryContainerScope(options.storyScope, box.storyScope)) continue;
+        if (!canRecallMemoryStoryContainerScope(options?.storyScope, box.storyScope)) continue;
         const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, Boolean(options?.storyScope));
         if (item) renderItems.push(item);
     }

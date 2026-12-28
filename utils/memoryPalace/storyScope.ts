@@ -40,7 +40,7 @@ export function canRecallMemoryStoryContainerScope(
     requested?: MemoryStoryRecallScope,
     candidate?: MemoryStoryScope,
 ): boolean {
-    if (!requested) return true;
+    if (!requested) return !candidate;
     if (!candidate) return false;
     if (!requested.storyId || !requested.generationId || !requested.branchId
         || !candidate.storyId || !candidate.generationId || !candidate.branchId) return false;
@@ -139,7 +139,7 @@ export function canRecallMemoryStoryScope(
     candidate?: MemoryStoryScope,
     sourceRefs?: MemoryNode['sourceRefs'],
 ): boolean {
-    if (!requested) return true;
+    if (!requested) return !candidate && (!Array.isArray(sourceRefs) || sourceRefs.length === 0);
     if (!candidate) return false;
     const required = [requested.storyId, requested.generationId, requested.branchId,
         candidate.storyId, candidate.generationId, candidate.branchId];
