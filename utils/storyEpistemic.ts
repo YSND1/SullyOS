@@ -247,8 +247,7 @@ export function evaluateStoryEpistemicAccess(
             case 'holder_only':
                 return authorization.audience === 'public_story'
                     || authorization.audience === 'holder_only'
-                    || (authorization.audience === 'recipients'
-                        && authorization.recipientPersonIds.includes(record.holderPersonId));
+                    || authorization.audience === 'recipients';
             case 'recipients':
                 return authorization.audience === 'public_story'
                     || (authorization.audience === 'recipients'

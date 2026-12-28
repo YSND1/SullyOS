@@ -139,6 +139,18 @@ describe('Story Epistemic access gate', () => {
             },
         });
         expect(evaluateStoryEpistemicAccess(holderProjection, requester()).allowed).toBe(true);
+        const holderFromRecipientSource = record({
+            audience: 'holder_only',
+            source: {
+                ...record().source,
+                authorization: {
+                    ...record().source.authorization,
+                    audience: 'recipients',
+                    recipientPersonIds: ['person-b'],
+                },
+            },
+        });
+        expect(evaluateStoryEpistemicAccess(holderFromRecipientSource, requester()).allowed).toBe(true);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {
