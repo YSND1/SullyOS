@@ -3195,18 +3195,17 @@ export async function storeStoryVectorArchive(
     if (processingLocks.has(charId)) throw new Error('这个分支已有记忆整理任务，请稍后重试');
     processingLocks.add(charId);
     try {
-        // Build holder-specific projections before the central archive advances its high-water mark.
-        // Exact source/content dedup makes already-written holder batches idempotent on retry.
-        const currentBatchIds = new Set(rows.map(row => row.id));
-        const allCentralRows = (await DB.getMessagesByCharId(charId, true))
-            .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
-                && (row.metadata?.theaterArchived === true || currentBatchIds.has(row.id)));
-        await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
+        // The central archive transaction first commits the exact floor flags. Only then
+        // may its authorized mirror rows be projected into character memory streams.
         const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
             scope: storyScope,
             sourceRefs: storySourceRefs,
         });
         if (!core.stored) throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
+        const allCentralRows = (await DB.getMessagesByCharId(charId, true))
+            .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
+                && row.metadata?.theaterArchived === true);
+        await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
         await applyMemorySideEffects(charId, title, core.memories, core.crossTimeLinks, core.eventBoxHints, core.corrections, embedding, llm, userName);
     } finally {
         processingLocks.delete(charId);
