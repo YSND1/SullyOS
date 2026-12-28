@@ -753,7 +753,7 @@ export function backfillRoomPlateEntrySources(
             if (!sameIds || provenanceStatus !== entry.provenanceStatus) changed = true;
             return {
                 ...entry,
-                ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
+                sourceMemoryIds,
                 provenanceStatus,
             };
         });
