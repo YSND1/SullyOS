@@ -291,6 +291,61 @@ describe('regenerateEventBoxSummary', () => {
         expect(freshBox?.summaryCoveredMemoryIds).not.toContain('archived-1');
     });
 
+    it('有任一 archived member 已不存在时，不得为剩余成员生成完整 Epistemic summary', async () => {
+        const storyScope = {
+            storyId: 'story-1', generationId: 'life-2', branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const sourceRef = (messageId: number) => ({
+            kind: 'story_theater' as const, storyId: 'story-1', generationId: 'life-2',
+            branchId: 'main', messageId, originMessageId: messageId,
+            originBranchId: 'main', originConfidence: 'stable' as const,
+            sourceRevision: 1, recordedAt: messageId,
+        });
+        const epistemic = (messageId: number): NonNullable<MemoryNode['epistemic']> => ({
+            id: `epistemic-${messageId}`,
+            kind: 'observation',
+            holderPersonId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            acquisition: 'seen',
+            audience: 'public_story',
+            recipientPersonIds: [],
+            source: {
+                kind: 'story_message',
+                sourceId: `source-${messageId}`,
+                sourceBranchId: 'main',
+                sourceFloor: messageId,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: {
+                    holderPersonId: 'person-a', audience: 'public_story',
+                    recipientPersonIds: [], acquisition: 'seen',
+                },
+                generationRevisionId: `revision-${messageId}`,
+                createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified',
+            status: 'active',
+            createdAt: messageId,
+            updatedAt: messageId,
+        });
+        await EventBoxDB.save({
+            ...box(),
+            storyScope,
+            archivedMemoryIds: ['archived-1', 'missing-archived-member'],
+            liveMemoryIds: ['live-1'],
+        });
+        await MemoryNodeDB.save(memory('archived-1', '仍存在的归档原文', {
+            sourceRefs: [sourceRef(101)], epistemic: epistemic(101),
+        }));
+        await MemoryNodeDB.save(memory('live-1', '仍存在的活跃原文', {
+            archived: false, sourceRefs: [sourceRef(102)], epistemic: epistemic(102),
+        }));
+        mocks.responses.push(completion('只覆盖了部分来源的摘要。'));
+
+        const result = await regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲');
+        expect(result.summary.epistemic).toBeUndefined();
+    });
+
     it('有任一故事成员缺少来源 refs 时，summary 不得生成部分 allow-list', async () => {
         const storyScope = {
             storyId: 'story-1', generationId: 'life-2', branchId: 'main',
