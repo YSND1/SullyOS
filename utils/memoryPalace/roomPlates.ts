@@ -353,7 +353,7 @@ export async function updatePlateFromBoxSummary(
     charId: string,
     room: string,
     summaryContent: string,
-    sourceNode: Pick<MemoryNode, 'id' | 'storyScope' | 'sourceRefs' | 'epistemic'>,
+    sourceNode: MemoryNode,
     llmConfig: LightLLMConfig,
     charName: string,
     userName?: string,
