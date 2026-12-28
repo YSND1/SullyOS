@@ -16,6 +16,7 @@ import {
     buildStoryCharacterTagsContext,
     buildBareTheaterActorContext,
     buildStoryArchiveMemoryEnvelope,
+    buildTheaterPersona,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
     buildStoryIdentityGuard,
@@ -124,6 +125,34 @@ describe('Story Theater 多演员公开草稿过滤', () => {
 
     it('returns no director draft when the actor produced only private backstage content', () => {
         expect(extractStoryTheaterPublicDraft('<backstage>未说出口的秘密。</backstage><mind_weather>心情。</mind_weather>')).toBe('');
+    });
+});
+
+describe('Story Theater mask persona projection', () => {
+    it('does not expose an existing character mask system prompt or worldview to other actors', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'character', id: 'mask-char' },
+            { name: '用户' } as UserProfile,
+            [{ id: 'mask-char', name: '苏予', description: '公开身份描述', systemPrompt: 'PRIVATE_SYSTEM_PROMPT', worldview: 'PRIVATE_WORLDVIEW' } as CharacterProfile],
+            [],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('苏予');
+        expect(persona).toContain('公开身份描述');
+        expect(persona).not.toContain('PRIVATE_SYSTEM_PROMPT');
+        expect(persona).not.toContain('PRIVATE_WORLDVIEW');
+    });
+
+    it('keeps guidance explicitly authored for a custom user mask', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'custom', id: 'custom-mask' },
+            { name: '用户' } as UserProfile,
+            [],
+            [{ id: 'custom-mask', name: '旅人', description: '旅人身份', coreInstruction: 'CUSTOM_GUIDANCE', worldview: 'CUSTOM_WORLDVIEW' }],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('CUSTOM_GUIDANCE');
+        expect(persona).toContain('CUSTOM_WORLDVIEW');
     });
 });
 
