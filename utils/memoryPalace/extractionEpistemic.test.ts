@@ -102,6 +102,16 @@ describe('Story Theater mirror Epistemic extraction', () => {
         ])).toBeUndefined();
     });
 
+    it('fails closed when a source pointer is missing or the same central floor appears twice', () => {
+        expect(buildStoryEpistemicRecordFromMirrorBatch([
+            mirror(1, { theaterCentralId: undefined }),
+        ])).toBeUndefined();
+        expect(buildStoryEpistemicRecordFromMirrorBatch([
+            mirror(1),
+            mirror(1, { theaterRevision: 3 }),
+        ])).toBeUndefined();
+    });
+
     it('refuses to combine different knowledge stamps into one Epistemic record', () => {
         expect(buildStoryEpistemicRecordFromMirrorBatch([
             mirror(1),

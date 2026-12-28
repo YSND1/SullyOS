@@ -96,13 +96,21 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
         || (acquisition === 'reported' && !tellerPersonId)) return undefined;
 
     const sources: StoryEpistemicSource[] = [];
+    const centralIds = new Set<number>();
     for (const message of messages) {
         const item = message.metadata || {};
+        const itemScope = item.memoryStoryScope as MemoryStoryScope | undefined;
+        const centralId = Number(item.theaterCentralId);
         const originBranchId = typeof item.theaterOriginBranchId === 'string' ? item.theaterOriginBranchId : '';
         const originMessageId = Number(item.theaterOriginMessageId);
         const revision = Number(item.theaterRevision);
         const createdBy = message.role === 'assistant' ? 'assistant' : message.role === 'user' ? 'user' : undefined;
         if (item.source !== 'story_theater_memory'
+            || itemScope?.storyId !== scope.storyId
+            || itemScope?.generationId !== scope.generationId
+            || itemScope?.branchId !== scope.branchId
+            || !Number.isSafeInteger(centralId) || centralId <= 0 || centralIds.has(centralId)
+            || !Number.isFinite(message.timestamp)
             || item.theaterOriginConfidence !== 'stable'
             || !originBranchId
             || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
@@ -112,6 +120,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
             || item.theaterKnowledgeAudience !== audience
             || item.theaterKnowledgeAcquisition !== acquisition
             || item.theaterKnowledgeTellerPersonId !== tellerPersonId) return undefined;
+        centralIds.add(centralId);
         const sourceId = `story-theater:${originBranchId}:${originMessageId}:r${revision}`;
         sources.push({
             kind: 'story_message',
@@ -816,7 +825,7 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
             for (const memory of memories) {
                 memory.storyScope = { ...mirrorStoryScope };
                 if (sourceRefs.length > 0) memory.sourceRefs = sourceRefs;
-                if (epistemicRecord) memory.epistemic = { ...epistemicRecord, id: generateId() };
+                if (epistemicRecord && sourceRefs.length === messages.length) memory.epistemic = { ...epistemicRecord, id: generateId() };
             }
         }
 
