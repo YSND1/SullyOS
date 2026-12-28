@@ -988,13 +988,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             : carryUserMemory ? 'retain' : 'sealed';
         // User-side private memory is never placed in an actor's prompt. In narrator-only mode,
         // only explicitly public shared-scene facts may be included.
-        if (!shouldIncludeStoryTheaterMaskMemory(actors.length, branchWorld ? maskMemoryMode === 'retain' : carryUserMemory)) return '';
         const participantSetup = activeEntry.branch?.world?.participants.find(person => person.participantId === maskCharacter.id);
-        if (branchWorld && maskMemoryMode !== 'retain') {
+        if (branchWorld && actors.length === 0 && maskMemoryMode !== 'retain') {
             return maskMemoryMode === 'custom' && participantSetup?.memoryText?.trim()
                 ? `### 仅供当前身份「${maskCharacter.name}」使用的自定义记忆白名单\\n${participantSetup.memoryText.trim()}`
                 : '';
         }
+        if (!shouldIncludeStoryTheaterMaskMemory(actors.length, branchWorld ? maskMemoryMode === 'retain' : carryUserMemory)) return '';
         const recallScope = scopedStoryContext
             ? buildStoryTheaterRecallScope(activeEntry, familyEntries, activeMessages, branchWorld)
             : undefined;

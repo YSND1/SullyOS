@@ -37,6 +37,21 @@ describe('Story Theater worldbook isolation', () => {
             .toEqual(['common']);
     });
 
+    it('never adds a mask-only owner book to the director shared projection', () => {
+        const common = book('common', 'shared lore');
+        const actorA = actor('a', [common, book('private-a', 'A-only secret')]);
+        const actorB = actor('b', [book('common', 'shared lore'), book('private-b', 'B-only secret')]);
+        const maskOwner = actor('mask', [book('mask-private', 'mask-only secret')]);
+        const selected = ['common', 'private-a', 'private-b', 'mask-private'];
+        const directorBooks = selectStoryTheaterWorldbooksForPrompt(
+            [actorA, actorB, maskOwner],
+            selectSharedStoryTheaterWorldbooks([actorA, actorB], selected),
+            undefined,
+            selected,
+        );
+        expect(directorBooks.map(item => item.id)).toEqual(['common']);
+    });
+
     it('does not share a same-ID book when the contents differ', () => {
         const a = actor('a', [book('common', 'version A')]);
         const b = actor('b', [book('common', 'version B')]);
