@@ -327,8 +327,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         branchId: entry.id,
     }), [entry.id, entry.branch?.rootId, entry.memoryIdentity?.generationId]);
     const sharedSceneEpistemicAccess = useMemo<StoryEpistemicRecallContext>(() => ({
-        requester: { perspective: 'shared_scene', scope: storyPersonScope },
-    }), [storyPersonScope]);
+        requester: {
+            perspective: 'shared_scene',
+            scope: storyPersonScope,
+            ancestorCutoffs: buildStoryTheaterAncestorCutoffs(entry, familyEntries),
+        },
+    }), [entry, familyEntries, storyPersonScope]);
     const memoryActors = useMemo(() => {
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
