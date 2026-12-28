@@ -919,7 +919,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const carryActorMemory = activeEntry.branch?.world
             ? memoryMode === 'retain'
             : activeEntry.carryCharacterMemory;
-        if (!carryActorMemory) {
+        if (!carryActorMemory && !scopedStoryContext) {
             const bare = buildBareTheaterActorContext(actor);
             return memoryMode === 'custom' && participantSetup?.memoryText?.trim()
                 ? `${bare}\n\n### 仅供角色「${actor.name}」使用的自定义记忆白名单\n${participantSetup.memoryText.trim()}`
@@ -935,7 +935,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         const limit = Math.max(0, Math.min(500, activeEntry.characterContextLimits[actor.id] ?? 100));
         const loadedRecent = mayRecall ? await loadStoryActorContext(actor, activeEntry.id, limit) : [];
         const recallScope = scopedStoryContext
-            ? await buildRecallScopeWithRecentMirrors(activeEntry, activeMessages, loadedRecent, branchWorld)
+            ? memoryMode === 'retain'
+                ? await buildRecallScopeWithRecentMirrors(activeEntry, activeMessages, loadedRecent, branchWorld)
+                : restrictStoryRecallScopeForParticipant(baseRecallScope!, memoryMode)
             : baseRecallScope;
         const recent = scopedStoryContext
             ? filterStoryMessagesForCharacter(loadedRecent, recallScope, actor.id)
@@ -990,7 +992,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             skipWorldbookIds: allBookIds,
             headerOverride: `[剧情角色：${actor.name}]`,
         }, { worldbookScene: 'apps.storyTheater', skipTimeAwareness: true }));
-        return [core, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)]
+        const customMemoryContext = memoryMode === 'custom' && participantSetup?.memoryText?.trim()
+            ? `### 仅供角色「${actor.name}」使用的自定义记忆白名单\n${participantSetup.memoryText.trim()}`
+            : '';
+        return [core, customMemoryContext, buildStoryCharacterTagsContext(actor), formatActorRecentMessages(actor, recent, userProfile.name, mask.name)]
             .filter(Boolean).join('\\n\\n').trim();
     }, [actors, entry, familyEntries, mask.name, buildRecallScopeWithRecentMirrors, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
