@@ -1,4 +1,13 @@
+export function filterStoryBranchesByRoot(
+    entries: StoryTheaterEntry[],
+    rootId?: string,
+): StoryTheaterEntry[] {
+    if (!rootId) return [];
+    return entries.filter(entry => entry.branch?.rootId === rootId);
+}
+
 import type {
+    StoryTheaterEntry,
     StoryBranchStatusTag,
     StoryBranchTriggerConfig,
     StoryBranchTriggerKeyword,
@@ -7,6 +16,15 @@ import type {
     StoryBranchWorldConfig,
     StoryBranchWorldKind,
 } from '../types';
+
+/** Return only branches owned by the selected root; never mix catalogs across story families. */
+export function filterStoryBranchesByRoot(
+    entries: StoryTheaterEntry[],
+    rootId?: string,
+): StoryTheaterEntry[] {
+    if (!rootId) return [];
+    return entries.filter(entry => entry.branch?.rootId === rootId);
+}
 
 export const DEFAULT_BRANCH_WORLD_CATEGORIES: StoryBranchWorldCategory[] = [
     { id: 'compass', label: '造梦罗盘世界' },
