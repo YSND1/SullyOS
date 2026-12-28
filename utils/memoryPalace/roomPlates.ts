@@ -710,6 +710,58 @@ export function isRoomPlateSourceNodeSafe(node: MemoryNode, allNodes: MemoryNode
     return createRoomPlateSourceVerifier(node.charId, allNodes).verifyNode(node);
 }
 
+/**
+ * Deterministic legacy provenance backfill.
+ * Only exact normalized text matches are attached; semantic similarity is never
+ * treated as proof of origin. Unmatched or unsafe legacy entries remain quarantined.
+ */
+export function backfillRoomPlateEntrySources(
+    plates: RoomPlate[],
+    nodes: MemoryNode[],
+): { plates: RoomPlate[]; changedPlateIds: string[] } {
+    const byContent = new Map<string, MemoryNode[]>();
+    for (const node of nodes) {
+        const key = (node.content || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+        if (!key) continue;
+        const bucket = byContent.get(key) || [];
+        bucket.push(node);
+        byContent.set(key, bucket);
+    }
+    const verifier = createRoomPlateSourceVerifier(
+        plates[0]?.charId || nodes[0]?.charId || '',
+        nodes,
+    );
+    const changedPlateIds: string[] = [];
+    const nextPlates = plates.map(plate => {
+        let changed = false;
+        const entries = plate.entries.map(entry => {
+            let sourceMemoryIds = [...new Set((entry.sourceMemoryIds || [])
+                .filter(id => typeof id === 'string' && id.trim()))];
+            if (sourceMemoryIds.length === 0) {
+                const key = (entry.text || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+                sourceMemoryIds = [...new Set((byContent.get(key) || []).map(node => node.id))];
+            }
+            const hasSources = sourceMemoryIds.length > 0;
+            const sourcesSafe = hasSources && sourceMemoryIds.every(id => verifier.verifyId(id));
+            const provenanceStatus: PlateEntry['provenanceStatus'] = hasSources
+                ? (sourcesSafe
+                    ? (entry.provenanceStatus === 'user_confirmed' ? 'user_confirmed' : 'verified_general')
+                    : 'legacy_unknown')
+                : (entry.provenanceStatus === 'user_confirmed' ? 'user_confirmed' : 'legacy_unknown');
+            const sameIds = JSON.stringify(sourceMemoryIds) === JSON.stringify(entry.sourceMemoryIds || []);
+            if (!sameIds || provenanceStatus !== entry.provenanceStatus) changed = true;
+            return {
+                ...entry,
+                ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
+                provenanceStatus,
+            };
+        });
+        if (changed) changedPlateIds.push(plate.id);
+        return changed ? { ...plate, entries } : plate;
+    });
+    return { plates: nextPlates, changedPlateIds };
+}
+
 export function collectVerifiedRoomPlateSourceMemoryIds(
     charId: string,
     nodes: MemoryNode[],
@@ -727,12 +779,17 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
 
 export async function buildRoomPlatesInjection(charId: string, userName?: string): Promise<string> {
     try {
-        const [plates, nodes] = await Promise.all([
+        const [storedPlates, nodes] = await Promise.all([
             RoomPlateDB.getByCharId(charId),
             MemoryNodeDB.getByCharId(charId),
         ]);
-        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, plates);
-        return formatRoomPlatesSection(plates, userName, verifiedSourceMemoryIds);
+        const backfilled = backfillRoomPlateEntrySources(storedPlates, nodes);
+        const changedIds = new Set(backfilled.changedPlateIds);
+        for (const plate of backfilled.plates) {
+            if (changedIds.has(plate.id)) await RoomPlateDB.save(plate);
+        }
+        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, backfilled.plates);
+        return formatRoomPlatesSection(backfilled.plates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
         console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
         return '';
