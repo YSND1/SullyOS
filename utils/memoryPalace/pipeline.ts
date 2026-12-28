@@ -3064,7 +3064,8 @@ async function invalidateObsoleteStoryHolderProjectionNodes(
     mirror: Message,
     holderCharacterId: string,
     scope: MemoryStoryScope,
-    expectedFingerprint?: string,
+    expectedFingerprint: string | undefined,
+    allHolderNodes: MemoryNode[],
 ): Promise<void> {
     const metadata = mirror.metadata || {};
     const centralId = Number(metadata.theaterCentralId);
@@ -3077,7 +3078,15 @@ async function invalidateObsoleteStoryHolderProjectionNodes(
         branchId: scope.branchId,
         messageId: centralId,
     };
-    const existing = await MemoryNodeDB.getBySourceRef(lookupRef);
+    const indexed = await MemoryNodeDB.getBySourceRef(lookupRef);
+    const legacy = allHolderNodes.filter(node => Array.isArray(node.sourceRefs) && node.sourceRefs.some(ref =>
+        ref.kind === 'story_theater'
+        && ref.storyId === lookupRef.storyId
+        && ref.generationId === lookupRef.generationId
+        && ref.branchId === lookupRef.branchId
+        && ref.messageId === lookupRef.messageId,
+    ));
+    const existing = [...new Map([...indexed, ...legacy].map(node => [node.id, node] as const)).values()];
     const supersededAt = Date.now();
     for (const node of existing) {
         if (node.charId !== holderCharacterId || node.supersededAt) continue;
@@ -3167,6 +3176,7 @@ async function storeStoryHolderMemoryProjections(
         }
         processingLocks.add(holderCharacterId);
         try {
+            const holderExistingNodes = await MemoryNodeDB.getByCharId(holderCharacterId);
             const holderMessages: Message[] = [];
             const fingerprintByMirrorId = new Map<number, string>();
 
@@ -3190,7 +3200,7 @@ async function storeStoryHolderMemoryProjections(
                     ? metadata.theaterKnowledgeHolderPersonId : '';
                 const holderPersonId = holderPersonIds[holderCharacterId] || storedHolderPersonId;
                 if (!holderPersonId?.trim()) {
-                    await invalidateObsoleteStoryHolderProjectionNodes(mirror, holderCharacterId, storyScope);
+                    await invalidateObsoleteStoryHolderProjectionNodes(mirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
                     console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
                         holderCharacterId, mirrorId: pointer.mirrorId,
                     });
@@ -3222,7 +3232,7 @@ async function storeStoryHolderMemoryProjections(
                 const projectedMirror = { ...mirror, metadata: nextMetadata };
                 const authorizationFingerprint = buildStoryMirrorAuthorizationFingerprint(projectedMirror, storyScope);
                 if (!authorizationFingerprint) {
-                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
                     continue;
                 }
 
@@ -3233,7 +3243,7 @@ async function storeStoryHolderMemoryProjections(
 
                 if (nextMetadata.theaterKnowledgeAudience === 'recipients'
                     && !recipientPersonIds.includes(holderPersonId)) {
-                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
                     await markStoryHolderMirrorProcessed(
                         pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
                     );
@@ -3243,7 +3253,7 @@ async function storeStoryHolderMemoryProjections(
                     continue;
                 }
                 if (!isMessageSemanticallyRelevant(projectedMirror)) {
-                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope);
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
                     await markStoryHolderMirrorProcessed(
                         pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
                     );
@@ -3274,14 +3284,14 @@ async function storeStoryHolderMemoryProjections(
                         const fingerprint = fingerprintByMirrorId.get(message.id);
                         if (fingerprint) {
                             await invalidateObsoleteStoryHolderProjectionNodes(
-                                message, holderCharacterId, storyScope, fingerprint,
+                                message, holderCharacterId, storyScope, fingerprint, holderExistingNodes,
                             );
                         }
                     }
                 } else {
                     rejectedGroups += 1;
                     for (const message of group) {
-                        await invalidateObsoleteStoryHolderProjectionNodes(message, holderCharacterId, storyScope);
+                        await invalidateObsoleteStoryHolderProjectionNodes(message, holderCharacterId, storyScope, undefined, holderExistingNodes);
                         const fingerprint = fingerprintByMirrorId.get(message.id);
                         const centralId = Number(message.metadata?.theaterCentralId);
                         if (fingerprint && Number.isSafeInteger(centralId) && centralId > 0) {
