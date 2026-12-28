@@ -1833,3 +1833,53 @@ Remaining review items: verify TypeScript, new regression tests, worker build an
 4. 设计 per-character summary / replay，不向角色注入无知情来源的全知摘要。
 5. 审查 Memory Organizer recall scope 到向量 topK 的完整链路，并补严格隔离正反例。
 6. CI 稳定后再做浏览器 / Android / iOS 测试；PR 继续 Draft，不合并、不部署。
+
+
+---
+
+## 2026-12-28 增量审查记录｜Review Thread 复核与 sealed summary 设计边界
+
+### GitHub 当前事实（本次重新读取）
+- PR #3 当前 HEAD：`12399979ae2fff12a18ae1f464d74891d05e78af`；仍为 Open / Draft / Unmerged。
+- PR #3 当前 HEAD 对应 `pull_request` workflow runs：0；不得报告 PR #3 CI 已通过。
+- PR #2 当前 HEAD：`01e22111d43a32603ba2ab6c0fca30b9833124ef`；仍为 Open / Draft / Unmerged，Core 保持独立。
+- PR #3 的 40 条 review threads：22 resolved、18 unresolved；其中 2 条 unresolved 且仍指向当前代码，16 条 unresolved 但 GitHub 标记为 outdated。outdated 不等于自动解决，仍需逐条归档原因或核验后处理。
+
+### 本轮已按当前源码证据解决的 9 条 review threads
+以下问题在当前 PR #3 HEAD 已有对应实现，已逐条核对代码后在 GitHub 标记 resolved：
+- `StoryCanonPanel.tsx`：语义搜索请求使用 request ID、query 与 scope 快照，丢弃过期结果。
+- `StoryPersonGraphPanel.tsx`：保存返回显式 boolean；保存失败不清空新增人物/关系表单。
+- `StoryTheaterReply.ts`：知识 stamp 的解析与镜像写入开关分离；虚构剧情编辑/重掷保留有效 audience stamp。
+- `.github/workflows/upstream-sync.yml`：已改为手动 workflow_dispatch、只读 contents 权限、checkout `persist-credentials: false`；候选工作区只验证，不推送、不部署。旧 critical finding 针对的是早期带写 token 的 workflow，不能套用到当前版本。
+- `.github/workflows/upstream-sync.yml`：Pages build 已设置 `GITHUB_PAGES: 'true'`。
+- `MemoryEventGraphPanel.tsx`：图实例创建完成时立即按 `queryRef.current` 应用搜索状态；搜索 effect 也会在 query / elements 变化时更新。
+- `MemoryOrganizerPanel.tsx`：reload 成功时清除 `memoryReloadError`，避免旧错误遮挡新加载的数据。
+- `scripts/upstream-sync.mjs`：高风险路径已覆盖 `backupFormat.ts`、`backupImportPolicy.ts`、`backupTableRestore.ts`。
+- `utils/amsgPlateJob.test.ts`：legacy item 缺少 `sourceMemoryIds` 时 parser 保留原字段形态；malformed 字段才规范化为空数组，当前测试已覆盖该兼容行为。
+
+以上 9 条已解决的 thread 不代表当前 HEAD 的 CI 已通过；它们是源码级问题核验和 review 状态清理。
+
+### 当前仍需处理的 2 条有效 review threads
+
+1. **角色专属 sealed summary / 归档连续性**
+   - Thread：`PRRT_kwDOWhFowc7JTD b6`（路径 `components/date/story/StoryTheaterSession.tsx`，当前仍 unresolved）。
+   - 当前实现：`StoryTheaterArchive` 只保存一个全局 `summary` 或逐条 reviewItems；没有 holder / audience / per-recipient summary / source revision manifest。
+   - `StoryTheaterKnowledgeStamp` 已存在，字段包括 audience（public_story / recipients）、acquisition、recipientCharacterIds、tellerCharacterId；`selectStoryTheaterMessagesVisibleToCharacter` 与 `selectStoryTheaterPublicMessages` 已提供按角色和公共受众筛选助手楼层的基础规则。
+   - `StoryTheaterSession` 当前仅在无 actors 且 user mask 的场景注入全局 summary；有 actors 时排除 summary，避免把未分级的全知摘要泄漏给角色。这一保护必须保留，不能通过重新打开全局摘要注入来“修复”连续性。
+   - **建议的数据模型方向（尚未实现）：** 对每个归档事件保存按持有人隔离的 summary projection；每份 projection 至少包含 holderCharacterId / audience、Story / Generation / Branch scope、来源 message IDs 与各自 theaterRevision、source digest、生成 revision、失效状态。公共 projection 只从明确标记 public_story 的来源生成；角色 projection 只从明确授权该 holder 的来源生成。来源范围或 revision 改变时，失效对应 projection 及其派生记忆。
+   - 生成时必须以原始来源楼层为输入做 projection-specific summarization，不能先生成全局摘要再按角色“裁剪”；摘要可能合并或改写多条事实，后置裁剪无法证明每个主张的来源权限。
+   - 用户输入楼层是 prompt / 推进指令，不应仅因其存在于剧情历史就自动被当作角色已知事实；需要以助手叙事中明确呈现的内容或独立 acquisition evidence 为依据。
+   - 多角色 prompt：角色 A 只接收 A 的 projection，角色 B 只接收 B 的 projection；共享导演上下文只接收公共 projection。用户侧旁白可保留独立的 narrator-only projection，但不得复用为角色知识。
+   - 尚需决定 legacy archive（无 audience / revision provenance）的处理：默认不得提升为 public 或任何角色可知；保留给用户侧查看，或要求用户人工确认并生成新的可追溯 projection。
+   - 这项工作需要 schema、archive generation / review、prompt compilation、source invalidation 和回归测试一起改，不能只改 `summaries` 条件。
+
+2. **第三方代码授权与许可边界**
+   - Thread：`PRRT_kwDOWhFowc7JTEEp`（路径 `docs/third-party-license-obligations.md`，当前仍 unresolved）。
+   - 已确认的边界：用户对 SullyOS Fork 二改的授权，解决的是 SullyOS 本体 / fork 的授权前提；它本身不自动替第三方项目作者授予其代码复制或改编权限。
+   - 继续做上游研究、架构比较、接口映射和测试规格不应被许可标签阻断；但真正复制或改编第三方代码时，仍需按该具体来源的适用许可证或明确书面授权处理，并保留版权、LICENSE、NOTICE、依赖和来源记录。
+   - 后续文档措辞应区分“继续审查与技术评估”与“实际复制/分发第三方代码”，避免把用户的 SullyOS 授权扩大解释为第三方作者许可，也避免把 license review 写成停止研究的理由。
+
+### PR #3 当前集成边界
+- 不直接把 PR #3 整体合并到 PR #2；两个分支仍需以 PR #2 当前 HEAD 为 Core 基线建立新的 integration branch。
+- 本轮只清理了有源码证据支持的 review 状态，没有修改产品代码，也没有运行测试。
+- 当前 HEAD 的 CI 仍为空；下一步优先完成 sealed summary 数据模型 / 流程设计与 PR #3→PR #2 文件级移植矩阵，再选择可在 CI 证明的最小实现。
