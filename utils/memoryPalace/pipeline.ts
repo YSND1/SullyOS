@@ -3023,13 +3023,6 @@ async function storeStoryHolderMemoryProjections(
             }
             const processed = central.metadata?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined;
             const processedValue = processed?.[holderCharacterId];
-            if (processedValue === rawMirrorId) continue;
-            if (processedValue && typeof processedValue === 'object'
-                && (processedValue as { mirrorId?: unknown }).mirrorId === rawMirrorId) {
-                const processedPersonId = (processedValue as { holderPersonId?: unknown }).holderPersonId;
-                const currentPersonId = holderPersonIds[holderCharacterId];
-                if (!currentPersonId || currentPersonId === processedPersonId) continue;
-            }
             expectedMirrors.set(rawMirrorId, {
                 holderCharacterId, centralId: central.id,
                 ...(processedValue !== undefined ? { processedValue } : {}),
@@ -3094,9 +3087,13 @@ async function storeStoryHolderMemoryProjections(
             });
             continue;
         }
-        const processed = pointer.processedValue as { mirrorId?: unknown; holderPersonId?: unknown } | undefined;
+        const authorizationFingerprint = JSON.stringify([
+            mirrorId, holderPersonId, [...recipientPersonIds].sort(), tellerPersonId || null,
+        ]);
+        const processed = pointer.processedValue as { mirrorId?: unknown; authorizationFingerprint?: unknown } | undefined;
         if (processed && typeof processed === 'object'
-            && processed.mirrorId === mirrorId && processed.holderPersonId === holderPersonId) continue;
+            && processed.mirrorId === mirrorId
+            && processed.authorizationFingerprint === authorizationFingerprint) continue;
         const nextMetadata = {
             ...metadata,
             theaterKnowledgeHolderPersonId: holderPersonId,
@@ -3160,13 +3157,21 @@ async function storeStoryHolderMemoryProjections(
                     { skipDedup: true, dedupBySourceRefs: true },
                 )
                 : { stored: 0, skipped: 0 };
-            const processedPointers = new Map<number, { mirrorId: number; holderPersonId: string }>();
+            const processedPointers = new Map<number, { mirrorId: number; holderPersonId: string; authorizationFingerprint: string }>();
             for (const message of authorizedMessages) {
                 const centralId = Number(message.metadata?.theaterCentralId);
                 const holderPersonId = message.metadata?.theaterKnowledgeHolderPersonId;
                 if (Number.isSafeInteger(centralId) && centralId > 0
                     && typeof holderPersonId === 'string' && holderPersonId.trim()) {
-                    processedPointers.set(centralId, { mirrorId: message.id, holderPersonId });
+                    const recipientPersonIds = Array.isArray(message.metadata?.theaterKnowledgeRecipientPersonIds)
+                        ? message.metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
+                        : [];
+                    const tellerPersonId = typeof message.metadata?.theaterKnowledgeTellerPersonId === 'string'
+                        ? message.metadata.theaterKnowledgeTellerPersonId : null;
+                    processedPointers.set(centralId, {
+                        mirrorId: message.id, holderPersonId,
+                        authorizationFingerprint: JSON.stringify([message.id, holderPersonId, recipientPersonIds, tellerPersonId]),
+                    });
                 }
             }
             for (const [centralId, processedPointer] of processedPointers) {
