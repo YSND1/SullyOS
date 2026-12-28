@@ -14,6 +14,56 @@ import { syncLatestLocalVectors as remoteSyncLatest } from './supabaseVector';
 
 const DEDUP_THRESHOLD = 0.9;
 
+/** Stable retry key: exact Story source set + normalized extracted fact. */
+export function storySourceContentDedupKey(node: MemoryNode): string | undefined {
+    const refs = node.sourceRefs;
+    if (!node.storyScope || !Array.isArray(refs) || refs.length === 0) return undefined;
+    const keys: string[] = [];
+    for (const ref of refs) {
+        const originBranchId = ref?.originBranchId || ref?.branchId;
+        const originMessageId = ref?.originMessageId || ref?.messageId;
+        if (!ref || ref.kind !== 'story_theater'
+            || ref.storyId !== node.storyScope.storyId
+            || ref.generationId !== node.storyScope.generationId
+            || ref.branchId !== node.storyScope.branchId
+            || ref.originConfidence !== 'stable'
+            || !originBranchId
+            || typeof originMessageId !== 'number' || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || typeof ref.sourceRevision !== 'number' || !Number.isSafeInteger(ref.sourceRevision) || ref.sourceRevision <= 0
+            || typeof ref.sourceFloor !== 'number' || !Number.isSafeInteger(ref.sourceFloor) || ref.sourceFloor <= 0
+            || ref.sourceFloorBasis !== 'branch_ordinal_v1') return undefined;
+        keys.push(JSON.stringify([
+            ref.storyId, ref.generationId, ref.branchId, originBranchId,
+            originMessageId, ref.sourceRevision, ref.sourceFloor, ref.sourceFloorBasis,
+        ]));
+    }
+    keys.sort();
+    const content = (node.content || '').replace(/\\s+/g, ' ').trim();
+    if (!content) return undefined;
+    return JSON.stringify([keys, content]);
+}
+
+/** Exact source/content retry dedup; distinct facts from the same source batch remain separate. */
+export function filterDuplicateStorySourceNodes(
+    nodes: MemoryNode[],
+    existingNodes: MemoryNode[],
+): { nodes: MemoryNode[]; skippedIds: string[] } {
+    const seen = new Set(existingNodes.filter(node => !node.supersededAt)
+        .map(storySourceContentDedupKey).filter((key): key is string => Boolean(key)));
+    const kept: MemoryNode[] = [];
+    const skippedIds: string[] = [...sourceSkippedIds];
+    for (const node of nodes) {
+        const key = storySourceContentDedupKey(node);
+        if (key && seen.has(key)) {
+            skippedIds.push(node.id);
+            continue;
+        }
+        kept.push(node);
+        if (key) seen.add(key);
+    }
+    return { nodes: kept, skippedIds };
+}
+
 export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[]) => Promise<void>;
 
 export interface VectorizeAndStoreResult {
@@ -44,6 +94,8 @@ export async function vectorizeAndStore(
     remoteVectorConfig?: RemoteVectorConfig,
     options: {
         skipDedup?: boolean;
+        /** Retry-safe exact dedup by Story source refs + extracted content, even when cosine dedup is skipped. */
+        dedupBySourceRefs?: boolean;
         /** Commit related state in the same local transaction; remote publish still follows success only. */
         commit?: VectorBatchCommit;
         /**
@@ -54,9 +106,19 @@ export async function vectorizeAndStore(
         existingOnly?: boolean;
     } = {},
 ): Promise<VectorizeAndStoreResult> {
-    const activeNodes = nodes.filter(node => !node.supersededAt);
+    let activeNodes = nodes.filter(node => !node.supersededAt);
     const supersededIds = nodes.filter(node => node.supersededAt).map(node => node.id);
-    if (activeNodes.length === 0) return { stored: 0, skipped: supersededIds.length, storedIds: [], skippedIds: supersededIds };
+    let sourceSkippedIds: string[] = [];
+    if (options.dedupBySourceRefs && activeNodes.length > 0) {
+        const existingNodes = await MemoryNodeDB.getByCharId(activeNodes[0].charId);
+        const filtered = filterDuplicateStorySourceNodes(activeNodes, existingNodes);
+        activeNodes = filtered.nodes;
+        sourceSkippedIds = filtered.skippedIds;
+    }
+    if (activeNodes.length === 0) {
+        const skippedIds = [...supersededIds, ...sourceSkippedIds];
+        return { stored: 0, skipped: skippedIds.length, storedIds: [], skippedIds };
+    }
     nodes = activeNodes;
 
     // 1. 批量向量化
