@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Message } from '../../types';
+import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryScope, MemoryVector } from './types';
-import { canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -233,4 +233,65 @@ describe('story memory isolation scope', () => {
         expect(resolveMemoryStoryScopeFromMessages([mirror(secondLife), { metadata: { source: 'chat' } }])).toBeUndefined();
         expect(resolveMemoryStoryScopeFromMessages([{ metadata: { source: 'story_theater_memory' } }])).toBeUndefined();
     });
+
+    it('builds a revision-bound branch scope and only keeps explicitly public inherited floors', () => {
+        const root = {
+            id: 'mainline',
+            memoryIdentity: { storyId: 'suyu-main', generationId: 'second-life', generationLabel: '第二世', confirmedBy: 'user', updatedAt: 1 },
+            writesToCharacterMemory: false,
+        } as StoryTheaterEntry;
+        const child = {
+            id: 'white-tower',
+            memoryIdentity: root.memoryIdentity,
+            writesToCharacterMemory: false,
+            branch: {
+                rootId: 'mainline', parentId: 'mainline', name: '白塔', forkFloor: 12,
+                forkOriginKeys: [JSON.stringify(['suyu-main', 'mainline', 90])],
+            },
+        } as StoryTheaterEntry;
+        const activeFloor = {
+            id: 120, charId: 'story-theater:white-tower', role: 'assistant', type: 'text',
+            content: '当前分支正文', timestamp: 1,
+            metadata: {
+                source: 'story_theater', theaterId: 'white-tower', theaterRevision: 2,
+                theaterOriginBranchId: 'mainline', theaterOriginMessageId: 90,
+            },
+        } as Message;
+        const scope = buildStoryTheaterRecallScope(child, [root, child], [activeFloor]);
+        expect(scope?.allowedBranchIds).toEqual(['mainline']);
+        expect(scope?.ancestorOriginKeys).toEqual([JSON.stringify(['suyu-main', 'mainline', 90])]);
+        expect(scope?.activeSourceRevisions).toEqual({ [JSON.stringify(['mainline', 90])]: 2 });
+
+        const publicAncestor = {
+            id: 900, charId: 'char-1', role: 'assistant', type: 'text', content: '公开前情', timestamp: 1,
+            metadata: {
+                source: 'story_theater_memory', theaterKnowledgeAudience: 'public_story',
+                memoryStoryScope: { storyId: 'suyu-main', generationId: 'second-life', branchId: 'mainline' },
+                theaterOriginConfidence: 'stable', theaterOriginBranchId: 'mainline',
+                theaterOriginMessageId: 90, theaterRevision: 2, theaterCentralId: 120,
+            },
+        } as Message;
+        const privateAncestor = {
+            ...publicAncestor, id: 901,
+            metadata: { ...publicAncestor.metadata, theaterKnowledgeAudience: 'holder_only' },
+        } as Message;
+        const sibling = {
+            ...publicAncestor, id: 902,
+            metadata: { ...publicAncestor.metadata, memoryStoryScope: { ...publicAncestor.metadata!.memoryStoryScope, branchId: 'sibling' } },
+        } as Message;
+        const staleRevision = {
+            ...publicAncestor, id: 903,
+            metadata: { ...publicAncestor.metadata, theaterRevision: 1 },
+        } as Message;
+        const legacy = {
+            ...publicAncestor, id: 904,
+            metadata: { source: 'story_theater_memory', theaterKnowledgeAudience: 'public_story' },
+        } as Message;
+
+        expect(filterStoryMessagesForSharedScene(
+            [publicAncestor, privateAncestor, sibling, staleRevision, legacy], scope,
+        )).toEqual([publicAncestor]);
+        expect(buildStoryTheaterRecallScope({ ...child, memoryIdentity: undefined } as StoryTheaterEntry, [child])).toBeUndefined();
+    });
+
 });
