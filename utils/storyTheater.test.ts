@@ -155,8 +155,9 @@ describe('Story Theater 多演员 Worldbook 隔离', () => {
             ],
         } as CharacterProfile;
         const sharedBooks = [{ id: 'shared', title: 'Shared', content: 'Public world rule.' }];
-        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a');
-        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b');
+        const selectedWorldbookIds = ['shared', 'private-a', 'private-b'];
+        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a', selectedWorldbookIds);
+        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b', selectedWorldbookIds);
         const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks);
 
         expect(forA.map(book => book.id).sort()).toEqual(['private-a', 'shared']);
