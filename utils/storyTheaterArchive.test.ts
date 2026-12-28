@@ -81,12 +81,14 @@ describe('story vector archive empty retry commit', () => {
         };
         await DB.saveStoryTheater(entry);
         const tailRow = {
+            id: messages[messages.length - 1].id + 1,
             charId: storyTheaterThreadId(entry.id), role: 'assistant', type: 'text' as const,
             content: '第三条消息留在最近楼层。',
             timestamp: 11,
             metadata: { source: 'story_theater', theaterId: entry.id, theaterArchived: false },
         };
-        messages.push({ ...tailRow, id: await DB.saveMessage(tailRow) });
+        await DB.saveMessage(tailRow);
+        messages.push(tailRow);
         for (const message of messages) {
             await DB.updateMessageMetadata(message.id, previous => ({
                 ...previous,
