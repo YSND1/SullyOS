@@ -5,6 +5,8 @@ import {
     formatRoomPlatesSection,
     isRoomPlateEntrySafeForInjection,
     collectVerifiedRoomPlateSourceMemoryIds,
+    isRoomPlateSourceNodeSafe,
+    pickMaterialNodes,
     pickMaterialLines,
     parseSubmissionLine,
     collectBootstrapLines,
@@ -273,6 +275,24 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(out).toContain('不要主动提起');
         expect(out).toContain('关于小明');
         expect(out).toContain('- 父母离异');
+    });
+
+    it('材料提取也会排除 sourceId 指向剧情节点的旧派生记忆', () => {
+        const storyParent = {
+            id: 'story-parent', charId: 'c1', content: '剧情私密经历',
+            room: 'user_room', tags: [], importance: 9, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+            storyScope: { storyId: 's', generationId: 'g', branchId: 'b' },
+            sourceRefs: [{ kind: 'story_theater' }],
+        } as unknown as MemoryNode;
+        const legacyChild = {
+            id: 'legacy-child', charId: 'c1', content: '由剧情经历提炼的旧摘要',
+            room: 'user_room', tags: [], importance: 8, mood: 'neutral',
+            createdAt: 2, lastAccessedAt: 2, accessCount: 0, embedded: true,
+            sourceId: 'story-parent',
+        } as unknown as MemoryNode;
+        expect(isRoomPlateSourceNodeSafe(legacyChild, [storyParent, legacyChild])).toBe(false);
+        expect(pickMaterialNodes([storyParent, legacyChild], 'user_room')).toEqual([]);
     });
 
     it('旧条目没有来源或人工确认记录时默认隔离', () => {
