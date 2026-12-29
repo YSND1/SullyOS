@@ -114,6 +114,7 @@ export async function createStoryHolderSealedSummary(input: {
         holderCharacterId: input.charId,
         holderPersonId,
         eventBoxId: box.id,
+        eventBoxSnapshot: prepared.plan.eventBoxSnapshot,
         scope: { ...scope },
         sourceMemoryIds: prepared.plan.sourceMemoryIds,
         lineageMemoryIds: prepared.plan.lineageMemoryIds,
