@@ -5,7 +5,7 @@ import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../story
 import { EventBoxDB, MemoryNodeDB } from './db';
 import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
 import { prepareStoryHolderSealedSummary } from './storyHolderSealedSummary';
-import { commitStoryHolderSealedSummary } from './storyHolderSealedSummaryStore';
+import { commitStoryHolderSealedSummary, confirmStoryHolderSealedSummaryReview } from './storyHolderSealedSummaryStore';
 
 const charId = 'sealed-summary-character';
 const personId = 'sealed-summary-person';
@@ -174,6 +174,49 @@ function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], i
 afterEach(async () => {
     for (const node of await MemoryNodeDB.getByCharId(charId)) await MemoryNodeDB.delete(node.id);
     for (const box of await EventBoxDB.getByCharId(charId)) await EventBoxDB.delete(box.id);
+    it('requires a second atomic provenance check when a human approves the summary', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        await EventBoxDB.save(makeBox([source]));
+        const plan = makePlan([source], [source]);
+        const committed = await commitStoryHolderSealedSummary({
+            plan, node: makeSummary(plan, [source], 'reviewable-summary'), recallContext: context,
+        });
+        expect(committed.committed).toBe(true);
+        const summary = await MemoryNodeDB.getById('reviewable-summary');
+        const review = await confirmStoryHolderSealedSummaryReview({
+            summaryNodeId: 'reviewable-summary',
+            expectedEpistemicId: summary!.epistemic!.id,
+            recallContext: context,
+            reviewedAt: 300,
+        });
+        expect(review.confirmed).toBe(true);
+        if (review.confirmed) {
+            expect(review.node.epistemic?.reviewStatus).toBe('user_confirmed');
+            expect(review.node.epistemic?.updatedAt).toBe(300);
+        }
+    });
+
+    it('rejects human approval if the EventBox changed after summary generation', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        const box = makeBox([source]);
+        await EventBoxDB.save(box);
+        const plan = makePlan([source], [source]);
+        await commitStoryHolderSealedSummary({
+            plan, node: makeSummary(plan, [source], 'stale-review-summary'), recallContext: context,
+        });
+        await EventBoxDB.save({ ...box, name: '事件盒已被重命名' });
+        const summary = await MemoryNodeDB.getById('stale-review-summary');
+        const review = await confirmStoryHolderSealedSummaryReview({
+            summaryNodeId: 'stale-review-summary',
+            expectedEpistemicId: summary!.epistemic!.id,
+            recallContext: context,
+            reviewedAt: 300,
+        });
+        expect(review).toEqual({ confirmed: false, reason: 'stale_snapshot' });
+    });
+
 });
 
 describe('holder-sealed summary transactional commit', () => {
