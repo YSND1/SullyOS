@@ -123,10 +123,15 @@ export function prepareStoryHolderSealedSummary(
         if (!sameScope(node.storyScope, input.scope)) {
             return { ok: false, reason: 'scope_mismatch' };
         }
+        // IndexedDB and imported records are runtime input; do not dereference
+        // optional legacy metadata before validating its presence and shape.
+        if (!node.epistemic || typeof node.epistemic !== 'object') {
+            return { ok: false, reason: 'missing_provenance' };
+        }
         if (node.supersededAt || node.epistemic.status !== 'active') {
             return { ok: false, reason: 'inactive_source' };
         }
-        if (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0 || !node.epistemic) {
+        if (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0) {
             return { ok: false, reason: 'missing_provenance' };
         }
         if (!isStoryMemoryNodeEpistemicallyEligible(node, input.recallContext)) {
