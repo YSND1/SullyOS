@@ -217,6 +217,29 @@ afterEach(async () => {
         expect(review).toEqual({ confirmed: false, reason: 'stale_snapshot' });
     });
 
+    it('does not overwrite a revoked prior summary when creating the next revision', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        await EventBoxDB.save(makeBox([source]));
+        const firstPlan = makePlan([source], [source]);
+        await commitStoryHolderSealedSummary({
+            plan: firstPlan, node: makeSummary(firstPlan, [source], 'revoked-old-summary'), recallContext: context,
+        });
+        const old = await MemoryNodeDB.getById('revoked-old-summary');
+        await MemoryNodeDB.save({
+            ...old!,
+            epistemic: { ...old!.epistemic!, status: 'revoked', updatedAt: 150 },
+        });
+        const nextPlan = makePlan([source], [source], 1, 200);
+        const next = await commitStoryHolderSealedSummary({
+            plan: nextPlan, node: makeSummary(nextPlan, [source], 'new-summary-after-revoke'), recallContext: context,
+        });
+        expect(next.committed).toBe(true);
+        const stillRevoked = await MemoryNodeDB.getById('revoked-old-summary');
+        expect(stillRevoked?.epistemic?.status).toBe('revoked');
+        expect(stillRevoked?.supersededAt).toBeUndefined();
+    });
+
 });
 
 describe('holder-sealed summary transactional commit', () => {
