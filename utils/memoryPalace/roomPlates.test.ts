@@ -454,6 +454,15 @@ describe('formatRoomPlatesSection — 注入格式', () => {
             })],
         };
         expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [quarantined])).toEqual(new Set());
+        const legacyAutoBackfilled = {
+            ...plate,
+            entries: [entry('old-auto-backfill', '旧自动回填', {
+                sourceMemoryIds: ['memory-general'],
+                provenanceStatus: 'verified_general',
+                // no sourceAssociationBasis: old text matching was never proof
+            })],
+        };
+        expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [legacyAutoBackfilled])).toEqual(new Set());
     });
 
     it('卧室段标注"没有名字也不需要名字"，空门牌跳过', () => {
