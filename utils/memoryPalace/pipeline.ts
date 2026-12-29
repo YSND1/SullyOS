@@ -786,11 +786,10 @@ export async function retrieveMemories(
             // Validate story-derived memories against the authoritative central message rows.
             // If the source row is missing, unversioned, or has been rerolled, the node fails closed.
             let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
-            let allNodes = rawNodes.filter(node => !node.supersededAt);
+            const legacyStoryQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(rawNodes);
+            let allNodes = rawNodes.filter(node => !node.supersededAt && !legacyStoryQuarantinedIds.has(node.id));
             let allVectors = rawVectors;
-            const legacyStoryQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(allNodes);
             if (legacyStoryQuarantinedIds.size > 0) {
-                allNodes = allNodes.filter(node => !legacyStoryQuarantinedIds.has(node.id));
                 if (allVectors) allVectors = allVectors.filter(vector => !legacyStoryQuarantinedIds.has(vector.memoryId));
                 console.warn('[MemoryPalace] quarantined legacy Story-tagged memories until source scope is reviewed',
                     legacyStoryQuarantinedIds.size);
@@ -1034,11 +1033,12 @@ export async function retrieveMemories(
             let fallbackNodes: MemoryNode[] = [];
             let fallbackEventBoxes: Awaited<ReturnType<typeof EventBoxDB.getByCharId>> | undefined;
             try {
-                fallbackNodes = (await tRetrieve(
+                const fallbackRawNodes = await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
-                )).filter(node => !node.supersededAt);
-                const fallbackLegacyQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(fallbackNodes);
-                fallbackNodes = fallbackNodes.filter(node => !fallbackLegacyQuarantinedIds.has(node.id));
+                );
+                const fallbackLegacyQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(fallbackRawNodes);
+                fallbackNodes = fallbackRawNodes.filter(node => !node.supersededAt
+                    && !fallbackLegacyQuarantinedIds.has(node.id));
                 fallbackEventBoxes = recallOptions?.epistemicAccess
                     ? await tRetrieve('EventBoxDB.getByCharId(fallback sealed-summary gate)', 'IDB',
                         EventBoxDB.getByCharId(charId)).catch(error => {
