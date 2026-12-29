@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import type { EventBox, MemoryNode } from '../../utils/memoryPalace/types';
-import { readStoredMemoryLightLlm, readStoredMainApi } from '../../utils/apiSlots';
-import { hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../utils/memoryPalace/pipeline';
+import type { EventBox, MemoryNode } from '../../../utils/memoryPalace/types';
+import { readStoredMemoryLightLlm, readStoredMainApi } from '../../../utils/apiSlots';
+import { hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../../utils/memoryPalace/pipeline';
 import {
     buildEventBoxSplitSnapshot,
     parseEventBoxSemanticSplitProposal,
     type EventBoxSemanticSplitGroup,
     type EventBoxSplitSnapshot,
-} from '../../utils/memoryPalace/eventSplitAnalysis';
-import { extractContent, safeFetchJson } from '../../utils/safeApi';
+} from '../../../utils/memoryPalace/eventSplitAnalysis';
+import { extractContent, safeFetchJson } from '../../../utils/safeApi';
 
 interface Props {
     box: EventBox;
