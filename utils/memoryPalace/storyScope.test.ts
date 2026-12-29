@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
-import { auditEventBoxStoryScopes, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { auditEventBoxStoryScopes, canContinueEventBoxScopeOperation, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -163,6 +163,37 @@ describe('story memory isolation scope', () => {
             liveMemoryIds: ['legacy'],
             archivedMemoryIds: [],
         }, [{ id: 'legacy' }]).status).toBe('legacy_unclassified');
+    });
+
+    it('allows missing stale IDs only for unscoped legacy boxes with no known Story members', () => {
+        const legacyAudit = auditEventBoxStoryScopes({
+            liveMemoryIds: ['legacy-live', 'deleted-live'],
+            archivedMemoryIds: ['deleted-archive'],
+            summaryNodeId: 'deleted-summary',
+        }, [{ id: 'legacy-live' }]);
+        expect(legacyAudit.status).toBe('missing_members');
+        expect(canContinueEventBoxScopeOperation(undefined, legacyAudit)).toBe(true);
+
+        const scopedAudit = auditEventBoxStoryScopes({
+            liveMemoryIds: ['scoped-live', 'deleted-live'],
+            archivedMemoryIds: [],
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        }, [{
+            id: 'scoped-live',
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        }]);
+        expect(scopedAudit.status).toBe('missing_members');
+        expect(canContinueEventBoxScopeOperation({ ...secondLife, branchId: 'mainline' }, scopedAudit)).toBe(false);
+
+        const mixedAudit = auditEventBoxStoryScopes({
+            liveMemoryIds: ['scoped-live', 'legacy-live', 'deleted-live'],
+            archivedMemoryIds: [],
+        }, [
+            { id: 'scoped-live', storyScope: { ...secondLife, branchId: 'mainline' } },
+            { id: 'legacy-live' },
+        ]);
+        expect(mixedAudit.status).toBe('mixed_classification');
+        expect(canContinueEventBoxScopeOperation(undefined, mixedAudit)).toBe(false);
     });
 
     it('allows grouping when every memory has the same complete scope', () => {
