@@ -873,7 +873,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     charId={charId}
                     charName={charName}
                     boxes={visibleEventBoxes}
-                    nodes={graphNodes}
+                    nodes={nodes}
                     onOpenGraph={() => { setTimelineMode('graph'); setSelectedTimelineGroup(null); }}
                 />
             ) : timelineMode === 'graph' ? (
