@@ -766,7 +766,11 @@ describe('legacy Story scope quarantine', () => {
         const unrelated = base('unrelated');
         expect([...getLegacyStoryScopeQuarantinedMemoryIds([root, child, grandchild, unrelated])].sort())
             .toEqual(['child', 'grandchild', 'root']);
-        const reviewedRoot = { ...root, legacyStoryScopeStatus: 'confirmed_general' as const };
+        const reviewedRoot = {
+            ...root,
+            legacyStoryScopeStatus: 'confirmed_general' as const,
+            legacyStoryScopeReviewFingerprint: buildLegacyStoryScopeReviewFingerprint(root),
+        };
         expect([...getLegacyStoryScopeQuarantinedMemoryIds([reviewedRoot, child, grandchild, unrelated])]).toEqual([]);
     });
 });
