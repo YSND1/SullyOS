@@ -347,7 +347,7 @@ export function prepareStoryHolderSealedSummary(
 }
 
 /** Exact compare token; never use the short FNV fingerprint as an authorization proof. */
-export function isStoryHolderSealedSummarySnapshotCurrent(
+export function isStoryHolderSealedSummaryCurrent(
     plan: StoryHolderSealedSummaryPlan,
     currentSourceSnapshot: string,
 ): boolean {
