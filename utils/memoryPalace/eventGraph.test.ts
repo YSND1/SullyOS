@@ -955,7 +955,8 @@ describe('review-only EventBox merge candidates', () => {
         const sourceRef = {
             kind: 'story_theater' as const, storyId: scope.storyId, generationId: scope.generationId,
             branchId: scope.branchId, messageId: 42, originMessageId: 42,
-            originBranchId: 'main', sourceRevision: 3, originConfidence: 'stable' as const, recordedAt: 100,
+            originBranchId: 'main', sourceFloor: 42, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            sourceRevision: 3, originConfidence: 'stable' as const, recordedAt: 100,
         };
         const result = suggestEventBoxMergeCandidates(
             [left, right],
