@@ -301,14 +301,14 @@ export const submitPlateConsolidation = async (args: {
   });
 
   const jobId = crypto.randomUUID();
-  const jobInput = const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
-    buildPlateJobInput({
+  const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
+  const jobInput = buildPlateJobInput({
     charId: args.charId,
     charName: args.charName,
     userName: args.userName,
     identityContext: args.identityContext,
     organizerRules: organizerPromptSnapshot.prompt,
-        organizerPromptRevision: { ...organizerPromptSnapshot.revision },
+    organizerPromptRevision: { ...organizerPromptSnapshot.revision },
     rooms,
     materials: args.materials,
     snapshotAt: args.snapshotAt,
