@@ -14,6 +14,8 @@ import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/gen
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
 import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
+import { isStoryHolderSealedSummarySnapshotCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
+import { confirmStoryHolderSealedSummaryReview } from '../../utils/memoryPalace/storyHolderSealedSummaryStore';
 import {
     auditLegacyStoryMirrorPairs,
     buildLegacyMemorySourceCandidates,
@@ -546,6 +548,32 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError('这条记忆的逐来源授权不覆盖当前持有人，不能确认。');
             return;
         }
+        const sealedRecallContext = node.storyHolderSealedSummary ? {
+            requester: {
+                perspective: 'character' as const,
+                personId: original.holderPersonId,
+                scope: {
+                    storyId: original.scope.storyId,
+                    generationId: original.scope.generationId,
+                    branchId: original.scope.branchId,
+                },
+            },
+            identityLinks: [],
+        } : undefined;
+        if (node.storyHolderSealedSummary && sealedRecallContext) {
+            const [freshForReview, allNodesForReview, boxesForReview] = await Promise.all([
+                MemoryNodeDB.getById(node.id),
+                MemoryNodeDB.getByCharId(charId),
+                EventBoxDB.getByCharId(charId),
+            ]);
+            const currentBox = boxesForReview.find(box => box.id === node.storyHolderSealedSummary?.eventBoxId);
+            if (!freshForReview || !isStoryHolderSealedSummarySnapshotCurrent(
+                freshForReview, allNodesForReview, currentBox, sealedRecallContext,
+            )) {
+                setError('摘要的原始来源或事件盒成员已经变化，不能确认；请重新生成并核对。');
+                return;
+            }
+        }
         const isRevised = original.reviewStatus === 'pending_review';
         const confirmed = await requestConfirm({
             title: isRevised ? '确认这条修订后的角色记忆？' : '确认这条角色记忆？',
@@ -570,19 +598,38 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 || !hasVersionedStoryEpistemicSourceAuthorization(currentEpistemic)) {
                 throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
             }
-            const updatedEpistemic = {
-                ...currentEpistemic,
-                reviewStatus: 'user_confirmed' as const,
-                updatedAt: Date.now(),
-            };
-            const result = await MemoryNodeDB.commitGuarded([{
-                snapshot: fresh,
-                patch: { epistemic: updatedEpistemic },
-                check: 'epistemic',
-            }]);
-            const updated = result.written[0];
+            let updated: MemoryNode | undefined;
+            if (fresh.storyHolderSealedSummary && sealedRecallContext) {
+                const reviewed = await confirmStoryHolderSealedSummaryReview({
+                    summaryNodeId: fresh.id,
+                    expectedEpistemicId: currentEpistemic.id,
+                    recallContext: sealedRecallContext,
+                });
+                if (!reviewed.confirmed) {
+                    const messages: Record<string, string> = {
+                        missing_summary: '封存摘要已不存在。',
+                        stale_snapshot: '原始来源或事件盒成员已经变化，请重新生成摘要。',
+                        unauthorized_source: '当前持有人已无权核验这条摘要。',
+                        review_conflict: '摘要审核状态已变化，请刷新后重试。',
+                    };
+                    throw new Error(messages[reviewed.reason] || '封存摘要核验失败。');
+                }
+                updated = reviewed.node;
+            } else {
+                const updatedEpistemic = {
+                    ...currentEpistemic,
+                    reviewStatus: 'user_confirmed' as const,
+                    updatedAt: Date.now(),
+                };
+                const result = await MemoryNodeDB.commitGuarded([{
+                    snapshot: fresh,
+                    patch: { epistemic: updatedEpistemic },
+                    check: 'epistemic',
+                }]);
+                updated = result.written[0];
+            }
             if (!updated) throw new Error('这条记忆的知情凭据已变化，请刷新后重新核对。');
-            setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
+            setNodes(previous => previous.map(item => item.id === updated!.id ? updated! : item));
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '确认角色记忆失败，请重试。');
         } finally {
