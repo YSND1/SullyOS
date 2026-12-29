@@ -229,6 +229,30 @@ describe('EventBox regeneration source CAS and covered-member restoration', () =
         expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(false);
     });
 
+    it('does not overwrite EventBox metadata changed during summary generation', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            summaryCoveredMemoryIds: ['archived-1'],
+        });
+        await MemoryNodeDB.saveMany([
+            memory('archived-1', '归档来源', { archived: true, eventBoxId: 'box-1' }),
+            memory('live-1', '活跃来源', { archived: false, eventBoxId: 'box-1' }),
+            memory('summary-1', '旧摘要', {
+                archived: false, eventBoxId: 'box-1', isBoxSummary: true,
+                derivedFromMemoryIds: ['archived-1', 'live-1'],
+            }),
+        ]);
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await EventBoxDB.save({ ...(await EventBoxDB.getById('box-1'))!, name: '用户刚修改的新名称' });
+            return completion('基于旧名称生成的摘要。');
+        });
+
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('事件盒名称、剧情范围');
+        expect((await EventBoxDB.getById('box-1'))?.name).toBe('用户刚修改的新名称');
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toBe('旧摘要');
+    });
+
     it('rebuilds a summary without selected covered members, then allows their reviewed split', async () => {
         await EventBoxDB.save({
             ...box(),
