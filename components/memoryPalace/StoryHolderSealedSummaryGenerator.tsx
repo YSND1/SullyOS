@@ -199,7 +199,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                 <div style={{ display: 'grid', gap: 7, marginTop: 9 }}>
                     {candidates.map(candidate => {
                         const existing = nodes.some(node => node.storyHolderSealedSummary?.eventBoxId === candidate.box.id
-                            && !node.supersededAt);
+                            && node.epistemic?.status === 'active' && !node.supersededAt);
                         const verified = Boolean(candidate.fingerprint && verifiedFingerprints[candidate.box.id] === candidate.fingerprint);
                         return (
                             <div key={candidate.box.id} style={{ display: 'grid', gap: 7, padding: 8, borderRadius: 9, background: '#fff', border: '1px solid #e0e7ff' }}>
