@@ -485,6 +485,11 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                                     记录时间：{new Date(node.createdAt).toLocaleString()}
                                                                                     {node.origin ? ` · 来源类型：${node.origin}` : ''}
                                                                                 </p>
+                                                                                <p className="mt-1 text-[10px] text-slate-500 break-all">
+                                                                                    整理规范：{node.organizerPromptRevision
+                                                                                        ? `${node.organizerPromptRevision.purpose} · 规则 ${node.organizerPromptRevision.fingerprint}${node.organizerPromptRevision.systemPromptFingerprint ? ` · 完整提示词 ${node.organizerPromptRevision.systemPromptFingerprint}` : ''}`
+                                                                                        : '版本未知（旧数据 / 未记录）'}
+                                                                                </p>
                                                                                 {node.storyScope && (
                                                                                     <p className="mt-1 text-[10px] text-amber-700 break-all">
                                                                                         剧情范围：{node.storyScope.storyId} / {node.storyScope.generationId} / {node.storyScope.branchId}
