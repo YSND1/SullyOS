@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryNode, MemoryStoryScope } from './types';
 import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
 import {
+    buildStoryHolderSealedSummaryEventBoxSnapshot,
     buildStoryHolderSealedSummarySourceSnapshot,
     isStoryHolderSealedSummarySnapshotCurrent,
+    isStoryHolderSealedSummarySnapshotCurrent as isSummaryFresh,
     prepareStoryHolderSealedSummary,
 } from './storyHolderSealedSummary';
 
@@ -351,6 +353,43 @@ describe('holder-sealed summary source planning', () => {
         const child = sourceNode({ id: 'memory-child', sourceId: 'memory-parent' });
         const result = prepareFor([child], scope, recallContext(), [child, legacyParent]);
         expect(result).toEqual({ ok: false, reason: 'missing_provenance' });
+    });
+
+    it('fails the read-time gate when a source ancestor or EventBox membership changes', () => {
+        const source = sourceNode({ id: 'memory-source' });
+        const box = {
+            id: 'box-1', charId: 'character-a', name: 'test', tags: [], summaryNodeId: null,
+            liveMemoryIds: [source.id], archivedMemoryIds: [], compressionCount: 0,
+            createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope: activeScope,
+        };
+        const prepared = prepareFor([source], activeScope, recallContext(), [source]);
+        expect(prepared.ok).toBe(true);
+        if (!prepared.ok) return;
+        const plan = prepared.plan;
+        const summary = {
+            ...source,
+            id: 'sealed-summary',
+            eventBoxId: box.id,
+            derivedFromMemoryIds: plan.sourceMemoryIds,
+            storyHolderSealedSummary: {
+                version: 1 as const,
+                holderCharacterId: plan.holderCharacterId,
+                holderPersonId: plan.holderPersonId,
+                eventBoxId: plan.eventBoxId,
+                eventBoxSnapshot: plan.eventBoxSnapshot,
+                scope: plan.scope,
+                sourceMemoryIds: plan.sourceMemoryIds,
+                lineageMemoryIds: plan.lineageMemoryIds,
+                sourceSnapshot: plan.sourceSnapshot,
+                sourceSnapshotFingerprint: plan.sourceSnapshotFingerprint,
+                promptRevisionFingerprint: plan.promptRevisionFingerprint,
+                summaryRevision: plan.summaryRevision,
+                createdAt: plan.capturedAt,
+            },
+        } as MemoryNode;
+        expect(isSummaryFresh(summary, [source], box, recallContext())).toBe(true);
+        expect(isSummaryFresh(summary, [{ ...source, content: 'edited' }], box, recallContext())).toBe(false);
+        expect(isSummaryFresh(summary, [source], { ...box, name: 'renamed' }, recallContext())).toBe(false);
     });
 
 });
