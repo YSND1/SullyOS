@@ -525,6 +525,16 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
             || (Array.isArray(candidate.sourceRefs) && candidate.sourceRefs.length > 0)
             || Boolean(candidate.epistemic)
             || hasExplicitLegacyStoryScopeMarker(candidate.tags);
+
+        // A Story request must not inherit legacy summaries through the ordinary
+        // EventBox compatibility path. In the absence of source lineage, there is
+        // no proof that the summary is global or public to this narrative scope.
+        if (context && !hasStoryProvenance) {
+            visiting.delete(candidate.id);
+            memo.set(candidate.id, false);
+            return false;
+        }
+
         if (hasStoryProvenance && !isStoryMemoryNodeEpistemicallyEligible(candidate, context)) {
             visiting.delete(candidate.id);
             memo.set(candidate.id, false);
