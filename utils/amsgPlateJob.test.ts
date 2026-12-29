@@ -78,6 +78,35 @@ describe('门牌快照时间随任务和结果往返', () => {
     expect(buildPlateJobMessages(restored)[0].content).toContain('[来源未核验] 旧任务中的未标注材料');
   });
 
+  it('RoomPlate 规则版本随云端任务往返，旧结果缺失时保持未知', () => {
+    const organizerPromptRevision = {
+      fingerprint: 'fnv1a32:1234abcd',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 1_800_000_000_000,
+    };
+    const job = buildPlateJobInput({ ...input(), organizerPromptRevision });
+    const restored = parsePlateJobInput(JSON.parse(JSON.stringify(job)))!;
+    expect(restored.organizerPromptRevision).toEqual(organizerPromptRevision);
+
+    const resultWithRevision = {
+      ...result(),
+      items: [{
+        ...result().items[0],
+        organizerPromptRevision: {
+          ...organizerPromptRevision,
+          systemPromptFingerprint: 'fnv1a32:abcdef12',
+          purpose: 'room_plate',
+        },
+      }],
+    };
+    expect(parsePlateConsolidateResult(resultWithRevision)?.items[0].organizerPromptRevision).toEqual({
+      ...organizerPromptRevision,
+      systemPromptFingerprint: 'fnv1a32:abcdef12',
+      purpose: 'room_plate',
+    });
+    expect(parsePlateConsolidateResult(result())?.items[0].organizerPromptRevision).toBeUndefined();
+  });
+
   it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
     const organizerRules = '本次整理先核对用户确认过的世代，不得把来源不明的记忆自动归类。';
     const job = buildPlateJobInput({ ...input(), organizerRules });
