@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryBranchWorldTag, StoryTheaterEntry } from '../../../types';
 import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, filterStoryBranchesByRoot, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { matchesWorldPrimaryCategory, resolveWorldPrimaryCategoryId } from '../../../utils/storyWorldClassification';
 
 interface Props {
     entries: StoryTheaterEntry[];
@@ -63,7 +64,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
         const needle = query.trim().toLocaleLowerCase();
         return filterStoryBranchesByRoot(entries, root?.id)
             .filter(entry => categoryFilter === 'all'
-                || (categoryFilter === 'unclassified' ? !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' : (entry.branch?.world?.categoryId || entry.branch?.world?.kind) === categoryFilter))
+                || matchesWorldPrimaryCategory(entry.branch?.world, categoryFilter, categories))
             .filter(entry => tagFilter === 'all' || (entry.branch?.world?.tagIds || []).includes(tagFilter))
             .filter(entry => {
                 if (!needle) return true;
@@ -85,10 +86,10 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
             label: category.label,
             items: branches.filter(entry => {
                 const world = entry.branch?.world;
-                return world && (world.categoryId || world.kind) === category.id;
+                return world && resolveWorldPrimaryCategoryId(world.categoryId, categories) === category.id;
             }),
         }));
-        groups.push({ id: 'unclassified', label: '未分类', items: branches.filter(entry => !entry.branch?.world || entry.branch.world.categoryId === 'unclassified' || !categories.some(category => category.id === (entry.branch?.world?.categoryId || entry.branch?.world?.kind))) });
+        groups.push({ id: 'unclassified', label: '未分类', items: branches.filter(entry => resolveWorldPrimaryCategoryId(entry.branch?.world?.categoryId, categories) === 'unclassified') });
         return groups.filter(group => group.items.length > 0);
     }, [branches, categories]);
 
@@ -237,7 +238,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                                 </div>
                                 <div className='-mt-1 flex items-center gap-2 rounded-b-xl border border-t-0 border-slate-200 bg-white px-3 py-2'>
                                     <span className='text-[9px] text-slate-500'>世界分类</span>
-                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={world && (world.categoryId === 'unclassified' || !categories.some(option => option.id === (world.categoryId || world.kind))) ? 'unclassified' : world?.categoryId || world?.kind || 'unclassified'} onChange={event => {
+                                    <select aria-label={`分类分支 ${item.branch?.name || item.title}`} value={resolveWorldPrimaryCategoryId(world?.categoryId, categories)} onChange={event => {
                                         const categoryId = event.target.value === 'unclassified' ? null : event.target.value;
                                         void onClassifyLegacyBranch(item, categoryId);
                                     }} className='ml-auto max-w-[65%] rounded-lg border border-slate-200 bg-stone-50 px-2 py-1.5 text-[9px]'>
