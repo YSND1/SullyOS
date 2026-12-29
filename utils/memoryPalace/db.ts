@@ -1791,9 +1791,6 @@ export const EventBoxDB = {
 
                     const now = Date.now();
                     const targetId = `eb_${now}_${Math.random().toString(36).slice(2, 8)}`;
-                    if (boxes.getKey) {
-                        // No read is needed for a collision-resistant local ID; put() remains guarded by the transaction.
-                    }
                     const targetName = (name || '').replace(/\s+/g, ' ').trim().slice(0, 100)
                         || `${source.name} · 拆分`;
                     const targetTags = Array.isArray(tags)
