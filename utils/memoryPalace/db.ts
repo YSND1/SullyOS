@@ -2140,7 +2140,7 @@ export const EventBoxDB = {
             throw new Error(`一次最多拆分 ${EVENT_BOX_LIVE_HARD_CAP} 条成员，请分批处理`);
         }
         if (expectedSnapshot && (new Set(expectedSnapshot.memberIds).size !== expectedSnapshot.memberIds.length
-            || expectedSnapshot.memberIds.some(id => !ids.includes(id)))) {
+            || ids.some(id => !expectedSnapshot.memberIds.includes(id)))) {
             throw new Error('AI 拆分快照与所选成员不匹配，请重新分析');
         }
         const readIds = expectedSnapshot
