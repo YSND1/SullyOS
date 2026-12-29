@@ -120,6 +120,47 @@ describe('后台整理写回：期间被删 / 被改的记忆', () => {
         expect((await MemoryNodeDB.getById(target.id))?.epistemic?.reviewStatus).toBe('rejected');
     });
 
+    it('来源审核确认期间若来源引用或审核历史变化，拒绝旧快照写回', async () => {
+        const charId = 'guard-source-review';
+        const target = node(`${charId}-target`, charId);
+        await MemoryNodeDB.save(target);
+        const snapshot = (await MemoryNodeDB.getById(target.id))!;
+        const sourceRef = {
+            kind: 'story_theater',
+            storyId: 'story-a',
+            generationId: 'life-a',
+            branchId: 'main',
+            messageId: 7,
+            originMessageId: 7,
+            originBranchId: 'main',
+            sourceRevision: 1,
+            sourceFloor: 1,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            originConfidence: 'stable',
+        } as any;
+        await MemoryNodeDB.save({
+            ...snapshot,
+            sourceRefs: [sourceRef],
+            sourceReviewHistory: [{ at: 2, decision: 'source_confirmed', basis: 'manual_candidate', scopeStatus: 'unresolved' } as any],
+            archived: true,
+        });
+
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            patch: {
+                legacyStoryScopeStatus: 'confirmed_general',
+                legacyStoryScopeReviewFingerprint: 'stale-review-fingerprint',
+            },
+            check: 'source_review',
+        }]);
+
+        expect(result.written).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(target.id))?.sourceRefs).toEqual([sourceRef]);
+        expect((await MemoryNodeDB.getById(target.id))?.sourceReviewHistory).toHaveLength(1);
+        expect((await MemoryNodeDB.getById(target.id))?.legacyStoryScopeStatus).toBeUndefined();
+        expect((await MemoryNodeDB.getById(target.id))?.archived).toBe(true);
+    });
+
     it('用户编辑正文：等向量期间后台写的字段不被盖掉，期间被删则不写回来', async () => {
         const charId = 'guard-user-edit';
         const target = node(`${charId}-target`, charId, { embedded: true, room: 'user_room' });
