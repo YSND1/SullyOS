@@ -77,6 +77,9 @@ function parseModelAudit(raw: string, memberIds: string[], metadata: {
     if (status !== 'coherent' && status !== 'mixed' && status !== 'uncertain') {
         throw new Error('模型未返回有效的事件混合判断。');
     }
+    if (typeof parsed.confidence !== 'number' && typeof parsed.confidence !== 'string') {
+        throw new Error('模型未返回有效的置信度。');
+    }
     const confidence = Number(parsed.confidence);
     const rawClusters = Array.isArray(parsed.clusters) ? parsed.clusters : [];
     const clusters: EventBoxCompositionCluster[] = rawClusters.map((item, index) => {
