@@ -1,0 +1,235 @@
+import type { MemoryNode, MemoryStoryScope } from './types';
+import {
+    isMemoryNodeSourceLineageEligibleForRecall,
+    isStoryMemoryNodeEpistemicallyEligible,
+    type StoryEpistemicRecallContext,
+} from '../storyEpistemic';
+
+export interface StoryHolderSealedSummaryPlan {
+    version: 1;
+    holderCharacterId: string;
+    holderPersonId: string;
+    scope: MemoryStoryScope;
+    sourceMemoryIds: string[];
+    /** Complete transitive parent closure, including sourceId and derivedFromMemoryIds. */
+    lineageMemoryIds: string[];
+    sourceSnapshot: string;
+    sourceSnapshotFingerprint: string;
+    promptRevisionFingerprint: string;
+    summaryRevision: number;
+    capturedAt: number;
+}
+
+export type StoryHolderSealedSummaryPlanResult =
+    | { ok: true; plan: StoryHolderSealedSummaryPlan }
+    | {
+        ok: false;
+        reason:
+            | 'invalid_request'
+            | 'requester_mismatch'
+            | 'empty_sources'
+            | 'duplicate_source'
+            | 'holder_mismatch'
+            | 'scope_mismatch'
+            | 'inactive_source'
+            | 'missing_provenance'
+            | 'unauthorized_source'
+            | 'incomplete_lineage';
+    };
+
+export interface PrepareStoryHolderSealedSummaryInput {
+    holderCharacterId: string;
+    holderPersonId: string;
+    scope: MemoryStoryScope;
+    sourceNodes: MemoryNode[];
+    /** Full local node set used to verify derivedFromMemoryIds / sourceId ancestry. */
+    lineageNodes: MemoryNode[];
+    recallContext: StoryEpistemicRecallContext;
+    promptRevisionFingerprint: string;
+    previousSummaryRevision: number;
+    capturedAt: number;
+}
+
+function nonEmpty(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function sameScope(a: MemoryStoryScope | undefined, b: MemoryStoryScope): boolean {
+    return !!a && a.storyId === b.storyId
+        && a.generationId === b.generationId
+        && a.branchId === b.branchId
+        && (a.confidence === 'user_confirmed' || a.confidence === 'source_verified');
+}
+
+function canonicalize(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(canonicalize);
+    if (!value || typeof value !== 'object') return value;
+    const input = value as Record<string, unknown>;
+    return Object.keys(input).sort().reduce<Record<string, unknown>>((out, key) => {
+        out[key] = canonicalize(input[key]);
+        return out;
+    }, {});
+}
+
+/**
+ * Canonical security-relevant snapshot of selected nodes and their complete transitive
+ * lineage. Volatile access counters are intentionally excluded; content, provenance,
+ * authorization, scope, revision history and every parent edge are included.
+ */
+export function buildStoryHolderSealedSummarySourceSnapshot(
+    sourceNodes: readonly MemoryNode[],
+    lineageNodes: readonly MemoryNode[],
+): { memoryIds: string[]; snapshot: string } | null {
+    if (!Array.isArray(sourceNodes) || !Array.isArray(lineageNodes)) return null;
+    const byId = new Map<string, MemoryNode>();
+    for (const candidate of lineageNodes) {
+        if (!candidate || typeof candidate !== 'object' || !nonEmpty(candidate.id) || byId.has(candidate.id)) return null;
+        byId.set(candidate.id, candidate);
+    }
+    const closure = new Map<string, MemoryNode>();
+    const pending = sourceNodes.map(node => node?.id);
+    while (pending.length) {
+        const id = pending.pop();
+        if (!nonEmpty(id)) return null;
+        if (closure.has(id)) continue;
+        const node = byId.get(id);
+        if (!node) return null;
+        closure.set(id, node);
+        const parents = [
+            ...(Array.isArray(node.derivedFromMemoryIds) ? node.derivedFromMemoryIds : []),
+            ...(nonEmpty(node.sourceId) ? [node.sourceId] : []),
+        ];
+        for (const parentId of parents) {
+            if (!nonEmpty(parentId)) return null;
+            pending.push(parentId);
+        }
+    }
+    const rows = [...closure.values()].sort((a, b) => a.id.localeCompare(b.id)).map(node => ({
+        id: node.id,
+        charId: node.charId,
+        content: node.content,
+        room: node.room,
+        tags: node.tags,
+        sourceRefs: node.sourceRefs,
+        storyScope: node.storyScope,
+        epistemic: node.epistemic,
+        sourceId: node.sourceId ?? null,
+        derivedFromMemoryIds: node.derivedFromMemoryIds ?? [],
+        revisionHistory: node.revisionHistory ?? [],
+        supersededAt: node.supersededAt ?? null,
+    }));
+    return {
+        memoryIds: [...closure.keys()].sort(),
+        snapshot: JSON.stringify(canonicalize(rows)),
+    };
+}
+
+/** Non-cryptographic change detector only. Authorization is always checked from source records. */
+function fnv1a32(value: string): string {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < value.length; i += 1) {
+        hash ^= value.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Build a holder-local sealed-summary generation plan.
+ *
+ * This function performs no writes and does not authorize the resulting summary by itself.
+ * Callers must persist the returned exact sourceSnapshot and re-check it in the same
+ * IndexedDB transaction that commits the derived MemoryNode (compare-and-swap).
+ */
+export function prepareStoryHolderSealedSummary(
+    input: PrepareStoryHolderSealedSummaryInput,
+): StoryHolderSealedSummaryPlanResult {
+    if (!input || !nonEmpty(input.holderCharacterId) || !nonEmpty(input.holderPersonId)
+        || !input.scope || !nonEmpty(input.scope.storyId)
+        || !nonEmpty(input.scope.generationId) || !nonEmpty(input.scope.branchId)
+        || !['user_confirmed', 'source_verified'].includes(input.scope.confidence)
+        || !Array.isArray(input.sourceNodes) || !Array.isArray(input.lineageNodes)
+        || !nonEmpty(input.promptRevisionFingerprint)
+        || !Number.isSafeInteger(input.previousSummaryRevision) || input.previousSummaryRevision < 0
+        || !Number.isSafeInteger(input.previousSummaryRevision + 1)
+        || !Number.isFinite(input.capturedAt) || input.capturedAt < 0) {
+        return { ok: false, reason: 'invalid_request' };
+    }
+
+    const requester = input.recallContext?.requester;
+    if (!requester || requester.perspective !== 'character'
+        || requester.personId !== input.holderPersonId
+        || !requester.scope || requester.scope.storyId !== input.scope.storyId
+        || requester.scope.generationId !== input.scope.generationId
+        || requester.scope.branchId !== input.scope.branchId) {
+        return { ok: false, reason: 'requester_mismatch' };
+    }
+    if (input.sourceNodes.length === 0) return { ok: false, reason: 'empty_sources' };
+    if (input.sourceNodes.some(node => !node || typeof node !== 'object')) {
+        return { ok: false, reason: 'invalid_request' };
+    }
+
+    const ids = input.sourceNodes.map(node => node?.id);
+    if (ids.some(id => !nonEmpty(id)) || new Set(ids).size !== ids.length) {
+        return { ok: false, reason: 'duplicate_source' };
+    }
+
+    for (const node of input.sourceNodes) {
+        if (node.charId !== input.holderCharacterId
+            || node.epistemic?.holderPersonId !== input.holderPersonId) {
+            return { ok: false, reason: 'holder_mismatch' };
+        }
+        if (!sameScope(node.storyScope, input.scope)) {
+            return { ok: false, reason: 'scope_mismatch' };
+        }
+        // IndexedDB and imported records are runtime input; do not dereference
+        // optional legacy metadata before validating its presence and shape.
+        if (!node.epistemic || typeof node.epistemic !== 'object') {
+            return { ok: false, reason: 'missing_provenance' };
+        }
+        if (node.supersededAt || node.epistemic.status !== 'active') {
+            return { ok: false, reason: 'inactive_source' };
+        }
+        if (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0) {
+            return { ok: false, reason: 'missing_provenance' };
+        }
+        if (!isStoryMemoryNodeEpistemicallyEligible(node, input.recallContext)) {
+            return { ok: false, reason: 'unauthorized_source' };
+        }
+        if (!isMemoryNodeSourceLineageEligibleForRecall(node, input.lineageNodes, input.recallContext)) {
+            return { ok: false, reason: 'incomplete_lineage' };
+        }
+    }
+
+    const sourceMemoryIds = [...ids].sort();
+    const lineageSnapshot = buildStoryHolderSealedSummarySourceSnapshot(input.sourceNodes, input.lineageNodes);
+    if (!lineageSnapshot) return { ok: false, reason: 'incomplete_lineage' };
+    const sourceSnapshot = lineageSnapshot.snapshot;
+
+    return {
+        ok: true,
+        plan: {
+            version: 1,
+            holderCharacterId: input.holderCharacterId,
+            holderPersonId: input.holderPersonId,
+            scope: { ...input.scope },
+            sourceMemoryIds,
+            lineageMemoryIds: lineageSnapshot.memoryIds,
+            sourceSnapshot,
+            sourceSnapshotFingerprint: fnv1a32(sourceSnapshot),
+            promptRevisionFingerprint: input.promptRevisionFingerprint,
+            summaryRevision: input.previousSummaryRevision + 1,
+            capturedAt: input.capturedAt,
+        },
+    };
+}
+
+/** Exact compare token; never use the short FNV fingerprint as an authorization proof. */
+export function isStoryHolderSealedSummarySnapshotCurrent(
+    plan: StoryHolderSealedSummaryPlan,
+    currentSourceSnapshot: string,
+): boolean {
+    return !!plan && plan.version === 1
+        && typeof currentSourceSnapshot === 'string'
+        && plan.sourceSnapshot === currentSourceSnapshot;
+}
