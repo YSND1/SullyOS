@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import type { MemoryNode, MemoryStoryScope, StoryHolderSealedSummaryMetadata } from './types';
+import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
+import { MemoryNodeDB } from './db';
+import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
+import { prepareStoryHolderSealedSummary } from './storyHolderSealedSummary';
+import { commitStoryHolderSealedSummary } from './storyHolderSealedSummaryStore';
+
+const charId = 'sealed-summary-character';
+const personId = 'sealed-summary-person';
+const scope: MemoryStoryScope = {
+    storyId: 'sealed-story',
+    generationId: 'sealed-generation',
+    branchId: 'main',
+    confidence: 'user_confirmed',
+};
+const context: StoryEpistemicRecallContext = {
+    requester: {
+        perspective: 'character',
+        personId,
+        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+    },
+    identityLinks: [],
+};
+const authorization = {
+    holderPersonId: personId,
+    audience: 'holder_only' as const,
+    recipientPersonIds: [],
+    acquisition: 'seen' as const,
+};
+
+function sourceNode(id: string, content = id, overrides: Partial<MemoryNode> = {}): MemoryNode {
+    const floor = id === 'root' ? 1 : 2;
+    const sourceId = `story-theater:main:${floor}:r1`;
+    const epistemic: StoryEpistemicRecord = {
+        id: `ep-${id}`,
+        kind: 'knowledge',
+        holderPersonId: personId,
+        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+        acquisition: 'seen',
+        audience: 'holder_only',
+        recipientPersonIds: [],
+        source: {
+            kind: 'story_message',
+            sourceId,
+            sourceBranchId: 'main',
+            sourceFloor: floor,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            authorization,
+            generationRevisionId: 'generation-revision-1',
+            createdBy: 'assistant',
+            evidenceHash: `evidence-${id}`,
+        },
+        reviewStatus: 'source_verified',
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+    };
+    return {
+        id,
+        charId,
+        content,
+        room: 'living_room',
+        tags: ['sealed-test'],
+        importance: 7,
+        mood: 'calm',
+        embedded: false,
+        createdAt: 1,
+        lastAccessedAt: 1,
+        accessCount: 0,
+        sourceRefs: [{
+            kind: 'story_theater',
+            storyId: scope.storyId,
+            generationId: scope.generationId,
+            branchId: scope.branchId,
+            messageId: floor,
+            originMessageId: floor,
+            originBranchId: 'main',
+            sourceFloor: floor,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            originConfidence: 'stable',
+            sourceRevision: 1,
+            recordedAt: 1,
+        }],
+        storyScope: scope,
+        epistemic,
+        ...overrides,
+    } as MemoryNode;
+}
+
+function makePlan(sources: MemoryNode[], lineage: MemoryNode[], previousSummaryRevision = 0, capturedAt = 100) {
+    const result = prepareStoryHolderSealedSummary({
+        holderCharacterId: charId,
+        holderPersonId: personId,
+        scope,
+        sourceNodes: sources,
+        lineageNodes: lineage,
+        recallContext: context,
+        promptRevisionFingerprint: 'prompt-v1',
+        previousSummaryRevision,
+        capturedAt,
+    });
+    if (!result.ok) throw new Error(`plan failed: ${result.reason}`);
+    return result.plan;
+}
+
+function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], id: string): MemoryNode {
+    const epistemic = buildHolderOnlyDerivedStoryEpistemicRecord(
+        sources,
+        { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+        `ep-${id}`,
+        plan.capturedAt,
+    );
+    if (!epistemic) throw new Error('could not derive holder-only authorization');
+    const metadata: StoryHolderSealedSummaryMetadata = {
+        version: 1,
+        holderCharacterId: plan.holderCharacterId,
+        holderPersonId: plan.holderPersonId,
+        scope: plan.scope,
+        sourceMemoryIds: plan.sourceMemoryIds,
+        lineageMemoryIds: plan.lineageMemoryIds,
+        sourceSnapshot: plan.sourceSnapshot,
+        sourceSnapshotFingerprint: plan.sourceSnapshotFingerprint,
+        promptRevisionFingerprint: plan.promptRevisionFingerprint,
+        summaryRevision: plan.summaryRevision,
+        createdAt: plan.capturedAt,
+    };
+    return {
+        ...sourceNode(id, 'A private continuity summary.'),
+        sourceRefs: sources.flatMap(source => source.sourceRefs || []),
+        epistemic,
+        derivedFromMemoryIds: plan.sourceMemoryIds,
+        storyHolderSealedSummary: metadata,
+    };
+}
+
+afterEach(async () => {
+    for (const node of await MemoryNodeDB.getByCharId(charId)) {
+        await MemoryNodeDB.delete(node.id);
+    }
+});
+
+describe('holder-sealed summary transactional commit', () => {
+    it('atomically stores a holder-only revision and supersedes the previous revision', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        const firstPlan = makePlan([source], [source]);
+        const first = await commitStoryHolderSealedSummary({
+            plan: firstPlan,
+            node: makeSummary(firstPlan, [source], 'summary-r1'),
+            recallContext: context,
+        });
+        expect(first.committed).toBe(true);
+
+        const secondPlan = makePlan([source], [source], 1, 200);
+        const second = await commitStoryHolderSealedSummary({
+            plan: secondPlan,
+            node: makeSummary(secondPlan, [source], 'summary-r2'),
+            recallContext: context,
+        });
+        expect(second.committed).toBe(true);
+        expect((await MemoryNodeDB.getById('summary-r1'))?.supersededAt).toBe(200);
+        expect((await MemoryNodeDB.getById('summary-r2'))?.storyHolderSealedSummary?.summaryRevision).toBe(2);
+    });
+
+    it('rejects an ancestor edit between planning and commit', async () => {
+        const root = sourceNode('root', 'Original ancestor content.');
+        const child = sourceNode('child', 'Derived source content.', { sourceId: root.id });
+        await MemoryNodeDB.saveMany([root, child]);
+        const plan = makePlan([child], [child, root]);
+        await MemoryNodeDB.save({ ...root, content: 'Edited ancestor content.' });
+        const result = await commitStoryHolderSealedSummary({
+            plan,
+            node: makeSummary(plan, [child], 'stale-summary'),
+            recallContext: context,
+        });
+        expect(result).toEqual({ committed: false, reason: 'stale_snapshot' });
+        expect(await MemoryNodeDB.getById('stale-summary')).toBeUndefined();
+    });
+
+    it('rejects a revoked ancestor before committing', async () => {
+        const root = sourceNode('root');
+        const child = sourceNode('child', 'Child content.', { sourceId: root.id });
+        await MemoryNodeDB.saveMany([root, child]);
+        const plan = makePlan([child], [child, root]);
+        await MemoryNodeDB.save({
+            ...root,
+            epistemic: { ...root.epistemic!, status: 'revoked', updatedAt: 200 },
+        });
+        const result = await commitStoryHolderSealedSummary({
+            plan,
+            node: makeSummary(plan, [child], 'revoked-summary'),
+            recallContext: context,
+        });
+        expect(result).toEqual({ committed: false, reason: 'unauthorized_source' });
+        expect(await MemoryNodeDB.getById('revoked-summary')).toBeUndefined();
+    });
+
+    it('does not let a different holder commit the planned summary', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        const plan = makePlan([source], [source]);
+        const wrongContext: StoryEpistemicRecallContext = {
+            requester: { ...context.requester, personId: 'another-person' },
+            identityLinks: [],
+        };
+        const result = await commitStoryHolderSealedSummary({
+            plan,
+            node: makeSummary(plan, [source], 'wrong-holder-summary'),
+            recallContext: wrongContext,
+        });
+        expect(result).toEqual({ committed: false, reason: 'invalid_summary' });
+        expect(await MemoryNodeDB.getById('wrong-holder-summary')).toBeUndefined();
+    });
+});
