@@ -189,6 +189,7 @@ export interface StoryHolderSealedSummaryMetadata {
     version: 1;
     holderCharacterId: string;
     holderPersonId: string;
+    eventBoxId: string;
     scope: MemoryStoryScope;
     sourceMemoryIds: string[];
     lineageMemoryIds: string[];
