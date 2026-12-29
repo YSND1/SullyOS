@@ -196,14 +196,14 @@ export function mergePlateEntries(
     };
 
     for (const item of items) {
-        let text = (item.text || '').replace(/\\s+/g, ' ').trim();
+        let text = (item.text || '').replace(/\s+/g, ' ').trim();
         if (!text) continue;
         if (text.length > PLATE_ENTRY_HARD_MAX_CHARS) text = text.slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
         if (room === 'bedroom' && violatesBedroomRule(text)) {
             console.warn(`🚪 [RoomPlate] 卧室门牌拦截关系命名条目: "${text.slice(0, 40)}"`);
             continue;
         }
-        const tag = (item.tag || '').replace(/\\s+/g, '').slice(0, 6) || undefined;
+        const tag = (item.tag || '').replace(/\s+/g, '').slice(0, 6) || undefined;
         const base = item.basedOn ? byLabel.get(String(item.basedOn).trim().toUpperCase()) : undefined;
         if (base && !usedIds.has(base.id)) {
             usedIds.add(base.id);
@@ -487,7 +487,7 @@ export function buildPlateConsolidationPrompt(args: {
             ...unattributedLines.map(line => `- [来源未核验] ${line}`),
         ];
         const materialBlock = materialRows.length > 0
-            ? materialRows.join('\\n')
+            ? materialRows.join('\n')
             : '（本轮没有新材料，仅整理现有条目）';
         return `## 门牌「${title}」(room: ${plate.room}，上限 ${PLATE_ENTRY_CAPS[plate.room]} 条)
 收录范围：${ROOM_RULES[plate.room]}
