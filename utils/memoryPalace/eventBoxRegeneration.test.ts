@@ -151,7 +151,17 @@ describe('automatic EventBox summary provenance', () => {
             }));
         }
         mocks.safeFetchJson.mockImplementationOnce(async () => {
-            await MemoryNodeDB.save({ ...archived, content: '模型运行期间变化的归档来源' });
+            await MemoryNodeDB.save({
+                ...archived,
+                sourceRefs: [{
+                    kind: 'story_theater',
+                    storyId: 'story-a',
+                    generationId: 'generation-a',
+                    branchId: 'main',
+                    messageId: 777,
+                    sourceRevision: 2,
+                } as any],
+            });
             return completion('不应提交的自动摘要。');
         });
 
