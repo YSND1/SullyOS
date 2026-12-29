@@ -75,7 +75,7 @@ export async function createStoryHolderSealedSummary(input: {
     const prepared = prepareStoryHolderSealedSummary({
         holderCharacterId: input.charId,
         holderPersonId,
-        eventBoxId: box.id,
+        eventBox: box,
         scope,
         sourceNodes: sources,
         lineageNodes: nodes,
