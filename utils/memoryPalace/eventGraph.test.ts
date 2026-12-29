@@ -848,8 +848,8 @@ describe('conservative mixed EventBox split suggestions', () => {
         const box = makeBox('conflicting');
         const conflicting = makeNode('conflict', 'ambiguous');
         conflicting.sourceRefs = [
-            { kind: 'story_theater', storyId: 'story-a', generationId: 'generation-1', branchId: 'main', recordedAt: 1 },
-            { kind: 'story_theater', storyId: 'story-b', generationId: 'generation-1', branchId: 'main', recordedAt: 2 },
+            { kind: 'story_theater', storyId: 'story-a', generationId: 'generation-1', branchId: 'main', messageId: 1, originMessageId: 1, originConfidence: 'stable', recordedAt: 1 },
+            { kind: 'story_theater', storyId: 'story-b', generationId: 'generation-1', branchId: 'main', messageId: 2, originMessageId: 2, originConfidence: 'stable', recordedAt: 2 },
         ];
         const members = [
             conflicting,
