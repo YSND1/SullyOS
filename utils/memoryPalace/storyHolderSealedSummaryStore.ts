@@ -7,6 +7,7 @@ import {
 import { runMemoryTransaction, txRequest } from './db';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
+import { isEventBoxCompositionAuditCurrent } from './eventBoxComposition';
 import { hasCompleteStoryEpistemicSourceLineage, withMemorySourceDependencyKeys } from './sourceDependency';
 import type { EventBox, MemoryNode, StoryHolderSealedSummaryMetadata } from './types';
 import {
