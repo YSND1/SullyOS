@@ -159,6 +159,8 @@ describe('story memory provenance', () => {
                 theaterOriginFloor: 7,
                 theaterOriginConfidence: 'stable',
                 theaterRevision: 3,
+                theaterTimestampVersion: 1,
+                theaterTimelineTimestamp: 1_709_999_900_000,
                 memoryStoryScope: scope,
                 theaterStoryDate: '兰历三十二年六月',
             },
@@ -178,8 +180,36 @@ describe('story memory provenance', () => {
             sourceFloor: 7,
             sourceFloorBasis: 'branch_ordinal_v1',
             recordedAt: 1_710_000_000_000,
+            storyTimestamp: 1_709_999_900_000,
             storyTime: { label: '兰历三十二年六月', confidence: 'explicit' },
         });
+    });
+
+    it('does not invent a numeric story clock without an explicit timestamp version', () => {
+        const scope = {
+            storyId: 'suyu-mainline',
+            generationId: 'second-life',
+            branchId: 'branch-modern',
+            confidence: 'user_confirmed' as const,
+        };
+        const unversionedMirror: Message = {
+            id: 601,
+            charId: 'chat-suyu',
+            role: 'assistant',
+            type: 'text',
+            content: '无版本标记的镜像',
+            timestamp: 1_710_000_000_000,
+            metadata: {
+                source: 'story_theater_memory',
+                theaterId: 'branch-modern',
+                theaterCentralId: 42,
+                memoryStoryScope: scope,
+                theaterTimelineTimestamp: 1_709_000_000_000,
+            },
+        };
+        const [ref] = buildStoryMirrorMemorySourceRefs([unversionedMirror], scope);
+        expect(ref.recordedAt).toBe(unversionedMirror.timestamp);
+        expect(ref.storyTimestamp).toBeUndefined();
     });
 
     it('excludes unrelated threads and returns source floors in narrative message order', () => {
