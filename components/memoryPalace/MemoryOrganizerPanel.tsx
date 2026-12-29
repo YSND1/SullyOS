@@ -4,7 +4,7 @@ import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor
 import type { Message, StoryTheaterEntry } from '../../types';
 import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemorySourceReviewRecord, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
-import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, memorySourceSnapshotKey } from '../../utils/memoryPalace/db';
 import { readStoredMainApi, readStoredMemoryLightLlm } from '../../utils/apiSlots';
 import { regenerateEventBoxSummary, regenerateEventBoxSummaryExcludingMembers } from '../../utils/memoryPalace/eventBoxCompression';
 import { getEmbeddingConfig, getRemoteVectorConfig, hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../utils/memoryPalace/pipeline';
@@ -25,6 +25,7 @@ import {
     buildLegacyMemorySourceCandidates,
     buildLegacyMemorySourceReviewQueue,
     buildTraceOnlyMemorySourceRefFromReviewedCandidate,
+    buildLegacyMemorySourceCandidateFingerprint,
     canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
     needsLegacyMemorySourceReview,
@@ -49,6 +50,7 @@ type TimelineMode = 'list' | 'unboxed' | 'sealed' | 'recorded' | 'story' | 'grap
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
 type LegacySourceReviewView = {
+    nodeSnapshotKey: string;
     items: LegacyMemorySourceReviewItem[];
     centralById: Map<number, Message>;
     mirrorById: Map<number, Message>;
@@ -103,9 +105,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
-    const latestSourceLinkReview = (node: MemoryNode) => (node.sourceReviewHistory || [])
-        .slice().reverse()
-        .find(record => record.decision === 'source_confirmed' || record.decision === 'scope_confirmed');
+    const latestSourceLinkReview = (node: MemoryNode) => {
+        const fingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
+        return (node.sourceReviewHistory || []).slice().reverse().find(record =>
+            (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed')
+            && record.memorySnapshotFingerprint === fingerprint,
+        );
+    };
 
     useEffect(() => {
         let active = true;
@@ -320,9 +326,15 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
 
     const loadLegacySourceReview = async (node: MemoryNode, manualMessageId?: number) => {
         setExpandedSourceReviewId(node.id);
-        if (sourceReviewViews[node.id] && manualMessageId === undefined) return;
         setSourceReviewLoadingId(node.id);
         try {
+            const freshNode = await MemoryNodeDB.getById(node.id);
+            if (!freshNode || freshNode.charId !== charId || freshNode.supersededAt) {
+                throw new Error('这条记忆已变化或失效，请刷新后重新打开来源审核。');
+            }
+            if (sourceReviewViews[node.id]?.nodeSnapshotKey === memorySourceSnapshotKey(freshNode)
+                && manualMessageId === undefined) return;
+            node = freshNode;
             let mirrorRows = mirrorMessagesCacheRef.current?.charId === charId
                 ? mirrorMessagesCacheRef.current.rows : null;
             if (!mirrorRows) {
@@ -405,6 +417,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setSourceReviewViews(current => ({
                 ...current,
                 [node.id]: {
+                    nodeSnapshotKey: memorySourceSnapshotKey(node),
                     items,
                     centralById: new Map(centralRows.map(message => [message.id, message])),
                     mirrorById: new Map(auditMirrors.map(message => [message.id, message])),
@@ -470,10 +483,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         node: MemoryNode,
         record: MemorySourceReviewRecord,
         additionalPatch: Partial<MemoryNode> = {},
+        expectedSnapshotKey?: string,
     ) => {
         const fresh = await MemoryNodeDB.getById(node.id);
-        if (!fresh || fresh.charId !== charId || fresh.supersededAt) {
-            throw new Error('这条记忆已变化或来源已失效，请刷新后重新审核。');
+        if (!fresh || fresh.charId !== charId || fresh.supersededAt
+            || (expectedSnapshotKey && memorySourceSnapshotKey(fresh) !== expectedSnapshotKey)) {
+            throw new Error('这条记忆的正文、来源或审核状态已变化，请刷新后重新审核。');
         }
         const history = [...(fresh.sourceReviewHistory || []), record].slice(-50);
         const { written } = await MemoryNodeDB.commitGuarded([{
@@ -499,6 +514,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         setSavingReviewId(node.id);
         setError('');
         try {
+            const view = sourceReviewViews[node.id];
+            const freshNode = await MemoryNodeDB.getById(node.id);
+            if (!view || !freshNode || freshNode.charId !== charId || freshNode.supersededAt
+                || memorySourceSnapshotKey(freshNode) !== view.nodeSnapshotKey) {
+                throw new Error('记忆正文、来源或审核历史已变化；请重新载入候选后再决定。');
+            }
             const currentItem = decision === 'confirm_source'
                 ? await revalidateLegacySourceCandidate(item)
                 : item;
@@ -522,9 +543,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 ...(reviewed.mirrorMessageId ? { mirrorMessageId: reviewed.mirrorMessageId } : {}),
                 ...(centralMessageId ? { centralMessageId } : {}),
                 ...(sourceTheaterId ? { sourceTheaterId } : {}),
+                ...(decision === 'confirm_source'
+                    ? { memorySnapshotFingerprint: buildLegacyMemorySourceCandidateFingerprint(freshNode) }
+                    : {}),
                 scopeStatus: 'unresolved',
             };
-            await persistSourceReviewRecord(node, record);
+            await persistSourceReviewRecord(node, record, {}, view.nodeSnapshotKey);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '保存来源审核决定失败');
         } finally {
@@ -534,8 +558,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
 
     const confirmLegacySourceScope = async (node: MemoryNode, record: MemorySourceReviewRecord) => {
         const view = sourceReviewViews[node.id];
-        if (!view || !record.centralMessageId || !record.sourceTheaterId) {
-            setError('尚未载入这条已确认来源的原始楼层，请重新打开来源审核。');
+        if (!view || !record.centralMessageId || !record.sourceTheaterId || !record.memorySnapshotFingerprint) {
+            setError('这条来源确认缺少当前记忆修订凭据；请重新载入候选并确认来源。');
             return;
         }
         const entry = storyEntries.find(item => item.id === record.sourceTheaterId);
@@ -585,8 +609,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         }
         const fresh = await MemoryNodeDB.getById(node.id);
         if (!fresh || fresh.charId !== charId || fresh.supersededAt
+            || buildLegacyMemorySourceCandidateFingerprint(fresh) !== record.memorySnapshotFingerprint
             || !canAppendLegacySourceRefToScope(fresh, scope)) {
-            setError('记忆已有来源与当前故事范围不一致，或世次信息不完整；未追加来源引用。');
+            setError('记忆正文、来源或范围已变化，或已有来源与当前故事范围不一致；未追加来源引用。');
+            return;
+        }
+        const latestCandidateReview = [...(fresh.sourceReviewHistory || [])].reverse().find(review =>
+            review.centralMessageId === record.centralMessageId
+            && review.mirrorMessageId === record.mirrorMessageId,
+        );
+        if (!latestCandidateReview || latestCandidateReview.decision !== 'source_confirmed'
+            || latestCandidateReview.memorySnapshotFingerprint !== record.memorySnapshotFingerprint) {
+            setError('这条来源审核决定已被后续记录取代；请重新审核。');
             return;
         }
         const nextRefs = [...(fresh.sourceRefs || []), ref].filter((item, index, all) =>
@@ -602,6 +636,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             decision: 'scope_confirmed',
             scopeStatus: 'user_confirmed',
             scope,
+            memorySnapshotFingerprint: buildLegacyMemorySourceCandidateFingerprint({
+                ...fresh, storyScope: scope, sourceRefs: nextRefs,
+            }),
         };
         setSavingReviewId(node.id);
         setError('');
@@ -609,7 +646,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             await persistSourceReviewRecord(fresh, recordNext, {
                 storyScope: scope,
                 sourceRefs: nextRefs,
-            });
+            }, memorySourceSnapshotKey(fresh));
             setExpandedSourceReviewId(null);
             setManualSourceMessageId('');
             setSourceReviewViews(current => {
@@ -1505,8 +1542,11 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                             <div style={{ marginTop: 7, fontSize: 9, color: '#92400e' }}>没有新的候选来源；原有引用保持不变。</div>
                                         ) : null}
                                         {(() => {
+                                            const currentFingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
                                             const pendingScope = [...(node.sourceReviewHistory || [])].reverse()
-                                                .find(record => record.decision === 'source_confirmed' && record.scopeStatus === 'unresolved');
+                                                .find(record => record.decision === 'source_confirmed'
+                                                    && record.scopeStatus === 'unresolved'
+                                                    && record.memorySnapshotFingerprint === currentFingerprint);
                                             if (!pendingScope) return null;
                                             const sourceEntry = storyEntries.find(item => item.id === pendingScope.sourceTheaterId);
                                             const hasConfirmedIdentity = Boolean(sourceEntry?.memoryIdentity?.storyId && sourceEntry.memoryIdentity.generationId);
@@ -1699,11 +1739,11 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                                 const verified = item.pairStatus === 'exact_pair_verified'
                                                                     || item.pairStatus === 'central_message_verified';
                                                                 const reviewHistory = node.sourceReviewHistory || [];
+                                                                const currentFingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
                                                                 const alreadyConfirmed = reviewHistory.some(record =>
-                                                                    record.decision === 'source_confirmed' || record.decision === 'scope_confirmed',
-                                                                ) && reviewHistory.some(record =>
                                                                     record.centralMessageId === centralId
-                                                                    && (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed'),
+                                                                    && (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed')
+                                                                    && record.memorySnapshotFingerprint === currentFingerprint,
                                                                 );
                                                                 const basisLabel = item.basis === 'explicit_node_pointer' ? '原记忆中的消息指针'
                                                                     : item.basis === 'exact_content_match' ? '正文完全匹配'
