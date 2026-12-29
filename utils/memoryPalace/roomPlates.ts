@@ -802,7 +802,7 @@ export function findRoomPlateEntrySourceCandidates(
     const existing = new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()));
     return nodes
         .filter(node => verifier.verifyNode(node) && normalizeRoomPlateSourceText(node.content) === key
-            && !existing.has(node.id))
+            && (!existing.has(node.id) || !entry.sourceAssociationBasis))
         .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
         .map(node => node.id);
 }
