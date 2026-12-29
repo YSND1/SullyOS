@@ -872,7 +872,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 <EventBoxCompositionAuditPanel
                     charId={charId}
                     charName={charName}
-                    boxes={visibleEventBoxes}
+                    boxes={eventBoxes}
                     nodes={nodes}
                     onOpenGraph={() => { setTimelineMode('graph'); setSelectedTimelineGroup(null); }}
                 />
