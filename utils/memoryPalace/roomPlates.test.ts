@@ -21,6 +21,7 @@ import {
 import type { MemoryNode, PlateEntry, RoomPlate } from './types';
 import { MemoryNodeDB, RoomPlateDB, mutatePlateWithMemoryNodes } from './db';
 import { PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from './types';
+import { buildLegacyStoryScopeReviewFingerprint } from './storyScope';
 
 const NOW = 1_700_000_000_000;
 
@@ -572,6 +573,29 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         }
         expect(isRoomPlateSourceNodeSafe(safeGeneral, all)).toBe(true);
         expect(pickMaterialNodes(all, 'user_room')).toEqual([safeGeneral]);
+    });
+
+    it('allows a fingerprinted general-use override but re-quarantines it after edits', () => {
+        const reviewed: MemoryNode = {
+            id: 'reviewed-general-story-marker',
+            charId: 'c1',
+            content: '【剧情《大兰朝》】用户逐条核验后确认这是普通内容',
+            room: 'user_room',
+            tags: ['第二世'],
+            sourceRefs: [],
+            legacyStoryScopeStatus: 'confirmed_general',
+            importance: 5,
+            mood: 'neutral',
+            createdAt: 1,
+            lastAccessedAt: 1,
+            accessCount: 0,
+            embedded: true,
+        };
+        reviewed.legacyStoryScopeReviewFingerprint = buildLegacyStoryScopeReviewFingerprint(reviewed);
+        expect(isRoomPlateSourceNodeSafe(reviewed, [reviewed])).toBe(true);
+        expect(pickMaterialNodes([reviewed], 'user_room')).toEqual([reviewed]);
+        const edited = { ...reviewed, content: '正文已变更，旧审核失效' };
+        expect(isRoomPlateSourceNodeSafe(edited, [edited])).toBe(false);
     });
 
     it('旧条目没有来源或人工确认记录时默认隔离', () => {
