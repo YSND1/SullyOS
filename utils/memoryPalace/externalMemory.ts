@@ -12,7 +12,8 @@ import type { MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import type { MemoryOrganizerPromptRevision, MemoryOrganizerPromptSnapshot } from './organizerRules';
 
 export const EXTERNAL_MEMORY_MAX_CHARS = 50_000;
 export const EXTERNAL_MEMORY_CHUNK_CHARS = 3_000;
@@ -100,9 +101,13 @@ export function splitExternalMemoryText(
     return chunks;
 }
 
-export function buildExternalMemoryPrompt(charName: string, userName: string): string {
+export function buildExternalMemoryPrompt(
+    charName: string,
+    userName: string,
+    organizerPromptSnapshot: MemoryOrganizerPromptSnapshot = readMemoryOrganizerPromptSnapshot(),
+): string {
     const userLabel = userName || '用户';
-    return `${readMemoryOrganizerPrompt()}\n\n你是“外部记忆搬家整理器”。这些文字来自别的应用、设备或记忆系统，要迁入 ${charName} 的记忆。
+    return `${organizerPromptSnapshot.prompt}\n\n你是“外部记忆搬家整理器”。这些文字来自别的应用、设备或记忆系统，要迁入 ${charName} 的记忆。
 
 你必须同时完成两个硬目标，缺一不可：
 A. 输出能被程序直接解析、字段符合下方定义的完整 JSON 数组。
@@ -260,6 +265,7 @@ export function parseExternalMemoryItems(
     charId: string,
     importedAt: number = Date.now(),
     orderOffset: number = 0,
+    organizerPromptRevision?: MemoryOrganizerPromptRevision,
 ): MemoryNode[] {
     return parsed
         .filter(item => item && typeof item.content === 'string' && item.content.trim())
@@ -290,6 +296,7 @@ export function parseExternalMemoryItems(
                 pinnedUntil: null,
                 eventBoxId: null,
                 origin: 'extraction',
+                ...(organizerPromptRevision ? { organizerPromptRevision: { ...organizerPromptRevision } } : {}),
             };
         });
 }
@@ -309,7 +316,12 @@ export async function extractExternalMemoryText(
     const chunks = splitExternalMemoryText(rawText);
     const memories: MemoryNode[] = [];
     const batches: ExternalMemoryBatchResult[] = [];
-    const systemPrompt = buildExternalMemoryPrompt(charName, userName);
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
+    const systemPrompt = buildExternalMemoryPrompt(charName, userName, organizerPromptSnapshot);
+    const organizerPromptRevision: MemoryOrganizerPromptRevision = {
+        ...organizerPromptSnapshot.revision,
+        purpose: 'external_import',
+    };
     const importedAt = Date.now();
 
     for (let index = 0; index < chunks.length; index++) {
@@ -359,7 +371,9 @@ export async function extractExternalMemoryText(
                 const reply = data.choices?.[0]?.message?.content || '';
                 const parsed = parseCompleteExternalMemoryReply(reply);
                 assertExternalMemorySchema(parsed);
-                const nodes = parseExternalMemoryItems(parsed, charId, importedAt, memories.length);
+                const nodes = parseExternalMemoryItems(
+                    parsed, charId, importedAt, memories.length, organizerPromptRevision,
+                );
                 assertExternalMemoryCoverage(chunks[index], nodes);
                 memories.push(...nodes);
                 batches.push({ index: index + 1, total: chunks.length, extracted: nodes.length, ok: true });
