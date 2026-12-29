@@ -78,6 +78,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
+    const latestSourceLinkReview = (node: MemoryNode) => (node.sourceReviewHistory || [])
+        .slice().reverse()
+        .find(record => record.decision === 'source_confirmed' || record.decision === 'scope_confirmed');
+
     useEffect(() => {
         let active = true;
         setLoading(true);
@@ -847,6 +851,186 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         ) : <div style={{ marginTop: 6, fontSize: 10, color: '#a16207' }}>没有已保存的故事 / 世代 / 分支标记；系统不会猜测它属于哪一世或哪条分支。</div>}
                                         <div style={{ marginTop: 5, fontSize: 10, color: '#64748b' }}>记忆日期：{formatDateTime(node.createdAt)} · 标签：{node.tags?.join('、') || '无'}</div>
                                         <div style={{ marginTop: 3, fontSize: 9, color: '#a16207' }}>原始剧情楼层未建立；核对来源后才能补录，不会自动生成虚构楼层引用。</div>
+                                        {latestSourceLinkReview(node) && (
+                                            <div style={{ marginTop: 7, padding: 8, border: '1px solid #bfdbfe', borderRadius: 8, background: '#eff6ff' }}>
+                                                <div style={{ fontSize: 9, fontWeight: 700, color: '#1d4ed8' }}>
+                                                    {latestSourceLinkReview(node)?.decision === 'scope_confirmed'
+                                                        ? '消息来源与剧情范围均已人工确认'
+                                                        : '消息来源已人工确认 · 故事/世代/分支范围仍待确认'}
+                                                </div>
+                                                <div style={{ marginTop: 3, fontSize: 9, color: '#475569' }}>
+                                                    {latestSourceLinkReview(node)?.sourceTheaterId || '剧场来源已记录'}
+                                                    {latestSourceLinkReview(node)?.centralMessageId
+                                                        ? ` · 中央楼层 #${latestSourceLinkReview(node)?.centralMessageId}` : ''}
+                                                    {' · '}{latestSourceLinkReview(node)?.pairStatus === 'exact_pair_verified'
+                                                        ? '镜像与中央楼层精确配对' : '中央楼层唯一定位'}
+                                                </div>
+                                                {latestSourceLinkReview(node)?.decision === 'source_confirmed'
+                                                    && latestSourceLinkReview(node)?.scopeStatus === 'unresolved'
+                                                    && storyEntries.some(entry => entry.id === latestSourceLinkReview(node)?.sourceTheaterId
+                                                        && entry.memoryIdentity?.storyId && entry.memoryIdentity.generationId) && (
+                                                    <button type="button"
+                                                        disabled={savingReviewId === node.id}
+                                                        onClick={() => {
+                                                            setExpandedSourceReviewId(node.id);
+                                                            void loadLegacySourceReview(node);
+                                                        }}
+                                                        style={{ marginTop: 6, border: '1px solid #93c5fd', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#1d4ed8', fontSize: 9, fontWeight: 700 }}>
+                                                        重新核对并确认剧情范围
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+                                        <div style={{ marginTop: 8 }}>
+                                            <button type="button"
+                                                disabled={Boolean(savingReviewId)}
+                                                onClick={() => {
+                                                    if (expandedSourceReviewId === node.id) {
+                                                        setExpandedSourceReviewId(null);
+                                                    } else {
+                                                        void loadLegacySourceReview(node);
+                                                    }
+                                                }}
+                                                style={{ width: '100%', border: '1px solid #d6b76b', borderRadius: 8, padding: '8px 10px', background: '#fffdf5', color: '#92400e', fontSize: 10, fontWeight: 750, textAlign: 'left' }}>
+                                                {expandedSourceReviewId === node.id ? '收起原始来源审核' : '查找并审核原始剧情来源'}
+                                            </button>
+                                            {expandedSourceReviewId === node.id && (
+                                                <div style={{ marginTop: 8, padding: 9, border: '1px solid #f1e0b5', borderRadius: 9, background: '#fffefa' }}>
+                                                    <div style={{ fontSize: 9, lineHeight: 1.55, color: '#78350f' }}>
+                                                        下列项目只是按原始消息指针、正文相似度和记录时间排列的候选。只有中央消息配对通过核验后，才能确认节点来源；确认节点来源仍不会自动确认世次或分支。
+                                                    </div>
+                                                    {sourceReviewLoadingId === node.id ? (
+                                                        <div style={{ marginTop: 8, fontSize: 10, color: '#64748b' }}>正在读取角色聊天镜像并核对中央剧情楼层…</div>
+                                                    ) : !sourceReviewViews[node.id] ? (
+                                                        <div style={{ marginTop: 8, fontSize: 10, color: '#64748b' }}>尚未加载候选。</div>
+                                                    ) : sourceReviewViews[node.id].items.length === 0 ? (
+                                                        <div style={{ marginTop: 8, fontSize: 10, color: '#92400e' }}>
+                                                            没有找到可列出的候选。原始记录仍保留为未关联状态，不会因没有候选而补造来源。
+                                                        </div>
+                                                    ) : (
+                                                        <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+                                                            {sourceReviewViews[node.id].items.map(item => {
+                                                                const centralId = item.pairEvidence?.centralMessageId
+                                                                    ?? item.centralMessageEvidence?.centralMessageId
+                                                                    ?? item.centralMessageId;
+                                                                const central = centralId ? sourceReviewViews[node.id].centralById.get(centralId) : undefined;
+                                                                const mirror = item.mirrorMessageId
+                                                                    ? sourceReviewViews[node.id].mirrorById.get(item.mirrorMessageId) : undefined;
+                                                                const verified = item.pairStatus === 'exact_pair_verified'
+                                                                    || item.pairStatus === 'central_message_verified';
+                                                                const reviewHistory = node.sourceReviewHistory || [];
+                                                                const alreadyConfirmed = reviewHistory.some(record =>
+                                                                    record.decision === 'source_confirmed' || record.decision === 'scope_confirmed',
+                                                                ) && reviewHistory.some(record =>
+                                                                    record.centralMessageId === centralId
+                                                                    && (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed'),
+                                                                );
+                                                                const basisLabel = item.basis === 'explicit_node_pointer' ? '原记忆中的消息指针'
+                                                                    : item.basis === 'exact_content_match' ? '正文完全匹配'
+                                                                        : item.basis === 'fuzzy_similarity' ? '正文相似度候选'
+                                                                            : item.basis === 'timestamp_proximity' ? '记录时间接近' : '人工指定候选';
+                                                                return (
+                                                                    <div key={item.mirrorMessageId ? `mirror:${item.mirrorMessageId}` : `central:${item.centralMessageId}`}
+                                                                        style={{ border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff', padding: 8 }}>
+                                                                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                                                                            <strong style={{ fontSize: 9, color: '#334155' }}>
+                                                                                {central?.metadata?.theaterId || mirror?.metadata?.theaterId || '未识别剧场'}
+                                                                            </strong>
+                                                                            <span style={{ fontSize: 8, color: verified ? '#166534' : '#92400e' }}>
+                                                                                {item.pairStatus === 'exact_pair_verified' ? '镜像→中央楼层精确配对'
+                                                                                    : item.pairStatus === 'central_message_verified' ? '中央楼层唯一核验'
+                                                                                        : `来源配对待核验${item.pairRejectionReason ? ` · ${item.pairRejectionReason}` : ''}`}
+                                                                            </span>
+                                                                        </div>
+                                                                        <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                                                            {basisLabel}{item.score !== undefined ? ` · 排序参考 ${item.score}/100` : ''}
+                                                                            {' · '}中央楼层 #{centralId || '未知'}
+                                                                            {mirror ? ` · 镜像 #${mirror.id}` : ''}
+                                                                            {' · '}{central ? formatDateTime(central.timestamp) : '原始记录时间未知'}
+                                                                        </div>
+                                                                        {(central?.content || mirror?.content) && (
+                                                                            <div style={{ marginTop: 6, fontSize: 9, color: '#475569', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                                                                                {central?.content || mirror?.content}
+                                                                            </div>
+                                                                        )}
+                                                                        {mirror && central && (
+                                                                            <div style={{ marginTop: 4, fontSize: 8, color: mirror.timestamp === central.timestamp ? '#15803d' : '#92400e' }}>
+                                                                                镜像时间{mirror.timestamp === central.timestamp ? '与中央楼层一致' : '与中央楼层不一致'}；时间只作佐证，不替代 ID 指针。
+                                                                            </div>
+                                                                        )}
+                                                                        {alreadyConfirmed ? (
+                                                                            <div style={{ marginTop: 6, fontSize: 9, color: '#166534' }}>这条候选已保存人工确认记录。</div>
+                                                                        ) : (
+                                                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
+                                                                                <button type="button"
+                                                                                    disabled={!verified || savingReviewId === node.id}
+                                                                                    onClick={() => void decideLegacySourceCandidate(node, item, 'confirm_source')}
+                                                                                    style={{ border: '1px solid #86efac', borderRadius: 7, padding: '5px 8px', background: verified ? '#f0fdf4' : '#f8fafc', color: verified ? '#166534' : '#94a3b8', fontSize: 9, fontWeight: 700 }}>
+                                                                                    确认这是该记忆的来源
+                                                                                </button>
+                                                                                <button type="button"
+                                                                                    disabled={savingReviewId === node.id}
+                                                                                    onClick={() => void decideLegacySourceCandidate(node, item, 'defer')}
+                                                                                    style={{ border: '1px solid #e2e8f0', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#64748b', fontSize: 9 }}>
+                                                                                    暂缓
+                                                                                </button>
+                                                                                <button type="button"
+                                                                                    disabled={savingReviewId === node.id}
+                                                                                    onClick={() => void decideLegacySourceCandidate(node, item, 'reject_source')}
+                                                                                    style={{ border: '1px solid #fecaca', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#b91c1c', fontSize: 9 }}>
+                                                                                    不是这条来源
+                                                                                </button>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                    {(() => {
+                                                        const pendingScope = [...(node.sourceReviewHistory || [])].reverse()
+                                                            .find(record => record.decision === 'source_confirmed' && record.scopeStatus === 'unresolved');
+                                                        if (!pendingScope) return null;
+                                                        const entry = storyEntries.find(item => item.id === pendingScope.sourceTheaterId);
+                                                        const hasConfirmedIdentity = Boolean(entry?.memoryIdentity?.storyId && entry.memoryIdentity.generationId);
+                                                        return (
+                                                            <div style={{ marginTop: 9, padding: 8, border: '1px solid #bfdbfe', borderRadius: 8, background: '#eff6ff' }}>
+                                                                <div style={{ fontSize: 9, lineHeight: 1.5, color: '#1e40af' }}>
+                                                                    消息来源已确认，故事/世代/分支范围仍待确认。当前剧场
+                                                                    {hasConfirmedIdentity ? '已有用户确认的身份，可以单独确认范围。' : '尚未保存用户确认的 Story / Generation 身份，不能补造范围。'}
+                                                                </div>
+                                                                {hasConfirmedIdentity && (
+                                                                    <button type="button" disabled={savingReviewId === node.id}
+                                                                        onClick={() => void confirmLegacySourceScope(node, pendingScope)}
+                                                                        style={{ marginTop: 6, border: '1px solid #93c5fd', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#1d4ed8', fontSize: 9, fontWeight: 700 }}>
+                                                                        单独确认故事 / 世代 / 分支
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })()}
+                                                </div>
+                                            )}
+                                        </div>
+                                        {node.sourceReviewHistory?.length > 0 && (
+                                            <details style={{ marginTop: 8, borderTop: '1px solid #fef3c7', paddingTop: 7 }}>
+                                                <summary style={{ cursor: 'pointer', fontSize: 9, fontWeight: 700, color: '#92400e' }}>
+                                                    来源审核历史（{node.sourceReviewHistory.length}）
+                                                </summary>
+                                                <div style={{ marginTop: 6, display: 'grid', gap: 5 }}>
+                                                    {node.sourceReviewHistory.slice().reverse().map((review, index) => (
+                                                        <div key={index} style={{ fontSize: 9, color: '#64748b', lineHeight: 1.5 }}>
+                                                            {formatDateTime(review.at)} · {review.decision === 'source_confirmed' ? '人工确认消息来源'
+                                                                : review.decision === 'scope_confirmed' ? '人工确认剧情范围'
+                                                                    : review.decision === 'source_rejected' ? '排除候选来源' : '暂缓审核'}
+                                                            {' · '}{review.sourceTheaterId || '剧场未知'}
+                                                            {review.centralMessageId ? ` · 中央楼层 #${review.centralMessageId}` : ''}
+                                                            {' · '}{review.scopeStatus === 'user_confirmed' ? '范围已确认' : '范围未确认'}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </details>
+                                        )}
                                         {(node.revisionHistory || []).length > 0 && (
                                             <details style={{ marginTop: 8, borderTop: '1px solid #fef3c7', paddingTop: 7 }}>
                                                 <summary style={{ cursor: 'pointer', fontSize: 9, fontWeight: 700, color: '#92400e' }}>
