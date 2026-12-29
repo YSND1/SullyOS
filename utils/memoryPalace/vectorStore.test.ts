@@ -117,7 +117,7 @@ describe('Story source/content retry dedup', () => {
         const supersedeDescendants = vi.spyOn(MemoryNodeDB, 'supersedeDescendantsBySourceIds')
             .mockResolvedValue(['old-derived-child']);
         vi.spyOn(MemoryNodeDB, 'getByCharId').mockResolvedValue([oldNode]);
-        vi.spyOn(MemoryNodeDB, 'save').mockResolvedValue({ ...oldNode, supersededAt: 20 });
+        vi.spyOn(MemoryNodeDB, 'save').mockResolvedValue(undefined);
         vi.spyOn(MemoryVectorDB, 'delete').mockResolvedValue(undefined);
         vi.spyOn(MemoryVectorDB, 'getAllByCharId').mockResolvedValue([]);
         const invalidatePlate = vi.spyOn(RoomPlates, 'invalidateRoomPlateEntriesForMemoryIds').mockResolvedValue(1);
