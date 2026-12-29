@@ -96,6 +96,7 @@ export function prepareStoryHolderSealedSummary(
         || !Array.isArray(input.sourceNodes) || !Array.isArray(input.lineageNodes)
         || !nonEmpty(input.promptRevisionFingerprint)
         || !Number.isSafeInteger(input.previousSummaryRevision) || input.previousSummaryRevision < 0
+        || !Number.isSafeInteger(input.previousSummaryRevision + 1)
         || !Number.isFinite(input.capturedAt) || input.capturedAt < 0) {
         return { ok: false, reason: 'invalid_request' };
     }
@@ -109,6 +110,9 @@ export function prepareStoryHolderSealedSummary(
         return { ok: false, reason: 'requester_mismatch' };
     }
     if (input.sourceNodes.length === 0) return { ok: false, reason: 'empty_sources' };
+    if (input.sourceNodes.some(node => !node || typeof node !== 'object')) {
+        return { ok: false, reason: 'invalid_request' };
+    }
 
     const ids = input.sourceNodes.map(node => node?.id);
     if (ids.some(id => !nonEmpty(id)) || new Set(ids).size !== ids.length) {
