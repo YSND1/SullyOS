@@ -57,6 +57,8 @@ import {
     shouldIncludeStoryTheaterArchiveSummaries,
     selectStoryTheaterPublicMessages,
     selectStoryTheaterPromptHistory,
+    selectStoryTheaterPublicMessages,
+    projectStoryTheaterUserInstruction,
     buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
@@ -156,6 +158,42 @@ describe('Story Theater prompt-level history isolation', () => {
         expect(director.map(row => row.id)).toContain(8);
         expect(actorA.map(row => row.id)).toContain(4);
         expect(director.map(row => row.id)).toContain(4);
+    });
+
+    it('projects the live user instruction only to its selected actor or director target', () => {
+        const selectedMetadata = {
+            theaterInstructionAudience: 'selected_participants',
+            theaterInstructionRecipientCharacterIds: ['actor-a'],
+        };
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-a',
+        })).toBe('secret directive');
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-b',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'director',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'director' })).toBe('director note');
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'actor', characterId: 'actor-a' })).toBeUndefined();
+    });
+
+    it('excludes director-only and selected-participant instructions from shared scene recall', () => {
+        const history = [
+            { id: 20, role: 'user', content: 'public directive', timestamp: 20, metadata: { theaterInstructionAudience: 'all_participants' } },
+            { id: 21, role: 'user', content: 'director directive', timestamp: 21, metadata: { theaterInstructionAudience: 'director_only' } },
+            { id: 22, role: 'user', content: 'actor directive', timestamp: 22, metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+            } },
+        ] as Message[];
+        expect(selectStoryTheaterPublicMessages(entry, history).map(row => row.id)).toEqual([20]);
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+        expect(director.map(row => row.id)).toEqual([20, 21]);
     });
 
     it('allows public inherited floors for a fully retaining cast, never private or legacy assistant rows', () => {
