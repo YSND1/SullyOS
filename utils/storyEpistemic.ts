@@ -180,7 +180,7 @@ function isValidAuthorizationSnapshot(snapshot: StoryEpistemicAuthorizationSnaps
 
 function isValidAuthorizationVersioning(authorization: StoryEpistemicSourceAuthorization): boolean {
     if (!isValidAuthorizationSnapshot(authorization.snapshot)) return false;
-    if (authorization.history === undefined) return authorization.snapshot === undefined;
+    if (authorization.history === undefined) return true;
     if (!Array.isArray(authorization.history) || authorization.snapshot === undefined) return false;
     let previousRevision = 0;
     const seen = new Set<string>();
