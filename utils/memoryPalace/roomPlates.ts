@@ -785,40 +785,43 @@ export async function invalidateRoomPlateEntriesForMemoryIds(
     return invalidatedEntries;
 }
 
+function normalizeRoomPlateSourceText(value: string): string {
+    return (value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+export function findRoomPlateEntrySourceCandidates(
+    charId: string,
+    entry: PlateEntry,
+    nodes: MemoryNode[],
+): string[] {
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
+    const key = normalizeRoomPlateSourceText(entry.text);
+    if (!key) return [];
+    const existing = new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()));
+    return nodes
+        .filter(node => verifier.verifyNode(node) && normalizeRoomPlateSourceText(node.content) === key
+            && !existing.has(node.id))
+        .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+        .map(node => node.id);
+}
+
 export function backfillRoomPlateEntrySources(
     plates: RoomPlate[],
     nodes: MemoryNode[],
 ): { plates: RoomPlate[]; changedPlateIds: string[]; candidatesByEntryId: Map<string, string[]> } {
     const charId = plates[0]?.charId || nodes[0]?.charId || '';
-    const verifier = createRoomPlateSourceVerifier(charId, nodes);
-    const byContent = new Map<string, MemoryNode[]>();
-    for (const node of nodes) {
-        if (!verifier.verifyNode(node)) continue;
-        const key = (node.content || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-        if (!key) continue;
-        const bucket = byContent.get(key) || [];
-        bucket.push(node);
-        byContent.set(key, bucket);
-    }
     const candidatesByEntryId = new Map<string, string[]>();
     for (const plate of plates) {
         if (plate.charId !== charId) continue;
         for (const entry of plate.entries) {
-            const key = (entry.text || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-            const existing = new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()));
-            const candidates = (byContent.get(key) || [])
-                .filter(node => !existing.has(node.id))
-                .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
-                .map(node => node.id);
+            const candidates = findRoomPlateEntrySourceCandidates(charId, entry, nodes);
             if (candidates.length) candidatesByEntryId.set(entry.id, candidates);
         }
     }
-    // Deliberately return the original stored plates unchanged. Exact text equality
-    // is a discovery hint, never proof that a node produced this PlateEntry.
+    // Exact text equality is a discovery hint, never proof that a node produced this PlateEntry.
     return { plates, changedPlateIds: [], candidatesByEntryId };
 }
 
-/** Confirm one exact-text candidate only after an explicit user action. */
 export function confirmRoomPlateEntrySourceCandidate(
     charId: string,
     entry: PlateEntry,
@@ -826,10 +829,7 @@ export function confirmRoomPlateEntrySourceCandidate(
     nodes: MemoryNode[],
     at = Date.now(),
 ): PlateEntry {
-    const suggestions = backfillRoomPlateEntrySources(
-        [{ id: `${charId}:user_room`, charId, room: 'user_room', entries: [entry], updatedAt: at, version: 0 }],
-        nodes,
-    ).candidatesByEntryId.get(entry.id) || [];
+    const suggestions = findRoomPlateEntrySourceCandidates(charId, entry, nodes);
     const verifier = createRoomPlateSourceVerifier(charId, nodes);
     if (!suggestions.includes(candidateMemoryId) || !verifier.verifyId(candidateMemoryId)) {
         throw new Error('来源候选已变化或不再满足通用记忆条件；请重新打开来源审查。');
