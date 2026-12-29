@@ -92,6 +92,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                     missing_provenance: '存在未版本化或缺失的逐来源授权。',
                     unauthorized_source: '有成员或祖先不属于该持有人的可知范围。',
                     incomplete_lineage: '派生来源链不完整，不能生成。',
+                    composition_unreviewed: '请先在“事件盒完整性审计”中分析并人工确认事件范围。',
                     inactive_source: '有来源已失效或被替代。',
                     scope_mismatch: '成员的 Story / Generation / Branch 范围不一致。',
                     holder_mismatch: '成员的持有人不一致。',
