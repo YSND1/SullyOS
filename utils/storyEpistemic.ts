@@ -194,6 +194,43 @@ export function createStoryEpistemicAuthorizationSnapshot(
     };
 }
 
+/**
+ * Return a new immutable source-local authorization revision that revokes access.
+ * Callers must persist this new source snapshot and propagate invalidation separately.
+ */
+export function revokeStoryEpistemicSourceAuthorization(
+    source: StoryEpistemicSource,
+    revokedByPersonId: string,
+    revocationReason: string,
+    revokedAt: number,
+): StoryEpistemicSource {
+    const previous = source?.authorization?.snapshot;
+    if (!source || !source.authorization || !previous
+        || !isValidAuthorizationSnapshot(previous)
+        || previous.revokedAt !== undefined
+        || !nonEmpty(revokedByPersonId) || !nonEmpty(revocationReason)
+        || !Number.isFinite(revokedAt) || revokedAt < previous.capturedAt
+        || !Number.isSafeInteger(previous.revision + 1)) {
+        throw new Error('Cannot revoke an invalid or already-revoked source authorization');
+    }
+    const revision = previous.revision + 1;
+    return {
+        ...source,
+        authorization: {
+            ...source.authorization,
+            snapshot: {
+                snapshotId: `${source.sourceId}:authorization:${revision}`,
+                revision,
+                capturedAt: revokedAt,
+                sourceRevisionId: source.sourceId,
+                revokedAt,
+                revokedByPersonId,
+                revocationReason,
+            },
+        },
+    };
+}
+
 /** New derived workflows require every contributing source to carry a valid versioned decision. */
 export function hasVersionedStoryEpistemicSourceAuthorization(record: StoryEpistemicRecord): boolean {
     if (!hasCompleteStoryEpistemicSourceAuthorization(record)) return false;
