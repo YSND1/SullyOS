@@ -728,6 +728,49 @@ export function isRoomPlateSourceNodeSafe(node: MemoryNode, allNodes: MemoryNode
  * Only exact normalized text matches are attached; semantic similarity is never
  * treated as proof of origin. Unmatched or unsafe legacy entries remain quarantined.
  */
+/**
+ * A source MemoryNode's text changed. Keep the old plate fact for audit, but
+ * detach its stale source IDs and quarantine it until a fresh consolidation
+ * supplies new line-bound evidence.
+ */
+export async function invalidateRoomPlateEntriesForMemoryIds(
+    charId: string,
+    sourceMemoryIds: string[],
+    at = Date.now(),
+): Promise<number> {
+    const ids = new Set(sourceMemoryIds.filter(id => typeof id === 'string' && id.trim()));
+    if (!charId.trim() || ids.size === 0) return 0;
+    const plates = await RoomPlateDB.getByCharId(charId);
+    let invalidatedEntries = 0;
+
+    for (const plate of plates) {
+        await mutatePlate(charId, plate.room, fresh => {
+            let changed = false;
+            const entries = fresh.entries.map(entry => {
+                const sources = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+                if (!sources.some(id => ids.has(id))) return entry;
+                changed = true;
+                invalidatedEntries += 1;
+                const revision = {
+                    at,
+                    text: entry.text,
+                    sourceMemoryIds: sources,
+                    provenanceStatus: entry.provenanceStatus || 'legacy_unknown',
+                };
+                return {
+                    ...entry,
+                    sourceMemoryIds: [],
+                    provenanceStatus: 'legacy_unknown' as const,
+                    sourceHistory: [...(entry.sourceHistory || []), revision].slice(-20),
+                    updatedAt: at,
+                };
+            });
+            return changed ? { ...fresh, entries } : null;
+        });
+    }
+    return invalidatedEntries;
+}
+
 export function backfillRoomPlateEntrySources(
     plates: RoomPlate[],
     nodes: MemoryNode[],
