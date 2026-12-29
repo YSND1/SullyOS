@@ -341,7 +341,11 @@ describe('Story Epistemic access gate', () => {
         }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
         expect(evaluateStoryEpistemicAccess(record({
             audience: 'public_story',
-            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
+            source: {
+                ...record().source,
+                sourceBranchId: 'main', sourceFloor: 11,
+                authorization: { ...record().source.authorization, audience: 'public_story' },
+            },
         }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_exceeded' });
 
         const siblingAncestorFact = record({
