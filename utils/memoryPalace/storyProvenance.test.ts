@@ -739,6 +739,7 @@ describe('legacy Story scope quarantine', () => {
     it('detects explicit Story Theater content prefixes and strong legacy tags only', () => {
         expect(isLegacyStoryScopeUnverified(base('prefix', { content: '【剧情《冬夜》的经历】发生了什么' }))).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('tag', { tags: ['校园', '第二世'] }))).toBe(true);
+        expect(isLegacyStoryScopeUnverified(base('legacy-ref', { tags: ['剧情'], sourceRefs: [{ kind: 'story_theater' } as never] }))).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('ordinary', { tags: ['故事感', '日常', '梦境'] }))).toBe(false);
     });
 
