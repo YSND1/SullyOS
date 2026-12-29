@@ -66,6 +66,7 @@ export async function createStoryHolderSealedSummary(input: {
         const marker = node.storyHolderSealedSummary;
         return marker && marker.holderCharacterId === input.charId
             && marker.holderPersonId === holderPersonId
+            && marker.eventBoxId === box.id
             && marker.scope.storyId === scope.storyId
             && marker.scope.generationId === scope.generationId
             && marker.scope.branchId === scope.branchId
@@ -74,6 +75,7 @@ export async function createStoryHolderSealedSummary(input: {
     const prepared = prepareStoryHolderSealedSummary({
         holderCharacterId: input.charId,
         holderPersonId,
+        eventBoxId: box.id,
         scope,
         sourceNodes: sources,
         lineageNodes: nodes,
@@ -111,6 +113,7 @@ export async function createStoryHolderSealedSummary(input: {
         version: 1,
         holderCharacterId: input.charId,
         holderPersonId,
+        eventBoxId: box.id,
         scope: { ...scope },
         sourceMemoryIds: prepared.plan.sourceMemoryIds,
         lineageMemoryIds: prepared.plan.lineageMemoryIds,
