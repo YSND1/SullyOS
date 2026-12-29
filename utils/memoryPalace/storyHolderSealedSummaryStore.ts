@@ -1,5 +1,6 @@
 import type { StoryEpistemicRecallContext } from '../storyEpistemic';
 import {
+    hasVersionedStoryEpistemicSourceAuthorization,
     isMemoryNodeSourceLineageEligibleForRecall,
     isStoryMemoryNodeEpistemicallyEligible,
 } from '../storyEpistemic';
@@ -86,6 +87,7 @@ export async function commitStoryHolderSealedSummary(input: {
         || metadata.holderPersonId !== plan.holderPersonId
         || metadata.holderCharacterId !== plan.holderCharacterId
         || !node.epistemic || node.epistemic.holderPersonId !== plan.holderPersonId
+        || !hasVersionedStoryEpistemicSourceAuthorization(node.epistemic)
         || node.epistemic.audience !== 'holder_only'
         || node.epistemic.status !== 'active'
         || !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0
@@ -125,6 +127,7 @@ export async function commitStoryHolderSealedSummary(input: {
                 || source.storyScope?.branchId !== plan.scope.branchId
                 || source.supersededAt
                 || !source.epistemic || source.epistemic.holderPersonId !== plan.holderPersonId
+                || !hasVersionedStoryEpistemicSourceAuthorization(source.epistemic)
                 || !isStoryMemoryNodeEpistemicallyEligible(source, recallContext)
                 || !isMemoryNodeSourceLineageEligibleForRecall(source, lineage, recallContext))) {
             throw new Error('SEALED_SUMMARY_UNAUTHORIZED_SOURCE');
