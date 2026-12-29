@@ -267,8 +267,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
                 .map(record => ({
                     memoryNodeId: node.id,
-                    ...(record.mirrorMessageId ? { mirrorMessageId: record.mirrorMessageId } : {}),
-                    ...(record.centralMessageId ? { centralMessageId: record.centralMessageId } : {}),
+                    ...(record.mirrorMessageId
+                        ? { mirrorMessageId: record.mirrorMessageId }
+                        : record.centralMessageId ? { centralMessageId: record.centralMessageId } : {}),
                     basis: record.basis,
                     ...(record.score !== undefined ? { score: record.score } : {}),
                 }))
@@ -792,6 +793,31 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         </button>
                                     ))}
                                 </div>
+                                {(node.sourceReviewHistory || []).length > 0 && (
+                                    <details style={{ marginTop: 9, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                                        <summary style={{ cursor: 'pointer', fontSize: 10, fontWeight: 700, color: '#475569' }}>
+                                            历史来源审核决定（{node.sourceReviewHistory?.length || 0}）
+                                        </summary>
+                                        <div style={{ marginTop: 7, display: 'grid', gap: 6 }}>
+                                            {node.sourceReviewHistory?.slice().reverse().map((review, index) => (
+                                                <div key={index} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 8, background: '#fafafa' }}>
+                                                    <div style={{ fontSize: 9, color: '#475569' }}>
+                                                        {formatDateTime(review.at)} · {review.decision === 'source_confirmed' ? '消息来源人工确认'
+                                                            : review.decision === 'scope_confirmed' ? 'Story / Generation / Branch 人工确认'
+                                                                : review.decision === 'source_rejected' ? '排除候选来源' : '暂缓审核'}
+                                                        {' · '}{review.sourceTheaterId || '剧场未知'}
+                                                        {review.centralMessageId ? ` · 中央楼层 #${review.centralMessageId}` : ''}
+                                                    </div>
+                                                    <div style={{ marginTop: 3, fontSize: 9, color: '#64748b' }}>
+                                                        {review.pairStatus === 'exact_pair_verified' ? '镜像与中央楼层精确配对'
+                                                            : review.pairStatus === 'central_message_verified' ? '中央楼层唯一定位' : '消息配对待核验'}
+                                                        {' · '}{review.scopeStatus === 'user_confirmed' ? '剧情范围已确认' : '剧情范围仍未确认'}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </details>
+                                )}
                                 {(node.revisionHistory || []).length > 0 && (
                                     <details style={{ marginTop: 10, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
                                         <summary style={{ cursor: 'pointer', fontSize: 10, fontWeight: 700, color: '#475569' }}>
