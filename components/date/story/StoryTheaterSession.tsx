@@ -1963,6 +1963,44 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 {!sending && !memoryStatus && !input.trim() && pendingRetryInput && <div className='mb-2 text-[10px] text-violet-600'>上次续写可能中断了，点击推进即可继续</div>}
                 {!sending && !memoryStatus && canWriteOpening && <div className='mb-2 text-[10px] text-violet-600'>准备好了，点击推进让故事写下第一幕</div>}
                 <div className='meeting-story-note mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/80'>
+                    <button type='button' aria-expanded={showInstructionAudience} onClick={() => setShowInstructionAudience(value => !value)} className='w-full px-3 py-2.5 flex items-center gap-2 text-left'>
+                        <span className='min-w-0 flex-1'>
+                            <strong className='block text-[10px] text-slate-700'>本轮幕后指令受众</strong>
+                            <span className='block mt-0.5 truncate text-[9px] text-slate-500'>
+                                {instructionAudience === 'all_participants'
+                                    ? '全体角色与导演'
+                                    : instructionAudience === 'director_only'
+                                        ? '仅导演可见'
+                                        : '指定角色 · ' + (instructionRecipients.filter(id => actors.some(actor => actor.id === id)).map(id => actors.find(actor => actor.id === id)?.name).filter(Boolean).join('、') || '尚未选择')}
+                            </span>
+                        </span>
+                        <span className='text-[9px] font-bold text-slate-500'>{showInstructionAudience ? '收起' : '设置'}</span>
+                    </button>
+                    {showInstructionAudience && <div className='px-3 pb-3 border-t border-slate-200/70'>
+                        <label className='block pt-3 text-[9px] font-bold text-slate-500'>谁能看到你本轮输入的幕后指令
+                            <select value={instructionAudience} disabled={sessionBusy} onChange={event => setInstructionAudience(event.target.value as StoryInstructionAudience)} className='mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-medium text-slate-700'>
+                                <option value='all_participants'>全体角色与导演</option>
+                                <option value='selected_participants' disabled={actors.length === 0}>只给指定角色</option>
+                                <option value='director_only' disabled={actors.length === 1}>仅导演（不发送给角色）</option>
+                            </select>
+                        </label>
+                        {instructionAudience === 'selected_participants' && <div className='mt-3 rounded-xl bg-slate-50 p-2.5'>
+                            <div className='mb-2 text-[9px] font-bold text-slate-600'>明确选择接收指令的角色</div>
+                            <div className='grid grid-cols-2 gap-2'>
+                                {actors.map(actor => <label key={actor.id} className='flex min-w-0 items-center gap-2 text-[10px] text-slate-700'>
+                                    <input type='checkbox' disabled={sessionBusy} checked={instructionRecipients.includes(actor.id)} onChange={event => {
+                                        const checked = event.target.checked;
+                                        setInstructionRecipients(current => checked ? [...new Set([...current, actor.id])] : current.filter(id => id !== actor.id));
+                                    }} />
+                                    <span className='truncate'>{actor.name}</span>
+                                </label>)}
+                            </div>
+                            {instructionRecipients.filter(id => actors.some(actor => actor.id === id)).length === 0 && <p className='mt-2 text-[9px] text-amber-700'>至少选择一位角色；否则不会把本轮指令发送给任何生成请求。</p>}
+                        </div>}
+                        <p className='mt-2 text-[9px] leading-relaxed text-slate-500'>这是用户侧元叙事指令的可见范围，不代表角色在剧情中已经知道这些内容。生成正文中的事实是否进入角色记忆，仍由下方“本轮角色知情范围”单独标记。</p>
+                    </div>}
+                </div>
+                <div className='meeting-story-note mb-2 overflow-hidden rounded-2xl border border-slate-200 bg-white/80'>
                     <button type='button' aria-expanded={showKnowledgeScope} onClick={() => setShowKnowledgeScope(value => !value)} className='w-full px-3 py-2.5 flex items-center gap-2 text-left'>
                         <span className='min-w-0 flex-1'><strong className='block text-[10px] text-slate-700'>本轮角色知情范围</strong><span className='block mt-0.5 truncate text-[9px] text-slate-500'>{knowledgeAudience === 'unknown' ? '未指定 · 不推定任何角色知情' : knowledgeAudience === 'public_story' ? '公开剧情 · 全部角色' : '指定角色 · ' + (knowledgeRecipients.length ? knowledgeRecipients.map(id => memoryActors.find(actor => actor.id === id)?.name).filter(Boolean).join('、') : '尚未选择收件人')}</span></span>
                         <span className='text-[9px] font-bold text-slate-500'>{showKnowledgeScope ? '收起' : '设置'}</span>
