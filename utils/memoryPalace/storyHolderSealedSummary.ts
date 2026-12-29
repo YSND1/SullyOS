@@ -1,5 +1,6 @@
 import type { EventBox, MemoryNode, MemoryStoryScope } from './types';
 import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
+import { isEventBoxCompositionAuditCurrent } from './eventBoxComposition';
 import {
     hasVersionedStoryEpistemicSourceAuthorization,
     isMemoryNodeSourceLineageEligibleForRecall,
