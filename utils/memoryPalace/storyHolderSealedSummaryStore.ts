@@ -246,6 +246,11 @@ export async function commitStoryHolderSealedSummary(input: {
         const lineageRows = await Promise.all(plan.lineageMemoryIds.map(id =>
             txRequest<MemoryNode | undefined>(store.get(id)),
         ));
+        if (!currentBox.compositionAudit || currentBox.compositionAudit.status === 'mixed'
+            || currentBox.compositionAudit.reviewStatus !== 'user_confirmed'
+            || !isEventBoxCompositionAuditCurrent(currentBox, lineageRows.filter((row): row is MemoryNode => Boolean(row)))) {
+            throw new Error('SEALED_SUMMARY_STALE_EVENT_BOX');
+        }
         if (sourceRows.some(row => !row) || lineageRows.some(row => !row)) {
             throw new Error('SEALED_SUMMARY_MISSING_SOURCE');
         }
