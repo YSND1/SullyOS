@@ -111,11 +111,12 @@ interface Props {
     onSplitMembers: (sourceBoxId: string, memoryNodeIds: string[], name?: string, expectedSnapshot?: EventBoxSplitSnapshot) => Promise<void>;
     onMergeBoxes: (sourceBoxId: string, targetBoxId: string) => Promise<void>;
     onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
+    onRestoreCoveredMembers: (sourceBoxId: string, memoryNodeIds: string[]) => Promise<boolean>;
 }
 
 export default function MemoryEventGraphPanel({
     boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
-    onMoveMemory, onSplitMembers, onMergeBoxes, onUndoMemoryMove,
+    onMoveMemory, onSplitMembers, onMergeBoxes, onUndoMemoryMove, onRestoreCoveredMembers,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
@@ -138,6 +139,7 @@ export default function MemoryEventGraphPanel({
     const [selectedMemoryId, setSelectedMemoryId] = useState('');
     const [memberTargetBoxId, setMemberTargetBoxId] = useState('');
     const [splitSelectedIds, setSplitSelectedIds] = useState<string[]>([]);
+    const [coveredRestoreIds, setCoveredRestoreIds] = useState<string[]>([]);
     const [splitName, setSplitName] = useState('');
     const [pendingSplitIds, setPendingSplitIds] = useState<string[] | null>(null);
     const [pendingSplitSnapshot, setPendingSplitSnapshot] = useState<EventBoxSplitSnapshot | null>(null);
@@ -164,6 +166,11 @@ export default function MemoryEventGraphPanel({
         return node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary
             && !summaryCoverageUnknown && !coveredBySummary;
     });
+    const coveredMemories = selectedBox && !summaryCoverageUnknown
+        ? selectedMemories.filter(node => selectedBox.summaryCoveredMemoryIds?.includes(node.id)
+            && node.id !== selectedBox.summaryNodeId && !node.isBoxSummary)
+        : [];
+    useEffect(() => { setCoveredRestoreIds([]); }, [sourceBoxId, selectedBox?.summaryCoveredMemoryIds?.join('|')]);
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
     const pendingSplitMemories = pendingSplitIds
         ? pendingSplitIds.map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node))
@@ -600,6 +607,66 @@ export default function MemoryEventGraphPanel({
                         解绑预览
                     </button>
                 </div>}
+                {summaryCoverageUnknown && (
+                    <div style={{ marginTop: 10, padding: 9, border: '1px solid #fed7aa', borderRadius: 9, background: '#fff7ed', fontSize: 9, color: '#9a3412', lineHeight: 1.5 }}>
+                        旧摘要没有精确的成员覆盖清单。为避免误把未被摘要覆盖的原文从记忆中移走，系统暂不提供自动恢复；必须先完成摘要来源核验。
+                    </div>
+                )}
+                {coveredMemories.length > 0 && (
+                    <div style={{ marginTop: 10, padding: 10, border: '1px solid #fde68a', borderRadius: 10, background: '#fffbeb' }}>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: '#92400e' }}>从旧摘要覆盖范围中恢复原始成员</div>
+                        <div style={{ marginTop: 4, fontSize: 9, color: '#78350f', lineHeight: 1.55 }}>
+                            这些原文仍保存在归档区，但当前摘要包含它们，所以不能直接拆分。选择要拆出的原文后，系统会先用其余成员重建摘要；选中的原文不会发送给摘要模型，重建成功后才解除覆盖并允许拆分。重建会将其余成员内容发送给当前配置的记忆整理模型。
+                        </div>
+                        <div style={{ display: 'grid', gap: 6, marginTop: 8, maxHeight: 220, overflowY: 'auto' }}>
+                            {coveredMemories.map(node => (
+                                <label key={node.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 7, padding: 6, borderRadius: 7, background: '#fff', border: '1px solid #fde68a' }}>
+                                    <input type="checkbox" checked={coveredRestoreIds.includes(node.id)}
+                                        disabled={Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                                        onChange={event => setCoveredRestoreIds(current => event.target.checked
+                                            ? [...current, node.id] : current.filter(id => id !== node.id))} />
+                                    <span style={{ minWidth: 0 }}>
+                                        <span style={{ display: 'block', fontSize: 9, fontWeight: 700, color: '#78350f' }}>{node.id}</span>
+                                        <span style={{ display: 'block', fontSize: 9, color: '#92400e', lineHeight: 1.5 }}>{node.content}</span>
+                                    </span>
+                                </label>
+                            ))}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 }}>
+                            <span style={{ fontSize: 9, color: '#92400e' }}>已选择 {coveredRestoreIds.length} / {coveredMemories.length} 条</span>
+                            <button type="button"
+                                disabled={coveredRestoreIds.length === 0 || coveredRestoreIds.length > EVENT_BOX_LIVE_HARD_CAP
+                                    || Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                                onClick={async () => {
+                                    if (!selectedBox || coveredRestoreIds.length === 0) return;
+                                    const key = `restore-covered:${selectedBox.id}`;
+                                    setBusyKey(key);
+                                    setFeedback('');
+                                    try {
+                                        const restored = await onRestoreCoveredMembers(selectedBox.id, [...coveredRestoreIds]);
+                                        if (restored) {
+                                            setCoveredRestoreIds([]);
+                                            setSplitSelectedIds([...coveredRestoreIds]);
+                                            setSplitName(`${selectedBox.name} · 恢复的独立事件`.slice(0, 100));
+                                            setFeedback('新摘要已排除所选原文；原文仍在归档中，现在可以继续执行拆分预览。');
+                                        }
+                                    } catch (reason) {
+                                        setFeedback(reason instanceof Error ? reason.message : '恢复摘要覆盖成员失败');
+                                    } finally {
+                                        setBusyKey('');
+                                    }
+                                }}
+                                style={{ border: '1px solid #f59e0b', borderRadius: 8, padding: '7px 10px', background: '#fef3c7', color: '#92400e', fontSize: 9, fontWeight: 800 }}>
+                                {busyKey.startsWith('restore-covered:') ? '重建摘要中…' : '重建摘要并恢复所选原文'}
+                            </button>
+                        </div>
+                        {coveredRestoreIds.length > EVENT_BOX_LIVE_HARD_CAP && (
+                            <div style={{ marginTop: 5, fontSize: 9, color: '#b45309' }}>
+                                单次最多恢复 {EVENT_BOX_LIVE_HARD_CAP} 条，请分批处理。
+                            </div>
+                        )}
+                    </div>
+                )}
                 <div style={{ marginTop: 11, paddingTop: 10, borderTop: '1px solid #dbeafe' }}>
                     <div style={{ fontSize: 10, fontWeight: 750, color: '#1e3a8a' }}>把混合事件拆成独立事件</div>
                     <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.55 }}>
