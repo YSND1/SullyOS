@@ -40,8 +40,9 @@ export function buildEventBoxCompositionSnapshot(
     const members = memberIds.map(id => byId.get(id));
     if (members.some((node): node is undefined => !node)) return null;
     const rows = members as MemoryNode[];
+    const liveIds = new Set(box.liveMemoryIds);
     if (rows.some(node => node.charId !== box.charId || node.eventBoxId !== box.id
-        || node.supersededAt || node.isBoxSummary)) return null;
+        || node.supersededAt || node.isBoxSummary || Boolean(node.archived) === liveIds.has(node.id))) return null;
 
     const eventBoxSnapshot = stableStringify({
         id: box.id,
@@ -204,6 +205,8 @@ export function suggestEventBoxMergeCandidates(
     const features = new Map<string, { scope: string; entities: Set<string>; tags: Set<string>; text: Set<string>; count: number }>();
     for (const box of boxes) {
         const ids = [...box.liveMemoryIds, ...box.archivedMemoryIds];
+        const snapshot = buildEventBoxCompositionSnapshot(box, allNodes);
+        if (!snapshot) continue;
         const members = ids.map(id => byId.get(id)).filter((node): node is MemoryNode => Boolean(node));
         if (members.length !== ids.length || members.length === 0) continue;
         const scopes = new Set(members.map(node => nodeHardScopeKey(node).key));
