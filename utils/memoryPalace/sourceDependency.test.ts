@@ -59,6 +59,25 @@ describe('memory source dependency keys', () => {
         expect(withMemorySourceDependencyKeys({ id: 'legacy', sourceRefs: undefined }).sourceDependencyKeys).toEqual([]);
     });
 
+    it('rejects derivation when the parent lineage spans generations or an unknown generation', () => {
+        const generationA = ref({ generationId: 'generation-a', messageId: 81 });
+        const generationB = ref({ generationId: 'generation-b', messageId: 82 });
+        const childScope = {
+            storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
+            confidence: 'user_confirmed' as const,
+        };
+        expect(inheritMemorySourceLineage(
+            { id: 'ambiguous-parent-child', sourceRefs: [], storyScope: childScope },
+            { id: 'multi-generation-parent', sourceRefs: [generationA, generationB] },
+        )).toBeNull();
+
+        const legacyGeneration = ref({ generationId: undefined, messageId: 83 });
+        expect(inheritMemorySourceLineage(
+            { id: 'unknown-generation-child', sourceRefs: [], storyScope: childScope },
+            { id: 'unknown-generation-parent', sourceRefs: [legacyGeneration] },
+        )).toBeNull();
+    });
+
     it('does not collapse source refs from different generations during derivation', () => {
         const generationA = ref({ generationId: 'generation-a', messageId: 77, sourceRevision: 3 });
         const generationB = ref({ generationId: 'generation-b', messageId: 77, sourceRevision: 3 });
