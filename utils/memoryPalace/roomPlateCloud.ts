@@ -40,7 +40,7 @@ import {
   remapBasedOnLabels,
 } from './roomPlateCore';
 import type { PlateRoom, RoomPlate } from './types';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
 
 const HEADER = '🚪 [RoomPlate:云端]';
 
@@ -301,12 +301,14 @@ export const submitPlateConsolidation = async (args: {
   });
 
   const jobId = crypto.randomUUID();
-  const jobInput = buildPlateJobInput({
+  const jobInput = const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
+    buildPlateJobInput({
     charId: args.charId,
     charName: args.charName,
     userName: args.userName,
     identityContext: args.identityContext,
-    organizerRules: readMemoryOrganizerPrompt(),
+    organizerRules: organizerPromptSnapshot.prompt,
+        organizerPromptRevision: { ...organizerPromptSnapshot.revision },
     rooms,
     materials: args.materials,
     snapshotAt: args.snapshotAt,
