@@ -2,8 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
 import {
-    auditLegacyStoryMirrorPairs, buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs,
-    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    auditLegacyStoryMirrorPairs,
+    buildLegacyMemorySourceReviewQueue,
+    buildMemorySourceRefFromReviewedLegacyCandidate,
+    buildStoryMemorySourceRefs,
+    buildStoryMirrorMemorySourceRefs,
+    buildStorySourceRevisionSnapshot,
+    isMemoryNodeSourceRevisionCurrent,
+    resolveLegacyMemorySourceReview,
 } from './storyProvenance';
 
 const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
@@ -331,5 +337,184 @@ describe('legacy Story Theater central / mirror pairing audit', () => {
             revisionStatus: 'versioned',
             scopeResolution: 'unresolved',
         });
+    });
+});
+
+
+describe('legacy MemoryNode source review gate', () => {
+    const mirror = (id: number, centralId: number, theaterId: string, timestamp: number): Message => ({
+        id,
+        charId: 'character-thread',
+        role: 'assistant',
+        type: 'text',
+        timestamp,
+        content: '镜像正文',
+        metadata: {
+            source: 'story_theater_memory',
+            theaterId,
+            theaterCentralId: centralId,
+        },
+    });
+
+    it('keeps fuzzy candidates pending even when their mirror-to-central pair is exact', () => {
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 701, { theaterRevision: 4 });
+        const mirrorRow = mirror(702, 701, entry.id, central.timestamp);
+        const audit = auditLegacyStoryMirrorPairs([central, mirrorRow]);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-1',
+            mirrorMessageId: 702,
+            basis: 'fuzzy_similarity',
+            score: 86.5,
+        }], audit);
+
+        expect(item).toMatchObject({
+            memoryNodeId: 'legacy-node-1',
+            mirrorMessageId: 702,
+            basis: 'fuzzy_similarity',
+            score: 86.5,
+            pairStatus: 'exact_pair_verified',
+            nodeLinkStatus: 'pending_review',
+            storyScopeStatus: 'unresolved',
+            autoPromotion: 'forbidden',
+        });
+        expect(item.pairEvidence?.centralMessageId).toBe(701);
+    });
+
+    it('requires a user decision to confirm the node link and keeps Story scope unresolved separately', () => {
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 703, { theaterRevision: 4 });
+        const mirrorRow = mirror(704, 703, entry.id, central.timestamp);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-2',
+            mirrorMessageId: 704,
+            basis: 'explicit_node_pointer',
+        }], auditLegacyStoryMirrorPairs([central, mirrorRow]));
+
+        const resolved = resolveLegacyMemorySourceReview(item, 'confirm_source', 'user', 99);
+        expect(resolved.nodeLinkStatus).toBe('user_confirmed');
+        expect(resolved.storyScopeStatus).toBe('unresolved');
+        expect(resolved.scope).toBeUndefined();
+        expect(buildMemorySourceRefFromReviewedLegacyCandidate(resolved, {
+            originBranchId: 'branch-verified',
+            originMessageId: 703,
+            sourceFloor: 18,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            sourceRevision: 4,
+            recordedAt: central.timestamp,
+        })).toBeUndefined();
+    });
+
+    it('promotes only after independent complete scope and stable origin-floor evidence are supplied', () => {
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 705, { theaterRevision: 7 });
+        const mirrorRow = mirror(706, 705, entry.id, central.timestamp);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-3',
+            mirrorMessageId: 706,
+            basis: 'fuzzy_similarity',
+            score: 99.9,
+        }], auditLegacyStoryMirrorPairs([central, mirrorRow]));
+        const scope = {
+            storyId: 'story-confirmed',
+            generationId: 'generation-confirmed',
+            branchId: entry.id,
+            confidence: 'user_confirmed' as const,
+        };
+        const reviewed = resolveLegacyMemorySourceReview(item, 'confirm_source', 'user', 100, scope);
+        const source = buildMemorySourceRefFromReviewedLegacyCandidate(reviewed, {
+            originBranchId: entry.id,
+            originMessageId: 705,
+            sourceFloor: 12,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            sourceRevision: 7,
+            recordedAt: central.timestamp,
+        });
+        expect(source).toMatchObject({
+            kind: 'story_theater',
+            storyId: 'story-confirmed',
+            generationId: 'generation-confirmed',
+            branchId: entry.id,
+            messageId: 705,
+            originMessageId: 705,
+            sourceFloor: 12,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            originConfidence: 'stable',
+            sourceRevision: 7,
+            recordedAt: central.timestamp,
+        });
+    });
+
+    it('rejects source confirmation without a verified pair and rejects a scope for another branch', () => {
+        const [unverified] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-4',
+            mirrorMessageId: 999,
+            basis: 'timestamp_proximity',
+            score: 100,
+        }], {
+            matchedPairs: [],
+            rejectedMirrors: [],
+            unpairedCentralMessageIds: [],
+        });
+        expect(unverified.pairStatus).toBe('pair_unverified');
+        expect(() => resolveLegacyMemorySourceReview(unverified, 'confirm_source', 'user', 101))
+            .toThrow('中央消息配对未通过核验');
+
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 707, { theaterRevision: 3 });
+        const mirrorRow = mirror(708, 707, entry.id, central.timestamp);
+        const [verified] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-5',
+            mirrorMessageId: 708,
+            basis: 'manual_candidate',
+        }], auditLegacyStoryMirrorPairs([central, mirrorRow]));
+        expect(() => resolveLegacyMemorySourceReview(verified, 'confirm_source', 'user', 102, {
+            storyId: 'story-confirmed',
+            generationId: 'generation-confirmed',
+            branchId: 'wrong-branch',
+            confidence: 'user_confirmed',
+        })).toThrow('剧情范围必须由用户独立确认');
+    });
+
+    it('does not promote after rejected/deferred decisions or when revision/floor evidence is incomplete', () => {
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 709, { theaterRevision: 3 });
+        const mirrorRow = mirror(710, 709, entry.id, central.timestamp);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-6',
+            mirrorMessageId: 710,
+            basis: 'exact_content_match',
+        }], auditLegacyStoryMirrorPairs([central, mirrorRow]));
+        const scope = {
+            storyId: 'story-confirmed',
+            generationId: 'generation-confirmed',
+            branchId: entry.id,
+            confidence: 'user_confirmed' as const,
+        };
+        const rejected = resolveLegacyMemorySourceReview(item, 'reject_source', 'user', 103);
+        const deferred = resolveLegacyMemorySourceReview(item, 'defer', 'user', 104);
+        expect(buildMemorySourceRefFromReviewedLegacyCandidate(rejected, {
+            originBranchId: entry.id, originMessageId: 709, sourceFloor: 2,
+            sourceFloorBasis: 'branch_ordinal_v1', sourceRevision: 3, recordedAt: central.timestamp,
+        })).toBeUndefined();
+        expect(deferred.nodeLinkStatus).toBe('pending_review');
+        const confirmed = resolveLegacyMemorySourceReview(item, 'confirm_source', 'user', 105, scope);
+        expect(buildMemorySourceRefFromReviewedLegacyCandidate(confirmed, {
+            originBranchId: entry.id, originMessageId: 709, sourceFloor: 0,
+            sourceFloorBasis: 'branch_ordinal_v1', sourceRevision: 3, recordedAt: central.timestamp,
+        })).toBeUndefined();
+        expect(buildMemorySourceRefFromReviewedLegacyCandidate(confirmed, {
+            originBranchId: entry.id, originMessageId: 709, sourceFloor: 2,
+            sourceFloorBasis: 'branch_ordinal_v1', sourceRevision: 2, recordedAt: central.timestamp,
+        })).toBeUndefined();
+    });
+
+    it('deduplicates repeated node/message candidates and ignores out-of-range scores', () => {
+        const [entry] = buildLegacyMemorySourceReviewQueue([
+            { memoryNodeId: 'node-1', mirrorMessageId: 1, basis: 'fuzzy_similarity', score: 80 },
+            { memoryNodeId: 'node-1', mirrorMessageId: 1, basis: 'timestamp_proximity', score: 90 },
+            { memoryNodeId: 'node-2', mirrorMessageId: 2, basis: 'fuzzy_similarity', score: 101 },
+        ], { matchedPairs: [], rejectedMirrors: [], unpairedCentralMessageIds: [] });
+        expect(entry).toMatchObject({ memoryNodeId: 'node-1', basis: 'fuzzy_similarity', score: 80 });
     });
 });
