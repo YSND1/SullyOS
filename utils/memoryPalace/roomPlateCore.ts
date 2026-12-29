@@ -16,6 +16,7 @@
  */
 
 import type { PlateEntry, PlateRoom } from './types';
+import type { MemoryOrganizerPromptRevision } from './organizerRules';
 import {
     PLATE_ENTRY_CAPS,
     PLATE_ENTRY_HARD_MAX_CHARS,
@@ -65,6 +66,7 @@ export interface PlateLLMItem {
     tag?: string | null;
     /** Exact evidence IDs supporting this one entry; must be a subset of submitted room evidence. */
     sourceMemoryIds?: string[];
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
 }
 
 export interface PlateEvidenceLine {
@@ -130,6 +132,7 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
             text: entry.text,
             ...(previousSources.length ? { sourceMemoryIds: previousSources } : {}),
             ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+            ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
         });
     }
     return {
@@ -137,6 +140,7 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
         text,
         sourceMemoryIds: undefined,
         provenanceStatus: 'legacy_unknown',
+        organizerPromptRevision: undefined,
         sourceHistory: sourceHistory.slice(-20),
         updatedAt: now,
     };
@@ -150,13 +154,20 @@ function appendPlateSourceRevision(base: PlateEntry, now: number): PlateEntry['s
         text: base.text,
         ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
         ...(base.provenanceStatus ? { provenanceStatus: base.provenanceStatus } : {}),
+        ...(base.organizerPromptRevision ? { organizerPromptRevision: { ...base.organizerPromptRevision } } : {}),
     }].slice(-20);
 }
 
 export function mergePlateEntries(
     room: PlateRoom,
     existing: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null; sourceMemoryIds?: string[] }>,
+    items: Array<{
+        text: string;
+        basedOn?: string | null;
+        tag?: string | null;
+        sourceMemoryIds?: string[];
+        organizerPromptRevision?: MemoryOrganizerPromptRevision;
+    }>,
     now: number,
     provenance: Pick<PlateMaterial, 'sourceMemoryIds' | 'provenanceStatus'> = {},
 ): PlateEntry[] {
@@ -167,7 +178,17 @@ export function mergePlateEntries(
     const merged: PlateEntry[] = [];
     const usedIds = new Set<string>();
 
-    const sourcePatch = (base: PlateEntry | undefined, itemText: string, itemSourceIds?: string[]) => {
+    const sourcePatch = (
+        base: PlateEntry | undefined,
+        itemText: string,
+        itemSourceIds?: string[],
+        organizerPromptRevision?: MemoryOrganizerPromptRevision,
+    ) => {
+        const promptRevisionPatch = organizerPromptRevision
+            ? { organizerPromptRevision: { ...organizerPromptRevision } }
+            : base?.organizerPromptRevision
+                ? { organizerPromptRevision: { ...base.organizerPromptRevision } }
+                : { organizerPromptRevision: undefined };
         const cited = [...new Set((itemSourceIds || []).filter(id => typeof id === 'string' && id.trim()))];
         const validCitations = cited.length > 0
             && provenance.provenanceStatus === 'verified_general'
@@ -175,6 +196,7 @@ export function mergePlateEntries(
         if (validCitations) {
             return {
                 sourceMemoryIds: cited,
+                ...promptRevisionPatch,
                 provenanceStatus: 'verified_general' as const,
                 ...(base && (base.text !== itemText
                     || JSON.stringify(base.sourceMemoryIds || []) !== JSON.stringify(cited))
@@ -184,12 +206,14 @@ export function mergePlateEntries(
         if (base && base.text === itemText) {
             return {
                 ...(base.sourceMemoryIds?.length ? { sourceMemoryIds: base.sourceMemoryIds } : {}),
+                ...promptRevisionPatch,
                 provenanceStatus: base.provenanceStatus ?? 'legacy_unknown',
                 ...(base.sourceHistory ? { sourceHistory: base.sourceHistory } : {}),
             };
         }
         return {
             sourceMemoryIds: undefined,
+            ...promptRevisionPatch,
             provenanceStatus: 'legacy_unknown' as const,
             ...(base ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
         };
@@ -210,7 +234,7 @@ export function mergePlateEntries(
             const changed = base.text !== text;
             merged.push({
                 ...base,
-                ...sourcePatch(base, text, item.sourceMemoryIds),
+                ...sourcePatch(base, text, item.sourceMemoryIds, item.organizerPromptRevision),
                 text,
                 tag: tag ?? base.tag,
                 updatedAt: changed ? now : base.updatedAt,
@@ -222,7 +246,7 @@ export function mergePlateEntries(
                 usedIds.add(sameText.id);
                 merged.push({
                     ...sameText,
-                    ...sourcePatch(sameText, text, item.sourceMemoryIds),
+                    ...sourcePatch(sameText, text, item.sourceMemoryIds, item.organizerPromptRevision),
                     tag: tag ?? sameText.tag,
                     sourceCount: sameText.sourceCount + 1,
                 });
@@ -231,7 +255,7 @@ export function mergePlateEntries(
                     id: generateEntryId(),
                     text,
                     tag,
-                    ...sourcePatch(undefined, text, item.sourceMemoryIds),
+                    ...sourcePatch(undefined, text, item.sourceMemoryIds, item.organizerPromptRevision),
                     firstLearnedAt: now,
                     updatedAt: now,
                     sourceCount: 1,
