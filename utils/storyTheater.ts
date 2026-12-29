@@ -1455,16 +1455,16 @@ export const selectStoryTheaterPromptHistory = (
         hasRestrictedParticipant?: boolean;
     } = {},
 ): Message[] => {
+    const instructionTarget = options.instructionTarget || (options.recipientCharacterId
+        ? { kind: 'actor' as const, characterId: options.recipientCharacterId }
+        : { kind: 'director' as const });
     const selected = options.recipientCharacterId
         ? selectStoryTheaterMessagesVisibleToCharacter(entry, rows, options.recipientCharacterId)
         : options.publicHistoryOnly
             ? rows.filter(row => row.role === 'user'
-                ? isStoryInstructionVisibleTo(entry, row, { kind: 'director' })
+                ? isStoryInstructionVisibleTo(entry, row, instructionTarget)
                 : resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story')
             : rows;
-    const instructionTarget = options.instructionTarget || (options.recipientCharacterId
-        ? { kind: 'actor' as const, characterId: options.recipientCharacterId }
-        : { kind: 'director' as const });
     const instructionScoped = selected.filter(row => isStoryInstructionVisibleTo(entry, row, instructionTarget));
     const shouldHideInheritedFloors = !!entry.branch?.world && (
         options.publicHistoryOnly
