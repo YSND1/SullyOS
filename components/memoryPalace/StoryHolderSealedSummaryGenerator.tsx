@@ -134,7 +134,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                 now: capturedAt,
                 generateSummary: async sources => {
                     const data = await safeFetchJson(
-                        `${llm.baseUrl.replace(/\\/+$/, '')}/chat/completions`,
+                        `${llm.baseUrl.replace(/\/+$/, '')}/chat/completions`,
                         {
                             method: 'POST',
                             headers: {
