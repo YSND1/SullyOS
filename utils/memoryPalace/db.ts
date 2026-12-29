@@ -18,6 +18,7 @@ import { compactMemoryLink } from './linkPrecision';
 import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 import { buildEventBoxSplitSnapshot, type EventBoxSplitSnapshot } from './eventSplitAnalysis';
+import { resolveMemoryNodeStoryScopeForGrouping } from './storyScope';
 
 // ─── Store 名称常量 ────────────────────────────────────
 
@@ -1790,23 +1791,21 @@ export const EventBoxDB = {
                         throw new Error('部分记忆已经出现在事件盒成员列表中，但节点指针缺失；请先核对成员索引，不能当作未归盒记录处理');
                     }
 
-                    const scopeKey = (node: MemoryNode): string | undefined => {
-                        const scopes = getMemoryNodeStoryScopes(node);
-                        if (scopes.length > 1) return undefined;
-                        if (scopes.length === 1) {
-                            const scope = scopes[0];
-                            return JSON.stringify([scope.storyId, scope.generationId || '', scope.branchId]);
-                        }
-                        return 'unclassified';
-                    };
-                    const firstScopeKey = scopeKey(members[0]);
-                    if (!firstScopeKey || members.some(node => scopeKey(node) !== firstScopeKey)) {
+                    const scopeResolutions = members.map(node => resolveMemoryNodeStoryScopeForGrouping(node));
+                    if (scopeResolutions.some(result => result.status === 'invalid'
+                        || result.status === 'legacy_story_unresolved')) {
+                        throw new Error('所选记忆包含冲突或尚未核验的旧剧情标记；请先完成来源/世次审核，不能把它们当作普通记忆归盒');
+                    }
+                    const scopeKey = (result: ReturnType<typeof resolveMemoryNodeStoryScopeForGrouping>): string =>
+                        result.status === 'resolved'
+                            ? JSON.stringify([result.scope.storyId, result.scope.generationId, result.scope.branchId])
+                            : 'unclassified';
+                    const firstScopeKey = scopeKey(scopeResolutions[0]);
+                    if (scopeResolutions.some(result => scopeKey(result) !== firstScopeKey)) {
                         throw new Error('所选记忆包含相互冲突或不同的故事/世代/分支来源，请分组后分别整理');
                     }
-                    const confirmedScope = members[0].storyScope;
-                    if (confirmedScope && members.some(node => !sameMemoryStoryScope(node.storyScope, confirmedScope))) {
-                        throw new Error('所选记忆的确认剧情范围不一致，未执行整理');
-                    }
+                    const confirmedScope = scopeResolutions[0].status === 'resolved'
+                        ? scopeResolutions[0].scope : undefined;
 
                     const now = Date.now();
                     const id = `eb_${now}_${Math.random().toString(36).slice(2, 8)}`;
