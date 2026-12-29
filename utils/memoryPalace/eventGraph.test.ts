@@ -790,6 +790,37 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id });
     });
 
+
+    it('merges same-scope EventBoxes atomically and preserves per-member undo history', async () => {
+        const charId = owner();
+        const sharedScope = scope();
+        const source = box(`${charId}-merge-source`, charId, sharedScope);
+        const target = box(`${charId}-merge-target`, charId, sharedScope);
+        const sourceNode = node(`${charId}-merge-member`, charId);
+        const targetNode = node(`${charId}-target-member`, charId);
+        sourceNode.eventBoxId = source.id;
+        targetNode.eventBoxId = target.id;
+        sourceNode.storyScope = sharedScope;
+        targetNode.storyScope = sharedScope;
+        source.liveMemoryIds = [sourceNode.id];
+        target.liveMemoryIds = [targetNode.id];
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([sourceNode, targetNode]);
+
+        const merged = await EventBoxDB.mergeBoxes(charId, source.id, target.id);
+        expect(merged.changed).toBe(true);
+        expect(merged.movedMemoryIds).toEqual([sourceNode.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([targetNode.id, sourceNode.id]);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
+        expect((await MemoryNodeDB.getById(sourceNode.id))?.eventBoxId).toBe(target.id);
+
+        const undone = await EventBoxDB.undoMemoryMove(charId, source.id, merged.auditIds[0]);
+        expect(undone.undone).toBe(true);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([sourceNode.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([targetNode.id]);
+        expect((await MemoryNodeDB.getById(sourceNode.id))?.eventBoxId).toBe(source.id);
+    });
+
 });
 });
 
