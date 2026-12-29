@@ -1977,6 +1977,22 @@ export const EventBoxDB = {
                     }
                     const members = allSourceIds.map(id => loaded.get(id));
                     const targetMembers = allTargetIds.map(id => loaded.get(id));
+                    const scopeResolutions = [...members, ...targetMembers].map(node =>
+                        node ? resolveMemoryNodeStoryScopeForGrouping(node) : { status: 'invalid' as const },
+                    );
+                    if (scopeResolutions.some(result => result.status === 'invalid'
+                        || result.status === 'legacy_story_unresolved')) {
+                        throw new Error('来源或目标事件盒含有冲突或尚未核验的旧剧情标记；请先完成来源审核，不能合并');
+                    }
+                    const scopeKeys = scopeResolutions.map(result => result.status === 'resolved'
+                        ? JSON.stringify([result.scope.storyId, result.scope.generationId, result.scope.branchId])
+                        : 'unclassified');
+                    const expectedBoxScopeKey = source.storyScope
+                        ? JSON.stringify([source.storyScope.storyId, source.storyScope.generationId, source.storyScope.branchId])
+                        : 'unclassified';
+                    if (new Set(scopeKeys).size > 1 || scopeKeys.some(key => key !== expectedBoxScopeKey)) {
+                        throw new Error('来源或目标事件成员的故事/世代/分支范围不一致，不能合并');
+                    }
                     if (members.some(node => !node || node.charId !== charId || node.supersededAt
                         || node.isBoxSummary || node.eventBoxId !== sourceBoxId)) {
                         throw new Error('来源事件盒包含失效、缺失或成员指针不一致的记录；未执行合并');
@@ -2411,8 +2427,16 @@ export const EventBoxDB = {
                     if (memory.eventBoxId && memory.eventBoxId !== sourceBoxId) {
                         throw new Error('这条记忆已属于另一个事件盒，请刷新后重试');
                     }
-                    if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
-                        throw new Error('记忆与来源事件盒的剧情范围不一致，已阻止修改');
+                    const memoryScopeResolution = resolveMemoryNodeStoryScopeForGrouping(memory);
+                    if (memoryScopeResolution.status === 'invalid'
+                        || memoryScopeResolution.status === 'legacy_story_unresolved') {
+                        throw new Error('这条记忆含有冲突或尚未核验的旧剧情标记；请先完成来源审核，不能移动或解绑');
+                    }
+                    if (source.storyScope
+                        ? memoryScopeResolution.status !== 'resolved'
+                            || !sameMemoryStoryScope(memoryScopeResolution.scope, source.storyScope)
+                        : memoryScopeResolution.status === 'resolved') {
+                        throw new Error('记忆与来源事件盒的剧情范围不一致或尚未建立可靠范围，已阻止修改');
                     }
                     const liveIndex = source.liveMemoryIds.indexOf(memoryNodeId);
                     const archivedIndex = source.archivedMemoryIds.indexOf(memoryNodeId);
