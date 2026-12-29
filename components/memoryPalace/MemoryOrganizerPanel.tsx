@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { ArrowLeft, Clock, GitBranch, LinkSimple, PencilSimple } from '@phosphor-icons/react';
-import type { StoryTheaterEntry } from '../../types';
+import type { Message, StoryTheaterEntry } from '../../types';
 import { DB } from '../../utils/db';
-import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
+import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemorySourceReviewRecord, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
@@ -12,6 +12,14 @@ import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryO
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { hasCompleteStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
+import {
+    auditLegacyStoryMirrorPairs,
+    buildLegacyMemorySourceCandidates,
+    buildLegacyMemorySourceReviewQueue,
+    buildTraceOnlyMemorySourceRefFromReviewedCandidate,
+    resolveLegacyMemorySourceReview,
+} from '../../utils/memoryPalace/storyProvenance';
+import type { LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
 
 interface Props {
     charId: string;
@@ -27,6 +35,11 @@ interface Props {
 type TimelineMode = 'list' | 'recorded' | 'story' | 'graph';
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
+type LegacySourceReviewView = {
+    items: LegacyMemorySourceReviewItem[];
+    centralById: Map<number, Message>;
+    mirrorById: Map<number, Message>;
+};
 
 const panelStyle: React.CSSProperties = {
     height: '100%', minHeight: 0, overflowY: 'auto',
@@ -59,6 +72,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const [memoryReloadError, setMemoryReloadError] = useState('');
     const [showUnlinkedMemories, setShowUnlinkedMemories] = useState(true);
     const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
+    const [expandedSourceReviewId, setExpandedSourceReviewId] = useState<string | null>(null);
+    const [sourceReviewLoadingId, setSourceReviewLoadingId] = useState<string | null>(null);
+    const [sourceReviewViews, setSourceReviewViews] = useState<Record<string, LegacySourceReviewView>>({});
+    const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
     useEffect(() => {
@@ -215,6 +232,224 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             ...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : []),
         ]))];
         setEventLinks(await MemoryLinkDB.getByNodeIds(memberIds));
+    };
+
+    const loadLegacySourceReview = async (node: MemoryNode) => {
+        setExpandedSourceReviewId(node.id);
+        if (sourceReviewViews[node.id]) return;
+        setSourceReviewLoadingId(node.id);
+        try {
+            let mirrorRows = mirrorMessagesCacheRef.current?.charId === charId
+                ? mirrorMessagesCacheRef.current.rows : null;
+            if (!mirrorRows) {
+                const allMessages = await DB.getMessagesByCharId(charId, true);
+                mirrorRows = allMessages.filter(message =>
+                    !message.groupId && message.metadata?.source === 'story_theater_memory',
+                );
+                mirrorMessagesCacheRef.current = { charId, rows: mirrorRows };
+            }
+
+            const pointerIds = [...new Set([
+                ...(Number.isSafeInteger(node.relativeTimeAnchor?.messageId) ? [Number(node.relativeTimeAnchor?.messageId)] : []),
+                ...(node.legacyCsy?.sourceMessageIds || []).filter(id => Number.isSafeInteger(id) && id > 0),
+                ...(node.sourceReviewHistory || []).flatMap(record => [
+                    ...(record.mirrorMessageId ? [record.mirrorMessageId] : []),
+                    ...(record.centralMessageId ? [record.centralMessageId] : []),
+                ]),
+            ])];
+            const pointerMessages = pointerIds.length ? await DB.getMessagesByIds(pointerIds) : [];
+            const generated = buildLegacyMemorySourceCandidates(node, mirrorRows, pointerMessages, 8);
+            const remembered = (node.sourceReviewHistory || [])
+                .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
+                .map(record => ({
+                    memoryNodeId: node.id,
+                    ...(record.mirrorMessageId ? { mirrorMessageId: record.mirrorMessageId } : {}),
+                    ...(record.centralMessageId ? { centralMessageId: record.centralMessageId } : {}),
+                    basis: record.basis,
+                    ...(record.score !== undefined ? { score: record.score } : {}),
+                }))
+                .filter(record => Boolean(record.mirrorMessageId) !== Boolean(record.centralMessageId));
+            const candidates = [...remembered, ...generated].filter((candidate, index, all) =>
+                all.findIndex(item => item.mirrorMessageId === candidate.mirrorMessageId
+                    && item.centralMessageId === candidate.centralMessageId) === index,
+            );
+
+            const mirrorById = new Map(mirrorRows.map(message => [message.id, message]));
+            const candidateMirrorIds = new Set(candidates.flatMap(candidate => candidate.mirrorMessageId ? [candidate.mirrorMessageId] : []));
+            const centralIds = new Set<number>();
+            for (const candidate of candidates) {
+                if (candidate.centralMessageId) centralIds.add(candidate.centralMessageId);
+                if (candidate.mirrorMessageId) {
+                    const mirror = mirrorById.get(candidate.mirrorMessageId);
+                    const centralId = mirror?.metadata?.theaterCentralId;
+                    if (Number.isSafeInteger(centralId) && Number(centralId) > 0) centralIds.add(Number(centralId));
+                }
+            }
+            const relatedMirrors = mirrorRows.filter(message => candidateMirrorIds.has(message.id));
+            const duplicatePointerMirrors = mirrorRows.filter(message => {
+                const centralId = message.metadata?.theaterCentralId;
+                return Number.isSafeInteger(centralId) && centralIds.has(Number(centralId));
+            });
+            const auditMirrors = [...new Map(
+                [...relatedMirrors, ...duplicatePointerMirrors].map(message => [message.id, message]),
+            ).values()];
+            const centralRows = centralIds.size ? await DB.getMessagesByIds([...centralIds]) : [];
+            const pairAudit = auditLegacyStoryMirrorPairs([...auditMirrors, ...centralRows]);
+            const items = buildLegacyMemorySourceReviewQueue(candidates, pairAudit);
+            setSourceReviewViews(current => ({
+                ...current,
+                [node.id]: {
+                    items,
+                    centralById: new Map(centralRows.map(message => [message.id, message])),
+                    mirrorById: new Map(auditMirrors.map(message => [message.id, message])),
+                },
+            }));
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '读取原始剧情来源候选失败');
+        } finally {
+            setSourceReviewLoadingId(null);
+        }
+    };
+
+    const persistSourceReviewRecord = async (
+        node: MemoryNode,
+        record: MemorySourceReviewRecord,
+        additionalPatch: Partial<MemoryNode> = {},
+    ) => {
+        const fresh = await MemoryNodeDB.getById(node.id);
+        if (!fresh || fresh.charId !== charId || fresh.supersededAt) {
+            throw new Error('这条记忆已变化或来源已失效，请刷新后重新审核。');
+        }
+        const history = [...(fresh.sourceReviewHistory || []), record].slice(-50);
+        const { written } = await MemoryNodeDB.commitGuarded([{
+            snapshot: fresh,
+            check: 'content',
+            patch: { ...additionalPatch, sourceReviewHistory: history },
+        }]);
+        const updated = written[0];
+        if (!updated) throw new Error('记忆正文在审核期间发生变化，请重新打开审核面板。');
+        setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
+        return updated;
+    };
+
+    const decideLegacySourceCandidate = async (
+        node: MemoryNode,
+        item: LegacyMemorySourceReviewItem,
+        decision: 'confirm_source' | 'reject_source' | 'defer',
+    ) => {
+        if (decision === 'confirm_source' && item.pairStatus === 'pair_unverified') {
+            setError('这条候选尚未通过中央剧情楼层核验，不能确认节点来源。');
+            return;
+        }
+        const reviewed = resolveLegacyMemorySourceReview(item, decision, 'user', Date.now());
+        const candidateMirror = reviewed.mirrorMessageId
+            ? sourceReviewViews[node.id]?.mirrorById.get(reviewed.mirrorMessageId) : undefined;
+        const centralMessageId = reviewed.pairEvidence?.centralMessageId
+            ?? reviewed.centralMessageEvidence?.centralMessageId
+            ?? (Number.isSafeInteger(candidateMirror?.metadata?.theaterCentralId)
+                ? Number(candidateMirror?.metadata?.theaterCentralId) : undefined);
+        const sourceTheaterId = reviewed.pairEvidence?.theaterId
+            ?? reviewed.centralMessageEvidence?.theaterId
+            ?? (typeof candidateMirror?.metadata?.theaterId === 'string' ? candidateMirror.metadata.theaterId : undefined);
+        const record: MemorySourceReviewRecord = {
+            at: Date.now(),
+            decision: decision === 'confirm_source' ? 'source_confirmed'
+                : decision === 'reject_source' ? 'source_rejected' : 'deferred',
+            basis: reviewed.basis,
+            ...(reviewed.score !== undefined ? { score: reviewed.score } : {}),
+            pairStatus: reviewed.pairStatus,
+            ...(reviewed.mirrorMessageId ? { mirrorMessageId: reviewed.mirrorMessageId } : {}),
+            ...(centralMessageId ? { centralMessageId } : {}),
+            ...(sourceTheaterId ? { sourceTheaterId } : {}),
+            scopeStatus: 'unresolved',
+        };
+        setSavingReviewId(node.id);
+        setError('');
+        try {
+            await persistSourceReviewRecord(node, record);
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '保存来源审核决定失败');
+        } finally {
+            setSavingReviewId(null);
+        }
+    };
+
+    const confirmLegacySourceScope = async (node: MemoryNode, record: MemorySourceReviewRecord) => {
+        const view = sourceReviewViews[node.id];
+        if (!view || !record.centralMessageId || !record.sourceTheaterId) {
+            setError('尚未载入这条已确认来源的原始楼层，请重新打开来源审核。');
+            return;
+        }
+        const entry = storyEntries.find(item => item.id === record.sourceTheaterId);
+        const identity = entry?.memoryIdentity;
+        if (!entry || !identity?.storyId?.trim() || !identity.generationId?.trim()) {
+            setError('这个剧情分支尚无用户确认的 Story / Generation 身份；可以保留消息来源审核记录，但不能擅自补全世次范围。');
+            return;
+        }
+        const candidate = view.items.find(item => {
+            const centralId = item.pairEvidence?.centralMessageId
+                ?? item.centralMessageEvidence?.centralMessageId;
+            return centralId === record.centralMessageId;
+        });
+        if (!candidate) {
+            setError('当前原始楼层无法重新核验，请先重新载入候选来源。');
+            return;
+        }
+        const scope = {
+            storyId: identity.storyId,
+            ...(identity.storyLabel ? { storyLabel: identity.storyLabel } : {}),
+            generationId: identity.generationId,
+            ...(identity.generationLabel ? { generationLabel: identity.generationLabel } : {}),
+            branchId: entry.id,
+            confidence: 'user_confirmed' as const,
+        };
+        const reviewed = resolveLegacyMemorySourceReview(candidate, 'confirm_source', 'user', Date.now(), scope);
+        const ref = buildTraceOnlyMemorySourceRefFromReviewedCandidate(reviewed);
+        if (!ref) {
+            setError('来源或范围凭据不完整，未创建原始楼层引用。');
+            return;
+        }
+        const fresh = await MemoryNodeDB.getById(node.id);
+        if (!fresh || fresh.charId !== charId || fresh.supersededAt
+            || fresh.sourceRefs?.length
+            || (fresh.storyScope && (fresh.storyScope.storyId !== scope.storyId
+                || fresh.storyScope.generationId !== scope.generationId
+                || fresh.storyScope.branchId !== scope.branchId))) {
+            setError('记忆或范围状态已变化，未写入来源引用。');
+            return;
+        }
+        const nextRefs = [...(fresh.sourceRefs || []), ref].filter((item, index, all) =>
+            all.findIndex(other => JSON.stringify([
+                other.storyId, other.generationId, other.branchId, other.messageId, other.sourceRevision || null,
+            ]) === JSON.stringify([
+                item.storyId, item.generationId, item.branchId, item.messageId, item.sourceRevision || null,
+            ])) === index,
+        );
+        const recordNext: MemorySourceReviewRecord = {
+            ...record,
+            at: Date.now(),
+            decision: 'scope_confirmed',
+            scopeStatus: 'user_confirmed',
+            scope,
+        };
+        setSavingReviewId(node.id);
+        setError('');
+        try {
+            await persistSourceReviewRecord(fresh, recordNext, {
+                storyScope: scope,
+                sourceRefs: nextRefs,
+            });
+            setExpandedSourceReviewId(null);
+            setSourceReviewViews(current => {
+                const next = { ...current };
+                delete next[node.id];
+                return next;
+            });
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '保存剧情范围失败');
+        } finally {
+            setSavingReviewId(null);
+        }
     };
 
     const confirmEpistemicReview = async (node: MemoryNode) => {
