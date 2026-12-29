@@ -252,7 +252,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
                     const audit = box.compositionAudit;
                     const isBusy = analyzingBoxId === box.id;
                     const summaryCovered = new Set(box.summaryCoveredMemoryIds || []);
-                    const splitGroups = auditCurrent && audit?.status === 'mixed'
+                    const splitGroups = audit && auditCurrent && audit.status === 'mixed'
                         ? audit.clusters.slice(1)
                         : [];
                     const splitBlocked = Boolean(
@@ -268,7 +268,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
                                         {members.length} 个成员 · {box.storyScope ? `${box.storyScope.storyId} / ${box.storyScope.generationId} / ${box.storyScope.branchId}` : '未声明统一剧情范围'}
                                     </div>
                                 </div>
-                                <button type="button" onClick={() => analyzeBox(box, members)} disabled={isBusy || analyzingBoxId !== null || busyMergeId !== null}
+                                <button type="button" onClick={() => analyzeBox(box, members)} disabled={!snapshot || isBusy || analyzingBoxId !== null || busyMergeId !== null}
                                     style={{ border: 0, borderRadius: 8, padding: '7px 10px', background: '#4338ca', color: '#fff', fontSize: 10, fontWeight: 700 }}>
                                     {isBusy ? '分析中…' : auditCurrent ? '重新分析' : '分析混合事件'}
                                 </button>
