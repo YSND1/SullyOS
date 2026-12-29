@@ -211,6 +211,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                                             ? `${candidate.box.liveMemoryIds.length + candidate.box.archivedMemoryIds.length} 条成员 · ${existing ? '已有私有摘要，生成将创建新修订' : '来源授权与完整血缘预检通过'}`
                                             : candidate.reason}
                                     </div>
+                                    </div>
                                 </div>
                                 {candidate.eligible && candidate.fingerprint && (
                                     <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 8, lineHeight: 1.5, color: '#475569' }}>
