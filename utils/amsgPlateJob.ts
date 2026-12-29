@@ -152,12 +152,19 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     const evidenceIds = evidenceByRoom.get(room.room) || new Set<string>();
     const sourceMemoryIds = [...evidenceIds];
     const material = materials.find(item => item.room === room.room);
-    return {
-      ...room,
-      sourceMemoryIds,
-      provenanceStatus: material?.provenanceStatus === 'verified_general' && sourceMemoryIds.length > 0
-        ? 'verified_general' as const : 'legacy_unknown' as const,
-    };
+    if (sourceMemoryIds.length > 0) {
+      return {
+        ...room,
+        sourceMemoryIds,
+        provenanceStatus: material?.provenanceStatus === 'verified_general'
+          ? 'verified_general' as const : 'legacy_unknown' as const,
+      };
+    }
+    const carriedUnverifiedClaim = Boolean(room.sourceMemoryIds?.length)
+      || room.provenanceStatus === 'verified_general';
+    return carriedUnverifiedClaim
+      ? { ...room, sourceMemoryIds: [], provenanceStatus: 'legacy_unknown' as const }
+      : room;
   });
 
   return {
