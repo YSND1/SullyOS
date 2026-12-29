@@ -3,6 +3,8 @@ import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
 import { buildMemoryEventGraphElements, suggestEventBoxMergeCandidates, suggestEventBoxSplitGroups } from '../../../utils/memoryPalace/eventGraph';
 import { resolveGraphNodeConnection } from '../../../utils/graphConnection';
+import EventBoxSemanticSplitReview from './EventBoxSemanticSplitReview';
+import type { EventBoxSplitSnapshot } from '../../../utils/memoryPalace/eventSplitAnalysis';
 
 export type CytoscapeInstance = {
     destroy: () => void;
@@ -106,7 +108,7 @@ interface Props {
     onRemoveRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
     onUndoRelation: (sourceBoxId: string, auditId: string) => Promise<void>;
     onMoveMemory: (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => Promise<void>;
-    onSplitMembers: (sourceBoxId: string, memoryNodeIds: string[], name?: string) => Promise<void>;
+    onSplitMembers: (sourceBoxId: string, memoryNodeIds: string[], name?: string, expectedSnapshot?: EventBoxSplitSnapshot) => Promise<void>;
     onMergeBoxes: (sourceBoxId: string, targetBoxId: string) => Promise<void>;
     onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
 }
@@ -138,6 +140,7 @@ export default function MemoryEventGraphPanel({
     const [splitSelectedIds, setSplitSelectedIds] = useState<string[]>([]);
     const [splitName, setSplitName] = useState('');
     const [pendingSplitIds, setPendingSplitIds] = useState<string[] | null>(null);
+    const [pendingSplitSnapshot, setPendingSplitSnapshot] = useState<EventBoxSplitSnapshot | null>(null);
     const [pendingMemberChange, setPendingMemberChange] = useState<{
         kind: 'move' | 'detach';
         sourceBoxId: string;
@@ -184,6 +187,12 @@ export default function MemoryEventGraphPanel({
         && sameStoryScope(selectedBox?.storyScope, box.storyScope)
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, selectedBox?.storyScope))
         && (!selectedMemory || sameStoryScope(selectedMemory.storyScope, box.storyScope)));
+    const selectSemanticSplitGroup = (ids: string[], label: string, snapshot: EventBoxSplitSnapshot) => {
+        setSplitSelectedIds([...ids]);
+        setSplitName(label);
+        setPendingSplitSnapshot(snapshot);
+        setPendingSplitIds(null);
+    };
     const pendingMemory = pendingMemberChange ? memoryById.get(pendingMemberChange.memoryNodeId) : undefined;
     const pendingSourceBox = pendingMemberChange ? boxById.get(pendingMemberChange.sourceBoxId) : undefined;
     const pendingTargetBox = pendingMemberChange?.targetBoxId ? boxById.get(pendingMemberChange.targetBoxId) : undefined;
@@ -210,6 +219,7 @@ export default function MemoryEventGraphPanel({
         setSplitSelectedIds([]);
         setSplitName('');
         setPendingSplitIds(null);
+        setPendingSplitSnapshot(null);
     }, [sourceBoxId]);
 
     useEffect(() => {
@@ -538,9 +548,12 @@ export default function MemoryEventGraphPanel({
                                     type="checkbox"
                                     checked={splitSelectedIds.includes(node.id)}
                                     disabled={Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
-                                    onChange={event => setSplitSelectedIds(current => event.target.checked
-                                        ? [...current, node.id]
-                                        : current.filter(id => id !== node.id))}
+                                    onChange={event => {
+                                        setPendingSplitSnapshot(null);
+                                        setSplitSelectedIds(current => event.target.checked
+                                            ? [...current, node.id]
+                                            : current.filter(id => id !== node.id));
+                                    }}
                                 />
                                 拆分
                             </label>
@@ -592,6 +605,15 @@ export default function MemoryEventGraphPanel({
                     <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.55 }}>
                         在上方成员卡片勾选需要拆出的内容。系统不会凭相似度替你判断事件归属；确认后会原子创建新事件盒，并为每条成员保存可逐条撤销的历史。
                     </div>
+                    {selectedBox && movableMemories.length >= 2
+                        && !splitSuggestions.groups.some(group => group.kind === 'story_scope')
+                        && splitSuggestions.warnings.length === 0 && (
+                            <EventBoxSemanticSplitReview
+                                box={selectedBox}
+                                members={movableMemories}
+                                onSelectGroup={selectSemanticSplitGroup}
+                            />
+                        )}
                     {(splitSuggestions.groups.length > 0 || splitSuggestions.warnings.length > 0) && (
                         <div style={{ marginTop: 9, padding: 9, border: '1px solid #e2e8f0', borderRadius: 9, background: '#fafafa' }}>
                             <div style={{ fontSize: 10, fontWeight: 750, color: '#334155' }}>自动识别到的拆分候选</div>
@@ -616,6 +638,7 @@ export default function MemoryEventGraphPanel({
                                         onClick={() => {
                                             setSplitSelectedIds([...group.memoryNodeIds]);
                                             setSplitName(`${selectedBox?.name || '当前事件'} · ${group.label}`.slice(0, 100));
+                                            setPendingSplitSnapshot(null);
                                             setPendingSplitIds(null);
                                         }}
                                         style={{ marginTop: 6, border: '1px solid #cbd5e1', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#334155', fontSize: 9, fontWeight: 700 }}>
@@ -682,8 +705,9 @@ export default function MemoryEventGraphPanel({
                                     disabled={Boolean(busyKey) || pendingSplitMemories.length !== pendingSplitIds.length || pendingSplitIds.length === 0}
                                     onClick={() => void runAction('apply-event-split', async () => {
                                         if (!selectedBox) throw new Error('来源事件盒已变化，请刷新后重试');
-                                        await onSplitMembers(selectedBox.id, pendingSplitIds, splitName.trim());
+                                        await onSplitMembers(selectedBox.id, pendingSplitIds, splitName.trim(), pendingSplitSnapshot || undefined);
                                         setPendingSplitIds(null);
+                                        setPendingSplitSnapshot(null);
                                         setSplitSelectedIds([]);
                                         setSplitName('');
                                     }, '已创建独立事件盒，可在成员修改历史中逐条撤销')}
