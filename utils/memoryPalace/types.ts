@@ -1,4 +1,5 @@
 import type { StoryEpistemicRecord } from '../storyEpistemic';
+import type { MemoryOrganizerPromptRevision } from './organizerRules';
 
 /**
  * Memory Palace (记忆宫殿) — 类型定义
@@ -146,6 +147,7 @@ export interface MemoryNodeRevision {
     sourceRefs?: MemorySourceRef[];
     storyScope?: MemoryStoryScope;
     epistemic?: StoryEpistemicRecord;
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
 }
 
 export type MemorySourceReviewDecision =
@@ -198,8 +200,10 @@ export interface MemoryNode {
     derivedFromMemoryIds?: string[];
     /** Superseded by a changed upstream source; retained for audit but excluded from recall. */
     supersededAt?: number | null;
-    /** Latest 20 immutable content/provenance snapshots captured before manual edits. */
+    /** Latest 20 immutable content/provenance/prompt snapshots captured before manual edits. */
     revisionHistory?: MemoryNodeRevision[];
+    /** Exact organizer rules revision used when this node was generated; absent on legacy/imported data. */
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
     /** User decisions linking legacy nodes to original floors and separately confirming their Story scope. */
     sourceReviewHistory?: MemorySourceReviewRecord[];
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
