@@ -429,9 +429,9 @@ export function filterStoryEpistemicRecordsForRequester(
  */
 export type StoryMemoryLineageNode = Pick<
     MemoryNode,
-    'id' | 'charId' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
+    'id' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
     | 'derivedFromMemoryIds' | 'isBoxSummary' | 'supersededAt'
->;
+> & { charId?: string };
 
 /**
  * Verify a derived memory against every known parent before it enters recall.
