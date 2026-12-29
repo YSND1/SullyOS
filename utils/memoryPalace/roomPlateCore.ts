@@ -63,13 +63,24 @@ export interface PlateLLMItem {
     basedOn?: string | null;
     /** 2-4 字分类标签（家庭/居住/重要他人/工作/雷区/习惯…） */
     tag?: string | null;
+    /** Exact evidence IDs supporting this one entry; must be a subset of submitted room evidence. */
+    sourceMemoryIds?: string[];
+}
+
+export interface PlateEvidenceLine {
+    sourceMemoryId: string;
+    text: string;
 }
 
 export interface PlateMaterial {
     room: PlateRoom;
     /** 蒸馏原料：盒子 summary 或高价值记忆节点的内容 */
     lines: string[];
-    /** Exact source nodes used for this room; the union is a conservative over-approximation per output entry. */
+    /** Evidence is line-bound so the model can cite only the facts it actually saw. */
+    evidenceLines?: PlateEvidenceLine[];
+    /** Free-form material without a MemoryNode source remains explicitly unattributed. */
+    unattributedLines?: string[];
+    /** Allowed source ID set for validating returned per-entry citations. */
     sourceMemoryIds?: string[];
     /** Unknown free-form material cannot silently become globally reusable knowledge. */
     provenanceStatus?: 'verified_general' | 'legacy_unknown';
@@ -110,74 +121,116 @@ export function violatesBedroomRule(text: string): boolean {
  * - 现有条目未被任何输出引用且未被原样保留 → 淘汰（容量压力语义）
  * - 超长截断、卧室命名过滤、cap 裁剪
  */
+export function revisePlateEntryText(entry: PlateEntry, text: string, now: number): PlateEntry {
+    const previousSources = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const sourceHistory = [...(entry.sourceHistory || [])];
+    if (entry.text !== text && (previousSources.length > 0 || entry.provenanceStatus)) {
+        sourceHistory.push({
+            at: now,
+            text: entry.text,
+            ...(previousSources.length ? { sourceMemoryIds: previousSources } : {}),
+            ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+        });
+    }
+    return {
+        ...entry,
+        text,
+        sourceMemoryIds: undefined,
+        provenanceStatus: 'legacy_unknown',
+        sourceHistory: sourceHistory.slice(-20),
+        updatedAt: now,
+    };
+}
+
+function appendPlateSourceRevision(base: PlateEntry, now: number): PlateEntry['sourceHistory'] {
+    const sourceMemoryIds = [...new Set((base.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    if (sourceMemoryIds.length === 0 && !base.provenanceStatus) return base.sourceHistory;
+    return [...(base.sourceHistory || []), {
+        at: now,
+        text: base.text,
+        ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
+        ...(base.provenanceStatus ? { provenanceStatus: base.provenanceStatus } : {}),
+    }].slice(-20);
+}
+
 export function mergePlateEntries(
     room: PlateRoom,
     existing: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    items: Array<{ text: string; basedOn?: string | null; tag?: string | null; sourceMemoryIds?: string[] }>,
     now: number,
     provenance: Pick<PlateMaterial, 'sourceMemoryIds' | 'provenanceStatus'> = {},
 ): PlateEntry[] {
     const prefix = ROOM_LABEL_PREFIX[room];
     const byLabel = new Map<string, PlateEntry>();
     existing.forEach((e, i) => byLabel.set(`${prefix}${i}`, e));
-
+    const allowedSourceIds = new Set(provenance.sourceMemoryIds || []);
     const merged: PlateEntry[] = [];
     const usedIds = new Set<string>();
-    const incomingSourceIds = [...new Set((provenance.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
-    const incomingIsVerified = provenance.provenanceStatus === 'verified_general' && incomingSourceIds.length > 0;
-    const mergeProvenance = (base?: PlateEntry) => {
-        const sourceMemoryIds = [...new Set([...(base?.sourceMemoryIds || []), ...incomingSourceIds])];
-        const baseStatus = base?.provenanceStatus
-            ?? (base?.sourceMemoryIds?.length ? 'verified_general' : 'legacy_unknown');
-        const provenanceStatus = provenance.provenanceStatus === 'legacy_unknown'
-            ? 'legacy_unknown'
-            : base
-                ? baseStatus === 'legacy_unknown' ? 'legacy_unknown'
-                    : baseStatus === 'user_confirmed' ? 'user_confirmed'
-                        : (baseStatus === 'verified_general' || incomingIsVerified) ? 'verified_general' : 'legacy_unknown'
-                : incomingIsVerified ? 'verified_general' : 'legacy_unknown';
+
+    const sourcePatch = (base: PlateEntry | undefined, itemText: string, itemSourceIds?: string[]) => {
+        const cited = [...new Set((itemSourceIds || []).filter(id => typeof id === 'string' && id.trim()))];
+        const validCitations = cited.length > 0
+            && provenance.provenanceStatus === 'verified_general'
+            && cited.every(id => allowedSourceIds.has(id));
+        if (validCitations) {
+            return {
+                sourceMemoryIds: cited,
+                provenanceStatus: 'verified_general' as const,
+                ...(base && (base.text !== itemText
+                    || JSON.stringify(base.sourceMemoryIds || []) !== JSON.stringify(cited))
+                    ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
+            };
+        }
+        if (base && base.text === itemText) {
+            return {
+                ...(base.sourceMemoryIds?.length ? { sourceMemoryIds: base.sourceMemoryIds } : {}),
+                provenanceStatus: base.provenanceStatus ?? 'legacy_unknown',
+                ...(base.sourceHistory ? { sourceHistory: base.sourceHistory } : {}),
+            };
+        }
         return {
-            ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
-            provenanceStatus,
-        } as Pick<PlateEntry, 'sourceMemoryIds' | 'provenanceStatus'>;
+            provenanceStatus: 'legacy_unknown' as const,
+            ...(base ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
+        };
     };
 
     for (const item of items) {
-        let text = (item.text || '').replace(/\s+/g, ' ').trim();
+        let text = (item.text || '').replace(/\\s+/g, ' ').trim();
         if (!text) continue;
-        if (text.length > PLATE_ENTRY_HARD_MAX_CHARS) {
-            text = text.slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
-        }
+        if (text.length > PLATE_ENTRY_HARD_MAX_CHARS) text = text.slice(0, PLATE_ENTRY_HARD_MAX_CHARS);
         if (room === 'bedroom' && violatesBedroomRule(text)) {
             console.warn(`🚪 [RoomPlate] 卧室门牌拦截关系命名条目: "${text.slice(0, 40)}"`);
             continue;
         }
-        const tag = (item.tag || '').replace(/\s+/g, '').slice(0, 6) || undefined;
-
+        const tag = (item.tag || '').replace(/\\s+/g, '').slice(0, 6) || undefined;
         const base = item.basedOn ? byLabel.get(String(item.basedOn).trim().toUpperCase()) : undefined;
         if (base && !usedIds.has(base.id)) {
             usedIds.add(base.id);
             const changed = base.text !== text;
             merged.push({
                 ...base,
-                ...mergeProvenance(base),
+                ...sourcePatch(base, text, item.sourceMemoryIds),
                 text,
                 tag: tag ?? base.tag,
                 updatedAt: changed ? now : base.updatedAt,
                 sourceCount: base.sourceCount + 1,
             });
         } else {
-            // 同文本条目已存在但 LLM 忘了标 basedOn → 按原样保留而不是当新条目重开
             const sameText = existing.find(e => e.text === text && !usedIds.has(e.id));
             if (sameText) {
                 usedIds.add(sameText.id);
-                merged.push({ ...sameText, ...mergeProvenance(sameText), tag: tag ?? sameText.tag, sourceCount: sameText.sourceCount + 1 });
+                merged.push({
+                    ...sameText,
+                    ...sourcePatch(sameText, text, item.sourceMemoryIds),
+                    tag: tag ?? sameText.tag,
+                    sourceCount: sameText.sourceCount + 1,
+                });
             } else {
                 merged.push({
                     id: generateEntryId(),
                     text,
                     tag,
-                    ...mergeProvenance(),
+                    ...sourcePatch(undefined, text, item.sourceMemoryIds),
                     firstLearnedAt: now,
                     updatedAt: now,
                     sourceCount: 1,
@@ -185,7 +238,6 @@ export function mergePlateEntries(
             }
         }
     }
-
     return merged.slice(0, PLATE_ENTRY_CAPS[room]);
 }
 
@@ -257,9 +309,9 @@ export function remapBasedOnLabels(
 function keepLocalEditsOverStaleRewrites(
     room: PlateRoom,
     current: PlateEntry[],
-    items: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    items: Array<{ text: string; basedOn?: string | null; tag?: string | null; sourceMemoryIds?: string[] }>,
     snapshotAt: number,
-): Array<{ text: string; basedOn?: string | null; tag?: string | null }> {
+): Array<{ text: string; basedOn?: string | null; tag?: string | null; sourceMemoryIds?: string[] }> {
     const prefix = ROOM_LABEL_PREFIX[room];
     const byLabel = new Map<string, PlateEntry>();
     current.forEach((e, i) => byLabel.set(`${prefix}${i}`, e));
@@ -276,7 +328,7 @@ function keepLocalEditsOverStaleRewrites(
         if (base.updatedAt === base.firstLearnedAt) return item;
         if (base.updatedAt <= snapshotAt) return item;
         console.warn(`🚪 [RoomPlate] 「${room}」这条在快照之后被本地改过，保留本地那份文本`);
-        return { ...item, text: base.text };
+        return { ...item, text: base.text, sourceMemoryIds: base.sourceMemoryIds };
     });
 }
 
@@ -302,7 +354,7 @@ function keepLocalEditsOverStaleRewrites(
 export function mergeCloudPlateEntries(
     room: PlateRoom,
     current: PlateEntry[],
-    alignedItems: Array<{ text: string; basedOn?: string | null; tag?: string | null }>,
+    alignedItems: Array<{ text: string; basedOn?: string | null; tag?: string | null; sourceMemoryIds?: string[] }>,
     snapshotEntryIds: string[],
     now: number,
     snapshotAt: number,
@@ -417,7 +469,7 @@ export function buildPlateConsolidationPrompt(args: {
     organizerRules?: string;
 }): string {
     const { charName, userName, identityContext, plates, materials, organizerRules } = args;
-    const materialByRoom = new Map(materials.map(m => [m.room, m.lines]));
+    const materialByRoom = new Map(materials.map(m => [m.room, m]));
 
     const roomBlocks = plates.map(plate => {
         const prefix = ROOM_LABEL_PREFIX[plate.room];
@@ -425,9 +477,16 @@ export function buildPlateConsolidationPrompt(args: {
         const existingBlock = plate.entries.length > 0
             ? plate.entries.map((text, i) => `[${prefix}${i}] ${text}`).join('\n')
             : '（还没有条目）';
-        const lines = materialByRoom.get(plate.room) || [];
-        const materialBlock = lines.length > 0
-            ? lines.map(l => `- ${l}`).join('\n')
+        const material = materialByRoom.get(plate.room);
+        const evidenceLines = material?.evidenceLines || [];
+        const unattributedLines = material?.unattributedLines
+            || (evidenceLines.length === 0 ? material?.lines || [] : []);
+        const materialRows = [
+            ...evidenceLines.map(line => `- [来源ID: ${line.sourceMemoryId}] ${line.text}`),
+            ...unattributedLines.map(line => `- [来源未核验] ${line}`),
+        ];
+        const materialBlock = materialRows.length > 0
+            ? materialRows.join('\\n')
             : '（本轮没有新材料，仅整理现有条目）';
         return `## 门牌「${title}」(room: ${plate.room}，上限 ${PLATE_ENTRY_CAPS[plate.room]} 条)
 收录范围：${ROOM_RULES[plate.room]}
@@ -456,11 +515,11 @@ ${materialBlock}`;
 4. **不超过各门牌的条目上限**。位置不够时留最重要的——被迫舍弃是正常的。
 5. 每条给一个 **tag**（2-4 字分类，如：家庭、居住、重要他人、工作、雷区、习惯、性格、约定、默契、技能）。
 6. ${userName} 直接用名字称呼。条目内容严禁使用半角双引号 "，引用一律用「」。
-
+7. **逐条标注来源**：每条输出都必须给 `sourceMemoryIds`，只填写直接支持这条认知的「来源ID」；不得把同一房间的全部来源一股脑复制给每条。没有可验证来源时填写空数组。绝不编造 ID，也不得引用「来源未核验」材料来证明通用事实。
 ${roomBlocks}
 
 严格输出 JSON 数组（没有变化的门牌也要完整输出其保留条目）：
-[{"room": "user_room", "text": "……", "basedOn": "U0", "tag": "家庭"}, {"room": "bedroom", "text": "……", "basedOn": null, "tag": "默契"}]`;
+[{"room": "user_room", "text": "……", "basedOn": "U0", "tag": "家庭", "sourceMemoryIds": ["mem_123"]}, {"room": "bedroom", "text": "……", "basedOn": null, "tag": "默契", "sourceMemoryIds": []}]`;
 }
 
 /** 整理请求的 user 那一句（两条路共用，别各写各的） */
@@ -472,5 +531,11 @@ export const PLATE_USER_TURN = '请开始整理。';
  */
 export function parsePlateLlmReply(reply: string): PlateLLMItem[] {
     return safeParseJsonArray(reply || '')
-        .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room)) as PlateLLMItem[];
+        .filter(item => item && typeof item.text === 'string' && isPlateRoom(item.room))
+        .map(item => ({
+            ...item,
+            ...(Array.isArray(item.sourceMemoryIds)
+                && item.sourceMemoryIds.every((id: unknown) => typeof id === 'string')
+                ? { sourceMemoryIds: [...new Set(item.sourceMemoryIds as string[])] } : { sourceMemoryIds: undefined }),
+        })) as PlateLLMItem[];
 }
