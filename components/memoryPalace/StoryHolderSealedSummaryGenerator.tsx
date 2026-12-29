@@ -109,7 +109,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
         setError('');
         setSuccess('');
         try {
-            const llm = resolveMemoryPalaceLlm(getStoredMemoryLightLlm(), readStoredMainApi());
+            const llm = resolveMemoryPalaceLlm(readStoredMemoryLightLlm(), readStoredMainApi());
             if (!hasRunnableMemoryPalaceLlm(llm)) {
                 throw new Error('请先在记忆宫殿设置中配置可用的整理模型。');
             }
