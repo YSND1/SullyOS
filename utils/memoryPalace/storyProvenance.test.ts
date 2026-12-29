@@ -15,6 +15,7 @@ import {
     needsLegacyMemorySourceReview,
     isLegacyStoryScopeUnverified,
     buildLegacyStoryScopeReviewFingerprint,
+    buildLegacyMemorySourceCandidateFingerprint,
     getLegacyStoryScopeQuarantinedMemoryIds,
 } from './storyProvenance';
 
@@ -32,6 +33,38 @@ const makeMessage = (entry: StoryTheaterEntry, id: number, metadata: Record<stri
     timestamp: 1_700_000_000_000 + id,
     content: '原始剧情楼层',
     metadata: { source: 'story_theater', theaterId: entry.id, ...metadata },
+});
+
+describe('legacy source candidate revision fingerprint', () => {
+    it('binds candidates to the content, time anchors, scope and source revision but not to appended review history', () => {
+        const base = {
+            id: 'legacy-source-node',
+            charId: 'character-a',
+            content: '原始记忆内容',
+            tags: ['剧情'],
+            room: 'living_room',
+            importance: 5,
+            mood: 'neutral',
+            embedded: false,
+            createdAt: 100,
+            relativeTimeAnchor: { dateKey: '2026-12-01', source: 'message' as const, messageId: 7 },
+            legacyCsy: { sourceMessageIds: [7] },
+            sourceRefs: [],
+            sourceReviewHistory: [],
+        } as unknown as MemoryNode;
+        const fingerprint = buildLegacyMemorySourceCandidateFingerprint(base);
+        expect(buildLegacyMemorySourceCandidateFingerprint({
+            ...base, sourceReviewHistory: [{ at: 1, decision: 'source_confirmed' } as any],
+        })).toBe(fingerprint);
+        expect(buildLegacyMemorySourceCandidateFingerprint({ ...base, content: '改写后的记忆' })).not.toBe(fingerprint);
+        expect(buildLegacyMemorySourceCandidateFingerprint({ ...base, createdAt: 101 })).not.toBe(fingerprint);
+        expect(buildLegacyMemorySourceCandidateFingerprint({
+            ...base, storyScope: { storyId: 'story-a', generationId: 'life-a', branchId: 'main', confidence: 'user_confirmed' },
+        })).not.toBe(fingerprint);
+        expect(buildLegacyMemorySourceCandidateFingerprint({
+            ...base, legacyCsy: { sourceMessageIds: [8] },
+        })).not.toBe(fingerprint);
+    });
 });
 
 describe('legacy multi-source review scope', () => {
