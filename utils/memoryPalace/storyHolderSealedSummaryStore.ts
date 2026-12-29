@@ -22,11 +22,6 @@ export type CommitStoryHolderSealedSummaryResult =
             | 'unauthorized_source' | 'invalid_summary' | 'revision_conflict';
     };
 
-function sameScope(a: MemoryNode['storyScope'], b: StoryHolderSealedSummaryMetadata['scope']): boolean {
-    return !!a && a.storyId === b.storyId
-        && a.generationId === b.generationId && a.branchId === b.branchId;
-}
-
 function sameSummaryKey(
     node: MemoryNode,
     metadata: StoryHolderSealedSummaryMetadata,
