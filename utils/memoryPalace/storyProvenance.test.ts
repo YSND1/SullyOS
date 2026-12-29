@@ -11,6 +11,7 @@ import {
     isMemoryNodeSourceRevisionCurrent,
     canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
+    needsLegacyMemorySourceReview,
 } from './storyProvenance';
 
 const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
@@ -671,5 +672,47 @@ describe('legacy MemoryNode source review gate', () => {
         ], { matchedPairs: [], rejectedMirrors: [], centralMessages: [], unpairedCentralMessageIds: [] });
         expect(entries).toHaveLength(1);
         expect(entries[0]).toMatchObject({ memoryNodeId: 'node-1', basis: 'fuzzy_similarity', score: 80 });
+    });
+});
+
+
+describe('legacy source review eligibility', () => {
+    const scope = {
+        storyId: 'story-review', generationId: 'generation-1',
+        branchId: 'branch-a', confidence: 'user_confirmed' as const,
+    };
+    const stableRef = {
+        kind: 'story_theater' as const,
+        storyId: scope.storyId,
+        generationId: scope.generationId,
+        branchId: scope.branchId,
+        messageId: 12,
+        originMessageId: 12,
+        originBranchId: 'branch-a',
+        sourceFloor: 12,
+        sourceFloorBasis: 'branch_ordinal_v1' as const,
+        originConfidence: 'stable' as const,
+        sourceRevision: 2,
+        recordedAt: 100,
+    };
+
+    it('keeps empty and legacy-fallback references in the review queue', () => {
+        expect(needsLegacyMemorySourceReview({ storyScope: scope, sourceRefs: [] })).toBe(true);
+        expect(needsLegacyMemorySourceReview({
+            storyScope: scope,
+            sourceRefs: [{ ...stableRef, originConfidence: 'legacy_fallback', sourceFloor: undefined, sourceFloorBasis: undefined, sourceRevision: undefined }],
+        })).toBe(true);
+    });
+
+    it('does not ask for legacy review when every source ref has stable coordinates and matches the confirmed scope', () => {
+        expect(needsLegacyMemorySourceReview({ storyScope: scope, sourceRefs: [stableRef] })).toBe(false);
+    });
+
+    it('requires review when the confirmed scope is absent or a source ref crosses it', () => {
+        expect(needsLegacyMemorySourceReview({ sourceRefs: [stableRef] })).toBe(true);
+        expect(needsLegacyMemorySourceReview({
+            storyScope: scope,
+            sourceRefs: [{ ...stableRef, branchId: 'branch-b' }],
+        })).toBe(true);
     });
 });
