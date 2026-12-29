@@ -48,6 +48,30 @@ export interface PlateJobRoom {
   provenanceStatus?: 'verified_general' | 'legacy_unknown';
 }
 
+export interface PlateJobPromptRevision {
+  fingerprint: string;
+  algorithm: 'fnv1a32';
+  capturedAt: number;
+}
+
+export function fingerprintPlateJobPrompt(prompt: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < prompt.length; index++) {
+    hash ^= prompt.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `fnv1a32:${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function parsePlateJobPromptRevision(value: unknown): PlateJobPromptRevision | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.fingerprint !== 'string' || !/^fnv1a32:[0-9a-f]{8}$/i.test(candidate.fingerprint)
+    || candidate.algorithm !== 'fnv1a32'
+    || !Number.isFinite(candidate.capturedAt) || Number(candidate.capturedAt) <= 0) return undefined;
+  return { fingerprint: candidate.fingerprint, algorithm: 'fnv1a32', capturedAt: Number(candidate.capturedAt) };
+}
+
 export interface PlateJobInput {
   v: 1;
   charId: string;
@@ -59,6 +83,8 @@ export interface PlateJobInput {
   identityContext: string;
   /** Optional Memory Organizer rules captured at job submission time. */
   organizerRules?: string;
+  /** Shared rule fingerprint captured by the client before this cloud job was submitted. */
+  organizerPromptRevision?: PlateJobPromptRevision;
   rooms: PlateJobRoom[];
   materials: PlateMaterial[];
 }
@@ -174,6 +200,13 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     userName: o.userName,
     identityContext: o.identityContext,
     ...(typeof o.organizerRules === 'string' ? { organizerRules: o.organizerRules } : {}),
+    ...(o.organizerPromptRevision !== undefined
+      ? (() => {
+          const revision = parsePlateJobPromptRevision(o.organizerPromptRevision);
+          if (!revision) return {};
+          return { organizerPromptRevision: revision };
+        })()
+      : {}),
     rooms: validatedRooms,
     materials,
     ...snapshotTimeFields(o.snapshotAt),
@@ -291,7 +324,33 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
     const sourceMemoryIds = Array.isArray(item.sourceMemoryIds)
       && item.sourceMemoryIds.every(id => typeof id === 'string')
       ? [...new Set(item.sourceMemoryIds)] : undefined;
-    return [{ ...item, ...(sourceMemoryIds ? { sourceMemoryIds } : { sourceMemoryIds: undefined }) }];
+    const revisionValue = (item as Record<string, unknown>).organizerPromptRevision;
+    const promptRevision = revisionValue && typeof revisionValue === 'object' && !Array.isArray(revisionValue)
+      ? revisionValue as Record<string, unknown> : undefined;
+    const validPromptRevision = promptRevision
+      && typeof promptRevision.fingerprint === 'string'
+      && /^fnv1a32:[0-9a-f]{8}$/i.test(promptRevision.fingerprint)
+      && promptRevision.algorithm === 'fnv1a32'
+      && Number.isFinite(promptRevision.capturedAt)
+      && Number(promptRevision.capturedAt) > 0
+      && promptRevision.purpose === 'room_plate'
+      && (promptRevision.systemPromptFingerprint === undefined
+        || (typeof promptRevision.systemPromptFingerprint === 'string'
+          && /^fnv1a32:[0-9a-f]{8}$/i.test(promptRevision.systemPromptFingerprint)));
+    return [{
+      ...item,
+      ...(sourceMemoryIds ? { sourceMemoryIds } : { sourceMemoryIds: undefined }),
+      ...(validPromptRevision ? {
+        organizerPromptRevision: {
+          fingerprint: promptRevision.fingerprint as string,
+          algorithm: 'fnv1a32' as const,
+          capturedAt: Number(promptRevision.capturedAt),
+          ...(typeof promptRevision.systemPromptFingerprint === 'string'
+            ? { systemPromptFingerprint: promptRevision.systemPromptFingerprint } : {}),
+          purpose: 'room_plate' as const,
+        },
+      } : { organizerPromptRevision: undefined }),
+    }];
   });
   const usage = normalizePlateUsage(o.usage);
 
