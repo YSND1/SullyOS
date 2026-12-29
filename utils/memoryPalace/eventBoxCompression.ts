@@ -592,13 +592,10 @@ async function compressEventBox(
         skipDedup: true,
         commit: async entries => {
             if (entries.length !== 1) throw new Error('摘要向量不完整，事件盒仍保留原始记忆');
-            const includedIds = new Set(sourceNodes.map(node => node.id));
             committed = await EventBoxDB.commitRegeneration(
-                box, sourceNodes, entries[0], result.name, now, previousSummary,
-                box.liveMemoryIds.filter(id => !includedIds.has(id) && !excludedIds.has(id)),
-                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId
-                    && !includedIds.has(id) && !excludedIds.has(id) && !archivedNodeMap.has(id)),
-                excludedNodes,
+                box, liveNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !archivedNodeMap.has(id)),
             );
         },
     });
@@ -716,6 +713,11 @@ async function regenerateEventBoxSummaryUnlocked(
     const box = await EventBoxDB.getById(boxId);
     if (!box) throw new Error('这个事件盒已经不存在了');
     const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
+    const existingRowAtStart = box.summaryNodeId
+        ? await MemoryNodeDB.getById(box.summaryNodeId)
+        : undefined;
+    const previousSummary = existingRowAtStart && !existingRowAtStart.supersededAt
+        ? existingRowAtStart : undefined;
 
     const excludedIds = new Set(excludedMemoryIds);
     const allMemberIds = [...new Set([
@@ -796,12 +798,9 @@ async function regenerateEventBoxSummaryUnlocked(
         : hasDanglingArchived
             ? sourceRange
             : undefined;
-    const existingRow = box.summaryNodeId
-        ? await MemoryNodeDB.getById(box.summaryNodeId)
-        : undefined;
     // A superseded summary is audit history, not a reusable summary identity.
     // Build a fresh node from the surviving source members instead of carrying its marker forward.
-    const existing = existingRow && !existingRow.supersededAt ? existingRow : undefined;
+    const existing = previousSummary;
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
@@ -828,7 +827,7 @@ async function regenerateEventBoxSummaryUnlocked(
             derivedFromMemoryIds: sourceNodes.map(node => node.id),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
-    const completeEpistemicSourceMembers = sourceNodes.length === sourceIds.length;
+    const completeEpistemicSourceMembers = sourceNodes.length + excludedNodes.length === sourceIds.length;
     const completeEpistemicSourceRefs = sourceNodes.length > 0
         && sourceNodes.every(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0);
     const derivedEpistemic = box.storyScope && completeEpistemicSourceMembers && completeEpistemicSourceRefs
@@ -853,9 +852,11 @@ async function regenerateEventBoxSummaryUnlocked(
         { skipDedup: true, commit: async entries => {
             if (entries.length !== 1) throw new Error('整合回忆向量不完整，原内容已保留');
             committed = await EventBoxDB.commitRegeneration(
-                box, sourceNodes, entries[0], result.name, now, undefined,
-                box.liveMemoryIds.filter(id => !sourceIdSet.has(id)),
-                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !sourceIdSet.has(id)),
+                box, sourceNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !sourceIdSet.has(id) && !excludedIds.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId
+                    && !sourceIdSet.has(id) && !excludedIds.has(id)),
+                excludedNodes,
             );
         } },
     );
