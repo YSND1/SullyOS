@@ -326,4 +326,28 @@ describe('holder-sealed summary source planning', () => {
         expect(first?.snapshot).not.toBe(revised?.snapshot);
     });
 
+    it('rejects a legacy ancestor without a versioned authorization snapshot', () => {
+        const parent = sourceNode({ id: 'memory-parent' });
+        const legacyParent = {
+            ...parent,
+            epistemic: {
+                ...parent.epistemic!,
+                source: {
+                    ...parent.epistemic!.source,
+                    authorization: {
+                        holderPersonId: 'person-a',
+                        audience: 'holder_only',
+                        recipientPersonIds: [],
+                        acquisition: 'seen',
+                    },
+                },
+            },
+        };
+        const child = sourceNode({ id: 'memory-child', sourceId: 'memory-parent' });
+        const result = prepareStoryHolderSealedSummary(
+            [child], scope, recallContext(), [child, legacyParent],
+        );
+        expect(result).toEqual({ ok: false, reason: 'missing_provenance' });
+    });
+
 });
