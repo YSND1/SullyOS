@@ -2813,7 +2813,6 @@ export const EventBoxDB = {
             || !audit.eventBoxSnapshot || !audit.sourceSnapshot || !Number.isFinite(audit.createdAt) || audit.createdAt < 0) {
             throw new Error('事件盒审计元数据不完整，未保存');
         }
-        if (!Number.isFinite(now) || now < 0) throw new Error('确认时间无效');
         const db = await openDB();
         let saved: EventBox | undefined;
         const result = await new Promise<EventBox>((resolve, reject) => {
@@ -2905,6 +2904,7 @@ export const EventBoxDB = {
         boxId: string,
         now = Date.now(),
     ): Promise<EventBox> => {
+        if (!Number.isFinite(now) || now < 0) throw new Error('确认时间无效');
         const db = await openDB();
         let saved: EventBox | undefined;
         const result = await new Promise<EventBox>((resolve, reject) => {
