@@ -8,8 +8,9 @@ import { runMemoryTransaction, txRequest } from './db';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { hasCompleteStoryEpistemicSourceLineage, withMemorySourceDependencyKeys } from './sourceDependency';
-import type { MemoryNode, StoryHolderSealedSummaryMetadata } from './types';
+import type { EventBox, MemoryNode, StoryHolderSealedSummaryMetadata } from './types';
 import {
+    buildStoryHolderSealedSummaryEventBoxSnapshot,
     buildStoryHolderSealedSummarySourceSnapshot,
     type StoryHolderSealedSummaryPlan,
 } from './storyHolderSealedSummary';
@@ -50,7 +51,7 @@ export async function commitStoryHolderSealedSummary(input: {
     if (!plan || plan.version !== 1 || !node || !recallContext
         || !Array.isArray(plan.sourceMemoryIds) || !Array.isArray(plan.lineageMemoryIds)
         || !plan.sourceMemoryIds.length || !plan.lineageMemoryIds.length
-        || !plan.eventBoxId || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
+        || !plan.eventBoxId || !plan.eventBoxSnapshot || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
         || node.charId !== plan.holderCharacterId
         || node.storyScope?.storyId !== plan.scope.storyId
         || node.storyScope?.generationId !== plan.scope.generationId
@@ -108,8 +109,14 @@ export async function commitStoryHolderSealedSummary(input: {
     const superseded: MemoryNode[] = [];
 
     try {
-    await runMemoryTransaction(['memory_nodes'], async tx => {
+    await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
         const store = tx.objectStore('memory_nodes');
+        const boxStore = tx.objectStore('event_boxes');
+        const currentBox = await txRequest<EventBox | undefined>(boxStore.get(plan.eventBoxId));
+        if (!currentBox || currentBox.charId !== plan.holderCharacterId
+            || buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox) !== plan.eventBoxSnapshot) {
+            throw new Error('SEALED_SUMMARY_STALE_EVENT_BOX');
+        }
         const sourceRows = await Promise.all(plan.sourceMemoryIds.map(id =>
             txRequest<MemoryNode | undefined>(store.get(id)),
         ));
@@ -166,7 +173,7 @@ export async function commitStoryHolderSealedSummary(input: {
         const message = error instanceof Error ? error.message : '';
         if (message === 'SEALED_SUMMARY_MISSING_SOURCE') return { committed: false, reason: 'missing_source' };
         if (message === 'SEALED_SUMMARY_UNAUTHORIZED_SOURCE') return { committed: false, reason: 'unauthorized_source' };
-        if (message === 'SEALED_SUMMARY_STALE_SNAPSHOT') return { committed: false, reason: 'stale_snapshot' };
+        if (message === 'SEALED_SUMMARY_STALE_SNAPSHOT' || message === 'SEALED_SUMMARY_STALE_EVENT_BOX') return { committed: false, reason: 'stale_snapshot' };
         if (message === 'SEALED_SUMMARY_REVISION_CONFLICT') return { committed: false, reason: 'revision_conflict' };
         throw error;
     }
