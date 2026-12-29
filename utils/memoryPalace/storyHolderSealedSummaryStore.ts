@@ -73,7 +73,10 @@ export async function confirmStoryHolderSealedSummaryReview(input: {
             if (!summary || !metadata) throw new Error('SEALED_REVIEW_MISSING');
             const box = await txRequest<EventBox | undefined>(boxStore.get(metadata.eventBoxId));
             const currentBoxSnapshot = box ? buildStoryHolderSealedSummaryEventBoxSnapshot(box) : null;
-            if (!box || !currentBoxSnapshot || !metadata.eventBoxSnapshot || box.charId !== metadata.holderCharacterId
+            if (!box || !currentBoxSnapshot || !metadata.eventBoxSnapshot || !box.compositionAudit
+                || box.compositionAudit.status === 'mixed' || box.compositionAudit.reviewStatus !== 'user_confirmed'
+                || !isEventBoxCompositionAuditCurrent(box, lineageRows.filter((row): row is MemoryNode => Boolean(row)))
+                || box.charId !== metadata.holderCharacterId
                 || JSON.stringify([...box.liveMemoryIds, ...box.archivedMemoryIds].sort())
                     !== JSON.stringify([...metadata.sourceMemoryIds].sort())
                 || currentBoxSnapshot !== metadata.eventBoxSnapshot
