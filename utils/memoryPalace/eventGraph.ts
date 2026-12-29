@@ -1,3 +1,4 @@
+import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode } from './types';
 
 export interface MemoryEventGraphNode {
