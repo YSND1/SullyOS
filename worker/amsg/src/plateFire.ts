@@ -18,6 +18,7 @@ import {
   type PlateJobInput,
   buildPlateConsolidateResult,
   buildPlateJobMessages,
+  fingerprintPlateJobPrompt,
   parsePlateJobInput,
   plateJobKey,
 } from '../../../utils/amsgPlateJob';
@@ -115,7 +116,22 @@ export const plateConsolidateHandler: FireKindHandler = {
 
   async llmOutput({ ctx, state }) {
     const { jobId, job } = state as PlateFireState;
-    const items = parsePlateLlmReply(ctx.llmOutputText || '');
+    const parsedItems = parsePlateLlmReply(ctx.llmOutputText || '');
+    // Rebuild the exact immutable prompt from the captured job. Old jobs have no revision metadata
+    // and deliberately remain "unknown" rather than being attributed to today's organizer rules.
+    const systemPrompt = buildPlateJobMessages(job)[0]?.content || '';
+    const promptRevision = job.organizerPromptRevision
+      ? {
+          fingerprint: job.organizerPromptRevision.fingerprint,
+          algorithm: 'fnv1a32' as const,
+          capturedAt: job.organizerPromptRevision.capturedAt,
+          systemPromptFingerprint: fingerprintPlateJobPrompt(systemPrompt),
+          purpose: 'room_plate' as const,
+        }
+      : undefined;
+    const items = promptRevision
+      ? parsedItems.map(item => ({ ...item, organizerPromptRevision: { ...promptRevision } }))
+      : parsedItems;
 
     if (items.length === 0) {
       // 一条都没解析出来（模型跑偏 / 输出被截断）。不送空结果——客户端收到空列表会
