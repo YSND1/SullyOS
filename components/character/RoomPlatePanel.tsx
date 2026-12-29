@@ -223,7 +223,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
             return {
                 ...plate,
                 entries: plate.entries.map(item => item.id === entry.id
-                    ? { ...item, provenanceStatus: 'user_confirmed' as const }
+                    ? { ...item, provenanceStatus: 'user_confirmed' as const, sourceAssociationBasis: 'user_confirmed' as const }
                     : item),
                 updatedAt: Date.now(),
             };
@@ -321,10 +321,11 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         }
     };
 
-    const provenanceLabel = (status: PlateEntry['provenanceStatus']) => (
+    const provenanceLabel = (status: PlateEntry['provenanceStatus'], basis: PlateEntry['sourceAssociationBasis']) => (
         status === 'user_confirmed' ? '人工确认可用于普通对话'
-            : status === 'verified_general' ? '来源已记录（仍逐条复核）'
-                : '旧记录或来源未核验'
+            : status === 'verified_general' && basis === 'llm_cited' ? '模型引用来源（注入时逐条复核）'
+                : status === 'verified_general' ? '旧来源关联待人工确认（不会注入）'
+                    : '旧记录或来源未核验'
     );
 
     const organizerPromptRevisionLabel = (revision: PlateEntry['organizerPromptRevision']) => (
@@ -441,8 +442,8 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                             {' · '}
                                                             {e.provenanceStatus === 'user_confirmed'
                                                                 ? '人工确认可用于普通对话'
-                                                                : e.provenanceStatus === 'verified_general' && e.sourceMemoryIds?.length
-                                                                    ? '来源已记录（注入时逐条复核）'
+                                                                : e.provenanceStatus === 'verified_general' && e.sourceAssociationBasis === 'llm_cited' && e.sourceMemoryIds?.length
+                                                                    ? '模型引用来源（注入时逐条复核）'
                                                                     : '来源未核验 · 不会注入'}
                                                             {' · '}
                                                             {e.sourceMemoryIds?.length || 0} 条当前来源 · {(e.sourceHistory || []).length} 条修订记录
@@ -504,7 +505,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
                                                             <LinkSimple size={14} /> 当前来源
                                                         </div>
-                                                        <span className="text-[10px] text-slate-500">{provenanceLabel(e.provenanceStatus)}</span>
+                                                        <span className="text-[10px] text-slate-500">{provenanceLabel(e.provenanceStatus, e.sourceAssociationBasis)}</span>
                                                     </div>
                                                     {loadingTraceId === e.id ? (
                                                         <p className="text-xs text-slate-500">正在读取来源记忆…</p>
