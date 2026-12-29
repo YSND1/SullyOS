@@ -217,9 +217,9 @@ export function auditEventBoxStoryScopes(
     };
     if (invalidMemoryIds.length) return { ...base, status: 'invalid_node_provenance' };
     if (legacyStoryUnresolvedMemoryIds.length) return { ...base, status: 'legacy_story_unresolved' };
-    if (missingMemoryIds.length) return { ...base, status: 'missing_members' };
     if (scopes.size > 1) return { ...base, status: 'mixed_scope' };
     if (scopedMemoryIds.length && unclassifiedMemoryIds.length) return { ...base, status: 'mixed_classification' };
+    if (missingMemoryIds.length) return { ...base, status: 'missing_members' };
 
     const resolvedScope = scopes.values().next().value as MemoryStoryScope | undefined;
     if (!resolvedScope && !box.storyScope) return { ...base, status: 'legacy_unclassified' };
