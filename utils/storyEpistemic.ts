@@ -429,7 +429,7 @@ export function filterStoryEpistemicRecordsForRequester(
  */
 export type StoryMemoryLineageNode = Pick<
     MemoryNode,
-    'id' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
+    'id' | 'charId' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
     | 'derivedFromMemoryIds' | 'isBoxSummary' | 'supersededAt'
 >;
 
@@ -468,7 +468,12 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
             ...(candidate.derivedFromMemoryIds || []),
             ...(candidate.sourceId ? [candidate.sourceId] : []),
         ].filter(id => typeof id === 'string' && id.trim()))];
-        if (candidate.isBoxSummary && parentIds.length === 0) {
+        // Ordinary pre-lineage EventBox summaries remain readable for backward
+        // compatibility. Story-derived summaries, including central Story Theater
+        // containers, must still prove an explicit source chain before recall.
+        const isStoryContainer = candidate.charId?.startsWith('story-theater:') === true;
+        if (candidate.isBoxSummary && parentIds.length === 0
+            && (hasStoryProvenance || isStoryContainer)) {
             visiting.delete(candidate.id);
             memo.set(candidate.id, false);
             return false;
