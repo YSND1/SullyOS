@@ -190,10 +190,14 @@ function eventBoxSourceKeys(nodes: MemoryNode[]): Set<string> {
     const keys = new Set<string>();
     for (const node of nodes) {
         for (const ref of node.sourceRefs || []) {
-            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
+            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId
+                || ref.originConfidence !== 'stable'
+                || !Number.isInteger(ref.originMessageId)
+                || !Number.isInteger(ref.sourceRevision)) continue;
             keys.add(JSON.stringify([
                 ref.storyId, ref.generationId || '', ref.branchId,
-                ref.originBranchId || ref.branchId, ref.originMessageId, ref.sourceRevision || 1,
+                ref.originBranchId || ref.branchId, ref.originMessageId,
+                ref.sourceFloorBasis || null, ref.sourceFloor ?? null, ref.sourceRevision,
             ]));
         }
     }
@@ -229,10 +233,14 @@ export function suggestEventBoxMergeCandidates(
                 || left.liveMemoryIds.length + right.liveMemoryIds.length > EVENT_BOX_LIVE_HARD_CAP) continue;
             const leftNodes = leftIds.map(id => byId.get(id));
             const rightNodes = rightIds.map(id => byId.get(id));
-            if (leftNodes.some(node => !node || node.charId !== left.charId || node.supersededAt
-                    || node.eventBoxId !== left.id || node.isBoxSummary)
-                || rightNodes.some(node => !node || node.charId !== right.charId || node.supersededAt
-                    || node.eventBoxId !== right.id || node.isBoxSummary)) continue;
+            if (leftNodes.some((node, index) => !node || node.charId !== left.charId || node.supersededAt
+                    || node.eventBoxId !== left.id || node.isBoxSummary
+                    || (left.liveMemoryIds.includes(leftIds[index]) && node.archived === true)
+                    || (left.archivedMemoryIds.includes(leftIds[index]) && node.archived === false))
+                || rightNodes.some((node, index) => !node || node.charId !== right.charId || node.supersededAt
+                    || node.eventBoxId !== right.id || node.isBoxSummary
+                    || (right.liveMemoryIds.includes(rightIds[index]) && node.archived === true)
+                    || (right.archivedMemoryIds.includes(rightIds[index]) && node.archived === false))) continue;
             const allNodes = [...leftNodes, ...rightNodes] as MemoryNode[];
             const scopeKeys = allNodes.map(eventNodeScopeKey);
             if (scopeKeys.some(key => !key) || new Set(scopeKeys).size !== 1) continue;
