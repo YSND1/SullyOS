@@ -385,11 +385,15 @@ export function evaluateStoryEpistemicAccess(
         if (!Number.isSafeInteger(source.sourceFloor) || (source.sourceFloor as number) < 0) {
             return { allowed: false, reason: 'branch_cutoff_missing' };
         }
+        // Cross-branch floors are coordinates, not plain integers. Validate the
+        // coordinate basis even when an explicit shared-branch opt-in means no
+        // ancestor cutoff exists; otherwise legacy message IDs could masquerade
+        // as branch ordinals on the permissive shared-branch path.
+        if (source.sourceFloorBasis !== 'branch_ordinal_v1') {
+            return { allowed: false, reason: 'branch_cutoff_missing' };
+        }
         const cutoff = sourceAncestorCutoffs?.[source.sourceBranchId];
         if (Number.isFinite(cutoff)) {
-            if (source.sourceFloorBasis !== 'branch_ordinal_v1') {
-                return { allowed: false, reason: 'branch_cutoff_missing' };
-            }
             if ((source.sourceFloor as number) > (cutoff as number)) {
                 return { allowed: false, reason: 'branch_cutoff_exceeded' };
             }
