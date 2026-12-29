@@ -99,7 +99,7 @@ function sourceNode(id: string, content = id, overrides: Partial<MemoryNode> = {
 }
 
 function makeBox(sources: MemoryNode[], eventBoxId = 'box-1'): EventBox {
-    return {
+    const eventBox: EventBox = {
         id: eventBoxId,
         charId,
         name: '测试事件盒',
@@ -113,6 +113,24 @@ function makeBox(sources: MemoryNode[], eventBoxId = 'box-1'): EventBox {
         lastCompressedAt: null,
         storyScope: scope,
     };
+    const snapshot = buildEventBoxCompositionSnapshot(eventBox, sources);
+    if (snapshot) {
+        eventBox.compositionAudit = {
+            version: 1,
+            status: 'coherent',
+            confidence: 1,
+            clusters: [{ id: 'all', label: 'single event', rationale: 'test fixture', memberIds: snapshot.memberIds }],
+            memberIds: snapshot.memberIds,
+            eventBoxSnapshot: snapshot.eventBoxSnapshot,
+            sourceSnapshot: snapshot.sourceSnapshot,
+            promptRevisionFingerprint: 'test-prompt',
+            model: 'test-model',
+            createdAt: 100,
+            reviewStatus: 'user_confirmed',
+            reviewedAt: 100,
+        };
+    }
+    return eventBox;
 }
 
 function makePlan(
@@ -123,22 +141,6 @@ function makePlan(
     eventBoxId = 'box-1',
 ) {
     const eventBox = makeBox(sources, eventBoxId);
-    const compositionSnapshot = buildEventBoxCompositionSnapshot(eventBox, lineage);
-    if (!compositionSnapshot) throw new Error('composition snapshot missing in test fixture');
-    eventBox.compositionAudit = {
-        version: 1,
-        status: 'coherent',
-        confidence: 1,
-        clusters: [{ id: 'all', label: 'single event', rationale: 'test fixture', memberIds: compositionSnapshot.memberIds }],
-        memberIds: compositionSnapshot.memberIds,
-        eventBoxSnapshot: compositionSnapshot.eventBoxSnapshot,
-        sourceSnapshot: compositionSnapshot.sourceSnapshot,
-        promptRevisionFingerprint: 'test-prompt',
-        model: 'test-model',
-        createdAt: capturedAt,
-        reviewStatus: 'user_confirmed',
-        reviewedAt: capturedAt,
-    };
     const result = prepareStoryHolderSealedSummary({
         holderCharacterId: charId,
         holderPersonId: personId,
@@ -329,17 +331,18 @@ describe('holder-sealed summary transactional commit', () => {
 
     it('keeps summary revision streams independent across EventBoxes in one scope', async () => {
         const source = sourceNode('source');
-        await MemoryNodeDB.save(source);
+        const sourceTwo = { ...sourceNode('source-two'), eventBoxId: 'box-2' };
+        await MemoryNodeDB.saveMany([source, sourceTwo]);
         await EventBoxDB.save(makeBox([source], 'box-1'));
-        await EventBoxDB.save(makeBox([source], 'box-2'));
+        await EventBoxDB.save(makeBox([sourceTwo], 'box-2'));
         const firstPlan = makePlan([source], [source], 0, 100, 'box-1');
         const first = await commitStoryHolderSealedSummary({
             plan: firstPlan, node: makeSummary(firstPlan, [source], 'box-one-summary'), recallContext: context,
         });
         expect(first.committed).toBe(true);
-        const secondPlan = makePlan([source], [source], 0, 200, 'box-2');
+        const secondPlan = makePlan([sourceTwo], [sourceTwo], 0, 200, 'box-2');
         const second = await commitStoryHolderSealedSummary({
-            plan: secondPlan, node: makeSummary(secondPlan, [source], 'box-two-summary'), recallContext: context,
+            plan: secondPlan, node: makeSummary(secondPlan, [sourceTwo], 'box-two-summary'), recallContext: context,
         });
         expect(second.committed).toBe(true);
         expect((await MemoryNodeDB.getById('box-one-summary'))?.supersededAt).toBeUndefined();
