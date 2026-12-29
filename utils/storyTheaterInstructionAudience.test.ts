@@ -76,6 +76,20 @@ describe('Story Theater user instruction audience projection', () => {
         )).toMatchObject({ allowed: false, reason: 'unknown_target' });
     });
 
+    it('fails closed for unknown policy versions, incomplete explicit metadata and duplicate recipients', () => {
+        expect(resolveStoryInstructionAudience({
+            theaterInstructionPolicyVersion: 2,
+            theaterInstructionAudience: 'all_participants',
+        }, { kind: 'director' }, participants).allowed).toBe(false);
+        expect(resolveStoryInstructionAudience({
+            theaterInstructionPolicyVersion: 1,
+        }, { kind: 'director' }, participants).allowed).toBe(false);
+        expect(resolveStoryInstructionAudience({
+            theaterInstructionAudience: 'selected_participants',
+            theaterInstructionRecipientCharacterIds: ['actor-a', 'actor-a'],
+        }, { kind: 'actor', characterId: 'actor-a' }, participants).allowed).toBe(false);
+    });
+
     it('keeps director-only and selected instructions out of shared-scene projections', () => {
         const selected = {
             theaterInstructionAudience: 'selected_participants',
