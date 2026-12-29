@@ -51,6 +51,7 @@ jobs:
           utils/memoryPalace/roomPlateCore.test.ts
           utils/memoryPalace/sourceDependencyDb.test.ts
           utils/memoryPalace/storyProvenance.test.ts
+          utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventBoxSummaryDate.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/eventGraph.test.ts
