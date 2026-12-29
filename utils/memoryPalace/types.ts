@@ -405,10 +405,17 @@ export const PLATE_ROOMS: PlateRoom[] = ['user_room', 'self_room', 'bedroom', 's
 export interface PlateEntry {
     id: string;             // pe_xxx
     text: string;           // 梗概条目，目标 ≤ PLATE_ENTRY_TARGET_CHARS 字
-    /** Exact MemoryNode IDs supporting this fact; absent means legacy/manual provenance is unknown. */
+    /** Exact current MemoryNode IDs supporting this fact; never a whole-room union. */
     sourceMemoryIds?: string[];
     /** Missing/legacy entries stay quarantined until source verification or explicit user review. */
     provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+    /** Previous text/source associations, retained when a fact is manually or automatically revised. */
+    sourceHistory?: Array<{
+        at: number;
+        text: string;
+        sourceMemoryIds?: string[];
+        provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+    }>;
     firstLearnedAt: number; // 首次蒸馏出这条认知的时间（"你是第三个月才跟我说家里的事"）
     updatedAt: number;      // 最近一次被合并/改写的时间
     sourceCount: number;    // 被印证的次数（提过一次 vs 反复出现）
