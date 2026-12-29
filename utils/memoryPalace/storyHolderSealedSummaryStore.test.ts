@@ -89,11 +89,11 @@ function sourceNode(id: string, content = id, overrides: Partial<MemoryNode> = {
     } as MemoryNode;
 }
 
-function makePlan(sources: MemoryNode[], lineage: MemoryNode[], previousSummaryRevision = 0, capturedAt = 100) {
+function makePlan(sources: MemoryNode[], lineage: MemoryNode[], previousSummaryRevision = 0, capturedAt = 100, eventBoxId = 'box-1') {
     const result = prepareStoryHolderSealedSummary({
         holderCharacterId: charId,
         holderPersonId: personId,
-        eventBoxId: 'box-1',
+        eventBoxId,
         scope,
         sourceNodes: sources,
         lineageNodes: lineage,
@@ -143,6 +143,27 @@ afterEach(async () => {
     for (const node of await MemoryNodeDB.getByCharId(charId)) {
         await MemoryNodeDB.delete(node.id);
     }
+    it('keeps summary revision streams independent across EventBoxes in one scope', async () => {
+        const source = sourceNode('source');
+        await MemoryNodeDB.save(source);
+        const firstPlan = makePlan([source], [source], 0, 100, 'box-1');
+        const first = await commitStoryHolderSealedSummary({
+            plan: firstPlan,
+            node: makeSummary(firstPlan, [source], 'box-one-summary'),
+            recallContext: context,
+        });
+        expect(first.committed).toBe(true);
+        const secondPlan = makePlan([source], [source], 0, 200, 'box-2');
+        const second = await commitStoryHolderSealedSummary({
+            plan: secondPlan,
+            node: makeSummary(secondPlan, [source], 'box-two-summary'),
+            recallContext: context,
+        });
+        expect(second.committed).toBe(true);
+        expect(await MemoryNodeDB.getById('box-one-summary')).toMatchObject({ supersededAt: undefined });
+        expect(await MemoryNodeDB.getById('box-two-summary')).toMatchObject({ storyHolderSealedSummary: { summaryRevision: 1 } });
+    });
+
 });
 
 describe('holder-sealed summary transactional commit', () => {
