@@ -28,8 +28,30 @@ describe('EventBox semantic split snapshot', () => {
     });
 
     it('rejects duplicate IDs and members owned by another character', () => {
-        expect(() => buildEventBoxSplitSnapshot(box, [members[0], members[0]])).toThrow('重复成员');
+        expect(() => buildEventBoxSplitSnapshot(box, [members[0], members[0]])).toThrow('拆分快照');
         expect(() => buildEventBoxSplitSnapshot(box, [{ ...members[0], charId: 'other' }])).toThrow('其他角色');
+    });
+
+    it('rejects members outside the box, summary-covered members, and live/archive inconsistencies', () => {
+        expect(() => buildEventBoxSplitSnapshot(box, [node('outside')])).toThrow('未归属');
+        const coveredBox = { ...box, summaryCoveredMemoryIds: ['a'] };
+        expect(() => buildEventBoxSplitSnapshot(coveredBox, members)).toThrow('摘要覆盖');
+        const archivedBox = {
+            ...box,
+            liveMemoryIds: ['a', 'b', 'c'],
+            archivedMemoryIds: ['d'],
+        };
+        expect(() => buildEventBoxSplitSnapshot(archivedBox, members)).toThrow('未归属');
+    });
+
+    it('binds source lineage pointers and time anchors into the exact snapshot', () => {
+        const original = buildEventBoxSplitSnapshot(box, members).snapshot;
+        const withParent = members.map((item, index) => index === 0 ? { ...item, sourceId: 'parent-a' } : item);
+        expect(buildEventBoxSplitSnapshot(box, withParent).snapshot).not.toBe(original);
+        const withTimeAnchor = members.map((item, index) => index === 0
+            ? { ...item, relativeTimeAnchor: { dateKey: 'second-life-day-3', source: 'message' as const, messageId: 900 } }
+            : item);
+        expect(buildEventBoxSplitSnapshot(box, withTimeAnchor).snapshot).not.toBe(original);
     });
 });
 
