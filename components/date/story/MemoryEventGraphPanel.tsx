@@ -160,7 +160,8 @@ export default function MemoryEventGraphPanel({
     const selectedMemories = selectedBox ? [...new Set([
         ...selectedBox.liveMemoryIds, ...selectedBox.archivedMemoryIds, ...(selectedBox.summaryNodeId ? [selectedBox.summaryNodeId] : []),
     ])].map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node)) : [];
-    const summaryCoverageUnknown = Boolean(selectedBox?.summaryNodeId && selectedBox.summaryCoveredMemoryIds === undefined);
+    const summaryCoverageUnknown = Boolean(selectedBox?.summaryNodeId && (selectedBox.summaryCoveredMemoryIds === undefined
+        || (selectedBox.summaryCoveredMemoryIds.length === 0 && selectedBox.archivedMemoryIds.length > 0)));
     const movableMemories = selectedMemories.filter(node => {
         const coveredBySummary = Boolean(selectedBox?.summaryCoveredMemoryIds?.includes(node.id));
         return node.id !== selectedBox?.summaryNodeId && !node.isBoxSummary
