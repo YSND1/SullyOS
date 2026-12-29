@@ -28,6 +28,150 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
 }
 
+export type MemoryNodeStoryScopeResolution =
+    | { status: 'unclassified' }
+    | { status: 'resolved'; scope: MemoryStoryScope }
+    | { status: 'invalid' };
+
+/**
+ * Resolve the grouping boundary from both the node's explicit scope and every
+ * Story Theater source ref. A missing/partial generation or conflicting ref is
+ * not treated as an unclassified ordinary memory.
+ */
+export function resolveMemoryNodeStoryScopeForGrouping(
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+): MemoryNodeStoryScopeResolution {
+    const declared = node.storyScope;
+    const refs = Array.isArray(node.sourceRefs) ? node.sourceRefs : [];
+    const refScopes: MemoryStoryScope[] = [];
+
+    for (const ref of refs) {
+        if (!ref || ref.kind !== 'story_theater'
+            || typeof ref.storyId !== 'string' || !ref.storyId.trim()
+            || typeof ref.generationId !== 'string' || !ref.generationId.trim()
+            || typeof ref.branchId !== 'string' || !ref.branchId.trim()) return { status: 'invalid' };
+        refScopes.push({
+            storyId: ref.storyId,
+            generationId: ref.generationId,
+            branchId: ref.branchId,
+            confidence: 'source_verified',
+        });
+    }
+
+    if (declared) {
+        if (![declared.storyId, declared.generationId, declared.branchId]
+            .every(value => typeof value === 'string' && value.trim())) return { status: 'invalid' };
+        if (refScopes.some(scope => !canShareMemoryStoryScope(declared, scope))) return { status: 'invalid' };
+        return { status: 'resolved', scope: { ...declared } };
+    }
+
+    if (!refScopes.length) return { status: 'unclassified' };
+    const first = refScopes[0];
+    if (refScopes.some(scope => !canShareMemoryStoryScope(first, scope))) return { status: 'invalid' };
+    return { status: 'resolved', scope: first };
+}
+
+/** Compare full node lineage, not only the optional storyScope field. */
+export function canShareMemoryNodeStoryScope(
+    left: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+    right: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+): boolean {
+    const a = resolveMemoryNodeStoryScopeForGrouping(left);
+    const b = resolveMemoryNodeStoryScopeForGrouping(right);
+    if (a.status === 'invalid' || b.status === 'invalid') return false;
+    if (a.status === 'unclassified' || b.status === 'unclassified') {
+        return a.status === 'unclassified' && b.status === 'unclassified';
+    }
+    return canShareMemoryStoryScope(a.scope, b.scope);
+}
+
+/** Compare a node's complete provenance with an EventBox container's declared scope. */
+export function canShareMemoryStoryScopeWithNode(
+    boxScope: MemoryStoryScope | undefined,
+    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs'>,
+): boolean {
+    const resolved = resolveMemoryNodeStoryScopeForGrouping(node);
+    if (resolved.status === 'invalid') return false;
+    if (resolved.status === 'unclassified') return !boxScope;
+    return Boolean(boxScope && canShareMemoryStoryScope(boxScope, resolved.scope));
+}
+
+export interface EventBoxStoryScopeAudit {
+    status:
+        | 'legacy_unclassified'
+        | 'consistent'
+        | 'mixed_classification'
+        | 'mixed_scope'
+        | 'invalid_node_provenance'
+        | 'box_scope_mismatch'
+        | 'missing_members';
+    memberCount: number;
+    scopedMemoryIds: string[];
+    unclassifiedMemoryIds: string[];
+    invalidMemoryIds: string[];
+    missingMemoryIds: string[];
+    resolvedScope?: MemoryStoryScope;
+}
+
+/** Read-only audit; never modifies an EventBox or any MemoryNode. */
+export function auditEventBoxStoryScopes(
+    box: {
+        storyScope?: MemoryStoryScope;
+        liveMemoryIds: string[];
+        archivedMemoryIds: string[];
+        summaryNodeId?: string | null;
+        summaryCoveredMemoryIds?: string[];
+    },
+    members: readonly (Pick<MemoryNode, 'id' | 'storyScope' | 'sourceRefs'>)[],
+): EventBoxStoryScopeAudit {
+    const expectedIds = [...new Set([
+        ...(box.liveMemoryIds || []),
+        ...(box.archivedMemoryIds || []),
+        ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+        ...(box.summaryCoveredMemoryIds || []),
+    ])];
+    const byId = new Map(members.map(member => [member.id, member]));
+    const missingMemoryIds = expectedIds.filter(id => !byId.has(id));
+    const scopedMemoryIds: string[] = [];
+    const unclassifiedMemoryIds: string[] = [];
+    const invalidMemoryIds: string[] = [];
+    const scopes = new Map<string, MemoryStoryScope>();
+
+    for (const id of expectedIds) {
+        const member = byId.get(id);
+        if (!member) continue;
+        const resolution = resolveMemoryNodeStoryScopeForGrouping(member);
+        if (resolution.status === 'invalid') invalidMemoryIds.push(id);
+        else if (resolution.status === 'unclassified') unclassifiedMemoryIds.push(id);
+        else {
+            scopedMemoryIds.push(id);
+            const key = JSON.stringify([
+                resolution.scope.storyId, resolution.scope.generationId, resolution.scope.branchId,
+            ]);
+            scopes.set(key, resolution.scope);
+        }
+    }
+
+    const base = {
+        memberCount: expectedIds.length,
+        scopedMemoryIds,
+        unclassifiedMemoryIds,
+        invalidMemoryIds,
+        missingMemoryIds,
+    };
+    if (missingMemoryIds.length) return { ...base, status: 'missing_members' };
+    if (invalidMemoryIds.length) return { ...base, status: 'invalid_node_provenance' };
+    if (scopes.size > 1) return { ...base, status: 'mixed_scope' };
+    if (scopedMemoryIds.length && unclassifiedMemoryIds.length) return { ...base, status: 'mixed_classification' };
+
+    const resolvedScope = scopes.values().next().value as MemoryStoryScope | undefined;
+    if (!resolvedScope && !box.storyScope) return { ...base, status: 'legacy_unclassified' };
+    if (!resolvedScope || !box.storyScope || !canShareMemoryStoryScope(box.storyScope, resolvedScope)) {
+        return { ...base, status: 'box_scope_mismatch' };
+    }
+    return { ...base, status: 'consistent', resolvedScope };
+}
+
 /** Coarse visibility for containers; member nodes still pass the full source/revision gate. */
 export function restrictLegacySharedRecallScope(
     scope?: MemoryStoryRecallScope,
