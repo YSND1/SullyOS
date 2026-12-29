@@ -11,7 +11,7 @@ const input = () => buildPlateJobInput({
 });
 const result = () => buildPlateConsolidateResult({
   jobId: 'j1', charId: 'c1', rooms: input().rooms,
-  items: [{ room: 'user_room', text: '新事实', basedOn: 'U0' }],
+  items: [{ room: 'user_room', text: '新事实', basedOn: 'U0', sourceMemoryIds: ['memory-a'] }],
 });
 
 describe('门牌快照时间随任务和结果往返', () => {
@@ -37,12 +37,19 @@ describe('门牌快照时间随任务和结果往返', () => {
       }],
       materials: [{
         room: 'user_room', lines: ['新事实'],
+        evidenceLines: [{ sourceMemoryId: 'memory-a', text: '新事实' }],
+        unattributedLines: ['未核验补充材料'],
         sourceMemoryIds: ['memory-a', 'memory-b'], provenanceStatus: 'verified_general',
       }],
     });
     const restoredInput = parsePlateJobInput(JSON.parse(JSON.stringify(provenanceInput)))!;
     expect(restoredInput.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
     expect(restoredInput.materials[0].provenanceStatus).toBe('verified_general');
+    expect(restoredInput.materials[0].evidenceLines).toEqual([{ sourceMemoryId: 'memory-a', text: '新事实' }]);
+    expect(restoredInput.materials[0].unattributedLines).toEqual(['未核验补充材料']);
+    const prompt = buildPlateJobMessages(restoredInput)[0].content;
+    expect(prompt).toContain('[来源ID: memory-a] 新事实');
+    expect(prompt).toContain('[来源未核验] 未核验补充材料');
     const payload = buildPlateConsolidateResult({
       ...restoredInput, jobId: 'j-provenance',
       items: [{ room: 'user_room', text: '新事实', basedOn: 'U0' }],
@@ -50,6 +57,7 @@ describe('门牌快照时间随任务和结果往返', () => {
     const restoredResult = parsePlateConsolidateResult(JSON.parse(JSON.stringify(payload)))!;
     expect(restoredResult.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
     expect(restoredResult.rooms[0].provenanceStatus).toBe('verified_general');
+    expect(restoredResult.items[0].sourceMemoryIds).toEqual(['memory-a']);
   });
 
   it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
