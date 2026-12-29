@@ -1,5 +1,15 @@
 import type { StoryEpistemicRecord } from '../storyEpistemic';
-import type { MemoryOrganizerPromptRevision } from './organizerRules';
+
+/** Exact revision metadata for the memory organizer prompt used to create or revise a record. */
+export interface MemoryOrganizerPromptRevision {
+    /** Fingerprint of the shared, saved rules text. */
+    fingerprint: string;
+    /** Fingerprint of the complete system prompt sent to the model for this task. */
+    systemPromptFingerprint?: string;
+    algorithm: 'fnv1a32';
+    capturedAt: number;
+    purpose: 'extraction' | 'event_compression' | 'external_import' | 'room_plate';
+}
 
 /**
  * Memory Palace (记忆宫殿) — 类型定义
