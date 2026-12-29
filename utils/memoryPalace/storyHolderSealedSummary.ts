@@ -171,9 +171,16 @@ export function isStoryHolderSealedSummarySnapshotCurrent(
     summaryNode: MemoryNode,
     allNodes: readonly MemoryNode[],
     currentBox: EventBox | undefined,
+    recallContext: StoryEpistemicRecallContext | undefined,
 ): boolean {
     const metadata = summaryNode?.storyHolderSealedSummary;
-    if (!metadata || !currentBox || summaryNode.supersededAt
+    if (!metadata || !currentBox || !recallContext
+        || recallContext.requester?.perspective !== 'character'
+        || recallContext.requester.personId !== metadata.holderPersonId
+        || recallContext.requester.scope?.storyId !== metadata.scope.storyId
+        || recallContext.requester.scope?.generationId !== metadata.scope.generationId
+        || recallContext.requester.scope?.branchId !== metadata.scope.branchId
+        || summaryNode.supersededAt
         || summaryNode.charId !== metadata.holderCharacterId
         || summaryNode.eventBoxId !== metadata.eventBoxId
         || currentBox.id !== metadata.eventBoxId
@@ -192,7 +199,17 @@ export function isStoryHolderSealedSummarySnapshotCurrent(
     const sources = metadata.sourceMemoryIds.map(id => byId.get(id));
     const lineage = metadata.lineageMemoryIds.map(id => byId.get(id));
     if (sources.some(node => !node) || lineage.some(node => !node)) return false;
-    const current = buildStoryHolderSealedSummarySourceSnapshot(sources as MemoryNode[], lineage as MemoryNode[]);
+    const sourceRows = sources as MemoryNode[];
+    const lineageRows = lineage as MemoryNode[];
+    if (lineageRows.some(source => source.charId !== metadata.holderCharacterId
+        || source.supersededAt
+        || !source.epistemic
+        || !hasVersionedStoryEpistemicSourceAuthorization(source.epistemic)
+        || !isStoryMemoryNodeEpistemicallyEligible(source, recallContext))
+        || sourceRows.some(source => !isMemoryNodeSourceLineageEligibleForRecall(source, lineageRows, recallContext))) {
+        return false;
+    }
+    const current = buildStoryHolderSealedSummarySourceSnapshot(sourceRows, lineageRows);
     return !!current
         && current.snapshot === metadata.sourceSnapshot
         && JSON.stringify(current.memoryIds) === JSON.stringify([...metadata.lineageMemoryIds].sort());
