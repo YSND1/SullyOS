@@ -150,6 +150,7 @@ function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], i
         holderCharacterId: plan.holderCharacterId,
         holderPersonId: plan.holderPersonId,
         eventBoxId: plan.eventBoxId,
+        eventBoxSnapshot: plan.eventBoxSnapshot,
         scope: plan.scope,
         sourceMemoryIds: plan.sourceMemoryIds,
         lineageMemoryIds: plan.lineageMemoryIds,
