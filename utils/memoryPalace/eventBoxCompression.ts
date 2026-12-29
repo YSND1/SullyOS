@@ -36,6 +36,7 @@ import type { MemoryOrganizerPromptSnapshot } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import { buildHolderOnlyDerivedStoryEpistemicRecord, hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
 import { canRecallMemoryStoryScope } from './storyScope';
+import { isLegacyStoryScopeUnverified } from './storyProvenance';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import {
     computeBoxArchivedDateRange,
@@ -402,6 +403,7 @@ function hasStoryCompressionProvenance(node: MemoryNode | undefined): boolean {
         node.storyScope
         || node.epistemic
         || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+        || isLegacyStoryScopeUnverified(node)
     ));
 }
 
