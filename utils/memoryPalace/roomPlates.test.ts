@@ -4,6 +4,7 @@ import {
     backfillRoomPlateEntrySources,
     buildRoomPlatesInjection,
     confirmRoomPlateEntrySourceCandidate,
+    invalidateRoomPlateEntriesForMemoryIds,
     violatesBedroomRule,
     formatRoomPlatesSection,
     isRoomPlateEntrySafeForInjection,
@@ -422,6 +423,35 @@ describe('formatRoomPlatesSection — 注入格式', () => {
                 : item),
         }))).rejects.toThrow('来源候选已变化');
         expect((await RoomPlateDB.get(charId, 'user_room'))?.entries[0]).toEqual(original);
+    });
+
+
+    it('clears the source-association basis when a supporting memory is invalidated', async () => {
+        const charId = `room-plate-invalidate-${Date.now()}`;
+        const sourceId = `${charId}-source`;
+        const linked = entry('linked-entry', '一条被引用的普通事实', {
+            sourceMemoryIds: [sourceId],
+            provenanceStatus: 'verified_general',
+            sourceAssociationBasis: 'llm_cited',
+        });
+        const stored: RoomPlate = {
+            id: `${charId}:user_room`, charId, room: 'user_room',
+            entries: [linked], updatedAt: NOW, version: 1,
+        };
+        await RoomPlateDB.save(stored);
+        const invalidated = await invalidateRoomPlateEntriesForMemoryIds(charId, [sourceId], NOW + 1);
+        expect(invalidated).toBe(1);
+        const after = await RoomPlateDB.get(charId, 'user_room');
+        expect(after?.entries[0]).toMatchObject({
+            sourceMemoryIds: [],
+            provenanceStatus: 'legacy_unknown',
+            sourceAssociationBasis: undefined,
+        });
+        expect(after?.entries[0].sourceHistory?.[0]).toMatchObject({
+            sourceMemoryIds: [sourceId],
+            provenanceStatus: 'verified_general',
+            sourceAssociationBasis: 'llm_cited',
+        });
     });
 
     it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
