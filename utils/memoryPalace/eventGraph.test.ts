@@ -983,7 +983,7 @@ describe('legacy Story scope guards for EventBox membership', () => {
         await expect(EventBoxDB.createFromUnboxedMembers(charId, [storyTagged.id, general.id]))
             .rejects.toThrow('尚未核验的旧剧情标记');
         expect(await EventBoxDB.getByCharId(charId)).toEqual([]);
-        expect(await MemoryNodeDB.getById(storyTagged.id)).toMatchObject({ eventBoxId: undefined });
+        expect((await MemoryNodeDB.getById(storyTagged.id))?.eventBoxId).toBeUndefined();
     });
 
     it('derives an explicit source-verified EventBox scope from complete source refs', async () => {
@@ -1035,7 +1035,10 @@ describe('legacy Story scope guards for EventBox membership', () => {
         source.liveMemoryIds = [marked.id, ordinary.id];
         await EventBoxDB.save(source);
         await MemoryNodeDB.saveMany([marked, ordinary]);
-        const snapshot = buildEventBoxSplitSnapshot(source, [marked, ordinary]);
+        const storedSource = (await EventBoxDB.getById(source.id))!;
+        const storedMarked = (await MemoryNodeDB.getById(marked.id))!;
+        const storedOrdinary = (await MemoryNodeDB.getById(ordinary.id))!;
+        const snapshot = buildEventBoxSplitSnapshot(storedSource, [storedMarked, storedOrdinary]);
         await expect(EventBoxDB.splitMembers(charId, source.id, [marked.id], '拆分旧剧情', undefined, snapshot))
             .rejects.toThrow('尚未核验的旧剧情标记');
         expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id, ordinary.id]);
