@@ -1,7 +1,6 @@
 import type {
     EventBox,
     EventBoxCompositionCluster,
-    EventBoxCompositionAudit,
     MemoryNode,
 } from './types';
 
@@ -141,9 +140,10 @@ export function deriveHardScopeClusters(
     if (memberNodes.length === 0) return null;
     const groups = new Map<string, MemoryNode[]>();
     let hasMultiScopeNode = false;
+    const boxScopeKey = box.storyScope ? scopeKey(box.storyScope) : undefined;
     for (const node of memberNodes) {
         const resolved = nodeHardScopeKey(node);
-        hasMultiScopeNode ||= resolved.multiScope;
+        hasMultiScopeNode ||= resolved.multiScope || Boolean(boxScopeKey && resolved.key !== boxScopeKey);
         const bucket = groups.get(resolved.key) || [];
         bucket.push(node);
         groups.set(resolved.key, bucket);
@@ -207,7 +207,8 @@ export function suggestEventBoxMergeCandidates(
         const members = ids.map(id => byId.get(id)).filter((node): node is MemoryNode => Boolean(node));
         if (members.length !== ids.length || members.length === 0) continue;
         const scopes = new Set(members.map(node => nodeHardScopeKey(node).key));
-        if (scopes.size !== 1 || (box.storyScope && [...scopes][0] !== scopeKey(box.storyScope))) continue;
+        if (scopes.size !== 1 || [...scopes][0] === 'unscoped'
+            || (box.storyScope && [...scopes][0] !== scopeKey(box.storyScope))) continue;
         features.set(box.id, {
             scope: [...scopes][0],
             entities: tokenSet(members.flatMap(node => node.entities || [])),
