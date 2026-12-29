@@ -64,12 +64,19 @@ function auditFor(eventBox: EventBox, nodes: MemoryNode[], status: EventBoxCompo
         version: 1,
         status,
         confidence: 0.95,
-        clusters: [{
-            id: 'cluster-1',
-            label: '白塔信件',
-            rationale: '共享实体和事件语境',
-            memberIds: [...snapshot.memberIds],
-        }],
+        clusters: status === 'mixed' && snapshot.memberIds.length > 1
+            ? snapshot.memberIds.map((memberId, index) => ({
+                id: `cluster-${index + 1}`,
+                label: `子事件 ${index + 1}`,
+                rationale: '测试用的独立事件分组',
+                memberIds: [memberId],
+            }))
+            : [{
+                id: 'cluster-1',
+                label: '白塔信件',
+                rationale: '共享实体和事件语境',
+                memberIds: [...snapshot.memberIds],
+            }],
         memberIds: snapshot.memberIds,
         eventBoxSnapshot: snapshot.eventBoxSnapshot,
         sourceSnapshot: snapshot.sourceSnapshot,
