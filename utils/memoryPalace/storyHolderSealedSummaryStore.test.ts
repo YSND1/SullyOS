@@ -5,6 +5,7 @@ import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../story
 import { EventBoxDB, MemoryNodeDB } from './db';
 import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
 import { prepareStoryHolderSealedSummary } from './storyHolderSealedSummary';
+import { buildEventBoxCompositionSnapshot } from './eventBoxComposition';
 import { commitStoryHolderSealedSummary, confirmStoryHolderSealedSummaryReview } from './storyHolderSealedSummaryStore';
 
 const charId = 'sealed-summary-character';
@@ -121,10 +122,27 @@ function makePlan(
     capturedAt = 100,
     eventBoxId = 'box-1',
 ) {
+    const eventBox = makeBox(sources, eventBoxId);
+    const compositionSnapshot = buildEventBoxCompositionSnapshot(eventBox, lineage);
+    if (!compositionSnapshot) throw new Error('composition snapshot missing in test fixture');
+    eventBox.compositionAudit = {
+        version: 1,
+        status: 'coherent',
+        confidence: 1,
+        clusters: [{ id: 'all', label: 'single event', rationale: 'test fixture', memberIds: compositionSnapshot.memberIds }],
+        memberIds: compositionSnapshot.memberIds,
+        eventBoxSnapshot: compositionSnapshot.eventBoxSnapshot,
+        sourceSnapshot: compositionSnapshot.sourceSnapshot,
+        promptRevisionFingerprint: 'test-prompt',
+        model: 'test-model',
+        createdAt: capturedAt,
+        reviewStatus: 'user_confirmed',
+        reviewedAt: capturedAt,
+    };
     const result = prepareStoryHolderSealedSummary({
         holderCharacterId: charId,
         holderPersonId: personId,
-        eventBox: makeBox(sources, eventBoxId),
+        eventBox,
         scope,
         sourceNodes: sources,
         lineageNodes: lineage,
