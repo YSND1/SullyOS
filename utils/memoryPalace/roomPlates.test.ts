@@ -309,12 +309,12 @@ describe('formatRoomPlatesSection — 注入格式', () => {
 
         const result = backfillRoomPlateEntrySources([legacyPlate], [general, story]);
         const entries = new Map(result.plates[0].entries.map(item => [item.id, item]));
-        expect(entries.get('exact-general')).toMatchObject({ provenanceStatus: undefined });
+        expect(entries.get('exact-general')).not.toHaveProperty('provenanceStatus');
         expect(entries.get('exact-general')?.sourceMemoryIds).toBeUndefined();
         expect(result.candidatesByEntryId.get('exact-general')).toEqual(['general-source']);
         expect(result.candidatesByEntryId.has('exact-story')).toBe(false);
         expect(entries.get('exact-story')?.sourceMemoryIds).toBeUndefined();
-        expect(entries.get('unknown-legacy')).toMatchObject({ provenanceStatus: undefined });
+        expect(entries.get('unknown-legacy')).not.toHaveProperty('provenanceStatus');
         expect(entries.get('unknown-legacy')?.sourceMemoryIds).toBeUndefined();
         expect(entries.get('manual-approval')).toMatchObject({ provenanceStatus: 'user_confirmed' });
         expect(result.changedPlateIds).toEqual([]);
