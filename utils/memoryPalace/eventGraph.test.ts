@@ -1042,6 +1042,59 @@ describe('legacy Story scope guards for EventBox membership', () => {
     });
 });
 
+describe('database guards for legacy Story membership edits', () => {
+    const owner = () => `legacy_membership_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const box = (id: string, charId: string, memberId: string): EventBox => ({
+        id, charId, name: id, tags: [], summaryNodeId: null,
+        liveMemoryIds: [memberId], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null,
+    });
+
+    it('refuses to detach or move an unresolved legacy Story member', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId, `${charId}-marked`);
+        const target = box(`${charId}-target`, charId, `${charId}-ordinary`);
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧剧情事实'),
+            charId, eventBoxId: source.id, tags: ['大兰朝'],
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通事实'),
+            charId, eventBoxId: target.id,
+        };
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+
+        await expect(EventBoxDB.moveMemory(charId, source.id, marked.id, null))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        await expect(EventBoxDB.moveMemory(charId, source.id, marked.id, target.id))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id]);
+        expect((await MemoryNodeDB.getById(marked.id))?.eventBoxId).toBe(source.id);
+    });
+
+    it('refuses direct database merges even when both EventBoxes have no declared scope', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId, `${charId}-marked`);
+        const target = box(`${charId}-target`, charId, `${charId}-ordinary`);
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧 IF 线事实'),
+            charId, eventBoxId: source.id, tags: ['IF线'],
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通事实'),
+            charId, eventBoxId: target.id,
+        };
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+
+        await expect(EventBoxDB.mergeBoxes(charId, source.id, target.id))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([ordinary.id]);
+    });
+});
+
 
 describe('review-only EventBox merge candidates', () => {
     const scope = { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' as const };
