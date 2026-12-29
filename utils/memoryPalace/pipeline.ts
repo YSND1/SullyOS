@@ -92,6 +92,7 @@ import {
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
+import { isStoryHolderSealedSummarySnapshotCurrent } from './storyHolderSealedSummary';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -519,8 +520,12 @@ export async function retrieveMemories(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
-    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean =>
-        isStoryMemoryNodeEpistemicallyEligible(node, recallOptions?.epistemicAccess);
+    let sealedSummaryValidity = new Map<string, boolean>();
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => {
+        if (!isStoryMemoryNodeEpistemicallyEligible(node, recallOptions?.epistemicAccess)) return false;
+        if (node.storyHolderSealedSummary) return sealedSummaryValidity.get(node.id) === true;
+        return true;
+    }
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -770,8 +775,11 @@ export async function retrieveMemories(
                 useRemoteVector
                     ? Promise.resolve(undefined)
                     : tRetrieve('MemoryVectorDB.getAllByCharId', 'IDB', MemoryVectorDB.getAllByCharId(charId)),
-                !recallOptions?.epistemicAccess && (recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0)
-                    ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
+                (Boolean(recallOptions?.epistemicAccess) || Boolean(recallOptions?.explicitEntityAnalysis?.hasSignals) || eventBoxRouterSpikes.length > 0)
+                    ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId)).catch(error => {
+                        console.warn('[MemoryPalace] EventBox snapshot unavailable; sealed summaries fail closed', error);
+                        return undefined;
+                    })
                     : Promise.resolve(undefined),
             ]);
             // Validate story-derived memories against the authoritative central message rows.
@@ -824,6 +832,13 @@ export async function retrieveMemories(
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
             const storyScopedNodes = allNodes.filter(node =>
                 canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs));
+            sealedSummaryValidity = new Map(allNodes
+                .filter(node => Boolean(node.storyHolderSealedSummary))
+                .map(node => {
+                    const marker = node.storyHolderSealedSummary!;
+                    const currentBox = allEventBoxes?.find(box => box.id === marker.eventBoxId);
+                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, allNodes, currentBox)] as const;
+                }));
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBoxes have no holder-level source authorization. Exclude story-scoped
             // boxes and legacy unscoped boxes containing story-derived members.
@@ -842,7 +857,7 @@ export async function retrieveMemories(
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
@@ -854,7 +869,7 @@ export async function retrieveMemories(
             const contextPromise = contextQueryTrimmed
                 ? hybridSearch(contextQuery, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[searchPaths.length],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
