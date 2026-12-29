@@ -538,6 +538,42 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(pickMaterialNodes([storyParent, legacyChild], 'user_room')).toEqual([]);
     });
 
+    it('quarantines legacy story markers and their derived descendants from RoomPlate material', () => {
+        const markedByTag = {
+            id: 'legacy-story-tag', charId: 'c1', content: '未补录来源的旧记忆',
+            room: 'user_room', tags: ['第二世'], importance: 9, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const markedByStatus = {
+            id: 'legacy-story-status', charId: 'c1', content: '旧剧情事件',
+            room: 'user_room', tags: [], importance: 9, mood: 'neutral',
+            createdAt: 2, lastAccessedAt: 2, accessCount: 0, embedded: true,
+            legacyStoryScopeStatus: 'confirmed_story',
+        } as MemoryNode;
+        const markedByPrefix = {
+            id: 'legacy-story-prefix', charId: 'c1', content: '【剧情《大兰朝》】旧事件',
+            room: 'user_room', tags: [], importance: 9, mood: 'neutral',
+            createdAt: 3, lastAccessedAt: 3, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const derived = {
+            id: 'legacy-story-derived', charId: 'c1', content: '从旧剧情整理出的摘要',
+            room: 'user_room', tags: [], importance: 8, mood: 'neutral',
+            createdAt: 4, lastAccessedAt: 4, accessCount: 0, embedded: true,
+            derivedFromMemoryIds: [markedByTag.id, markedByStatus.id],
+        } as MemoryNode;
+        const safeGeneral = {
+            id: 'safe-general', charId: 'c1', content: '明确的一般生活事实',
+            room: 'user_room', tags: [], importance: 5, mood: 'neutral',
+            createdAt: 5, lastAccessedAt: 5, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const all = [markedByTag, markedByStatus, markedByPrefix, derived, safeGeneral];
+        for (const blocked of [markedByTag, markedByStatus, markedByPrefix, derived]) {
+            expect(isRoomPlateSourceNodeSafe(blocked, all)).toBe(false);
+        }
+        expect(isRoomPlateSourceNodeSafe(safeGeneral, all)).toBe(true);
+        expect(pickMaterialNodes(all, 'user_room')).toEqual([safeGeneral]);
+    });
+
     it('旧条目没有来源或人工确认记录时默认隔离', () => {
         const legacy = plate('user_room', ['可能来自旧剧情分支的私人经历']);
         delete legacy.entries[0].provenanceStatus;
