@@ -1951,6 +1951,7 @@ export const EventBoxDB = {
                     if (!source || !target || source.charId !== charId || target.charId !== charId) {
                         throw new Error('来源或目标事件盒不存在，或不属于当前角色');
                     }
+                    if (target.sealed) throw new Error('目标事件盒已封盒，不能接收合并成员');
                     if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
                         throw new Error('只有相同故事、世代和分支范围的事件盒才能合并');
                     }
@@ -1964,9 +1965,8 @@ export const EventBoxDB = {
                     }
                     const sourceLive = [...source.liveMemoryIds];
                     const sourceArchived = [...source.archivedMemoryIds];
-                    const targetLive = [...target.liveMemoryIds];
-                    const targetArchived = [...target.archivedMemoryIds];
                     const allSourceIds = [...sourceLive, ...sourceArchived];
+                    if (allSourceIds.length === 0) throw new Error('来源事件盒没有可合并成员');
                     if (new Set(allSourceIds).size !== allSourceIds.length
                         || allSourceIds.some(id => targetLive.includes(id) || targetArchived.includes(id))) {
                         throw new Error('两个事件盒的成员索引存在重复或冲突；请先修复成员索引');
@@ -1988,7 +1988,6 @@ export const EventBoxDB = {
                     }
 
                     const sourceWasSealed = Boolean(source.sealed);
-                    const targetWasSealed = Boolean(target.sealed);
                     const now = Date.now();
                     let at = Math.max(now, source.updatedAt + 1, target.updatedAt + 1);
                     const groupId = `merge_${at}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2036,7 +2035,6 @@ export const EventBoxDB = {
                     source.membershipHistory = history.slice(-100);
                     source.updatedAt = at;
                     target.updatedAt = at;
-                    source.liveMemoryIds = sourceLive.length ? source.liveMemoryIds : source.liveMemoryIds;
                     boxes.put(source);
                     boxes.put(target);
                     for (const node of committedNodes) nodes.put(withMemorySourceDependencyKeys(node));
@@ -2529,16 +2527,21 @@ export const EventBoxDB = {
                         throw new Error('来源事件盒在移动后又发生了成员或封盒变化，本次撤销已停止');
                     }
                     const target = targetBox;
-                    if (memory.archived !== false) {
-                        throw new Error('这条记忆已被归档，当前状态不再匹配本次移动，无法撤销');
+                    const expectedTargetCollection = audit.targetCollection || 'live';
+                    if (memory.archived !== (expectedTargetCollection === 'archived')) {
+                        throw new Error('这条记忆当前归档状态与合并/移动记录不一致，无法撤销');
                     }
                     if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
                         throw new Error('原记忆与来源事件盒的剧情范围已不一致，无法撤销');
                     }
                     if (audit.targetBoxId) {
                         if (!target || target.charId !== charId) throw new Error('目标事件盒已不存在，无法恢复原成员关系');
-                        if (!target.liveMemoryIds.includes(memory.id) || target.archivedMemoryIds.includes(memory.id)) {
-                            throw new Error('目标事件盒成员已归档或发生变化，本次撤销已停止');
+                        const destinationList = expectedTargetCollection === 'archived'
+                            ? target.archivedMemoryIds : target.liveMemoryIds;
+                        const otherDestinationList = expectedTargetCollection === 'archived'
+                            ? target.liveMemoryIds : target.archivedMemoryIds;
+                        if (!destinationList.includes(memory.id) || otherDestinationList.includes(memory.id)) {
+                            throw new Error('目标事件盒成员归档状态或归属已变化，本次撤销已停止');
                         }
                         if (!sameMemoryStoryScope(source.storyScope, target.storyScope)) {
                             throw new Error('目标事件盒的剧情范围已变化，无法撤销');
@@ -2551,7 +2554,11 @@ export const EventBoxDB = {
                                 && Boolean(target.sealed) !== audit.targetSealedAfterMove)) {
                             throw new Error('目标事件盒在移动后又发生了成员或封盒变化，本次撤销已停止');
                         }
-                        target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
+                        if (expectedTargetCollection === 'archived') {
+                            target.archivedMemoryIds = target.archivedMemoryIds.filter(id => id !== memory.id);
+                        } else {
+                            target.liveMemoryIds = target.liveMemoryIds.filter(id => id !== memory.id);
+                        }
                         target.sealed = audit.targetWasSealed ?? target.sealed;
                         target.updatedAt = Math.max(Date.now(), source.updatedAt + 1, target.updatedAt + 1);
                         boxes.put(target);
