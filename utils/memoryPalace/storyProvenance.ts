@@ -289,7 +289,6 @@ export function buildLegacyMemorySourceReviewQueue(
                 ? centralMessages.get(candidate.centralMessageId) : undefined;
             const rejection = candidate.mirrorMessageId
                 ? rejections.get(candidate.mirrorMessageId) : undefined;
-            const verified = Boolean(pairEvidence || centralMessageEvidence);
             return {
                 memoryNodeId: candidate.memoryNodeId,
                 ...(candidate.mirrorMessageId ? { mirrorMessageId: candidate.mirrorMessageId } : {}),
