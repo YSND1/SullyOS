@@ -90,6 +90,7 @@ export async function commitStoryHolderSealedSummary(input: {
         || metadata.holderPersonId !== plan.holderPersonId
         || metadata.holderCharacterId !== plan.holderCharacterId
         || metadata.eventBoxId !== plan.eventBoxId
+        || metadata.eventBoxSnapshot !== plan.eventBoxSnapshot
         || node.eventBoxId !== plan.eventBoxId
         || !node.epistemic || node.epistemic.holderPersonId !== plan.holderPersonId
         || node.epistemic.scope?.storyId !== plan.scope.storyId
