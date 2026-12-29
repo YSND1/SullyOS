@@ -335,7 +335,11 @@ describe('Story Epistemic access gate', () => {
         }))).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
         expect(evaluateStoryEpistemicAccess(record({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
-            source: { ...record().source, sourceBranchId: 'sibling', sourceFloor: 5 },
+            source: {
+                ...record().source,
+                sourceBranchId: 'sibling', sourceFloor: 5,
+                authorization: { ...record().source.authorization, holderPersonId: 'person-b' },
+            },
             audience: 'holder_only',
             holderPersonId: 'person-b',
         }), child)).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
