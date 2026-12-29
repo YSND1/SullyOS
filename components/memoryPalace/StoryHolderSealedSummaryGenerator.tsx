@@ -186,7 +186,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
         <section style={{ marginBottom: 12, padding: 12, border: '1px solid #c7d2fe', borderRadius: 12, background: '#eef2ff' }}>
             <div style={{ fontSize: 11, fontWeight: 750, color: '#312e81' }}>角色专属封存摘要生成</div>
             <div style={{ marginTop: 4, fontSize: 9, lineHeight: 1.6, color: '#4338ca' }}>
-                只处理同一持有人、同一 Story / Generation / Branch 且所有来源授权均已版本化核验的事件盒。摘要先以 AI 推断状态保存，不会自动进入角色召回。
+                只处理同一持有人、同一 Story / Generation / Branch 且所有来源授权均已版本化核验的事件盒。生成时会把成员原文发送给当前配置的记忆整理模型。摘要先以 AI 推断状态保存，不会自动进入角色召回。
             </div>
             {candidates.length === 0 ? (
                 <div style={{ marginTop: 8, fontSize: 9, color: '#64748b' }}>当前角色没有事件盒。</div>
