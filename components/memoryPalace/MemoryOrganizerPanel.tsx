@@ -625,6 +625,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         await refreshGraphData();
     };
 
+    const mergeEventBoxes = async (sourceBoxId: string, targetBoxId: string) => {
+        const result = await EventBoxDB.mergeBoxes(charId, sourceBoxId, targetBoxId);
+        if (!result.changed) throw new Error('事件盒没有可合并成员，或合并前置条件已变化');
+        await refreshGraphData();
+    };
+
     const createEventFromUnboxed = async () => {
         if (selectedUnboxedIds.length === 0 || creatingUnboxedBox) return;
         setCreatingUnboxedBox(true);
@@ -814,6 +820,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                             onUndoRelation={undoEventRelation}
                             onMoveMemory={moveEventMemory}
                             onSplitMembers={splitEventBoxMembers}
+                            onMergeBoxes={mergeEventBoxes}
                             onUndoMemoryMove={undoEventMemoryMove}
                         />
                     </>
