@@ -489,12 +489,15 @@ export interface PlateEntry {
     sourceMemoryIds?: string[];
     /** Missing/legacy entries stay quarantined until source verification or explicit user review. */
     provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+    /** How the current source association was established; old records without a basis are not auto-trusted. */
+    sourceAssociationBasis?: 'llm_cited' | 'user_confirmed';
     /** Previous text/source associations, retained when a fact is manually or automatically revised. */
     sourceHistory?: Array<{
         at: number;
         text: string;
         sourceMemoryIds?: string[];
         provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+        sourceAssociationBasis?: 'llm_cited' | 'user_confirmed';
         organizerPromptRevision?: MemoryOrganizerPromptRevision;
     }>;
     /** Exact organizer rules/system prompt revision used to distill the current entry. */
