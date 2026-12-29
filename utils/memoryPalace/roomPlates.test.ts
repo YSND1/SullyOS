@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
     mergePlateEntries,
     backfillRoomPlateEntrySources,
+    buildRoomPlatesInjection,
     confirmRoomPlateEntrySourceCandidate,
     violatesBedroomRule,
     formatRoomPlatesSection,
@@ -15,6 +16,7 @@ import {
     BOOTSTRAP_MAX_LINES_PER_ROOM,
 } from './roomPlates';
 import type { MemoryNode, PlateEntry, RoomPlate } from './types';
+import { MemoryNodeDB, RoomPlateDB } from './db';
 import { PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from './types';
 
 const NOW = 1_700_000_000_000;
@@ -341,6 +343,30 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         } as unknown as MemoryNode;
         expect(() => confirmRoomPlateEntrySourceCandidate('c1', legacy, story.id, [story], NOW))
             .toThrow('来源候选已变化');
+    });
+
+
+    it('does not mutate legacy RoomPlate entries during prompt injection', async () => {
+        const charId = `room-plate-read-only-${Date.now()}`;
+        const legacyNode = {
+            id: `${charId}-source`, charId, content: '旧门牌同文节点',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const legacyPlate: RoomPlate = {
+            id: `${charId}:user_room`, charId, room: 'user_room',
+            entries: [entry('legacy-entry', '旧门牌同文节点')],
+            updatedAt: NOW, version: 1,
+        };
+        await MemoryNodeDB.save(legacyNode);
+        await RoomPlateDB.save(legacyPlate);
+
+        const injection = await buildRoomPlatesInjection(charId);
+        expect(injection).toBe('');
+        const after = await RoomPlateDB.get(charId, 'user_room');
+        expect(after?.entries[0]).toEqual(legacyPlate.entries[0]);
+        expect(after?.entries[0].sourceMemoryIds).toBeUndefined();
+        expect(after?.entries[0].provenanceStatus).toBeUndefined();
     });
 
     it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
