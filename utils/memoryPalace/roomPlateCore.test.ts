@@ -41,6 +41,9 @@ describe('RoomPlate 来源溯源', () => {
     });
     expect(merged[0].provenanceStatus).toBe('legacy_unknown');
     expect(merged[0].sourceMemoryIds).toBeUndefined();
+    expect(merged[0].sourceHistory).toEqual([{
+      at: 20_000, text: '来源不明的旧门牌',
+    }]);
   });
 
   it('自由文本候选的来源不明时保持隔离', () => {
@@ -100,6 +103,45 @@ describe('RoomPlate 来源溯源', () => {
     expect(revised.sourceMemoryIds).toBeUndefined();
     expect(revised.sourceHistory).toEqual([{
       at: 20_000, text: '旧事实', sourceMemoryIds: ['memory-old'], provenanceStatus: 'verified_general',
+    }]);
+  });
+
+  it('即使正文和来源不变，只更换整理规范也会保留旧规范版本', () => {
+    const oldRevision = {
+      fingerprint: 'fnv1a32:11111111',
+      systemPromptFingerprint: 'fnv1a32:aaaaaaaa',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 10_000,
+      purpose: 'room_plate' as const,
+    };
+    const newRevision = {
+      fingerprint: 'fnv1a32:22222222',
+      systemPromptFingerprint: 'fnv1a32:bbbbbbbb',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 20_000,
+      purpose: 'room_plate' as const,
+    };
+    const original = entry('pe-prompt-revision', '同一条认知', {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+      organizerPromptRevision: oldRevision,
+    });
+    const revised = mergePlateEntries('user_room', [original], [{
+      text: '同一条认知',
+      basedOn: 'U0',
+      sourceMemoryIds: ['memory-a'],
+      organizerPromptRevision: newRevision,
+    }], 20_000, {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+    })[0];
+    expect(revised.organizerPromptRevision).toEqual(newRevision);
+    expect(revised.sourceHistory).toEqual([{
+      at: 20_000,
+      text: '同一条认知',
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+      organizerPromptRevision: oldRevision,
     }]);
   });
 
