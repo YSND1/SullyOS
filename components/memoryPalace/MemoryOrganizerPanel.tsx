@@ -482,7 +482,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             patch: { ...additionalPatch, sourceReviewHistory: history },
         }]);
         const updated = written[0];
-        if (!updated) throw new Error('记忆正文在审核期间发生变化，请重新打开审核面板。');
+        if (!updated) throw new Error('记忆正文、来源或审核记录在审核期间发生变化，请重新打开审核面板。');
         setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
         return updated;
     };
