@@ -23,7 +23,8 @@ import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from 
 import { getLocalDateKey } from '../localDate';
 import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import type { MemoryOrganizerPromptRevision, MemoryOrganizerPromptSnapshot } from './organizerRules';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -281,6 +282,7 @@ function validStoryExtractionItem(item: any): boolean {
 function parseMemoryNodesFromBuffer(
     parsed: any[], charId: string, messages: Message[], _batchLabel: string, includeEntities: boolean, linkDates = false,
     fictional = false,
+    organizerPromptRevision?: MemoryOrganizerPromptRevision,
 ): MemoryNode[] {
     if (parsed.length === 0) return [];
 
@@ -367,6 +369,7 @@ function parseMemoryNodesFromBuffer(
                 pinnedUntil,
                 eventBoxId: null,  // 由 pipeline 在 binding 阶段设置
                 origin: 'extraction',
+                ...(organizerPromptRevision ? { organizerPromptRevision: { ...organizerPromptRevision } } : {}),
             };
             if (includeEntities) memory.entities = parseEntities(item.entities);
             // No anchor guesses from event dates or the extraction batch. Only a valid original message reference.
@@ -660,8 +663,11 @@ export async function extractMemoriesFromBuffer(
     relatedMemories?: RelatedMemoryRef[],
     pinnedMemories?: PinnedMemoryRef[],
     storyTimes?: ReadonlyMap<number,string>,
+    organizerPromptSnapshot?: MemoryOrganizerPromptSnapshot,
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+    // Capture once before splitting so every child batch records the exact rules text used by this operation.
+    const effectiveOrganizerPromptSnapshot = organizerPromptSnapshot || readMemoryOrganizerPromptSnapshot();
 
     // Extraction has no holder-aware Epistemic requester yet. Story source batches
     // therefore receive only their current source messages, never old memories,
@@ -681,7 +687,7 @@ export async function extractMemoriesFromBuffer(
             const groupScope = resolveMemoryStoryScopeFromMessages(group);
             const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
             const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
-            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes, effectiveOrganizerPromptSnapshot);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -698,7 +704,7 @@ export async function extractMemoriesFromBuffer(
             const groupScope = resolveMemoryStoryScopeFromMessages(group);
             const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
             const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
-            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes, effectiveOrganizerPromptSnapshot);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -713,7 +719,7 @@ export async function extractMemoriesFromBuffer(
     if (batches.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const batch of batches) {
-            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, safeCharContext, userName, safeRelatedMemories, safePinnedMemories, storyTimes);
+            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, safeCharContext, userName, safeRelatedMemories, safePinnedMemories, storyTimes, effectiveOrganizerPromptSnapshot);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -759,7 +765,7 @@ export async function extractMemoriesFromBuffer(
     const role = fictionalDates
         ? `你在为虚构剧场《${charName}》整理剧情档案，档案只根据本分支提供的剧情正文生成。`
         : `你是 ${charName}。根据给定的对话内容，以你的第一人称视角（"我"）提取值得记住的记忆。${contextBlock}`;
-    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const organizerRulesBlock = effectiveOrganizerPromptSnapshot.prompt;
     const systemPrompt = `${role}${relatedBlock}${pinnedBlock}
 
 ${organizerRulesBlock}
@@ -846,7 +852,10 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
         const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
 
-        const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates);
+        const memories = parseMemoryNodesFromBuffer(
+            parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates,
+            { ...effectiveOrganizerPromptSnapshot.revision, purpose: 'extraction' },
+        );
 
         // 真实时间陪伴会把 Story Theater 楼层镜像到角色消息流。
         // 仅当这一批消息全部来自同一个用户确认的故事/世代/分支时，才继承 scope；
