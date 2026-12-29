@@ -3,9 +3,9 @@ import {
     User, MoonStars, HeartStraight, BookOpen,
     House, Buildings, UsersThree, Briefcase, Lightning, Heartbeat,
     Repeat, Smiley, Handshake, GraduationCap, Sparkle, Feather, DotsThree,
-    PencilSimple, Trash,
+    PencilSimple, Trash, ClockCounterClockwise, LinkSimple, ShieldCheck,
 } from '@phosphor-icons/react';
-import type { PlateEntry, PlateRoom, RoomPlate } from '../../utils/memoryPalace/types';
+import type { MemoryNode, PlateEntry, PlateRoom, RoomPlate } from '../../utils/memoryPalace/types';
 import { PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from '../../utils/memoryPalace/types';
 import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate } from '../../utils/memoryPalace/db';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
@@ -81,6 +81,9 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
     const [menuEntryId, setMenuEntryId] = useState<string | null>(null);
     /** 一句一次性提示（改写落空之类），显示在顶部说明卡下面。 */
     const [notice, setNotice] = useState<string | null>(null);
+    const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
+    const [sourceNodesByEntry, setSourceNodesByEntry] = useState<Record<string, MemoryNode[]>>({});
+    const [loadingTraceId, setLoadingTraceId] = useState<string | null>(null);
 
     // 改到一半时云端整理的结果落库，重读会把 plates 整个换掉，而 editing 里记的还是
     // 换掉之前那条。所以正在编辑就先不重读，等这次编辑收尾了再补上。
@@ -252,6 +255,38 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         });
     };
 
+    const toggleSourceTrace = async (entry: PlateEntry) => {
+        if (expandedTraceId === entry.id) {
+            setExpandedTraceId(null);
+            return;
+        }
+        setExpandedTraceId(entry.id);
+        if (Object.prototype.hasOwnProperty.call(sourceNodesByEntry, entry.id)) return;
+        const ids = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+        if (ids.length === 0) {
+            setSourceNodesByEntry(current => ({ ...current, [entry.id]: [] }));
+            return;
+        }
+        setLoadingTraceId(entry.id);
+        try {
+            const loaded = await Promise.all(ids.map(id => MemoryNodeDB.getById(id)));
+            // Never show a node from another character, even if an imported/corrupt source ID points there.
+            const safe = loaded.filter((node): node is MemoryNode => !!node && node.charId === charId);
+            setSourceNodesByEntry(current => ({ ...current, [entry.id]: safe }));
+        } catch (error) {
+            console.warn('[RoomPlatePanel] 读取来源节点失败', error);
+            setNotice('这条门牌的来源暂时读取失败，请稍后重新打开面板。');
+        } finally {
+            setLoadingTraceId(current => current === entry.id ? null : current);
+        }
+    };
+
+    const provenanceLabel = (status: PlateEntry['provenanceStatus']) => (
+        status === 'user_confirmed' ? '人工确认可用于普通对话'
+            : status === 'verified_general' ? '来源已记录（仍逐条复核）'
+                : '旧记录或来源未核验'
+    );
+
     const fmtDate = (ts: number) => new Date(ts).toLocaleDateString();
 
     if (loading) {
@@ -363,6 +398,8 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                 : e.provenanceStatus === 'verified_general' && e.sourceMemoryIds?.length
                                                                     ? '来源已记录（注入时逐条复核）'
                                                                     : '来源未核验 · 不会注入'}
+                                                            {' · '}
+                                                            {e.sourceMemoryIds?.length || 0} 条当前来源 · {(e.sourceHistory || []).length} 条修订记录
                                                         </p>
                                                     </div>
                                                     <div className="shrink-0 flex flex-col items-end gap-1.5">
@@ -393,6 +430,12 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                         </button>
                                                     )}
                                                     <button
+                                                        onClick={() => void toggleSourceTrace(e)}
+                                                        className="flex items-center gap-1 text-[11px] font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5"
+                                                    >
+                                                        <LinkSimple size={12} weight="bold" /> 来源与修订
+                                                    </button>
+                                                    <button
                                                         onClick={() => { setMenuEntryId(null); setEditing({ room, entryId: e.id, draft: e.text }); }}
                                                         className="flex items-center gap-1 text-[11px] font-bold text-primary-text bg-primary/5 border border-primary/20 rounded-xl px-3 py-1.5"
                                                     >
@@ -404,6 +447,86 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                     >
                                                         <Trash size={12} weight="bold" /> 删除
                                                     </button>
+                                                </div>
+                                            )}
+                                            {expandedTraceId === e.id && (
+                                                <div className="mb-3 ml-10 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 space-y-3">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                                                            <LinkSimple size={14} /> 当前来源
+                                                        </div>
+                                                        <span className="text-[10px] text-slate-500">{provenanceLabel(e.provenanceStatus)}</span>
+                                                    </div>
+                                                    {loadingTraceId === e.id ? (
+                                                        <p className="text-xs text-slate-500">正在读取来源记忆…</p>
+                                                    ) : (e.sourceMemoryIds || []).length === 0 ? (
+                                                        <p className="text-xs text-amber-700">没有可追溯的来源节点 ID。该条目不会仅凭文字相似度补造来源。</p>
+                                                    ) : (
+                                                        <div className="space-y-2">
+                                                            {(e.sourceMemoryIds || []).map(id => {
+                                                                const node = sourceNodesByEntry[e.id]?.find(item => item.id === id);
+                                                                return (
+                                                                    <div key={id} className="rounded-xl border border-slate-200 bg-white p-2.5">
+                                                                        <div className="flex items-center justify-between gap-2">
+                                                                            <span className="text-[10px] font-mono text-slate-500">{id}</span>
+                                                                            {node ? (
+                                                                                <span className="text-[10px] text-emerald-700 flex items-center gap-1"><ShieldCheck size={11} /> 已找到同角色节点</span>
+                                                                            ) : (
+                                                                                <span className="text-[10px] text-amber-700">节点不存在或不属于当前角色</span>
+                                                                            )}
+                                                                        </div>
+                                                                        {node && (
+                                                                            <>
+                                                                                <p className="mt-1.5 text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">{node.content}</p>
+                                                                                <p className="mt-1 text-[10px] text-slate-500">
+                                                                                    记录时间：{new Date(node.createdAt).toLocaleString()}
+                                                                                    {node.origin ? ` · 来源类型：${node.origin}` : ''}
+                                                                                </p>
+                                                                                {node.storyScope && (
+                                                                                    <p className="mt-1 text-[10px] text-amber-700 break-all">
+                                                                                        剧情范围：{node.storyScope.storyId} / {node.storyScope.generationId} / {node.storyScope.branchId}
+                                                                                    </p>
+                                                                                )}
+                                                                                {(node.sourceRefs || []).map((ref, index) => (
+                                                                                    <p key={index} className="mt-1 text-[10px] text-slate-500 break-all">
+                                                                                        原始楼层：{ref.branchId} · message {ref.messageId}
+                                                                                        {ref.sourceRevision ? ` · revision ${ref.sourceRevision}` : ' · revision 未记录'}
+                                                                                        {' · '}{ref.originConfidence === 'stable' ? '稳定来源' : '旧来源待核'}
+                                                                                    </p>
+                                                                                ))}
+                                                                            </>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                    <div className="border-t border-slate-200 pt-2">
+                                                        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                                                            <ClockCounterClockwise size={14} /> 修订历史
+                                                        </div>
+                                                        {(e.sourceHistory || []).length === 0 ? (
+                                                            <p className="text-xs text-slate-500 mt-1">没有保存过旧版本。</p>
+                                                        ) : (
+                                                            <div className="mt-2 space-y-2">
+                                                                {(e.sourceHistory || []).slice().reverse().map((revision, index) => (
+                                                                    <div key={index} className="rounded-xl border border-slate-200 bg-white p-2.5">
+                                                                        <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">{revision.text}</p>
+                                                                        <p className="text-[10px] text-slate-500 mt-1">
+                                                                            {new Date(revision.at).toLocaleString()}
+                                                                            {' · '}{provenanceLabel(revision.provenanceStatus)}
+                                                                            {' · '}{revision.sourceMemoryIds?.length || 0} 条历史来源
+                                                                        </p>
+                                                                        {(revision.sourceMemoryIds || []).length > 0 && (
+                                                                            <p className="text-[10px] text-slate-500 mt-1 break-all">
+                                                                                来源 ID：{revision.sourceMemoryIds?.join('、')}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             )}
                                         </li>
