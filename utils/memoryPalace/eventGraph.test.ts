@@ -953,6 +953,84 @@ describe('conservative mixed EventBox split suggestions', () => {
 
 });
 
+describe('legacy Story scope guards for EventBox membership', () => {
+    const owner = () => `legacy_unboxed_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    it('refuses to create a general EventBox from unresolved legacy Story markers', async () => {
+        const charId = owner();
+        const storyTagged: MemoryNode = {
+            ...makeNode(`${charId}-story`, '旧第二世剧情事实'),
+            charId,
+            tags: ['第二世'],
+        };
+        const general: MemoryNode = {
+            ...makeNode(`${charId}-general`, '普通生活事实'),
+            charId,
+        };
+        await MemoryNodeDB.saveMany([storyTagged, general]);
+
+        await expect(EventBoxDB.createFromUnboxedMembers(charId, [storyTagged.id, general.id]))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect(await EventBoxDB.getByCharId(charId)).toEqual([]);
+        expect(await MemoryNodeDB.getById(storyTagged.id)).toMatchObject({ eventBoxId: undefined });
+    });
+
+    it('derives an explicit source-verified EventBox scope from complete source refs', async () => {
+        const charId = owner();
+        const scoped: MemoryNode = {
+            ...makeNode(`${charId}-scoped`, '有明确楼层来源的剧情记忆'),
+            charId,
+            sourceRefs: [{
+                kind: 'story_theater',
+                storyId: 'story-a',
+                generationId: 'generation-a',
+                branchId: 'main',
+                messageId: 42,
+                originMessageId: 42,
+                originBranchId: 'main',
+                sourceFloor: 42,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                originConfidence: 'stable',
+                sourceRevision: 3,
+                recordedAt: 100,
+            }],
+        };
+        await MemoryNodeDB.save(scoped);
+        const result = await EventBoxDB.createFromUnboxedMembers(charId, [scoped.id]);
+        expect(result.changed).toBe(true);
+        expect(result.targetBox?.storyScope).toMatchObject({
+            storyId: 'story-a',
+            generationId: 'generation-a',
+            branchId: 'main',
+            confidence: 'source_verified',
+        });
+    });
+
+    it('refuses to split a member with unresolved legacy Story markers', async () => {
+        const charId = owner();
+        const source = {
+            id: `${charId}-box`, charId, name: '旧混合盒', tags: [], summaryNodeId: null,
+            liveMemoryIds: [], archivedMemoryIds: [], compressionCount: 0,
+            createdAt: 1, updatedAt: 1, lastCompressedAt: null,
+        } as EventBox;
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧 IF 线事实'),
+            charId, eventBoxId: source.id, tags: ['IF线'], archived: false,
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通记忆'),
+            charId, eventBoxId: source.id, archived: false,
+        };
+        source.liveMemoryIds = [marked.id, ordinary.id];
+        await EventBoxDB.save(source);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+        const snapshot = buildEventBoxSplitSnapshot(source, [marked, ordinary]);
+        await expect(EventBoxDB.splitMembers(charId, source.id, [marked.id], '拆分旧剧情', undefined, snapshot))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id, ordinary.id]);
+    });
+});
+
 
 describe('review-only EventBox merge candidates', () => {
     const scope = { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' as const };
