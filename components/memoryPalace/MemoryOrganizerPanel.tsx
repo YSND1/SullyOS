@@ -398,6 +398,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         node: MemoryNode,
         record: MemorySourceReviewRecord,
         additionalPatch: Partial<MemoryNode> = {},
+        check: 'content' | 'scope' = 'content',
     ) => {
         const fresh = await MemoryNodeDB.getById(node.id);
         if (!fresh || fresh.charId !== charId || fresh.supersededAt) {
@@ -408,6 +409,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             snapshot: fresh,
             check: 'content',
             patch: { ...additionalPatch, sourceReviewHistory: history },
+            check,
         }]);
         const updated = written[0];
         if (!updated) throw new Error('记忆正文在审核期间发生变化，请重新打开审核面板。');
@@ -519,7 +521,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             await persistSourceReviewRecord(fresh, recordNext, {
                 storyScope: scope,
                 sourceRefs: nextRefs,
-            });
+            }, 'scope');
             setExpandedSourceReviewId(null);
             setManualSourceMessageId('');
             setSourceReviewViews(current => {
