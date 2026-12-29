@@ -307,7 +307,7 @@ describe('MemoryNodeDB source dependency index', () => {
                 sourceReviewHistory: [{
                     at: 10,
                     decision: 'source_confirmed',
-                    basis: 'mirror_pair',
+                    basis: 'explicit_node_pointer',
                     pairStatus: 'exact_pair_verified',
                     mirrorMessageId: 99,
                     centralMessageId: 41,
