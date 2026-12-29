@@ -42,6 +42,109 @@ function sameSummaryKey(
  * All reads, current authorization checks, prior-revision supersession and the
  * new write happen in one IndexedDB transaction. No network/LLM work occurs here.
  */
+export type ConfirmStoryHolderSealedSummaryReviewResult =
+    | { confirmed: true; node: MemoryNode }
+    | { confirmed: false; reason: 'missing_summary' | 'stale_snapshot' | 'unauthorized_source' | 'review_conflict' };
+
+/**
+ * Human approval is also a guarded write: the EventBox and every source ancestor
+ * are re-read in the same transaction that marks the summary user_confirmed.
+ */
+export async function confirmStoryHolderSealedSummaryReview(input: {
+    summaryNodeId: string;
+    expectedEpistemicId: string;
+    recallContext: StoryEpistemicRecallContext;
+    reviewedAt?: number;
+}): Promise<ConfirmStoryHolderSealedSummaryReviewResult> {
+    const reviewedAt = input.reviewedAt ?? Date.now();
+    const requester = input.recallContext?.requester;
+    if (!input.summaryNodeId || !input.expectedEpistemicId
+        || requester?.perspective !== 'character' || !requester.personId) {
+        return { confirmed: false, reason: 'unauthorized_source' };
+    }
+    let confirmedNode: MemoryNode | undefined;
+    try {
+        await runMemoryTransaction(['memory_nodes', 'event_boxes'], async tx => {
+            const store = tx.objectStore('memory_nodes');
+            const boxStore = tx.objectStore('event_boxes');
+            const summary = await txRequest<MemoryNode | undefined>(store.get(input.summaryNodeId));
+            const metadata = summary?.storyHolderSealedSummary;
+            if (!summary || !metadata) throw new Error('SEALED_REVIEW_MISSING');
+            const box = await txRequest<EventBox | undefined>(boxStore.get(metadata.eventBoxId));
+            if (!box || box.charId !== metadata.holderCharacterId
+                || buildStoryHolderSealedSummaryEventBoxSnapshot(box) !== metadata.eventBoxSnapshot
+                || summary.charId !== metadata.holderCharacterId
+                || summary.eventBoxId !== metadata.eventBoxId
+                || summary.supersededAt
+                || summary.epistemic?.id !== input.expectedEpistemicId
+                || summary.epistemic.holderPersonId !== metadata.holderPersonId
+                || summary.epistemic.audience !== 'holder_only'
+                || summary.epistemic.status !== 'active'
+                || !['ai_inferred', 'pending_review'].includes(summary.epistemic.reviewStatus)
+                || requester.personId !== metadata.holderPersonId
+                || requester.scope?.storyId !== metadata.scope.storyId
+                || requester.scope?.generationId !== metadata.scope.generationId
+                || requester.scope?.branchId !== metadata.scope.branchId
+                || !hasVersionedStoryEpistemicSourceAuthorization(summary.epistemic)
+                || !hasCompleteStoryEpistemicSourceLineage(summary)
+                || JSON.stringify([...(summary.derivedFromMemoryIds || [])].sort())
+                    !== JSON.stringify([...metadata.sourceMemoryIds].sort())) {
+                throw new Error('SEALED_REVIEW_STALE');
+            }
+            const sourceRows = await Promise.all(metadata.sourceMemoryIds.map(id =>
+                txRequest<MemoryNode | undefined>(store.get(id)),
+            ));
+            const lineageRows = await Promise.all(metadata.lineageMemoryIds.map(id =>
+                txRequest<MemoryNode | undefined>(store.get(id)),
+            ));
+            if (sourceRows.some(row => !row) || lineageRows.some(row => !row)) {
+                throw new Error('SEALED_REVIEW_STALE');
+            }
+            const sources = sourceRows as MemoryNode[];
+            const lineage = lineageRows as MemoryNode[];
+            const current = buildStoryHolderSealedSummarySourceSnapshot(sources, lineage);
+            if (!current || current.snapshot !== metadata.sourceSnapshot
+                || JSON.stringify(current.memoryIds) !== JSON.stringify([...metadata.lineageMemoryIds].sort())) {
+                throw new Error('SEALED_REVIEW_STALE');
+            }
+            if (sources.some(source => source.charId !== metadata.holderCharacterId
+                || source.supersededAt
+                || source.epistemic?.holderPersonId !== metadata.holderPersonId
+                || !hasVersionedStoryEpistemicSourceAuthorization(source.epistemic)
+                || !isStoryMemoryNodeEpistemicallyEligible(source, input.recallContext)
+                || !isMemoryNodeSourceLineageEligibleForRecall(source, lineage, input.recallContext))
+                || lineage.some(source => source.charId !== metadata.holderCharacterId
+                    || source.supersededAt
+                    || !source.epistemic
+                    || !hasVersionedStoryEpistemicSourceAuthorization(source.epistemic)
+                    || !isStoryMemoryNodeEpistemicallyEligible(source, input.recallContext))) {
+                throw new Error('SEALED_REVIEW_UNAUTHORIZED');
+            }
+            const updated = withMemorySourceDependencyKeys({
+                ...summary,
+                epistemic: {
+                    ...summary.epistemic!,
+                    reviewStatus: 'user_confirmed' as const,
+                    updatedAt: reviewedAt,
+                },
+            });
+            store.put(updated);
+            confirmedNode = updated;
+        });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'SEALED_REVIEW_MISSING') return { confirmed: false, reason: 'missing_summary' };
+        if (message === 'SEALED_REVIEW_STALE') return { confirmed: false, reason: 'stale_snapshot' };
+        if (message === 'SEALED_REVIEW_UNAUTHORIZED') return { confirmed: false, reason: 'unauthorized_source' };
+        if (message === 'SEALED_REVIEW_CONFLICT') return { confirmed: false, reason: 'review_conflict' };
+        throw error;
+    }
+    if (!confirmedNode) return { confirmed: false, reason: 'review_conflict' };
+    bm25Index.onNodesSaved([confirmedNode]);
+    notifyMemoryNodesChanged(confirmedNode.charId);
+    return { confirmed: true, node: confirmedNode };
+}
+
 export async function commitStoryHolderSealedSummary(input: {
     plan: StoryHolderSealedSummaryPlan;
     node: MemoryNode;
