@@ -180,6 +180,8 @@ export interface MemorySourceReviewRecord {
     mirrorMessageId?: number;
     centralMessageId?: number;
     sourceTheaterId?: string;
+    /** Fingerprint of the MemoryNode content/provenance revision reviewed for this source. */
+    memorySnapshotFingerprint?: string;
     scopeStatus: 'unresolved' | 'user_confirmed';
     scope?: MemoryStoryScope;
 }
