@@ -24,6 +24,7 @@ import {
     buildTraceOnlyMemorySourceRefFromReviewedCandidate,
     canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
+    needsLegacyMemorySourceReview,
 } from '../../utils/memoryPalace/storyProvenance';
 import type { LegacyMemorySourceCandidate, LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
 import type { MemoryOrganizerPromptRevision } from '../../utils/memoryPalace/organizerRules';
@@ -1016,7 +1017,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                     style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#475569', fontSize: 8 }}>
                                                     打开记忆
                                                 </button>
-                                                {!node.sourceRefs?.length && (
+                                                {needsLegacyMemorySourceReview(node) && (
                                                     <button type="button" onClick={() => {
                                                         setTimelineMode('list');
                                                         void loadLegacySourceReview(node);
