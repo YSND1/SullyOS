@@ -59,6 +59,19 @@ describe('memory source dependency keys', () => {
         expect(withMemorySourceDependencyKeys({ id: 'legacy', sourceRefs: undefined }).sourceDependencyKeys).toEqual([]);
     });
 
+    it('does not collapse source refs from different generations during derivation', () => {
+        const generationA = ref({ generationId: 'generation-a', messageId: 77, sourceRevision: 3 });
+        const generationB = ref({ generationId: 'generation-b', messageId: 77, sourceRevision: 3 });
+        const derived = inheritMemorySourceLineage(
+            { id: 'cross-generation-lineage', sourceRefs: [] },
+            { id: 'multi-generation-parent', sourceRefs: [generationA, generationB] },
+        );
+        expect(derived?.sourceRefs).toHaveLength(2);
+        expect(new Set(derived?.sourceRefs?.map(source => source.generationId))).toEqual(
+            new Set(['generation-a', 'generation-b']),
+        );
+    });
+
     it('narrows derived cognition to the holder and preserves source authorization evidence', () => {
         const storyScope = {
             storyId: 'story-root', generationId: 'generation-a', branchId: 'branch-a',
