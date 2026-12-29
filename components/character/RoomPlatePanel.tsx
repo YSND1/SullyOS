@@ -290,6 +290,12 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                 : '旧记录或来源未核验'
     );
 
+    const organizerPromptRevisionLabel = (revision: PlateEntry['organizerPromptRevision']) => (
+        revision
+            ? `${revision.purpose} · 规则 ${revision.fingerprint}${revision.systemPromptFingerprint ? ` · 完整提示词 ${revision.systemPromptFingerprint}` : ''} · ${new Date(revision.capturedAt).toLocaleString()}`
+            : '版本未知（旧门牌 / 旧云端任务）'
+    );
+
     const fmtDate = (ts: number) => new Date(ts).toLocaleDateString();
 
     if (loading) {
@@ -403,6 +409,9 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                     : '来源未核验 · 不会注入'}
                                                             {' · '}
                                                             {e.sourceMemoryIds?.length || 0} 条当前来源 · {(e.sourceHistory || []).length} 条修订记录
+                                                        </p>
+                                                        <p className="text-[10px] text-slate-500 mt-1 break-all">
+                                                            整理规范：{organizerPromptRevisionLabel(e.organizerPromptRevision)}
                                                         </p>
                                                     </div>
                                                     <div className="shrink-0 flex flex-col items-end gap-1.5">
@@ -524,6 +533,9 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                             {new Date(revision.at).toLocaleString()}
                                                                             {' · '}{provenanceLabel(revision.provenanceStatus)}
                                                                             {' · '}{revision.sourceMemoryIds?.length || 0} 条历史来源
+                                                                        </p>
+                                                                        <p className="text-[10px] text-slate-500 mt-1 break-all">
+                                                                            修订前整理规范：{organizerPromptRevisionLabel(revision.organizerPromptRevision)}
                                                                         </p>
                                                                         {(revision.sourceMemoryIds || []).length > 0 && (
                                                                             <div className="mt-2 space-y-2">
