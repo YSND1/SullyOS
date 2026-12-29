@@ -78,17 +78,15 @@ describe('memory source dependency keys', () => {
         )).toBeNull();
     });
 
-    it('does not collapse source refs from different generations during derivation', () => {
-        const generationA = ref({ generationId: 'generation-a', messageId: 77, sourceRevision: 3 });
-        const generationB = ref({ generationId: 'generation-b', messageId: 77, sourceRevision: 3 });
+    it('preserves distinct source revisions within one confirmed lineage', () => {
+        const revisionA = ref({ generationId: 'generation-a', messageId: 77, sourceRevision: 3 });
+        const revisionB = ref({ generationId: 'generation-a', messageId: 77, sourceRevision: 4 });
         const derived = inheritMemorySourceLineage(
-            { id: 'cross-generation-lineage', sourceRefs: [] },
-            { id: 'multi-generation-parent', sourceRefs: [generationA, generationB] },
+            { id: 'multi-revision-lineage', sourceRefs: [] },
+            { id: 'same-generation-parent', sourceRefs: [revisionA, revisionB] },
         );
         expect(derived?.sourceRefs).toHaveLength(2);
-        expect(new Set(derived?.sourceRefs?.map(source => source.generationId))).toEqual(
-            new Set(['generation-a', 'generation-b']),
-        );
+        expect(derived?.sourceRefs?.map(source => source.sourceRevision)).toEqual([3, 4]);
     });
 
     it('narrows derived cognition to the holder and preserves source authorization evidence', () => {
