@@ -444,7 +444,7 @@ export const MemoryNodeDB = {
                                     const childScopes = explicitDerived
                                         ? parent.scopes
                                         : intersectMemoryNodeStoryScopes(node, parent.scopes);
-                                    if (!explicitDerived && childScopes === null) continue;
+                                    if (childScopes === null) continue;
                                     descendants.set(node.id, node);
                                     if (!scheduled.has(node.id)) {
                                         scheduled.add(node.id);
@@ -562,7 +562,7 @@ export const MemoryNodeDB = {
                                     const childScopes = explicitDerived
                                         ? parent.scopes
                                         : intersectMemoryNodeStoryScopes(child, parent.scopes);
-                                    if (!explicitDerived && childScopes === null) continue;
+                                    if (childScopes === null) continue;
                                     nodeMap.set(child.id, child);
                                     const childKey = JSON.stringify([child.id, child.charId]);
                                     if (!scheduled.has(childKey)) {
