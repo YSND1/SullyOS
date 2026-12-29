@@ -41,13 +41,14 @@ function buildScopeAudit(
 ): EventBoxCompositionAudit | null {
     const hard = deriveHardScopeClusters(box, nodes);
     if (!hard) return null;
-    const status: EventBoxCompositionAudit['status'] = hard.hasMultiScopeNode ? 'uncertain' : 'mixed';
-    const clusters = validateEventBoxCompositionClusters(status, hard.hasMultiScopeNode ? 0.4 : 1, hard.clusters, snapshot.memberIds);
+    const status: EventBoxCompositionAudit['status'] = hard.clusters.length > 1 ? 'mixed' : 'uncertain';
+    const confidence = status === 'mixed' ? 1 : 0.4;
+    const clusters = validateEventBoxCompositionClusters(status, confidence, hard.clusters, snapshot.memberIds);
     if (!clusters) return null;
     return {
         version: 1,
         status,
-        confidence: hard.hasMultiScopeNode ? 0.4 : 1,
+        confidence,
         clusters,
         memberIds: snapshot.memberIds,
         eventBoxSnapshot: snapshot.eventBoxSnapshot,
@@ -224,7 +225,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
         setSuccess('');
         try {
             const result = await EventBoxDB.mergeBoxes(charId, sourceBoxId, targetBoxId);
-            if (!result.success) throw new Error(result.reason || '合并失败。');
+            if (!result.changed) throw new Error('没有成员发生变化，事件盒未合并。');
             setSuccess('相似事件盒已按你的确认合并；原成员关系和操作记录仍保留。');
         } catch (err) {
             setError(err instanceof Error ? err.message : '事件盒合并失败。');
@@ -238,7 +239,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
             <div style={{ padding: 12, border: '1px solid #c7d2fe', borderRadius: 12, background: '#eef2ff' }}>
                 <div style={{ fontSize: 12, fontWeight: 800, color: '#312e81' }}>事件盒完整性审计</div>
                 <div style={{ marginTop: 5, fontSize: 10, lineHeight: 1.6, color: '#4338ca' }}>
-                    先用明确的剧情范围边界隔离不同世界线，再由配置模型判断同一范围内是否混入多个事件。模型只提出分组建议，不会自动拆分或合并；所有结果必须由你确认。审计不使用现实时间或成员数组顺序推断剧情时间线。
+                    先用明确的剧情范围边界隔离不同世界线，再由配置模型判断同一范围内是否混入多个事件。分析会把成员原文发送给当前配置的整理模型。模型只提出分组建议，不会自动拆分或合并；所有结果必须由你确认。审计不使用现实时间或成员数组顺序推断剧情时间线。
                 </div>
             </div>
 
