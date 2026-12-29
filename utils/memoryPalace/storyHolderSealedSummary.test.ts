@@ -88,18 +88,27 @@ function recallContext(overrides: Partial<StoryEpistemicRecallContext['requester
     };
 }
 
-function prepare(nodes: MemoryNode[] = [sourceNode()], context = recallContext()) {
+function prepareFor(
+    nodes: MemoryNode[],
+    activeScope: MemoryStoryScope = scope,
+    context = recallContext(),
+    lineageNodes: MemoryNode[] = nodes,
+) {
     return prepareStoryHolderSealedSummary({
         holderCharacterId: 'character-a',
         holderPersonId: 'person-a',
-        scope,
+        scope: activeScope,
         sourceNodes: nodes,
-        lineageNodes: nodes,
+        lineageNodes,
         recallContext: context,
         promptRevisionFingerprint: 'fnv1a32:prompt-v1',
         previousSummaryRevision: 3,
         capturedAt: 100,
     });
+}
+
+function prepare(nodes: MemoryNode[] = [sourceNode()], context = recallContext()) {
+    return prepareFor(nodes, scope, context);
 }
 
 describe('holder-sealed summary source planning', () => {
@@ -169,6 +178,97 @@ describe('holder-sealed summary source planning', () => {
         const second = prepare([b, a]);
         expect(first.ok && second.ok ? first.plan.sourceSnapshot : null)
             .toBe(first.ok && second.ok ? second.plan.sourceSnapshot : undefined);
+    });
+
+
+    it('rejects a derived source with a missing parent', () => {
+        expect(prepare([sourceNode({ derivedFromMemoryIds: ['missing-parent'] })])).toEqual({
+            ok: false, reason: 'incomplete_lineage',
+        });
+    });
+
+    it('rejects cyclic source ancestry', () => {
+        const a = sourceNode({ id: 'memory-a', derivedFromMemoryIds: ['memory-b'] });
+        const b = sourceNode({ id: 'memory-b', derivedFromMemoryIds: ['memory-a'] });
+        expect(prepareFor([a], scope, recallContext(), [a, b])).toEqual({
+            ok: false, reason: 'incomplete_lineage',
+        });
+    });
+
+    it('rejects a cross-branch source whose floor has no branch ordinal basis', () => {
+        const childScope = { ...scope, branchId: 'child' };
+        const node = sourceNode({
+            storyScope: childScope,
+            sourceRefs: [{
+                ...sourceNode().sourceRefs![0],
+                branchId: 'child',
+                originBranchId: 'parent',
+                sourceFloor: 5,
+                sourceFloorBasis: undefined,
+            }],
+            epistemic: {
+                ...sourceNode().epistemic!,
+                scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+                source: {
+                    ...sourceNode().epistemic!.source,
+                    sourceBranchId: 'parent',
+                    sourceFloor: 5,
+                    sourceFloorBasis: undefined,
+                },
+            },
+        });
+        const context = recallContext({
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
+            ancestorCutoffs: { parent: 4 },
+        });
+        expect(prepareFor([node], childScope, context)).toEqual({
+            ok: false, reason: 'unauthorized_source',
+        });
+    });
+
+    it('uses AND authorization: one unauthorized source rejects the whole plan', () => {
+        const unauthorized = sourceNode({
+            id: 'memory-2',
+            epistemic: {
+                ...sourceNode().epistemic!,
+                source: {
+                    ...sourceNode().epistemic!.source,
+                    authorization: {
+                        holderPersonId: 'person-a',
+                        audience: 'narrator_only',
+                        recipientPersonIds: [],
+                        acquisition: 'seen',
+                    },
+                },
+            },
+        });
+        expect(prepare([sourceNode(), unauthorized])).toEqual({
+            ok: false, reason: 'unauthorized_source',
+        });
+    });
+
+    it('rejects revision overflow instead of producing an unsafe revision number', () => {
+        const result = prepareStoryHolderSealedSummary({
+            holderCharacterId: 'character-a',
+            holderPersonId: 'person-a',
+            scope,
+            sourceNodes: [sourceNode()],
+            lineageNodes: [sourceNode()],
+            recallContext: recallContext(),
+            promptRevisionFingerprint: 'fnv1a32:prompt-v1',
+            previousSummaryRevision: Number.MAX_SAFE_INTEGER,
+            capturedAt: 100,
+        });
+        expect(result).toEqual({ ok: false, reason: 'invalid_request' });
+    });
+
+    it('detects source content changes using the exact snapshot, not the short fingerprint', () => {
+        const first = prepare([sourceNode()]);
+        const changed = prepare([sourceNode({ content: '来源正文已经被修订。' })]);
+        expect(first.ok && changed.ok).toBe(true);
+        if (!first.ok || !changed.ok) return;
+        expect(first.plan.sourceSnapshotFingerprint).not.toBe(changed.plan.sourceSnapshotFingerprint);
+        expect(isStoryHolderSealedSummarySnapshotCurrent(first.plan, changed.plan.sourceSnapshot)).toBe(false);
     });
 
     it('uses exact snapshot comparison; the short fingerprint is not the CAS token', () => {
