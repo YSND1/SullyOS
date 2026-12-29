@@ -493,40 +493,34 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError('这条候选尚未通过中央剧情楼层核验，不能确认节点来源。');
             return;
         }
-        let currentItem = item;
-        if (decision === 'confirm_source') {
-            try {
-                currentItem = await revalidateLegacySourceCandidate(item);
-            } catch (reason) {
-                setError(reason instanceof Error ? reason.message : '来源凭据已变化，请重新审核。');
-                return;
-            }
-        }
-        const reviewed = resolveLegacyMemorySourceReview(currentItem, decision, 'user', Date.now());
-        const candidateMirror = reviewed.mirrorMessageId
-            ? sourceReviewViews[node.id]?.mirrorById.get(reviewed.mirrorMessageId) : undefined;
-        const centralMessageId = reviewed.pairEvidence?.centralMessageId
-            ?? reviewed.centralMessageEvidence?.centralMessageId
-            ?? (Number.isSafeInteger(candidateMirror?.metadata?.theaterCentralId)
-                ? Number(candidateMirror?.metadata?.theaterCentralId) : undefined);
-        const sourceTheaterId = reviewed.pairEvidence?.theaterId
-            ?? reviewed.centralMessageEvidence?.theaterId
-            ?? (typeof candidateMirror?.metadata?.theaterId === 'string' ? candidateMirror.metadata.theaterId : undefined);
-        const record: MemorySourceReviewRecord = {
-            at: Date.now(),
-            decision: decision === 'confirm_source' ? 'source_confirmed'
-                : decision === 'reject_source' ? 'source_rejected' : 'deferred',
-            basis: reviewed.basis,
-            ...(reviewed.score !== undefined ? { score: reviewed.score } : {}),
-            pairStatus: reviewed.pairStatus,
-            ...(reviewed.mirrorMessageId ? { mirrorMessageId: reviewed.mirrorMessageId } : {}),
-            ...(centralMessageId ? { centralMessageId } : {}),
-            ...(sourceTheaterId ? { sourceTheaterId } : {}),
-            scopeStatus: 'unresolved',
-        };
         setSavingReviewId(node.id);
         setError('');
         try {
+            const currentItem = decision === 'confirm_source'
+                ? await revalidateLegacySourceCandidate(item)
+                : item;
+            const reviewed = resolveLegacyMemorySourceReview(currentItem, decision, 'user', Date.now());
+            const candidateMirror = reviewed.mirrorMessageId
+                ? sourceReviewViews[node.id]?.mirrorById.get(reviewed.mirrorMessageId) : undefined;
+            const centralMessageId = reviewed.pairEvidence?.centralMessageId
+                ?? reviewed.centralMessageEvidence?.centralMessageId
+                ?? (Number.isSafeInteger(candidateMirror?.metadata?.theaterCentralId)
+                    ? Number(candidateMirror?.metadata?.theaterCentralId) : undefined);
+            const sourceTheaterId = reviewed.pairEvidence?.theaterId
+                ?? reviewed.centralMessageEvidence?.theaterId
+                ?? (typeof candidateMirror?.metadata?.theaterId === 'string' ? candidateMirror.metadata.theaterId : undefined);
+            const record: MemorySourceReviewRecord = {
+                at: Date.now(),
+                decision: decision === 'confirm_source' ? 'source_confirmed'
+                    : decision === 'reject_source' ? 'source_rejected' : 'deferred',
+                basis: reviewed.basis,
+                ...(reviewed.score !== undefined ? { score: reviewed.score } : {}),
+                pairStatus: reviewed.pairStatus,
+                ...(reviewed.mirrorMessageId ? { mirrorMessageId: reviewed.mirrorMessageId } : {}),
+                ...(centralMessageId ? { centralMessageId } : {}),
+                ...(sourceTheaterId ? { sourceTheaterId } : {}),
+                scopeStatus: 'unresolved',
+            };
             await persistSourceReviewRecord(node, record);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '保存来源审核决定失败');
