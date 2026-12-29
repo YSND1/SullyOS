@@ -656,6 +656,7 @@ export function isRoomPlateEntrySafeForInjection(
     verifiedSourceMemoryIds: ReadonlySet<string> = new Set(),
 ): boolean {
     if (entry.provenanceStatus === 'legacy_unknown') return false;
+    if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') return false;
     const sourceIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
     if (sourceIds.length === 0) return entry.provenanceStatus === 'user_confirmed';
     return sourceIds.every(id => verifiedSourceMemoryIds.has(id));
@@ -838,12 +839,14 @@ export function confirmRoomPlateEntrySourceCandidate(
         text: entry.text,
         ...(previousIds.length ? { sourceMemoryIds: previousIds } : {}),
         ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+        ...(entry.sourceAssociationBasis ? { sourceAssociationBasis: entry.sourceAssociationBasis } : {}),
         ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
     }].slice(-20);
     return {
         ...entry,
         sourceMemoryIds: [...new Set([...previousIds, candidateMemoryId])],
         provenanceStatus: 'user_confirmed',
+        sourceAssociationBasis: 'user_confirmed',
         sourceHistory,
         updatedAt: at,
     };
@@ -858,6 +861,7 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
     const result = new Set<string>();
     for (const entry of plates.flatMap(plate => plate.entries)) {
         if (entry.provenanceStatus !== 'verified_general' && entry.provenanceStatus !== 'user_confirmed') continue;
+        if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') continue;
         for (const id of entry.sourceMemoryIds || []) {
             if (verifier.verifyId(id)) result.add(id);
         }
