@@ -1,5 +1,6 @@
 import { EVENT_BOX_LIVE_HARD_CAP } from './types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode } from './types';
+import { resolveMemoryNodeStoryScopeForGrouping } from './storyScope';
 
 export interface MemoryEventGraphNode {
     data: { id: string; boxId: string; label: string; displayLabel: string; searchText: string };
@@ -48,47 +49,41 @@ export function suggestEventBoxSplitGroups(
     links: MemoryLink[],
 ): EventBoxSplitSuggestionReport {
     const warnings: string[] = [];
-    const identityKey = (node: MemoryNode): string | undefined => {
-        const scope = node.storyScope;
-        const refs = (node.sourceRefs || []).filter(ref =>
-            ref.kind === 'story_theater' && ref.storyId && ref.branchId,
-        );
-        if (scope) {
-            const mismatch = refs.some(ref => ref.storyId !== scope.storyId
-                || ref.branchId !== scope.branchId
-                || (!!ref.generationId && ref.generationId !== scope.generationId));
-            if (mismatch) return undefined;
-            return JSON.stringify([scope.storyId, scope.generationId, scope.branchId]);
-        }
-        if (refs.length === 0) return 'unclassified';
-        const stories = new Set(refs.map(ref => JSON.stringify([ref.storyId, ref.branchId])));
-        const generations = new Set(refs.map(ref => ref.generationId).filter((id): id is string => Boolean(id)));
-        if (stories.size !== 1 || generations.size > 1) return undefined;
-        const [storyId, branchId] = JSON.parse([...stories][0]) as [string, string];
-        return JSON.stringify([storyId, generations.values().next().value || '', branchId]);
-    };
-
     const scopedGroups = new Map<string, MemoryNode[]>();
     const conflicts: MemoryNode[] = [];
+    const unclassified: MemoryNode[] = [];
     for (const node of movableMembers) {
-        const key = identityKey(node);
-        if (!key) {
+        const resolution = resolveMemoryNodeStoryScopeForGrouping(node);
+        if (resolution.status === 'invalid' || resolution.status === 'legacy_story_unresolved') {
             conflicts.push(node);
             continue;
         }
+        if (resolution.status === 'unclassified') {
+            unclassified.push(node);
+            continue;
+        }
+        const key = JSON.stringify([
+            resolution.scope.storyId, resolution.scope.generationId, resolution.scope.branchId,
+        ]);
         const bucket = scopedGroups.get(key) || [];
         bucket.push(node);
         scopedGroups.set(key, bucket);
-    }
-    if (conflicts.length > 0) {
-        warnings.push(`${conflicts.length} 条成员自身包含相互冲突的故事范围引用，不能作为一个组直接拆出；需要先核对它们各自的来源。`);
     }
 
     const boxScopeKey = box.storyScope
         ? JSON.stringify([box.storyScope.storyId, box.storyScope.generationId, box.storyScope.branchId])
         : undefined;
+    if (unclassified.length > 0 && (boxScopeKey || scopedGroups.size > 0)) {
+        conflicts.push(...unclassified);
+    }
+    if (conflicts.length > 0) {
+        warnings.push(`${conflicts.length} 条成员含有冲突、旧剧情标记或缺少足够的范围信息；系统不会将它们猜测归组，请先完成来源审核。`);
+    }
+
     const hasScopeMismatch = scopedGroups.size > 1
-        || [...scopedGroups.keys()].some(key => boxScopeKey ? key !== boxScopeKey : key !== 'unclassified');
+        || (boxScopeKey
+            ? [...scopedGroups.keys()].some(key => key !== boxScopeKey)
+            : scopedGroups.size > 0);
 
     const suggestions: EventBoxSplitSuggestionGroup[] = [];
     if (hasScopeMismatch) {
@@ -175,15 +170,12 @@ function normalizeEventBoxName(value: string): string {
 }
 
 function eventNodeScopeKey(node: MemoryNode): string | undefined {
-    const keys = new Set<string>();
-    if (node.storyScope) keys.add(JSON.stringify([
-        node.storyScope.storyId, node.storyScope.generationId, node.storyScope.branchId,
-    ]));
-    for (const ref of node.sourceRefs || []) {
-        if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
-        keys.add(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId]));
-    }
-    return keys.size > 1 ? undefined : [...keys][0] || 'unclassified';
+    const resolution = resolveMemoryNodeStoryScopeForGrouping(node);
+    if (resolution.status === 'invalid' || resolution.status === 'legacy_story_unresolved') return undefined;
+    if (resolution.status === 'unclassified') return 'unclassified';
+    return JSON.stringify([
+        resolution.scope.storyId, resolution.scope.generationId, resolution.scope.branchId,
+    ]);
 }
 
 function eventBoxSourceKeys(nodes: MemoryNode[]): Set<string> {
