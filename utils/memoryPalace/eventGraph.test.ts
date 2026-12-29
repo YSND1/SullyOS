@@ -888,6 +888,17 @@ describe('conservative mixed EventBox split suggestions', () => {
             && group.confidence === 'review_only' && group.canSplit)).toBe(true);
     });
 
+    it('keeps unresolved legacy Story markers out of structural split groups', () => {
+        const box = makeBox('legacy-marked', { summaryNodeId: null });
+        const members = [
+            { ...makeNode('legacy-a', '旧剧情一'), tags: ['第二世'] },
+            { ...makeNode('legacy-b', '旧剧情二'), tags: ['IF线'] },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toEqual([]);
+        expect(report.warnings.join(' ')).toContain('旧剧情标记');
+    });
+
     it('does not cluster a member whose own Story Theater references conflict', () => {
         const box = makeBox('conflicting');
         const conflicting = makeNode('conflict', 'ambiguous');
@@ -1077,6 +1088,16 @@ describe('review-only EventBox merge candidates', () => {
         expect(result).toHaveLength(1);
         expect(result[0]).toMatchObject({ evidence: 'shared_source', sharedSourceCount: 1 });
         expect(result[0].reason).toContain('仍需人工核对');
+    });
+
+    it('suppresses same-name merge candidates when either box contains unresolved legacy Story markers', () => {
+        const left = box('left-legacy', '同名事件', 'left-legacy-node');
+        const right = box('right-general', '同名事件', 'right-general-node');
+        const nodes = [
+            member('left-legacy-node', left.id, { tags: ['第三世'] }),
+            member('right-general-node', right.id),
+        ];
+        expect(suggestEventBoxMergeCandidates([left, right], nodes)).toEqual([]);
     });
 
     it('suppresses candidates across story scopes and boxes with summary coverage', () => {
