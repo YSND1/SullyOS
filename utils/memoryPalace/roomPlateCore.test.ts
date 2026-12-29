@@ -104,16 +104,26 @@ describe('RoomPlate 来源溯源', () => {
   });
 
   it('人工编辑会保存旧来源历史，并立即隔离修改后的文本', () => {
+    const organizerPromptRevision = {
+      fingerprint: 'fnv1a32:1234abcd',
+      systemPromptFingerprint: 'fnv1a32:abcdef12',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 25_000,
+      purpose: 'room_plate' as const,
+    };
     const original = entry('pe-edit', '原事实', {
       sourceMemoryIds: ['memory-original'],
       provenanceStatus: 'verified_general',
+      organizerPromptRevision,
     });
     const revised = revisePlateEntryText(original, '人工改写的新事实', 30_000);
     expect(revised.text).toBe('人工改写的新事实');
     expect(revised.sourceMemoryIds).toBeUndefined();
     expect(revised.provenanceStatus).toBe('legacy_unknown');
+    expect(revised.organizerPromptRevision).toBeUndefined();
     expect(revised.sourceHistory).toEqual([{
       at: 30_000, text: '原事实', sourceMemoryIds: ['memory-original'], provenanceStatus: 'verified_general',
+      organizerPromptRevision,
     }]);
   });
 });
