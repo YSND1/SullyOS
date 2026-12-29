@@ -78,6 +78,7 @@ import {
     selectStoryTheaterPublicMessages,
     selectStoryTheaterPromptHistory,
     projectStoryTheaterUserInstruction,
+    shouldMirrorStoryTheaterMessage,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
@@ -885,7 +886,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             .catch(error => console.warn('[StoryTheater] 来源版本标记写入失败，相关记忆将保持不可召回', { messageId: centralId, error }));
         // User turns are meta-level instructions with their own audience metadata;
         // they are never character-memory facts or actor mirror messages.
-        if (role === 'user' || !entry.writesToCharacterMemory) return centralId;
+        if (!shouldMirrorStoryTheaterMessage(role, entry)) return centralId;
 
         const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, stampedMetadata);
         const mirrorActors = knowledgeStamp
