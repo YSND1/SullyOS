@@ -285,7 +285,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     ...(record.score !== undefined ? { score: record.score } : {}),
                 }))
                 .filter(record => Boolean(record.mirrorMessageId) !== Boolean(record.centralMessageId));
-            const candidates = [...remembered, ...manualCandidate, ...generated].filter((candidate, index, all) =>
+            const rejectedKeys = new Set((node.sourceReviewHistory || [])
+                .filter(record => record.decision === 'source_rejected')
+                .map(record => JSON.stringify([record.mirrorMessageId || null, record.centralMessageId || null])));
+            const activeGenerated = generated.filter(candidate =>
+                !rejectedKeys.has(JSON.stringify([candidate.mirrorMessageId || null, candidate.centralMessageId || null])),
+            );
+            const candidates = [...remembered, ...manualCandidate, ...activeGenerated].filter((candidate, index, all) =>
                 all.findIndex(item => item.mirrorMessageId === candidate.mirrorMessageId
                     && item.centralMessageId === candidate.centralMessageId) === index,
             );
@@ -405,7 +411,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const candidate = view.items.find(item => {
             const centralId = item.pairEvidence?.centralMessageId
                 ?? item.centralMessageEvidence?.centralMessageId;
-            return centralId === record.centralMessageId;
+            return centralId === record.centralMessageId
+                && item.pairStatus !== 'pair_unverified';
         });
         if (!candidate) {
             setError('当前原始楼层无法重新核验，请先重新载入候选来源。');
