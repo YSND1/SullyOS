@@ -504,6 +504,10 @@ export type StoryMemoryLineageNode = Pick<
  * Missing parents, cycles, stale parents, and untraceable EventBox summaries fail closed.
  * Direct Story nodes are checked against the same holder/audience requester gate.
  */
+function hasCompleteStoryRecallScope(context?: StoryEpistemicRecallContext): boolean {
+    return Boolean(context && isValidRequesterScope(context.requester?.scope));
+}
+
 export function isMemoryNodeSourceLineageEligibleForRecall(
     node: StoryMemoryLineageNode | undefined,
     allNodes: readonly StoryMemoryLineageNode[],
@@ -533,7 +537,7 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
         // A Story request may admit an unscoped derived summary only when every
         // recorded parent is recursively verified. A summary with no source chain
         // is not presumed global merely because it predates provenance metadata.
-        if (context && !hasStoryProvenance && parentIds.length === 0) {
+        if (hasCompleteStoryRecallScope(context) && !hasStoryProvenance && parentIds.length === 0) {
             visiting.delete(candidate.id);
             memo.set(candidate.id, false);
             return false;
@@ -586,11 +590,13 @@ export function isStoryMemoryNodeEpistemicallyEligible(
         || Boolean(node.epistemic)
         || hasExplicitLegacyStoryScopeMarker(node.tags);
 
-    // In an ordinary (non-Story) recall, retain backward compatibility for old
-    // unscoped memories. Once the requester is inside a Story context, however,
-    // absence of provenance is not proof that a memory is global: old private or
-    // branch-local memories must not be smuggled in as "ordinary" context.
-    if (!hasStoryProvenance) return !context;
+    // A complete Story/generation/branch requester is a strict narrative recall:
+    // without provenance, an old node cannot be presumed global. Story Theater's
+    // character-memory write mode can also supply an incomplete holder context
+    // (generationId is intentionally empty); that is not a scoped Story recall and
+    // must retain ordinary long-term memories while still quarantining explicit
+    // legacy Story markers below.
+    if (!hasStoryProvenance) return !hasCompleteStoryRecallScope(context);
 
     // Legacy nodes with explicit story/worldline tags are known to be narrative
     // records, but do not have enough evidence to assign a safe generation/branch.
