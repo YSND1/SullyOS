@@ -237,7 +237,7 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
 const LEGACY_STORY_TAG_MARKERS = new Set([
     '剧情', '剧情记忆', '剧情模式', 'story', 'storytheater', 'story_theater', 'story-theater',
     'if', 'if线', 'if世界线', '主线', '支线', '世界线', '梦境线', '梦线',
-    '第一世', '第二世', '第三世', '世次',
+    '第一世', '第二世', '第三世', '世次', '大兰朝',
 ]);
 
 /**
@@ -258,7 +258,7 @@ export function isLegacyStoryScopeUnverified(
     node: Pick<MemoryNode, 'content' | 'tags' | 'storyScope' | 'sourceRefs' | 'epistemic'
         | 'legacyStoryScopeStatus' | 'legacyStoryScopeReviewFingerprint'>,
 ): boolean {
-    if (node.storyScope || (node.sourceRefs?.length || 0) > 0 || node.epistemic) return false;
+    if (node.storyScope || node.epistemic) return false;
     if (node.legacyStoryScopeStatus === 'confirmed_general') {
         return node.legacyStoryScopeReviewFingerprint !== buildLegacyStoryScopeReviewFingerprint(node);
     }
