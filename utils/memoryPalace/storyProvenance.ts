@@ -244,7 +244,7 @@ export function needsLegacyMemorySourceReview(
 ): boolean {
     const scope = node.storyScope;
     const refs = node.sourceRefs || [];
-    if (!scope || scope.confidence !== 'user_confirmed' || refs.length === 0) return true;
+    if (!scope || !['user_confirmed', 'source_verified'].includes(scope.confidence) || refs.length === 0) return true;
     return refs.some(ref => ref.kind !== 'story_theater'
         || ref.storyId !== scope.storyId
         || ref.generationId !== scope.generationId
