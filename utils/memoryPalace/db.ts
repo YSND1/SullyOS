@@ -2192,7 +2192,7 @@ export const EventBoxDB = {
                             throw new Error('事件盒或成员内容已变化，AI 拆分建议已过期；请重新分析');
                         }
                     }
-                    const selected = ids.map(id => loadedById.get(id));
+                    const selected = ids.map(id => loadedById.get(id)) as MemoryNode[];
                     if (selected.some(node => !node || node.charId !== charId || node.supersededAt
                         || node.isBoxSummary || node.id === currentSource.summaryNodeId)) {
                         throw new Error('所选成员中存在已删除、失效或属于其他角色的记录；未执行拆分');
