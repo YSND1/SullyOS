@@ -708,6 +708,13 @@ describe('legacy source review eligibility', () => {
         expect(needsLegacyMemorySourceReview({ storyScope: scope, sourceRefs: [stableRef] })).toBe(false);
     });
 
+    it('accepts a source-verified scope when all source refs are stable and match it', () => {
+        expect(needsLegacyMemorySourceReview({
+            storyScope: { ...scope, confidence: 'source_verified' },
+            sourceRefs: [stableRef],
+        })).toBe(false);
+    });
+
     it('requires review when the confirmed scope is absent or a source ref crosses it', () => {
         expect(needsLegacyMemorySourceReview({ sourceRefs: [stableRef] })).toBe(true);
         expect(needsLegacyMemorySourceReview({
