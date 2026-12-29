@@ -32,7 +32,7 @@ interface Props {
     onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
 }
 
-type TimelineMode = 'list' | 'recorded' | 'story' | 'graph';
+type TimelineMode = 'list' | 'sealed' | 'recorded' | 'story' | 'graph';
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
 type LegacySourceReviewView = {
@@ -168,6 +168,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => b.createdAt - a.createdAt),
     [nodesWithoutSource, query, branchFilter, generationFilter]);
+    const sealedSummaryNodes = useMemo(() => nodes
+        .filter(node => node.isBoxSummary
+            && !node.supersededAt
+            && node.epistemic?.audience === 'holder_only'
+            && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => b.createdAt - a.createdAt),
+    [nodes, query, branchFilter, generationFilter]);
 
     const availableRecallScopes = useMemo(() => {
         const byId = new Map(storyEntries.map(entry => [entry.id, entry]));
@@ -713,6 +720,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             <div style={{ display: 'flex', gap: 6, marginBottom: 12, padding: 4, borderRadius: 12, background: '#e2e8f0' }}>
                 {([
                     ['list', '记忆列表'],
+                    ['sealed', '角色专属封存摘要'],
                     ['recorded', '现实时间轴'],
                     ['story', '剧情时间轴'],
                     ['graph', '事件关系图'],
@@ -749,6 +757,106 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                             onUndoMemoryMove={undoEventMemoryMove}
                         />
                     </>
+                )
+            ) : timelineMode === 'sealed' ? (
+                sealedSummaryNodes.length === 0 ? (
+                    <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>当前没有角色专属封存摘要</div>
+                        <div style={{ marginTop: 6, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
+                            当一个剧情事件盒的所有原始成员都具有完整且属于同一持有人的知情授权时，系统才会生成角色专属摘要。生成后默认等待人工核对，不会直接公开给其他角色或全局记忆。
+                        </div>
+                    </div>
+                ) : (
+                    <section>
+                        <div style={{ marginBottom: 9, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
+                            这里只显示已封存在持有人私有范围内的摘要。正文修订、来源楼层变更或派生父节点失效时，摘要会退出召回；原始成员仍保留在事件盒中。
+                        </div>
+                        {sealedSummaryNodes.map(node => {
+                            const epistemic = node.epistemic!;
+                            const parents = (node.derivedFromMemoryIds || [])
+                                .map(id => nodes.find(candidate => candidate.id === id))
+                                .filter((candidate): candidate is MemoryNode => Boolean(candidate));
+                            const pending = epistemic.reviewStatus === 'ai_inferred' || epistemic.reviewStatus === 'pending_review';
+                            return (
+                                <article key={node.id} style={{ marginBottom: 10, border: '1px solid #cbd5e1', borderRadius: 13, background: '#fff', padding: 12 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                        <strong style={{ fontSize: 11, color: '#1e293b' }}>{node.tags?.find(tag => tag.startsWith('EventBox:'))?.slice(8) || '事件盒封存摘要'}</strong>
+                                        <span style={{ fontSize: 9, color: pending ? '#92400e' : '#166534' }}>
+                                            {pending ? '待人工确认' : epistemic.reviewStatus === 'user_confirmed' ? '已确认' : epistemic.reviewStatus}
+                                        </span>
+                                    </div>
+                                    <div style={{ marginTop: 4, fontSize: 9, color: '#64748b' }}>
+                                        仅持有人可召回 · holder {epistemic.holderPersonId}
+                                        {' · '}{epistemic.acquisition}
+                                        {' · '}{formatDateTime(node.createdAt)}
+                                    </div>
+                                    {node.storyScope && (
+                                        <div style={{ marginTop: 4, fontSize: 9, color: '#6d28d9' }}>
+                                            {node.storyScope.storyLabel || node.storyScope.storyId}
+                                            {' · '}{node.storyScope.generationLabel || node.storyScope.generationId}
+                                            {' · '}{node.storyScope.branchId}
+                                        </div>
+                                    )}
+                                    <div style={{ marginTop: 8, fontSize: 11, lineHeight: 1.7, color: '#334155', whiteSpace: 'pre-wrap' }}>{node.content}</div>
+                                    <div style={{ marginTop: 9, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                                        <div style={{ fontSize: 9, fontWeight: 750, color: '#475569' }}>原始剧情来源（{node.sourceRefs?.length || 0}）</div>
+                                        {(node.sourceRefs || []).map((source, index) => (
+                                            <button key={index} type="button" onClick={() => onOpenSource(source)}
+                                                style={{ display: 'block', marginTop: 5, textAlign: 'left', border: '1px solid #e0e7ff', borderRadius: 7, padding: '6px 8px', background: '#fff', color: '#4338ca', fontSize: 9, width: '100%' }}>
+                                                {source.storyTime?.label || '剧情时间未标记'}
+                                                {' · '}{source.branchId} · 楼层 #{source.messageId}
+                                                {' · '}{source.originConfidence === 'stable' ? '稳定来源' : '旧来源待核'}
+                                                {source.sourceRevision ? ` · revision ${source.sourceRevision}` : ' · revision 未记录'}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <div style={{ marginTop: 9, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                                        <div style={{ fontSize: 9, fontWeight: 750, color: '#475569' }}>派生自原始成员（{node.derivedFromMemoryIds?.length || 0}）</div>
+                                        {parents.length === 0 ? (
+                                            <p style={{ marginTop: 4, fontSize: 9, color: '#92400e' }}>未能载入父节点；该摘要不会因为父节点缺失而被视为来源完整。</p>
+                                        ) : (
+                                            <div style={{ marginTop: 5, display: 'grid', gap: 5 }}>
+                                                {parents.map(parent => (
+                                                    <div key={parent.id} style={{ border: '1px solid #e2e8f0', borderRadius: 7, padding: 7, background: '#fafafa' }}>
+                                                        <div style={{ fontSize: 8, color: '#64748b' }}>{parent.id} · {parent.origin || '来源类型未标记'}</div>
+                                                        <div style={{ marginTop: 3, fontSize: 9, color: '#334155', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{parent.content}</div>
+                                                        <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                                            {parent.sourceRefs?.length || 0} 条楼层引用 · {parent.epistemic?.audience || '缺少知情记录'}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                    {pending && (
+                                        <div style={{ marginTop: 9, border: '1px solid #fde68a', borderRadius: 9, background: '#fffbeb', padding: 9 }}>
+                                            <div style={{ fontSize: 9, lineHeight: 1.55, color: '#92400e' }}>
+                                                AI 整理后的私有摘要尚未进入角色召回。确认前请核对所有原始来源与父节点；确认后仍只允许此持有人召回。
+                                            </div>
+                                            <button type="button" disabled={savingReviewId === node.id}
+                                                onClick={() => void confirmEpistemicReview(node)}
+                                                style={{ marginTop: 7, border: '1px solid #f59e0b', borderRadius: 7, padding: '6px 9px', background: '#fff', color: '#92400e', fontSize: 9, fontWeight: 750 }}>
+                                                {savingReviewId === node.id ? '正在核对…' : '核对来源并允许持有人召回'}
+                                            </button>
+                                        </div>
+                                    )}
+                                    {(node.revisionHistory || []).length > 0 && (
+                                        <details style={{ marginTop: 9, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                                            <summary style={{ cursor: 'pointer', fontSize: 9, fontWeight: 700, color: '#475569' }}>
+                                                摘要正文修订历史（{node.revisionHistory?.length || 0}）
+                                            </summary>
+                                            {node.revisionHistory?.slice().reverse().map((revision, index) => (
+                                                <div key={index} style={{ marginTop: 6, border: '1px solid #e2e8f0', borderRadius: 7, padding: 7 }}>
+                                                    <div style={{ fontSize: 9, lineHeight: 1.5, whiteSpace: 'pre-wrap', color: '#475569' }}>{revision.content}</div>
+                                                    <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>{formatDateTime(revision.at)} · {revision.sourceRefs?.length || 0} 条旧来源</div>
+                                                </div>
+                                            ))}
+                                        </details>
+                                    )}
+                                </article>
+                            );
+                        })}
+                    </section>
                 )
             ) : timelineMode === 'list' ? (
                 storyNodes.length === 0 && unlinkedNodes.length === 0 ? (
