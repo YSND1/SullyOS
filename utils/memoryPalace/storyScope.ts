@@ -28,6 +28,10 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
     return scopes.slice(1).every(scope => canShareMemoryStoryScope(first, scope));
 }
 
+export type MemoryNodeStoryScopeInput = Pick<MemoryNode, 'storyScope' | 'sourceRefs'> & {
+    tags?: readonly string[];
+};
+
 export type MemoryNodeStoryScopeResolution =
     | { status: 'unclassified' }
     | { status: 'legacy_story_unresolved' }
@@ -64,7 +68,7 @@ function hasExplicitLegacyStoryScopeTag(tags: readonly unknown[] | undefined): b
 }
 
 export function resolveMemoryNodeStoryScopeForGrouping(
-    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'tags'>,
+    node: MemoryNodeStoryScopeInput,
 ): MemoryNodeStoryScopeResolution {
     const declared = node.storyScope;
     const refs = Array.isArray(node.sourceRefs) ? node.sourceRefs : [];
@@ -102,8 +106,8 @@ export function resolveMemoryNodeStoryScopeForGrouping(
 
 /** Compare full node lineage, not only the optional storyScope field. */
 export function canShareMemoryNodeStoryScope(
-    left: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'tags'>,
-    right: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'tags'>,
+    left: MemoryNodeStoryScopeInput,
+    right: MemoryNodeStoryScopeInput,
 ): boolean {
     const a = resolveMemoryNodeStoryScopeForGrouping(left);
     const b = resolveMemoryNodeStoryScopeForGrouping(right);
@@ -118,7 +122,7 @@ export function canShareMemoryNodeStoryScope(
 /** Compare a node's complete provenance with an EventBox container's declared scope. */
 export function canShareMemoryStoryScopeWithNode(
     boxScope: MemoryStoryScope | undefined,
-    node: Pick<MemoryNode, 'storyScope' | 'sourceRefs' | 'tags'>,
+    node: MemoryNodeStoryScopeInput,
 ): boolean {
     const resolved = resolveMemoryNodeStoryScopeForGrouping(node);
     if (resolved.status === 'invalid' || resolved.status === 'legacy_story_unresolved') return false;
@@ -171,7 +175,7 @@ export function auditEventBoxStoryScopes(
         summaryNodeId?: string | null;
         summaryCoveredMemoryIds?: string[];
     },
-    members: readonly (Pick<MemoryNode, 'id' | 'storyScope' | 'sourceRefs'>)[],
+    members: readonly (Pick<MemoryNode, 'id'> & MemoryNodeStoryScopeInput)[],
 ): EventBoxStoryScopeAudit {
     const expectedIds = [...new Set([
         ...(box.liveMemoryIds || []),
@@ -211,9 +215,9 @@ export function auditEventBoxStoryScopes(
         legacyStoryUnresolvedMemoryIds,
         missingMemoryIds,
     };
-    if (missingMemoryIds.length) return { ...base, status: 'missing_members' };
     if (invalidMemoryIds.length) return { ...base, status: 'invalid_node_provenance' };
     if (legacyStoryUnresolvedMemoryIds.length) return { ...base, status: 'legacy_story_unresolved' };
+    if (missingMemoryIds.length) return { ...base, status: 'missing_members' };
     if (scopes.size > 1) return { ...base, status: 'mixed_scope' };
     if (scopedMemoryIds.length && unclassifiedMemoryIds.length) return { ...base, status: 'mixed_classification' };
 
