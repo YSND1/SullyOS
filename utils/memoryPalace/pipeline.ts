@@ -1022,11 +1022,13 @@ export async function retrieveMemories(
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
             let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            let fallbackNodes: MemoryNode[] = [];
+            let fallbackEventBoxes: Awaited<ReturnType<typeof EventBoxDB.getByCharId>> | undefined;
             try {
-                let fallbackNodes = (await tRetrieve(
+                fallbackNodes = (await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
                 )).filter(node => !node.supersededAt);
-                const fallbackEventBoxes = recallOptions?.epistemicAccess
+                fallbackEventBoxes = recallOptions?.epistemicAccess
                     ? await tRetrieve('EventBoxDB.getByCharId(fallback sealed-summary gate)', 'IDB',
                         EventBoxDB.getByCharId(charId)).catch(error => {
                             console.warn('[MemoryPalace] fallback EventBox snapshot unavailable; sealed summaries fail closed', error);
