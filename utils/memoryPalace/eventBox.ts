@@ -23,6 +23,7 @@ import {
     canShareMemoryNodeStoryScope,
     canShareMemoryStoryScope,
     canShareMemoryStoryScopeWithNode,
+    resolveMemoryNodeStoryScopeForGrouping,
 } from './storyScope';
 
 // ─── ID 生成 ───────────────────────────────────────────
@@ -265,6 +266,13 @@ export async function bindMemoriesIntoEventBox(
     for (const [newId, existingIds] of grouped) {
         const newNode = await MemoryNodeDB.getById(newId);
         if (!newNode) continue;
+        const newNodeScopeResolution = resolveMemoryNodeStoryScopeForGrouping(newNode);
+        if (newNodeScopeResolution.status === 'invalid') {
+            console.warn(`📦 [EventBox] 节点来源范围不完整或冲突，拒绝自动关联：${newId}`);
+            continue;
+        }
+        const newNodeStoryScope = newNodeScopeResolution.status === 'resolved'
+            ? newNodeScopeResolution.scope : undefined;
 
         // 收集所有相关 box ID（含 newNode 自己的）
         const boxIds = new Set<string>();
@@ -317,7 +325,7 @@ export async function bindMemoriesIntoEventBox(
                 charId,
                 hint?.eventName || (predecessor?.name || ''),
                 hint?.eventTags || (predecessor?.tags || []),
-                newNode.storyScope,
+                newNodeStoryScope,
             );
             if (predecessor) {
                 target.predecessorBoxId = predecessor.id;
