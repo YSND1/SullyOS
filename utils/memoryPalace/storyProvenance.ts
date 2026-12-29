@@ -335,6 +335,31 @@ export interface LegacyMemorySourceCandidate {
  * hints only; callers must still obtain exact central-pair evidence and a user
  * decision before linking a node.
  */
+/**
+ * Bind a legacy source candidate to the MemoryNode revision that produced it.
+ * Deliberately excludes sourceReviewHistory so the fingerprint remains stable
+ * when the review decision itself is appended to that history.
+ */
+export function buildLegacyMemorySourceCandidateFingerprint(node: MemoryNode): string {
+    return JSON.stringify({
+        id: node.id,
+        charId: node.charId,
+        content: node.content || '',
+        tags: [...(node.tags || [])].map(tag => String(tag || '').normalize('NFKC').trim()).sort(),
+        createdAt: node.createdAt,
+        relativeTimeAnchor: node.relativeTimeAnchor ?? null,
+        legacySourceMessageIds: [...(node.legacyCsy?.sourceMessageIds || [])],
+        storyScope: node.storyScope ?? null,
+        sourceRefs: node.sourceRefs ?? [],
+        revisionHistory: node.revisionHistory ?? [],
+        epistemic: node.epistemic ?? null,
+        sourceId: node.sourceId ?? null,
+        derivedFromMemoryIds: node.derivedFromMemoryIds ?? [],
+        legacyStoryScopeStatus: node.legacyStoryScopeStatus ?? null,
+        legacyStoryScopeReviewFingerprint: node.legacyStoryScopeReviewFingerprint ?? null,
+    });
+}
+
 export function buildLegacyMemorySourceCandidates(
     node: MemoryNode,
     mirrorMessages: Message[],
