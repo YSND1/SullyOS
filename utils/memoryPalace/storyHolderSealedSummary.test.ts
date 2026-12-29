@@ -96,14 +96,32 @@ function prepareFor(
     context = recallContext(),
     lineageNodes: MemoryNode[] = nodes,
 ) {
+    const eventBox: EventBox = {
+        id: 'box-1', charId: 'character-a', name: 'test', tags: [], summaryNodeId: null,
+        liveMemoryIds: nodes.map(node => node.id), archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope: activeScope,
+    };
+    const compositionSnapshot = buildEventBoxCompositionSnapshot(eventBox, lineageNodes);
+    if (compositionSnapshot) {
+        eventBox.compositionAudit = {
+            version: 1,
+            status: 'coherent',
+            confidence: 1,
+            clusters: [{ id: 'all', label: 'single event', rationale: 'test fixture', memberIds: [...compositionSnapshot.memberIds] }],
+            memberIds: compositionSnapshot.memberIds,
+            eventBoxSnapshot: compositionSnapshot.eventBoxSnapshot,
+            sourceSnapshot: compositionSnapshot.sourceSnapshot,
+            promptRevisionFingerprint: 'test-prompt',
+            model: 'test-model',
+            createdAt: 1,
+            reviewStatus: 'user_confirmed',
+            reviewedAt: 1,
+        };
+    }
     return prepareStoryHolderSealedSummary({
         holderCharacterId: 'character-a',
         holderPersonId: 'person-a',
-        eventBox: {
-            id: 'box-1', charId: 'character-a', name: 'test', tags: [], summaryNodeId: null,
-            liveMemoryIds: nodes.map(node => node.id), archivedMemoryIds: [], compressionCount: 0,
-            createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope: activeScope,
-        },
+        eventBox,
         scope: activeScope,
         sourceNodes: nodes,
         lineageNodes,
