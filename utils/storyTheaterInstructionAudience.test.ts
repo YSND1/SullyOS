@@ -1,3 +1,4 @@
+// PR regression coverage is intentionally kept beside the resolver contract.
 import { describe, expect, it } from 'vitest';
 import {
     buildStoryInstructionAudienceProjection,
