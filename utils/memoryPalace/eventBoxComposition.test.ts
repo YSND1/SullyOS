@@ -159,6 +159,18 @@ describe('EventBox composition audit', () => {
         expect(suggestEventBoxMergeCandidates([left, unknown], [leftNode, unknownNode], 0.1)).toHaveLength(0);
     });
 
+    it('preserves old audit history on ordinary saves while making edited boxes stale', async () => {
+        const members = [node('m1')];
+        const eventBox = box(['m1']);
+        const audit = auditFor(eventBox, members);
+        await MemoryNodeDB.saveMany(members);
+        await EventBoxDB.save({ ...eventBox, compositionAudit: audit });
+        await EventBoxDB.save({ ...eventBox, name: '改名后的事件盒', updatedAt: 2 });
+        const saved = await EventBoxDB.getById(eventBox.id);
+        expect(saved?.compositionAudit).toEqual(audit);
+        expect(isEventBoxCompositionAuditCurrent(saved!, members)).toBe(false);
+    });
+
     it('commits and confirms an audit only while its exact source and membership snapshots remain current', async () => {
         const members = [node('m1'), node('m2')];
         const eventBox = box(['m1', 'm2']);
@@ -186,5 +198,10 @@ describe('EventBox composition audit', () => {
         const mixedAudit = auditFor(freshBox!, freshMembers, 'mixed');
         await EventBoxDB.commitCompositionAudit(charId, eventBox.id, mixedAudit);
         await expect(EventBoxDB.confirmCompositionAudit(charId, eventBox.id, 30)).rejects.toThrow('必须先拆分');
+
+        const coherentAudit = auditFor(freshBox!, freshMembers, 'coherent');
+        await EventBoxDB.commitCompositionAudit(charId, eventBox.id, coherentAudit);
+        await MemoryNodeDB.save({ ...freshMembers[0], content: '确认前再次发生来源修订' });
+        await expect(EventBoxDB.confirmCompositionAudit(charId, eventBox.id, 40)).rejects.toThrow('已变化');
     });
 });
