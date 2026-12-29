@@ -90,7 +90,9 @@ export function prepareStoryHolderSealedSummary(
     input: PrepareStoryHolderSealedSummaryInput,
 ): StoryHolderSealedSummaryPlanResult {
     if (!input || !nonEmpty(input.holderCharacterId) || !nonEmpty(input.holderPersonId)
-        || !sameScope(input.scope, input.scope)
+        || !input.scope || !nonEmpty(input.scope.storyId)
+        || !nonEmpty(input.scope.generationId) || !nonEmpty(input.scope.branchId)
+        || !['user_confirmed', 'source_verified'].includes(input.scope.confidence)
         || !Array.isArray(input.sourceNodes) || !Array.isArray(input.lineageNodes)
         || !nonEmpty(input.promptRevisionFingerprint)
         || !Number.isSafeInteger(input.previousSummaryRevision) || input.previousSummaryRevision < 0
@@ -101,7 +103,7 @@ export function prepareStoryHolderSealedSummary(
     const requester = input.recallContext?.requester;
     if (!requester || requester.perspective !== 'character'
         || requester.personId !== input.holderPersonId
-        || requester.scope.storyId !== input.scope.storyId
+        || !requester.scope || requester.scope.storyId !== input.scope.storyId
         || requester.scope.generationId !== input.scope.generationId
         || requester.scope.branchId !== input.scope.branchId) {
         return { ok: false, reason: 'requester_mismatch' };
