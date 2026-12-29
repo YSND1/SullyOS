@@ -2201,22 +2201,25 @@ export const EventBoxDB = {
                     const archived = [...currentSource.archivedMemoryIds];
                     const covered = new Set(currentSource.summaryCoveredMemoryIds || []);
                     const seenPools = new Set<string>();
-                    const resolveNodeScopeKey = (node: MemoryNode): string | undefined => {
-                        const keys = new Set<string>();
-                        if (node.storyScope) keys.add(JSON.stringify([
-                            node.storyScope.storyId, node.storyScope.generationId, node.storyScope.branchId,
-                        ]));
-                        for (const ref of node.sourceRefs || []) {
-                            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
-                            keys.add(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId]));
-                        }
-                        return keys.size > 1 ? undefined : [...keys][0] || 'unclassified';
-                    };
-                    const targetScopeKey = resolveNodeScopeKey(selected[0]);
-                    if (!targetScopeKey || selected.some(node => resolveNodeScopeKey(node) !== targetScopeKey)) {
+                    const selectedScopeResolutions = selected.map(node => resolveMemoryNodeStoryScopeForGrouping(node));
+                    if (selectedScopeResolutions.some(result => result.status === 'invalid'
+                        || result.status === 'legacy_story_unresolved')) {
+                        throw new Error('所选成员包含冲突或尚未核验的旧剧情标记；请先完成来源/世次审核，不能直接拆分');
+                    }
+                    const resolveNodeScopeKey = (result: ReturnType<typeof resolveMemoryNodeStoryScopeForGrouping>): string =>
+                        result.status === 'resolved'
+                            ? JSON.stringify([result.scope.storyId, result.scope.generationId, result.scope.branchId])
+                            : 'unclassified';
+                    const targetScopeKey = resolveNodeScopeKey(selectedScopeResolutions[0]);
+                    if (selectedScopeResolutions.some(result => resolveNodeScopeKey(result) !== targetScopeKey)) {
                         throw new Error('所选成员跨越不同或冲突的故事/世代/分支范围，请按同一范围分组后分别拆分');
                     }
-                    const targetStoryScope = selected[0].storyScope;
+                    const targetStoryScope = selectedScopeResolutions[0].status === 'resolved'
+                        ? selectedScopeResolutions[0].scope : undefined;
+                    if (currentSource.storyScope && (!targetStoryScope
+                        || !sameMemoryStoryScope(targetStoryScope, currentSource.storyScope))) {
+                        throw new Error('来源事件盒已有确认剧情范围，但所选成员缺少一致的可核验范围；请先完成来源审核');
+                    }
                     for (const node of selected) {
                         if (covered.has(node.id)) {
                             throw new Error('所选成员已被当前事件摘要覆盖；请先重新整合摘要，不能单独拆出');
