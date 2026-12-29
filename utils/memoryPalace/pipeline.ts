@@ -92,7 +92,7 @@ import {
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
-import { isStoryHolderSealedSummarySnapshotCurrent } from './storyHolderSealedSummary';
+import { isStoryHolderSealedSummaryCurrent } from './storyHolderSealedSummary';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -837,7 +837,7 @@ export async function retrieveMemories(
                 .map(node => {
                     const marker = node.storyHolderSealedSummary!;
                     const currentBox = allEventBoxes?.find(box => box.id === marker.eventBoxId);
-                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, allNodes, currentBox, recallOptions?.epistemicAccess)] as const;
+                    return [node.id, isStoryHolderSealedSummaryCurrent(node, allNodes, currentBox, recallOptions?.epistemicAccess)] as const;
                 }));
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBoxes have no holder-level source authorization. Exclude story-scoped
@@ -1062,7 +1062,7 @@ export async function retrieveMemories(
                 .map(node => {
                     const marker = node.storyHolderSealedSummary!;
                     const currentBox = fallbackEventBoxes?.find(box => box.id === marker.eventBoxId);
-                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, fallbackNodes, currentBox, recallOptions?.epistemicAccess)] as const;
+                    return [node.id, isStoryHolderSealedSummaryCurrent(node, fallbackNodes, currentBox, recallOptions?.epistemicAccess)] as const;
                 }));
             const fallbackEligibleNodes = fallbackNodes.filter(node =>
                 canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs)
