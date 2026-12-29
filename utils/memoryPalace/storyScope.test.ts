@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
-import { auditEventBoxStoryScopes, canContinueEventBoxScopeOperation, resolveMemoryNodeStoryScopeForGrouping, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { auditEventBoxStoryScopes, buildLegacyStoryScopeReviewFingerprint, canContinueEventBoxScopeOperation, resolveMemoryNodeStoryScopeForGrouping, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -81,6 +81,29 @@ describe('story memory isolation scope', () => {
         expect(audit.status).toBe('legacy_story_unresolved');
         expect(audit.legacyStoryUnresolvedMemoryIds).toEqual(['legacy-life-one', 'legacy-2019']);
         expect(canContinueEventBoxScopeOperation(undefined, audit)).toBe(false);
+    });
+
+    it('honors a fingerprinted user confirmation that a legacy Story-marked node is general', () => {
+        const confirmedGeneral = {
+            id: 'legacy-confirmed-general',
+            content: '用户逐条核对后确认这是普通生活事实',
+            tags: ['第二世'],
+            sourceRefs: [],
+            legacyStoryScopeStatus: 'confirmed_general' as const,
+        };
+        const current = {
+            ...confirmedGeneral,
+            legacyStoryScopeReviewFingerprint: buildLegacyStoryScopeReviewFingerprint(confirmedGeneral),
+        };
+        expect(resolveMemoryNodeStoryScopeForGrouping(current).status).toBe('unclassified');
+        expect(resolveMemoryNodeStoryScopeForGrouping({
+            ...current,
+            content: '正文已被修改，旧审核不再有效',
+        }).status).toBe('legacy_story_unresolved');
+        expect(resolveMemoryNodeStoryScopeForGrouping({
+            ...confirmedGeneral,
+            legacyStoryScopeStatus: 'confirmed_story',
+        }).status).toBe('legacy_story_unresolved');
     });
 
     it('uses every MemorySourceRef when checking EventBox grouping boundaries', () => {
