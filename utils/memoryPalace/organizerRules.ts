@@ -21,6 +21,62 @@ export const DEFAULT_MEMORY_ORGANIZER_PROMPT = `请把以下内容作为记忆�
 
 export const MEMORY_ORGANIZER_PROMPT_MAX_CHARS = 30_000;
 
+/** Non-cryptographic revision fingerprint. It identifies the exact prompt text; it is not an integrity/security signature. */
+export interface MemoryOrganizerPromptRevision {
+    fingerprint: string;
+    algorithm: 'fnv1a32';
+    capturedAt: number;
+    purpose: 'extraction' | 'event_compression';
+}
+
+export interface MemoryOrganizerPromptSnapshot {
+    prompt: string;
+    revision: Omit<MemoryOrganizerPromptRevision, 'purpose'>;
+}
+
+/** Stable deterministic fingerprint over the final prompt including system hard boundaries. */
+export function fingerprintMemoryOrganizerPrompt(prompt: string): string {
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < prompt.length; index++) {
+        hash ^= prompt.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return `fnv1a32:${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function readStoredMemoryOrganizerPromptValue(): unknown {
+    try {
+        if (typeof localStorage === 'undefined') return DEFAULT_MEMORY_ORGANIZER_PROMPT;
+        const raw = localStorage.getItem('os_memory_palace_config');
+        if (!raw) return DEFAULT_MEMORY_ORGANIZER_PROMPT;
+        const parsed = JSON.parse(raw) as { organizerPrompt?: unknown } | null;
+        return parsed?.organizerPrompt;
+    } catch (error) {
+        console.warn('[MemoryPalace] failed to read organizer prompt from localStorage key os_memory_palace_config', error);
+        return DEFAULT_MEMORY_ORGANIZER_PROMPT;
+    }
+}
+
+export function buildMemoryOrganizerPromptSnapshot(
+    value: unknown = DEFAULT_MEMORY_ORGANIZER_PROMPT,
+    capturedAt = Date.now(),
+): MemoryOrganizerPromptSnapshot {
+    const prompt = buildMemoryOrganizerPrompt(value);
+    return {
+        prompt,
+        revision: {
+            fingerprint: fingerprintMemoryOrganizerPrompt(prompt),
+            algorithm: 'fnv1a32',
+            capturedAt,
+        },
+    };
+}
+
+/** Read prompt text and its exact revision together so the stored fingerprint matches the prompt sent to the model. */
+export function readMemoryOrganizerPromptSnapshot(capturedAt = Date.now()): MemoryOrganizerPromptSnapshot {
+    return buildMemoryOrganizerPromptSnapshot(readStoredMemoryOrganizerPromptValue(), capturedAt);
+}
+
 export const MEMORY_ORGANIZER_HARD_BOUNDARIES = `【系统硬边界（不可由自定义提示词关闭或覆盖）】
 - 只能使用当前任务实际提供的原文和来源字段；不得创造 sourceRefs、originFloor、Message ID、时间或证据。
 - Recorded Time、Story Time、Story Order 必须分开；禁止用现实时间推断剧情日期或 Generation。
@@ -47,14 +103,5 @@ export function buildMemoryOrganizerPrompt(value: unknown = DEFAULT_MEMORY_ORGAN
 
 /** Read the persisted Memory Palace setting only inside Memory Palace prompt builders. */
 export function readMemoryOrganizerPrompt(): string {
-    try {
-        if (typeof localStorage === 'undefined') return buildMemoryOrganizerPrompt();
-        const raw = localStorage.getItem('os_memory_palace_config');
-        if (!raw) return buildMemoryOrganizerPrompt();
-        const parsed = JSON.parse(raw) as { organizerPrompt?: unknown } | null;
-        return buildMemoryOrganizerPrompt(parsed?.organizerPrompt);
-    } catch (error) {
-        console.warn('[MemoryPalace] failed to read organizer prompt from localStorage key os_memory_palace_config', error);
-        return buildMemoryOrganizerPrompt();
-    }
+    return readMemoryOrganizerPromptSnapshot().prompt;
 }
