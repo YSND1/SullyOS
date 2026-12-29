@@ -80,8 +80,10 @@ export function isEventBoxCompositionAuditCurrent(
     allNodes: readonly MemoryNode[],
 ): boolean {
     const audit = box.compositionAudit;
+    if (!audit || !Array.isArray(audit.memberIds) || !Array.isArray(audit.clusters)
+        || typeof audit.eventBoxSnapshot !== 'string' || typeof audit.sourceSnapshot !== 'string') return false;
     const current = buildEventBoxCompositionSnapshot(box, allNodes);
-    return Boolean(audit && current
+    return Boolean(current
         && audit.eventBoxSnapshot === current.eventBoxSnapshot
         && audit.sourceSnapshot === current.sourceSnapshot
         && stableStringify([...audit.memberIds].sort()) === stableStringify([...current.memberIds].sort()));
