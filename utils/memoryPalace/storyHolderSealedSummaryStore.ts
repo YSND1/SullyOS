@@ -72,11 +72,16 @@ export async function confirmStoryHolderSealedSummaryReview(input: {
             if (!summary || !metadata) throw new Error('SEALED_REVIEW_MISSING');
             const box = await txRequest<EventBox | undefined>(boxStore.get(metadata.eventBoxId));
             if (!box || box.charId !== metadata.holderCharacterId
+                || JSON.stringify([...box.liveMemoryIds, ...box.archivedMemoryIds].sort())
+                    !== JSON.stringify([...metadata.sourceMemoryIds].sort())
                 || buildStoryHolderSealedSummaryEventBoxSnapshot(box) !== metadata.eventBoxSnapshot
                 || summary.charId !== metadata.holderCharacterId
                 || summary.eventBoxId !== metadata.eventBoxId
                 || summary.supersededAt
                 || summary.epistemic?.id !== input.expectedEpistemicId
+                || summary.storyScope?.storyId !== metadata.scope.storyId
+                || summary.storyScope?.generationId !== metadata.scope.generationId
+                || summary.storyScope?.branchId !== metadata.scope.branchId
                 || summary.epistemic.holderPersonId !== metadata.holderPersonId
                 || summary.epistemic.audience !== 'holder_only'
                 || summary.epistemic.status !== 'active'
@@ -223,6 +228,8 @@ export async function commitStoryHolderSealedSummary(input: {
         const boxStore = tx.objectStore('event_boxes');
         const currentBox = await txRequest<EventBox | undefined>(boxStore.get(plan.eventBoxId));
         if (!currentBox || currentBox.charId !== plan.holderCharacterId
+            || JSON.stringify([...currentBox.liveMemoryIds, ...currentBox.archivedMemoryIds].sort())
+                !== JSON.stringify([...plan.sourceMemoryIds].sort())
             || buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox) !== plan.eventBoxSnapshot) {
             throw new Error('SEALED_SUMMARY_STALE_EVENT_BOX');
         }
