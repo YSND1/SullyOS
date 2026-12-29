@@ -311,6 +311,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         await refreshGraphData();
     };
 
+    const splitEventBoxMembers = async (sourceBoxId: string, memoryNodeIds: string[], name?: string) => {
+        const result = await EventBoxDB.splitMembers(charId, sourceBoxId, memoryNodeIds, name);
+        if (!result.changed || !result.targetBox) throw new Error('事件拆分没有写入，请刷新后重试');
+        await refreshGraphData();
+    };
+
     const timelineRows = useMemo<TimelineRow[]>(() => storyNodes.flatMap(node =>
         (node.sourceRefs || []).map(source => ({ node, source }))
     ), [storyNodes]);
@@ -477,6 +483,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                             onRemoveRelation={removeEventRelation}
                             onUndoRelation={undoEventRelation}
                             onMoveMemory={moveEventMemory}
+                            onSplitMembers={splitEventBoxMembers}
                             onUndoMemoryMove={undoEventMemoryMove}
                         />
                     </>
