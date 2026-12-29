@@ -19,6 +19,14 @@ export interface LegacyStoryMirrorPairEvidence {
     centralRevision?: number;
 }
 
+export interface LegacyStoryCentralMessageEvidence {
+    centralMessageId: number;
+    theaterId: string;
+    recordedAt: number;
+    revisionStatus: 'unversioned' | 'versioned';
+    centralRevision?: number;
+}
+
 export interface LegacyStoryMirrorPairRejection {
     mirrorMessageId: number;
     centralMessageId?: number;
@@ -36,6 +44,7 @@ export interface LegacyStoryMirrorPairRejection {
 export interface LegacyStoryMirrorPairAudit {
     matchedPairs: LegacyStoryMirrorPairEvidence[];
     rejectedMirrors: LegacyStoryMirrorPairRejection[];
+    centralMessages: LegacyStoryCentralMessageEvidence[];
     unpairedCentralMessageIds: number[];
 }
 
@@ -164,9 +173,25 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
         successfullyPairedCentralIds.add(central.id);
     }
 
+    const centralMessages: LegacyStoryCentralMessageEvidence[] = centralRows.flatMap(message => {
+        if ((allById.get(message.id) || []).length !== 1) return [];
+        const theaterId = message.metadata?.theaterId;
+        if (typeof theaterId !== 'string' || !theaterId.trim() || !Number.isFinite(message.timestamp)) return [];
+        const revision = message.metadata?.theaterRevision;
+        const versioned = Number.isSafeInteger(revision) && Number(revision) > 0;
+        return [{
+            centralMessageId: message.id,
+            theaterId,
+            recordedAt: message.timestamp,
+            revisionStatus: versioned ? 'versioned' as const : 'unversioned' as const,
+            ...(versioned ? { centralRevision: Number(revision) } : {}),
+        }];
+    }).sort((a, b) => a.centralMessageId - b.centralMessageId);
+
     return {
         matchedPairs: matchedPairs.sort((a, b) => a.mirrorMessageId - b.mirrorMessageId),
         rejectedMirrors: rejectedMirrors.sort((a, b) => a.mirrorMessageId - b.mirrorMessageId),
+        centralMessages,
         // Not mirrored does not mean lost: some theaters intentionally do not write
         // character-memory mirrors, so callers must review this list rather than restore it.
         unpairedCentralMessageIds: centralRows
@@ -185,22 +210,25 @@ export type LegacyMemorySourceCandidateBasis =
 
 export interface LegacyMemorySourceCandidate {
     memoryNodeId: string;
-    mirrorMessageId: number;
+    mirrorMessageId?: number;
+    centralMessageId?: number;
     basis: LegacyMemorySourceCandidateBasis;
     score?: number;
 }
 
-export type LegacyMemorySourcePairStatus = 'exact_pair_verified' | 'pair_unverified';
+export type LegacyMemorySourcePairStatus = 'exact_pair_verified' | 'central_message_verified' | 'pair_unverified';
 export type LegacyMemoryNodeLinkStatus = 'pending_review' | 'user_confirmed' | 'rejected';
 export type LegacyMemoryStoryScopeStatus = 'unresolved' | 'user_confirmed';
 
 export interface LegacyMemorySourceReviewItem {
     memoryNodeId: string;
-    mirrorMessageId: number;
+    mirrorMessageId?: number;
+    centralMessageId?: number;
     basis: LegacyMemorySourceCandidateBasis;
     score?: number;
     pairStatus: LegacyMemorySourcePairStatus;
     pairEvidence?: LegacyStoryMirrorPairEvidence;
+    centralMessageEvidence?: LegacyStoryCentralMessageEvidence;
     pairRejectionReason?: LegacyStoryMirrorPairRejection['reason'];
     nodeLinkStatus: LegacyMemoryNodeLinkStatus;
     storyScopeStatus: LegacyMemoryStoryScopeStatus;
@@ -231,30 +259,47 @@ export function buildLegacyMemorySourceReviewQueue(
     pairAudit: LegacyStoryMirrorPairAudit,
 ): LegacyMemorySourceReviewItem[] {
     const pairs = new Map(pairAudit.matchedPairs.map(pair => [pair.mirrorMessageId, pair]));
+    const centralMessages = new Map((pairAudit.centralMessages || []).map(message => [message.centralMessageId, message]));
     const rejections = new Map(pairAudit.rejectedMirrors.map(item => [item.mirrorMessageId, item]));
     const seen = new Set<string>();
 
     return candidates
-        .filter(candidate => typeof candidate.memoryNodeId === 'string' && candidate.memoryNodeId.trim()
-            && Number.isSafeInteger(candidate.mirrorMessageId) && candidate.mirrorMessageId > 0)
+        .filter(candidate => {
+            const hasMirror = Number.isSafeInteger(candidate.mirrorMessageId) && Number(candidate.mirrorMessageId) > 0;
+            const hasCentral = Number.isSafeInteger(candidate.centralMessageId) && Number(candidate.centralMessageId) > 0;
+            return typeof candidate.memoryNodeId === 'string' && candidate.memoryNodeId.trim()
+                && hasMirror !== hasCentral;
+        })
         .filter(candidate => candidate.score === undefined
             || (Number.isFinite(candidate.score) && candidate.score >= 0 && candidate.score <= 100))
         .filter(candidate => {
-            const key = JSON.stringify([candidate.memoryNodeId, candidate.mirrorMessageId]);
+            const key = JSON.stringify([
+                candidate.memoryNodeId,
+                candidate.mirrorMessageId ?? null,
+                candidate.centralMessageId ?? null,
+            ]);
             if (seen.has(key)) return false;
             seen.add(key);
             return true;
         })
         .map((candidate): LegacyMemorySourceReviewItem => {
-            const pairEvidence = pairs.get(candidate.mirrorMessageId);
-            const rejection = rejections.get(candidate.mirrorMessageId);
+            const pairEvidence = candidate.mirrorMessageId
+                ? pairs.get(candidate.mirrorMessageId) : undefined;
+            const centralMessageEvidence = candidate.centralMessageId
+                ? centralMessages.get(candidate.centralMessageId) : undefined;
+            const rejection = candidate.mirrorMessageId
+                ? rejections.get(candidate.mirrorMessageId) : undefined;
+            const verified = Boolean(pairEvidence || centralMessageEvidence);
             return {
                 memoryNodeId: candidate.memoryNodeId,
-                mirrorMessageId: candidate.mirrorMessageId,
+                ...(candidate.mirrorMessageId ? { mirrorMessageId: candidate.mirrorMessageId } : {}),
+                ...(candidate.centralMessageId ? { centralMessageId: candidate.centralMessageId } : {}),
                 basis: candidate.basis,
                 ...(candidate.score !== undefined ? { score: candidate.score } : {}),
-                pairStatus: pairEvidence ? 'exact_pair_verified' : 'pair_unverified',
+                pairStatus: pairEvidence ? 'exact_pair_verified'
+                    : centralMessageEvidence ? 'central_message_verified' : 'pair_unverified',
                 ...(pairEvidence ? { pairEvidence } : {}),
+                ...(centralMessageEvidence ? { centralMessageEvidence } : {}),
                 ...(rejection ? { pairRejectionReason: rejection.reason } : {}),
                 nodeLinkStatus: 'pending_review',
                 storyScopeStatus: 'unresolved',
@@ -277,13 +322,14 @@ export function resolveLegacyMemorySourceReview(
     if (!Number.isFinite(reviewedAt) || reviewedAt < 0) {
         throw new Error('来源审核时间无效');
     }
-    if (decision === 'confirm_source' && (!item.pairEvidence || item.pairStatus !== 'exact_pair_verified')) {
+    const sourceTheaterId = item.pairEvidence?.theaterId || item.centralMessageEvidence?.theaterId;
+    if (decision === 'confirm_source' && !sourceTheaterId) {
         throw new Error('中央消息配对未通过核验，不能确认节点来源');
     }
     if (scope && (decision !== 'confirm_source'
         || !scope.storyId?.trim() || !scope.generationId?.trim() || !scope.branchId?.trim()
         || scope.confidence !== 'user_confirmed'
-        || scope.branchId !== item.pairEvidence?.theaterId)) {
+        || scope.branchId !== sourceTheaterId)) {
         throw new Error('剧情范围必须由用户独立确认，且分支必须对应已核验的剧场');
     }
 
@@ -309,28 +355,35 @@ export function buildMemorySourceRefFromReviewedLegacyCandidate(
     evidence: LegacyMemorySourceResolutionEvidence,
 ): MemorySourceRef | undefined {
     const pair = item.pairEvidence;
+    const central = item.centralMessageEvidence;
     const scope = item.scope;
+    const centralMessageId = pair?.centralMessageId ?? central?.centralMessageId;
+    const centralRevision = pair?.centralRevision ?? central?.centralRevision;
+    const revisionStatus = pair?.revisionStatus ?? central?.revisionStatus;
+    const theaterId = pair?.theaterId ?? central?.theaterId;
+    const recordedAt = pair?.centralRecordedAt ?? central?.recordedAt;
     if (item.nodeLinkStatus !== 'user_confirmed'
         || item.storyScopeStatus !== 'user_confirmed'
         || item.decision !== 'confirm_source'
-        || !pair || !scope
-        || pair.revisionStatus !== 'versioned'
-        || !Number.isSafeInteger(pair.centralRevision) || Number(pair.centralRevision) < 1
-        || evidence.sourceRevision !== pair.centralRevision
-        || scope.branchId !== pair.theaterId
+        || item.autoPromotion !== 'forbidden'
+        || !centralMessageId || !scope
+        || revisionStatus !== 'versioned'
+        || !Number.isSafeInteger(centralRevision) || Number(centralRevision) < 1
+        || evidence.sourceRevision !== centralRevision
+        || scope.branchId !== theaterId
         || !evidence.originBranchId?.trim()
         || !Number.isSafeInteger(evidence.originMessageId) || evidence.originMessageId <= 0
         || !Number.isSafeInteger(evidence.sourceFloor) || evidence.sourceFloor <= 0
         || evidence.sourceFloorBasis !== 'branch_ordinal_v1'
         || !Number.isFinite(evidence.recordedAt)
-        || evidence.recordedAt !== pair.centralRecordedAt) return undefined;
+        || evidence.recordedAt !== recordedAt) return undefined;
 
     return {
         kind: 'story_theater',
         storyId: scope.storyId,
         generationId: scope.generationId,
         branchId: scope.branchId,
-        messageId: pair.centralMessageId,
+        messageId: centralMessageId,
         originMessageId: evidence.originMessageId,
         originBranchId: evidence.originBranchId,
         sourceFloor: evidence.sourceFloor,
