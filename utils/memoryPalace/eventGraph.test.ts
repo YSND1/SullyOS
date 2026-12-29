@@ -3,6 +3,7 @@ import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
 import { buildMemoryEventGraphElements, suggestEventBoxMergeCandidates, suggestEventBoxSplitGroups } from './eventGraph';
+import { buildEventBoxSplitSnapshot } from './eventSplitAnalysis';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
     id, charId: 'char', name: id, tags: [], summaryNodeId: `summary-${id}`,
@@ -865,6 +866,43 @@ describe('conservative mixed EventBox split suggestions', () => {
         expect(report.warnings).toHaveLength(1);
         expect(report.warnings[0]).toContain('1 条成员');
     });
+    it('commits one selected AI-proposed group only while the full analyzed snapshot is current', async () => {
+        const charId = owner();
+        const box = eventBox(`${charId}-ai-snapshot`, charId, scope('story-a'));
+        const first = member(`${charId}-ai-first`, charId, box.id, box.storyScope);
+        const second = member(`${charId}-ai-second`, charId, box.id, box.storyScope);
+        const third = member(`${charId}-ai-third`, charId, box.id, box.storyScope);
+        box.liveMemoryIds = [first.id, second.id, third.id];
+        await EventBoxDB.save(box);
+        await MemoryNodeDB.saveMany([first, second, third]);
+        const snapshot = buildEventBoxSplitSnapshot(box, [first, second, third]);
+
+        const split = await EventBoxDB.splitMembers(
+            charId, box.id, [first.id], 'AI 候选组', undefined, snapshot,
+        );
+        expect(split.changed).toBe(true);
+        expect(split.targetBox?.liveMemoryIds).toEqual([first.id]);
+        expect((await EventBoxDB.getById(box.id))?.liveMemoryIds).toEqual([second.id, third.id]);
+    });
+
+    it('rejects an AI split proposal when any analyzed member changed after analysis', async () => {
+        const charId = owner();
+        const box = eventBox(`${charId}-stale-ai-snapshot`, charId, scope('story-a'));
+        const first = member(`${charId}-stale-first`, charId, box.id, box.storyScope);
+        const second = member(`${charId}-stale-second`, charId, box.id, box.storyScope);
+        box.liveMemoryIds = [first.id, second.id];
+        await EventBoxDB.save(box);
+        await MemoryNodeDB.saveMany([first, second]);
+        const snapshot = buildEventBoxSplitSnapshot(box, [first, second]);
+        await MemoryNodeDB.save({ ...second, content: '成员正文在分析后发生变化' });
+
+        await expect(EventBoxDB.splitMembers(
+            charId, box.id, [first.id], '过期 AI 候选', undefined, snapshot,
+        )).rejects.toThrow('AI 拆分建议已过期');
+        expect((await EventBoxDB.getById(box.id))?.liveMemoryIds).toEqual([first.id, second.id]);
+        expect((await MemoryNodeDB.getById(first.id))?.eventBoxId).toBe(box.id);
+    });
+
 });
 
 
