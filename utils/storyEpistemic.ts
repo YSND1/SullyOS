@@ -1,4 +1,7 @@
 import type { MemoryNode } from './memoryPalace/types';
+import { hasExplicitLegacyStoryScopeMarker } from './memoryPalace/storyScope';
+
+export { hasExplicitLegacyStoryScopeMarker };
 
 /**
  * Holder-scoped narrative knowledge access.
@@ -145,47 +148,6 @@ export type StoryEpistemicAccess =
 
 const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length > 0;
-
-/**
- * Strong legacy tags that explicitly identify a narrative worldline, generation,
- * branch, or Story Theater archive. They are not enough to assign a scope, but
- * they are enough to keep an unscoped legacy node out of ordinary recall.
- *
- * Deliberately do not scan content or generic tags such as "dream" / "memory":
- * those are too ambiguous to classify without source evidence.
- */
-const LEGACY_STORY_SCOPE_TAG_PREFIXES = [
-    '世界线', '世次', '体验分支', '现代阶段分支',
-    '第一世', '第二世', '第三世', '大兰朝',
-    '独立体验分支', '独立角色扮演世界线', '药王谷独立世界线',
-] as const;
-
-const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
-    '第一世体验分支',
-    '第二世体验分支',
-    '第三世体验分支',
-    '第一世现实主线',
-    '大兰朝主线',
-    'AI连续剧情正文',
-    '原始来源摘录',
-    '《养父》来源已标记',
-]);
-
-/**
- * A positive legacy marker is a quarantine signal, not a scope inference.
- * It must never be used to manufacture storyId / generationId / branchId.
- */
-export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | undefined): boolean {
-    if (!Array.isArray(tags)) return false;
-    return tags.some(tag => {
-        if (typeof tag !== 'string') return false;
-        const normalized = tag.trim();
-        return LEGACY_STORY_SCOPE_TAG_PREFIXES.some(prefix => normalized.startsWith(prefix))
-            || LEGACY_STORY_SCOPE_EXACT_TAGS.has(normalized)
-            || normalized.includes('跨世次')
-            || normalized.includes('跨世界线');
-    });
-}
 
 function matchesEpistemicRecordScope(scope: unknown, record: StoryEpistemicRecord): boolean {
     if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return false;
