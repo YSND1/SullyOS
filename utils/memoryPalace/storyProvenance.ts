@@ -265,10 +265,14 @@ export function buildLegacyMemorySourceReviewQueue(
 
     return candidates
         .filter(candidate => {
-            const hasMirror = Number.isSafeInteger(candidate.mirrorMessageId) && Number(candidate.mirrorMessageId) > 0;
-            const hasCentral = Number.isSafeInteger(candidate.centralMessageId) && Number(candidate.centralMessageId) > 0;
+            const mirrorSpecified = candidate.mirrorMessageId !== undefined;
+            const centralSpecified = candidate.centralMessageId !== undefined;
+            const validMirror = Number.isSafeInteger(candidate.mirrorMessageId) && Number(candidate.mirrorMessageId) > 0;
+            const validCentral = Number.isSafeInteger(candidate.centralMessageId) && Number(candidate.centralMessageId) > 0;
             return typeof candidate.memoryNodeId === 'string' && candidate.memoryNodeId.trim()
-                && hasMirror !== hasCentral;
+                && mirrorSpecified !== centralSpecified
+                && (!mirrorSpecified || validMirror)
+                && (!centralSpecified || validCentral);
         })
         .filter(candidate => candidate.score === undefined
             || (Number.isFinite(candidate.score) && candidate.score >= 0 && candidate.score <= 100))
@@ -307,6 +311,35 @@ export function buildLegacyMemorySourceReviewQueue(
         });
 }
 
+function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceReviewItem): {
+    centralMessageId: number;
+    theaterId: string;
+    recordedAt: number;
+    revisionStatus: 'unversioned' | 'versioned';
+    centralRevision?: number;
+} | undefined {
+    if (item.pairStatus === 'exact_pair_verified' && item.pairEvidence) {
+        return {
+            centralMessageId: item.pairEvidence.centralMessageId,
+            theaterId: item.pairEvidence.theaterId,
+            recordedAt: item.pairEvidence.centralRecordedAt,
+            revisionStatus: item.pairEvidence.revisionStatus,
+            ...(item.pairEvidence.centralRevision ? { centralRevision: item.pairEvidence.centralRevision } : {}),
+        };
+    }
+    if (item.pairStatus === 'central_message_verified' && item.centralMessageEvidence) {
+        return {
+            centralMessageId: item.centralMessageEvidence.centralMessageId,
+            theaterId: item.centralMessageEvidence.theaterId,
+            recordedAt: item.centralMessageEvidence.recordedAt,
+            revisionStatus: item.centralMessageEvidence.revisionStatus,
+            ...(item.centralMessageEvidence.centralRevision
+                ? { centralRevision: item.centralMessageEvidence.centralRevision } : {}),
+        };
+    }
+    return undefined;
+}
+
 /**
  * Apply an explicit human decision to the candidate link. Confirming a node link
  * never confirms its Story / Generation / Branch: that is a separate user decision.
@@ -321,8 +354,9 @@ export function resolveLegacyMemorySourceReview(
     if (!Number.isFinite(reviewedAt) || reviewedAt < 0) {
         throw new Error('来源审核时间无效');
     }
-    const sourceTheaterId = item.pairEvidence?.theaterId || item.centralMessageEvidence?.theaterId;
-    if (decision === 'confirm_source' && !sourceTheaterId) {
+    const verifiedMessage = getVerifiedLegacyCandidateMessageEvidence(item);
+    const sourceTheaterId = verifiedMessage?.theaterId;
+    if (decision === 'confirm_source' && !verifiedMessage) {
         throw new Error('中央消息配对未通过核验，不能确认节点来源');
     }
     if (scope && (decision !== 'confirm_source'
@@ -353,14 +387,13 @@ export function buildMemorySourceRefFromReviewedLegacyCandidate(
     item: LegacyMemorySourceReviewItem,
     evidence: LegacyMemorySourceResolutionEvidence,
 ): MemorySourceRef | undefined {
-    const pair = item.pairEvidence;
-    const central = item.centralMessageEvidence;
+    const sourceMessage = getVerifiedLegacyCandidateMessageEvidence(item);
     const scope = item.scope;
-    const centralMessageId = pair?.centralMessageId ?? central?.centralMessageId;
-    const centralRevision = pair?.centralRevision ?? central?.centralRevision;
-    const revisionStatus = pair?.revisionStatus ?? central?.revisionStatus;
-    const theaterId = pair?.theaterId ?? central?.theaterId;
-    const recordedAt = pair?.centralRecordedAt ?? central?.recordedAt;
+    const centralMessageId = sourceMessage?.centralMessageId;
+    const centralRevision = sourceMessage?.centralRevision;
+    const revisionStatus = sourceMessage?.revisionStatus;
+    const theaterId = sourceMessage?.theaterId;
+    const recordedAt = sourceMessage?.recordedAt;
     if (item.nodeLinkStatus !== 'user_confirmed'
         || item.storyScopeStatus !== 'user_confirmed'
         || item.decision !== 'confirm_source'
