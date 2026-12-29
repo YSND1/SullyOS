@@ -4,6 +4,7 @@ import {
     buildMemoryOrganizerPrompt,
     DEFAULT_MEMORY_ORGANIZER_PROMPT,
     MEMORY_ORGANIZER_PROMPT_MAX_CHARS,
+    buildMemoryOrganizerPromptSnapshot,
 } from '../../utils/memoryPalace/organizerRules';
 
 interface Props {
@@ -27,6 +28,8 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
     const [saved, setSaved] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const preview = useMemo(() => buildMemoryOrganizerPrompt(draft), [draft]);
+    const currentSnapshot = useMemo(() => buildMemoryOrganizerPromptSnapshot(value), [value]);
+    const draftSnapshot = useMemo(() => buildMemoryOrganizerPromptSnapshot(draft), [draft]);
 
     useEffect(() => {
         setDraft(value ?? DEFAULT_MEMORY_ORGANIZER_PROMPT);
@@ -58,6 +61,21 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
                 </div>
             </div>
 
+            <section style={{ border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff', padding: 13, marginBottom: 14 }}>
+                <div style={{ fontSize: 11, fontWeight: 750, color: '#334155' }}>规则版本追踪</div>
+                <div style={{ marginTop: 5, fontSize: 9, lineHeight: 1.6, color: '#64748b' }}>
+                    当前已保存：{currentSnapshot.revision.fingerprint}
+                    {' · '}{currentSnapshot.revision.algorithm}
+                </div>
+                <div style={{ marginTop: 3, fontSize: 9, lineHeight: 1.6, color: '#64748b' }}>
+                    当前编辑稿：{draftSnapshot.revision.fingerprint}
+                    {draftSnapshot.revision.fingerprint === currentSnapshot.revision.fingerprint
+                        ? ' · 与已保存版本一致' : ' · 保存后成为新版本'}
+                </div>
+                <div style={{ marginTop: 5, fontSize: 9, lineHeight: 1.6, color: '#475569' }}>
+                    新生成的记忆与封存摘要会记录实际使用的规则指纹；历史记录没有指纹时保持“版本未知”，不会回填猜测。指纹用于追踪文本版本，不是安全签名。
+                </div>
+            </section>
             <section style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 13, marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 750, color: '#3730a3', marginBottom: 5 }}>这份规范会影响什么？</div>
                 <div style={{ fontSize: 11, lineHeight: 1.7, color: '#475569' }}>
