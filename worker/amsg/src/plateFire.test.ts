@@ -14,6 +14,8 @@ import {
   PLATE_CONSOLIDATE_KIND,
   PLATE_CONSOLIDATE_RESULT_KIND,
   buildPlateJobInput,
+  buildPlateJobMessages,
+  fingerprintPlateJobPrompt,
   plateJobKey,
 } from '../../../utils/amsgPlateJob';
 import { AMSG_JOB_ID_KEY, AMSG_JOB_NAMESPACE, AMSG_TASK_KIND_KEY } from '../../../utils/amsgTaskKinds';
@@ -255,6 +257,42 @@ describe('门牌整理 handler', () => {
     expect(writeState).toHaveBeenCalledWith(
       AMSG_JOB_NAMESPACE, [{ key: plateJobKey(JOB_ID), value: null }],
     );
+  });
+
+  it('云端结果记录提交时规则版本和实际 system prompt 指纹', async () => {
+    const organizerRules = '世代不明确时保持待确认。';
+    const organizerPromptRevision = {
+      fingerprint: 'fnv1a32:1234abcd',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: NOW.getTime() - 60_000,
+    };
+    const job = jobInput({ organizerRules, organizerPromptRevision });
+    const { ctx: fireCtx, scratch } = makeCtx({
+      jobValue: await packStateValue(JSON.stringify(job)),
+    });
+    await amsgHooks.onBeforeFire(fireCtx);
+
+    const { ctx, emitResult } = makeSessionCtx(scratch, REPLY);
+    await amsgHooks.onLLMOutput(ctx);
+
+    const payload = (emitResult.mock.calls[0] as unknown as [any])[0];
+    const expectedPrompt = buildPlateJobMessages(job)[0].content;
+    expect(payload.items[0].organizerPromptRevision).toEqual({
+      ...organizerPromptRevision,
+      systemPromptFingerprint: fingerprintPlateJobPrompt(expectedPrompt),
+      purpose: 'room_plate',
+    });
+  });
+
+  it('旧云端任务没有规则版本时不补写当前版本', async () => {
+    const { ctx: fireCtx, scratch } = makeCtx({
+      jobValue: await packStateValue(JSON.stringify(jobInput())),
+    });
+    await amsgHooks.onBeforeFire(fireCtx);
+    const { ctx, emitResult } = makeSessionCtx(scratch, REPLY);
+    await amsgHooks.onLLMOutput(ctx);
+    const payload = (emitResult.mock.calls[0] as unknown as [any])[0];
+    expect(payload.items[0].organizerPromptRevision).toBeUndefined();
   });
 
   it('服务商返回 usage 时随结果回传 promptTokens 与 completionTokens', async () => {
