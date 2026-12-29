@@ -68,8 +68,8 @@ const confirmedLink: StoryEpistemicIdentityLink = {
 describe('Story-derived memory lineage recall gate', () => {
     const storySource = {
         id: 'story-source',
-        storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
-        sourceRefs: [{ kind: 'story_theater' }],
+        storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main', confidence: 'source_verified' },
+        sourceRefs: [{ kind: 'story_theater', storyId: 'story-1', generationId: 'life-1', branchId: 'main' }],
         epistemic: record(),
     };
     const summary = {
@@ -216,10 +216,31 @@ describe('Story Epistemic access gate', () => {
 
     it('keeps story-derived memory out of ordinary recall without a holder context', () => {
         expect(isStoryMemoryNodeEpistemicallyEligible({})).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['家庭', '工作'] })).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线：第三世'] })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['体验分支：2019光华大学时空支线'] })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线归属待核'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: { storyId: 's', generationId: 'g', branchId: 'b' } })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ sourceRefs: [{ kind: 'story_theater' }] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ epistemic: record() })).toBe(false);
-        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: {}, epistemic: record() }, { requester: requester(), identityLinks: [] })).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: {}, epistemic: record() }, { requester: requester(), identityLinks: [] })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({
+            storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+            epistemic: record(),
+        }, { requester: requester(), identityLinks: [] })).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({
+            storyScope: { storyId: 'story-1', generationId: 'life-2', branchId: 'main' },
+            epistemic: record(),
+        }, { requester: requester(), identityLinks: [] })).toBe(false);
+    });
+
+    it('quarantines explicitly tagged legacy summaries until their source chain is reconstructed', () => {
+        const legacyStorySummary = {
+            id: 'legacy-story-summary',
+            isBoxSummary: true,
+            tags: ['第三世', '世界线归属待核'],
+        };
+        expect(isMemoryNodeSourceLineageEligibleForRecall(legacyStorySummary, [legacyStorySummary])).toBe(false);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {
