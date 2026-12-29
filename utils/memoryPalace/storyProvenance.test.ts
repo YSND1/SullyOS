@@ -46,6 +46,8 @@ describe('legacy multi-source review scope', () => {
                 generationId: scope.generationId,
                 branchId: scope.branchId,
                 messageId: 10,
+                originMessageId: 10,
+                originConfidence: 'stable' as const,
                 sourceRevision: 1,
                 recordedAt: 10,
             }],
