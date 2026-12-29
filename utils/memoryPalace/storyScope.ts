@@ -46,7 +46,8 @@ export type MemoryNodeStoryScopeResolution =
 const LEGACY_STORY_SCOPE_TAG_PREFIXES = [
     '世界线', '世次', '体验分支', '现代阶段分支',
     '第一世', '第二世', '第三世', '大兰朝',
-    '独立角色扮演世界线', '药王谷新的一世',
+    '独立体验分支', '独立角色扮演世界线',
+    '药王谷独立世界线', '药王谷新的一世',
 ] as const;
 
 const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
@@ -55,7 +56,7 @@ const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
     '原始来源摘录', '《养父》来源已标记',
 ]);
 
-function hasExplicitLegacyStoryScopeTag(tags: readonly unknown[] | undefined): boolean {
+export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | undefined): boolean {
     if (!Array.isArray(tags)) return false;
     return tags.some(tag => {
         if (typeof tag !== 'string') return false;
@@ -95,7 +96,7 @@ export function resolveMemoryNodeStoryScopeForGrouping(
     }
 
     if (!refScopes.length) {
-        return hasExplicitLegacyStoryScopeTag(node.tags)
+        return hasExplicitLegacyStoryScopeMarker(node.tags)
             ? { status: 'legacy_story_unresolved' }
             : { status: 'unclassified' };
     }
