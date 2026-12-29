@@ -28,10 +28,31 @@ export function buildEventBoxSplitSnapshot(
     box: EventBox,
     members: readonly MemoryNode[],
 ): EventBoxSplitSnapshot {
+    if (!box || !box.id || !box.charId
+        || !Array.isArray(box.liveMemoryIds) || !Array.isArray(box.archivedMemoryIds)
+        || !Array.isArray(box.summaryCoveredMemoryIds || [])) {
+        throw new Error('事件盒成员索引不完整，无法建立拆分快照');
+    }
+    const liveIds = new Set(box.liveMemoryIds);
+    const archivedIds = new Set(box.archivedMemoryIds);
+    const coveredIds = new Set(box.summaryCoveredMemoryIds || []);
+    if (liveIds.size !== box.liveMemoryIds.length || archivedIds.size !== box.archivedMemoryIds.length
+        || [...liveIds].some(id => archivedIds.has(id))) {
+        throw new Error('事件盒成员索引存在重复或跨列表冲突，无法建立拆分快照');
+    }
     const memberIds = [...members].map(node => node.id).sort();
     if (new Set(memberIds).size !== memberIds.length
-        || members.some(node => node.charId !== box.charId || !node.id)) {
-        throw new Error('拆分快照包含重复成员或其他角色的记忆');
+        || members.some(node => {
+            if (!node || node.charId !== box.charId || !node.id || node.supersededAt
+                || node.isBoxSummary || node.id === box.summaryNodeId || coveredIds.has(node.id)) return true;
+            const inLive = liveIds.has(node.id);
+            const inArchived = archivedIds.has(node.id);
+            if (inLive === inArchived) return true;
+            if (inLive && node.archived === true) return true;
+            if (inArchived && node.archived === false) return true;
+            return Boolean(node.eventBoxId && node.eventBoxId !== box.id);
+        })) {
+        throw new Error('拆分快照包含重复、失效、摘要覆盖、未归属或其他角色/事件盒的记忆');
     }
     const boxSnapshot = {
         id: box.id,
@@ -43,6 +64,9 @@ export function buildEventBoxSplitSnapshot(
         liveMemoryIds: box.liveMemoryIds,
         archivedMemoryIds: box.archivedMemoryIds,
         summaryCoveredMemoryIds: box.summaryCoveredMemoryIds,
+        compressionCount: box.compressionCount,
+        lastCompressedAt: box.lastCompressedAt,
+        updatedAt: box.updatedAt,
         sealed: box.sealed,
         predecessorBoxId: box.predecessorBoxId,
         splitFromBoxId: box.splitFromBoxId,
@@ -51,7 +75,19 @@ export function buildEventBoxSplitSnapshot(
         id: node.id,
         charId: node.charId,
         content: node.content,
+        room: node.room,
         tags: node.tags,
+        entities: node.entities,
+        importance: node.importance,
+        mood: node.mood,
+        valence: node.valence,
+        arousal: node.arousal,
+        relativeTimeAnchor: node.relativeTimeAnchor,
+        origin: node.origin,
+        sourceId: node.sourceId,
+        sourceReviewHistory: node.sourceReviewHistory,
+        legacyStoryScopeStatus: node.legacyStoryScopeStatus,
+        legacyStoryScopeReviewFingerprint: node.legacyStoryScopeReviewFingerprint,
         sourceRefs: node.sourceRefs,
         storyScope: node.storyScope,
         epistemic: node.epistemic,
