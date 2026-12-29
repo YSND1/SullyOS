@@ -1221,6 +1221,25 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         ) : sourceReviewViews[node.id] ? (
                                             <div style={{ marginTop: 7, fontSize: 9, color: '#92400e' }}>没有新的候选来源；原有引用保持不变。</div>
                                         ) : null}
+                                        {(() => {
+                                            const pendingScope = [...(node.sourceReviewHistory || [])].reverse()
+                                                .find(record => record.decision === 'source_confirmed' && record.scopeStatus === 'unresolved');
+                                            if (!pendingScope) return null;
+                                            const sourceEntry = storyEntries.find(item => item.id === pendingScope.sourceTheaterId);
+                                            const hasConfirmedIdentity = Boolean(sourceEntry?.memoryIdentity?.storyId && sourceEntry.memoryIdentity.generationId);
+                                            return (
+                                                <div style={{ marginTop: 8, padding: 8, border: '1px solid #bfdbfe', borderRadius: 8, background: '#eff6ff' }}>
+                                                    <div style={{ fontSize: 9, color: '#1e40af', lineHeight: 1.5 }}>
+                                                        已确认中央消息来源；仍需单独确认它属于当前记忆的故事、世代和分支。
+                                                    </div>
+                                                    <button type="button" disabled={!hasConfirmedIdentity || savingReviewId === node.id}
+                                                        onClick={() => void confirmLegacySourceScope(node, pendingScope)}
+                                                        style={{ marginTop: 6, border: '1px solid #93c5fd', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#1d4ed8', fontSize: 9, fontWeight: 700 }}>
+                                                        {hasConfirmedIdentity ? '确认并追加这条来源' : '剧场身份未确认，暂不能追加'}
+                                                    </button>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 )}
                                 {(node.sourceReviewHistory || []).length > 0 && (
