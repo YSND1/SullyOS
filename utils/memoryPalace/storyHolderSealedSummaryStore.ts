@@ -49,6 +49,11 @@ export async function commitStoryHolderSealedSummary(input: {
 }): Promise<CommitStoryHolderSealedSummaryResult> {
     const { plan, node, recallContext } = input || {};
     if (!plan || plan.version !== 1 || !node || !recallContext
+        || recallContext.requester?.perspective !== 'character'
+        || recallContext.requester.personId !== plan.holderPersonId
+        || recallContext.requester.scope?.storyId !== plan.scope.storyId
+        || recallContext.requester.scope?.generationId !== plan.scope.generationId
+        || recallContext.requester.scope?.branchId !== plan.scope.branchId
         || !Array.isArray(plan.sourceMemoryIds) || !Array.isArray(plan.lineageMemoryIds)
         || !plan.sourceMemoryIds.length || !plan.lineageMemoryIds.length
         || !plan.eventBoxId || !plan.eventBoxSnapshot || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
