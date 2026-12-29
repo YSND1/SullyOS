@@ -1741,7 +1741,6 @@ export const EventBoxDB = {
         memoryNodeIds: string[],
         name?: string,
         tags?: string[],
-        expectedSnapshot?: EventBoxSplitSnapshot,
     ): Promise<{ changed: boolean; targetBox?: EventBox; auditIds: string[] }> => {
         const ids = [...new Set((memoryNodeIds || []).filter(id => typeof id === 'string' && id.trim()))];
         if (!charId.trim() || ids.length === 0) throw new Error('请选择至少一条未归盒记忆');
@@ -2131,6 +2130,7 @@ export const EventBoxDB = {
         memoryNodeIds: string[],
         name?: string,
         tags?: string[],
+        expectedSnapshot?: EventBoxSplitSnapshot,
     ): Promise<{ changed: boolean; targetBox?: EventBox; auditIds: string[] }> => {
         const ids = [...new Set((memoryNodeIds || []).filter(id => typeof id === 'string' && id.trim()))];
         if (!charId.trim() || !sourceBoxId.trim() || ids.length === 0) {
