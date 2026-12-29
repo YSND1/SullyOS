@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
-import { buildMemoryEventGraphElements } from '../../../utils/memoryPalace/eventGraph';
+import { buildMemoryEventGraphElements, suggestEventBoxSplitGroups } from '../../../utils/memoryPalace/eventGraph';
 import { resolveGraphNodeConnection } from '../../../utils/graphConnection';
 
 export type CytoscapeInstance = {
@@ -164,6 +164,12 @@ export default function MemoryEventGraphPanel({
     const pendingSplitMemories = pendingSplitIds
         ? pendingSplitIds.map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node))
         : [];
+    const splitSuggestions = useMemo(
+        () => selectedBox
+            ? suggestEventBoxSplitGroups(selectedBox, movableMemories, links)
+            : { groups: [], warnings: [] },
+        [selectedBox, movableMemories, links],
+    );
     const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
         if (!a || !b) return !a && !b;
         return a.storyId === b.storyId && a.generationId === b.generationId && a.branchId === b.branchId;
@@ -526,6 +532,44 @@ export default function MemoryEventGraphPanel({
                     <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.55 }}>
                         在上方成员卡片勾选需要拆出的内容。系统不会凭相似度替你判断事件归属；确认后会原子创建新事件盒，并为每条成员保存可逐条撤销的历史。
                     </div>
+                    {(splitSuggestions.groups.length > 0 || splitSuggestions.warnings.length > 0) && (
+                        <div style={{ marginTop: 9, padding: 9, border: '1px solid #e2e8f0', borderRadius: 9, background: '#fafafa' }}>
+                            <div style={{ fontSize: 10, fontWeight: 750, color: '#334155' }}>自动识别到的拆分候选</div>
+                            <div style={{ marginTop: 3, fontSize: 9, lineHeight: 1.5, color: '#64748b' }}>
+                                只分析已有范围标记与记忆关联图，不改动成员关系。
+                            </div>
+                            {splitSuggestions.groups.map(group => (
+                                <div key={group.id} style={{ marginTop: 7, padding: 8, border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                        <strong style={{ fontSize: 9, color: '#334155' }}>{group.label}</strong>
+                                        <span style={{ fontSize: 8, color: group.confidence === 'structural' ? '#166534' : '#92400e' }}>
+                                            {group.confidence === 'structural' ? '范围冲突 · 结构证据' : '关联断开 · 仅供复核'}
+                                        </span>
+                                    </div>
+                                    <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.5 }}>
+                                        {group.reason} · {group.memoryNodeIds.length} 条成员
+                                    </div>
+                                    <button type="button"
+                                        disabled={!group.canSplit || group.memoryNodeIds.length === 0
+                                            || group.memoryNodeIds.length > EVENT_BOX_LIVE_HARD_CAP
+                                            || Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                                        onClick={() => {
+                                            setSplitSelectedIds([...group.memoryNodeIds]);
+                                            setSplitName(`${selectedBox?.name || '当前事件'} · ${group.label}`.slice(0, 100));
+                                            setPendingSplitIds(null);
+                                        }}
+                                        style={{ marginTop: 6, border: '1px solid #cbd5e1', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#334155', fontSize: 9, fontWeight: 700 }}>
+                                        选中这组，进入拆分预览
+                                    </button>
+                                </div>
+                            ))}
+                            {splitSuggestions.warnings.map((warning, index) => (
+                                <div key={index} style={{ marginTop: 6, fontSize: 9, color: '#92400e', lineHeight: 1.5 }}>
+                                    {warning}
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     <input
                         value={splitName}
                         onChange={event => setSplitName(event.target.value)}
