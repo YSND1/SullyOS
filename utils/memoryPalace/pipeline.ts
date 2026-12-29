@@ -3155,6 +3155,9 @@ async function storeStoryHolderMemoryProjections(
     holderPersonIdsByScope: Readonly<Record<string, string>>
         | ((scope: MemoryStoryScope) => Readonly<Record<string, string>>) = {},
 ): Promise<void> {
+    const holderPersonIds = typeof holderPersonIdsByScope === 'function'
+        ? holderPersonIdsByScope(storyScope)
+        : holderPersonIdsByScope;
     const expectedMirrors = new Map<number, { holderCharacterId: string; centralId: number; processedValue?: unknown }>();
     for (const central of rows) {
         const mapping = central.metadata?.theaterMirrorIds;
@@ -3245,7 +3248,7 @@ async function storeStoryHolderMemoryProjections(
                 }
 
                 const recipientCharacterIds: string[] = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientCharacterIds)
-                    ? resolvedMetadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim())
+                    ? resolvedMetadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
                     : [];
                 const mappedRecipientPersonIds: string[] = recipientCharacterIds
                     .map((id: string) => holderPersonIds[id])
@@ -3403,7 +3406,8 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
     llm: LightLLMConfig,
     userName: string,
     onProgress?: (stage: string) => void,
-    holderPersonIds: Readonly<Record<string, string>> = {},
+    holderPersonIdsByScope: Readonly<Record<string, string>>
+        | ((scope: MemoryStoryScope) => Readonly<Record<string, string>>) = {},
 ): Promise<void> {
     if (entry.writesToCharacterMemory || entry.archiveStrategy !== 'vector') return;
     const charId = `story-theater:${entry.id}`;
@@ -3420,7 +3424,7 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
         rowsByScope.set(key, bucket);
     }
     for (const { scope, rows: scopedRows } of rowsByScope.values()) {
-        const holderPersonIds = typeof holderPersonIdsByScope === 'function'
+        const scopedHolderPersonIds = typeof holderPersonIdsByScope === 'function'
             ? holderPersonIdsByScope(scope)
             : (scope.storyId === entry.memoryIdentity?.storyId
                 && scope.generationId === entry.memoryIdentity?.generationId
@@ -3428,7 +3432,7 @@ export async function backfillStoryHolderMemoryProjectionsForEntry(
                 ? holderPersonIdsByScope
                 : {};
         await storeStoryHolderMemoryProjections(
-            scopedRows, scope, embedding, llm, userName, onProgress, holderPersonIds,
+            scopedRows, scope, embedding, llm, userName, onProgress, scopedHolderPersonIds,
         );
     }
 }
