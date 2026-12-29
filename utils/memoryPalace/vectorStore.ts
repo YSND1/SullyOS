@@ -292,6 +292,8 @@ export async function updateStoredMemoryNode(
             ...(existing.sourceRefs?.length ? { sourceRefs: existing.sourceRefs.map(ref => ({ ...ref })) } : {}),
             ...(existing.storyScope ? { storyScope: { ...existing.storyScope } } : {}),
             ...(existing.epistemic ? { epistemic: existing.epistemic } : {}),
+            ...(existing.organizerPromptRevision
+                ? { organizerPromptRevision: { ...existing.organizerPromptRevision } } : {}),
         };
         nextUpdates.revisionHistory = [...(existing.revisionHistory || []), revision].slice(-20);
         // A user-authored revision changes the meaning of the derived statement.
