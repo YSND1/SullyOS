@@ -161,7 +161,6 @@ export default function MemoryEventGraphPanel({
             && !summaryCoverageUnknown && !coveredBySummary;
     });
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
-    const selectedSplitMemories = movableMemories.filter(node => splitSelectedIds.includes(node.id));
     const pendingSplitMemories = pendingSplitIds
         ? pendingSplitIds.map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node))
         : [];
