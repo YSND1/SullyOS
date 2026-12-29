@@ -9,6 +9,7 @@ import {
     buildStoryMirrorMemorySourceRefs,
     buildStorySourceRevisionSnapshot,
     isMemoryNodeSourceRevisionCurrent,
+    canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
 } from './storyProvenance';
 
@@ -26,6 +27,47 @@ const makeMessage = (entry: StoryTheaterEntry, id: number, metadata: Record<stri
     timestamp: 1_700_000_000_000 + id,
     content: '原始剧情楼层',
     metadata: { source: 'story_theater', theaterId: entry.id, ...metadata },
+});
+
+describe('legacy multi-source review scope', () => {
+    const scope = {
+        storyId: 'review-story',
+        generationId: 'generation-1',
+        branchId: 'branch-a',
+        confidence: 'user_confirmed' as const,
+    };
+
+    it('allows appending multiple refs only within the exact same confirmed scope', () => {
+        const existing = {
+            storyScope: scope,
+            sourceRefs: [{
+                kind: 'story_theater' as const,
+                storyId: scope.storyId,
+                generationId: scope.generationId,
+                branchId: scope.branchId,
+                messageId: 10,
+                sourceRevision: 1,
+                recordedAt: 10,
+            }],
+        };
+        expect(canAppendLegacySourceRefToScope(existing, scope)).toBe(true);
+        expect(canAppendLegacySourceRefToScope({
+            ...existing,
+            sourceRefs: [...existing.sourceRefs, { ...existing.sourceRefs[0], messageId: 11 }],
+        }, scope)).toBe(true);
+        expect(canAppendLegacySourceRefToScope({
+            ...existing,
+            sourceRefs: [{ ...existing.sourceRefs[0], generationId: 'generation-2' }],
+        }, scope)).toBe(false);
+        expect(canAppendLegacySourceRefToScope({
+            ...existing,
+            sourceRefs: [{ ...existing.sourceRefs[0], generationId: undefined }],
+        }, scope)).toBe(false);
+        expect(canAppendLegacySourceRefToScope({
+            ...existing,
+            storyScope: { ...scope, branchId: 'branch-b' },
+        }, scope)).toBe(false);
+    });
 });
 
 describe('story memory provenance', () => {
