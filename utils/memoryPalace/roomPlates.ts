@@ -786,49 +786,67 @@ export async function invalidateRoomPlateEntriesForMemoryIds(
 export function backfillRoomPlateEntrySources(
     plates: RoomPlate[],
     nodes: MemoryNode[],
-): { plates: RoomPlate[]; changedPlateIds: string[] } {
+): { plates: RoomPlate[]; changedPlateIds: string[]; candidatesByEntryId: Map<string, string[]> } {
+    const charId = plates[0]?.charId || nodes[0]?.charId || '';
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
     const byContent = new Map<string, MemoryNode[]>();
     for (const node of nodes) {
-        if (node.supersededAt) continue;
-        const key = (node.content || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+        if (!verifier.verifyNode(node)) continue;
+        const key = (node.content || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
         if (!key) continue;
         const bucket = byContent.get(key) || [];
         bucket.push(node);
         byContent.set(key, bucket);
     }
-    const verifier = createRoomPlateSourceVerifier(
-        plates[0]?.charId || nodes[0]?.charId || '',
+    const candidatesByEntryId = new Map<string, string[]>();
+    for (const plate of plates) {
+        if (plate.charId !== charId) continue;
+        for (const entry of plate.entries) {
+            const key = (entry.text || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+            const existing = new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()));
+            const candidates = (byContent.get(key) || [])
+                .filter(node => !existing.has(node.id))
+                .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+                .map(node => node.id);
+            if (candidates.length) candidatesByEntryId.set(entry.id, candidates);
+        }
+    }
+    // Deliberately return the original stored plates unchanged. Exact text equality
+    // is a discovery hint, never proof that a node produced this PlateEntry.
+    return { plates, changedPlateIds: [], candidatesByEntryId };
+}
+
+/** Confirm one exact-text candidate only after an explicit user action. */
+export function confirmRoomPlateEntrySourceCandidate(
+    charId: string,
+    entry: PlateEntry,
+    candidateMemoryId: string,
+    nodes: MemoryNode[],
+    at = Date.now(),
+): PlateEntry {
+    const suggestions = backfillRoomPlateEntrySources(
+        [{ id: `${charId}:user_room`, charId, room: 'user_room', entries: [entry], updatedAt: at, version: 0 }],
         nodes,
-    );
-    const changedPlateIds: string[] = [];
-    const nextPlates = plates.map(plate => {
-        let changed = false;
-        const entries = plate.entries.map(entry => {
-            let sourceMemoryIds = [...new Set((entry.sourceMemoryIds || [])
-                .filter(id => typeof id === 'string' && id.trim()))];
-            if (sourceMemoryIds.length === 0) {
-                const key = (entry.text || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
-                sourceMemoryIds = [...new Set((byContent.get(key) || []).map(node => node.id))];
-            }
-            const hasSources = sourceMemoryIds.length > 0;
-            const sourcesSafe = hasSources && sourceMemoryIds.every(id => verifier.verifyId(id));
-            const provenanceStatus: PlateEntry['provenanceStatus'] = hasSources
-                ? (sourcesSafe
-                    ? (entry.provenanceStatus === 'user_confirmed' ? 'user_confirmed' : 'verified_general')
-                    : 'legacy_unknown')
-                : (entry.provenanceStatus === 'user_confirmed' ? 'user_confirmed' : 'legacy_unknown');
-            const sameIds = JSON.stringify(sourceMemoryIds) === JSON.stringify(entry.sourceMemoryIds || []);
-            if (!sameIds || provenanceStatus !== entry.provenanceStatus) changed = true;
-            return {
-                ...entry,
-                sourceMemoryIds,
-                provenanceStatus,
-            };
-        });
-        if (changed) changedPlateIds.push(plate.id);
-        return changed ? { ...plate, entries } : plate;
-    });
-    return { plates: nextPlates, changedPlateIds };
+    ).candidatesByEntryId.get(entry.id) || [];
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
+    if (!suggestions.includes(candidateMemoryId) || !verifier.verifyId(candidateMemoryId)) {
+        throw new Error('来源候选已变化或不再满足通用记忆条件；请重新打开来源审查。');
+    }
+    const previousIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const sourceHistory = [...(entry.sourceHistory || []), {
+        at,
+        text: entry.text,
+        ...(previousIds.length ? { sourceMemoryIds: previousIds } : {}),
+        ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+        ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
+    }].slice(-20);
+    return {
+        ...entry,
+        sourceMemoryIds: [...new Set([...previousIds, candidateMemoryId])],
+        provenanceStatus: 'user_confirmed',
+        sourceHistory,
+        updatedAt: at,
+    };
 }
 
 export function collectVerifiedRoomPlateSourceMemoryIds(
@@ -839,6 +857,7 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
     const verifier = createRoomPlateSourceVerifier(charId, nodes);
     const result = new Set<string>();
     for (const entry of plates.flatMap(plate => plate.entries)) {
+        if (entry.provenanceStatus !== 'verified_general' && entry.provenanceStatus !== 'user_confirmed') continue;
         for (const id of entry.sourceMemoryIds || []) {
             if (verifier.verifyId(id)) result.add(id);
         }
@@ -848,17 +867,12 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
 
 export async function buildRoomPlatesInjection(charId: string, userName?: string): Promise<string> {
     try {
-        const [storedPlates, nodes] = await Promise.all([
+        const [currentPlates, nodes] = await Promise.all([
             RoomPlateDB.getByCharId(charId),
             MemoryNodeDB.getByCharId(charId),
         ]);
-        for (const plate of storedPlates) {
-            await mutatePlate(charId, plate.room, fresh => {
-                const backfilled = backfillRoomPlateEntrySources([fresh], nodes);
-                return backfilled.changedPlateIds.length ? backfilled.plates[0] : null;
-            });
-        }
-        const currentPlates = await RoomPlateDB.getByCharId(charId);
+        // Injection is read-only. Legacy exact-text matches are surfaced only in
+        // the RoomPlate review UI and never persisted or promoted here.
         const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, currentPlates);
         return formatRoomPlatesSection(currentPlates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
