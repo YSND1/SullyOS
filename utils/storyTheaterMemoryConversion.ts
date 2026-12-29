@@ -3,7 +3,7 @@ import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
 import {storyTheaterThreadId} from './storyTheater';
 import {buildStoryEpistemicRecallContextForCharacter} from './storyPersonGraph';
-import {canShareStoryEpistemicAcrossGenerations,type StoryEpistemicRecord,type StoryEpistemicSource,type StoryEpistemicIdentityLink} from './storyEpistemic';
+import {canShareStoryEpistemicAcrossGenerations,createStoryEpistemicAuthorizationSnapshot,type StoryEpistemicRecord,type StoryEpistemicSource,type StoryEpistemicIdentityLink} from './storyEpistemic';
 import {storyArchiveFloorTimes} from './storyChronology';
 import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {withMemorySourceDependencyKeys} from './memoryPalace/sourceDependency';
