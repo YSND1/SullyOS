@@ -6,7 +6,7 @@ import { prepareStoryHolderSealedSummary } from '../../utils/memoryPalace/storyH
 import { createStoryHolderSealedSummary } from '../../utils/memoryPalace/storyHolderSealedSummaryWorkflow';
 import { readMemoryOrganizerPromptSnapshot, fingerprintMemoryOrganizerPrompt } from '../../utils/memoryPalace/organizerRules';
 import { hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../utils/memoryPalace/pipeline';
-import { getStoredMemoryLightLlm, readStoredMainApi } from '../../utils/apiSlots';
+import { readStoredMemoryLightLlm, readStoredMainApi } from '../../utils/apiSlots';
 import { extractContent, safeFetchJson } from '../../utils/safeApi';
 
 interface Props {
