@@ -44,6 +44,7 @@ export type MemoryNodeStoryScopeResolution =
  * not treated as an unclassified ordinary memory.
  */
 const LEGACY_STORY_SCOPE_TAG_PREFIXES = [
+    '剧情', 'story', 'if', 'if线', 'if世界线', '主线', '支线', '梦境线', '梦线',
     '世界线', '世次', '体验分支', '现代阶段分支',
     '第一世', '第二世', '第三世', '大兰朝',
     '独立体验分支', '独立角色扮演世界线',
