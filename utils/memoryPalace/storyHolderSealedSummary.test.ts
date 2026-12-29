@@ -34,6 +34,7 @@ function sourceNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
                 audience: 'holder_only',
                 recipientPersonIds: [],
                 acquisition: 'seen',
+                snapshot: { snapshotId: 'message-1:authorization:1', revision: 1, capturedAt: 1, sourceRevisionId: 'message-1' },
             },
             generationRevisionId: 'generation-revision-1',
             createdBy: 'assistant',
