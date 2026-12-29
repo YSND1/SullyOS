@@ -1792,15 +1792,28 @@ export const EventBoxDB = {
                     const archived = [...source.archivedMemoryIds];
                     const covered = new Set(source.summaryCoveredMemoryIds || []);
                     const seenPools = new Set<string>();
+                    const resolveNodeScopeKey = (node: MemoryNode): string | undefined => {
+                        const keys = new Set<string>();
+                        if (node.storyScope) keys.add(JSON.stringify([
+                            node.storyScope.storyId, node.storyScope.generationId, node.storyScope.branchId,
+                        ]));
+                        for (const ref of node.sourceRefs || []) {
+                            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
+                            keys.add(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId]));
+                        }
+                        return keys.size > 1 ? undefined : [...keys][0] || 'unclassified';
+                    };
+                    const targetScopeKey = resolveNodeScopeKey(selected[0]);
+                    if (!targetScopeKey || selected.some(node => resolveNodeScopeKey(node) !== targetScopeKey)) {
+                        throw new Error('所选成员跨越不同或冲突的故事/世代/分支范围，请按同一范围分组后分别拆分');
+                    }
+                    const targetStoryScope = selected[0].storyScope;
                     for (const node of selected) {
                         if (covered.has(node.id)) {
                             throw new Error('所选成员已被当前事件摘要覆盖；请先重新整合摘要，不能单独拆出');
                         }
                         if (node.eventBoxId && node.eventBoxId !== sourceBoxId) {
                             throw new Error('所选成员已属于其他事件盒；请刷新后重试');
-                        }
-                        if (!sameMemoryStoryScope(node.storyScope, source.storyScope)) {
-                            throw new Error('所选成员与来源事件盒的故事/世代/分支范围不一致');
                         }
                         const liveCount = live.filter(id => id === node.id).length;
                         const archivedCount = archived.filter(id => id === node.id).length;
@@ -1826,7 +1839,7 @@ export const EventBoxDB = {
                     const target: EventBox = {
                         id: targetId,
                         charId,
-                        ...(source.storyScope ? { storyScope: { ...source.storyScope } } : {}),
+                        ...(targetStoryScope ? { storyScope: { ...targetStoryScope } } : {}),
                         name: targetName,
                         tags: targetTags,
                         summaryNodeId: null,
