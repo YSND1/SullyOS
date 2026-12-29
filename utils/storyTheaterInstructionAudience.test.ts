@@ -76,6 +76,19 @@ describe('Story Theater user instruction audience projection', () => {
         )).toMatchObject({ allowed: false, reason: 'unknown_target' });
     });
 
+    it('keeps director-only and selected instructions out of shared-scene projections', () => {
+        const selected = {
+            theaterInstructionAudience: 'selected_participants',
+            theaterInstructionRecipientCharacterIds: ['actor-a'],
+        };
+        const directorOnly = { theaterInstructionAudience: 'director_only' };
+        const allParticipants = { theaterInstructionAudience: 'all_participants' };
+        expect(resolveStoryInstructionAudience(selected, { kind: 'public_scene' }, participants).allowed).toBe(false);
+        expect(resolveStoryInstructionAudience(directorOnly, { kind: 'public_scene' }, participants).allowed).toBe(false);
+        expect(resolveStoryInstructionAudience(allParticipants, { kind: 'public_scene' }, participants).allowed).toBe(true);
+        expect(resolveStoryInstructionAudience(undefined, { kind: 'public_scene' }, participants).allowed).toBe(true);
+    });
+
     it('returns no projection for a denied target and does not mutate source metadata', () => {
         const metadata = {
             theaterInstructionAudience: 'selected_participants',
