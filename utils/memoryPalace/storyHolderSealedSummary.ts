@@ -1,4 +1,4 @@
-import type { MemoryNode, MemoryStoryScope } from './types';
+import type { EventBox, MemoryNode, MemoryStoryScope } from './types';
 import {
     hasVersionedStoryEpistemicSourceAuthorization,
     isMemoryNodeSourceLineageEligibleForRecall,
@@ -11,6 +11,7 @@ export interface StoryHolderSealedSummaryPlan {
     holderCharacterId: string;
     holderPersonId: string;
     eventBoxId: string;
+    eventBoxSnapshot: string;
     scope: MemoryStoryScope;
     sourceMemoryIds: string[];
     /** Complete transitive parent closure, including sourceId and derivedFromMemoryIds. */
@@ -42,7 +43,7 @@ export type StoryHolderSealedSummaryPlanResult =
 export interface PrepareStoryHolderSealedSummaryInput {
     holderCharacterId: string;
     holderPersonId: string;
-    eventBoxId: string;
+    eventBox: EventBox;
     scope: MemoryStoryScope;
     sourceNodes: MemoryNode[];
     /** Full local node set used to verify derivedFromMemoryIds / sourceId ancestry. */
@@ -139,6 +140,29 @@ export function buildStoryHolderSealedSummarySourceSnapshot(
     };
 }
 
+/** Exact membership/scope snapshot used to prevent a box move or re-compression racing summary generation. */
+export function buildStoryHolderSealedSummaryEventBoxSnapshot(box: EventBox): string | null {
+    if (!box || !nonEmpty(box.id) || !nonEmpty(box.charId)
+        || !Array.isArray(box.liveMemoryIds) || !Array.isArray(box.archivedMemoryIds)) return null;
+    const members = [...box.liveMemoryIds, ...box.archivedMemoryIds];
+    if (members.some(id => !nonEmpty(id)) || new Set(members).size !== members.length) return null;
+    return JSON.stringify(canonicalize({
+        id: box.id,
+        charId: box.charId,
+        name: box.name,
+        tags: box.tags,
+        storyScope: box.storyScope ?? null,
+        liveMemoryIds: box.liveMemoryIds,
+        archivedMemoryIds: box.archivedMemoryIds,
+        summaryCoveredMemoryIds: box.summaryCoveredMemoryIds ?? null,
+        summaryNodeId: box.summaryNodeId,
+        compressionCount: box.compressionCount,
+        sealed: box.sealed ?? false,
+        predecessorBoxId: box.predecessorBoxId ?? null,
+        splitFromBoxId: box.splitFromBoxId ?? null,
+    }));
+}
+
 /** Non-cryptographic change detector only. Authorization is always checked from source records. */
 function fnv1a32(value: string): string {
     let hash = 0x811c9dc5;
@@ -160,7 +184,7 @@ export function prepareStoryHolderSealedSummary(
     input: PrepareStoryHolderSealedSummaryInput,
 ): StoryHolderSealedSummaryPlanResult {
     if (!input || !nonEmpty(input.holderCharacterId) || !nonEmpty(input.holderPersonId)
-        || !nonEmpty(input.eventBoxId)
+        || !input.eventBox || input.eventBox.charId !== input.holderCharacterId
         || !input.scope || !nonEmpty(input.scope.storyId)
         || !nonEmpty(input.scope.generationId) || !nonEmpty(input.scope.branchId)
         || !['user_confirmed', 'source_verified'].includes(input.scope.confidence)
@@ -181,6 +205,12 @@ export function prepareStoryHolderSealedSummary(
         return { ok: false, reason: 'requester_mismatch' };
     }
     if (input.sourceNodes.length === 0) return { ok: false, reason: 'empty_sources' };
+    const eventBoxSnapshot = buildStoryHolderSealedSummaryEventBoxSnapshot(input.eventBox);
+    if (!eventBoxSnapshot) return { ok: false, reason: 'invalid_request' };
+    const eventBoxMemberIds = [...input.eventBox.liveMemoryIds, ...input.eventBox.archivedMemoryIds].slice().sort();
+    if (JSON.stringify(eventBoxMemberIds) !== JSON.stringify(input.sourceNodes.map(node => node.id).slice().sort())) {
+        return { ok: false, reason: 'scope_mismatch' };
+    }
     if (input.sourceNodes.some(node => !node || typeof node !== 'object')) {
         return { ok: false, reason: 'invalid_request' };
     }
@@ -243,7 +273,8 @@ export function prepareStoryHolderSealedSummary(
             version: 1,
             holderCharacterId: input.holderCharacterId,
             holderPersonId: input.holderPersonId,
-            eventBoxId: input.eventBoxId,
+            eventBoxId: input.eventBox.id,
+            eventBoxSnapshot,
             scope: { ...input.scope },
             sourceMemoryIds,
             lineageMemoryIds: lineageSnapshot.memoryIds,
