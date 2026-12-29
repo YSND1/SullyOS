@@ -2896,6 +2896,54 @@ const plateWriteQueues = new Map<string, Promise<unknown>>();
  *
  * @returns 存进去的那一份；`change` 回 null（不用改）时是 null。落库出错照常抛。
  */
+/**
+ * Atomically re-read a RoomPlate and the character's MemoryNodes before a
+ * provenance-sensitive plate edit. This is used when a user confirms a legacy
+ * source candidate: source eligibility and the plate write must share one IDB
+ * transaction so a concurrent source revision cannot race the confirmation.
+ */
+export async function mutatePlateWithMemoryNodes(
+    charId: string,
+    room: PlateRoom,
+    change: (plate: RoomPlate, nodes: MemoryNode[]) => RoomPlate | null,
+): Promise<RoomPlate | null> {
+    const key = plateId(charId, room);
+    const run = async (): Promise<RoomPlate | null> => {
+        let saved: RoomPlate | null = null;
+        await runMemoryTransaction([STORE_ROOM_PLATES, STORE_MEMORY_NODES], async tx => {
+            const plates = tx.objectStore(STORE_ROOM_PLATES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const [storedPlate, storedNodes] = await Promise.all([
+                txRequest<RoomPlate | undefined>(plates.get(key)),
+                txRequest<MemoryNode[]>(nodes.index('charId').getAll(charId)),
+            ]);
+            const fresh: RoomPlate = storedPlate || {
+                id: key, charId, room, entries: [], updatedAt: Date.now(), version: 0,
+            };
+            const next = change(fresh, storedNodes);
+            if (!next) return;
+            saved = {
+                ...next,
+                id: key,
+                charId,
+                room,
+                version: Math.max(fresh.version, next.version) + 1,
+                updatedAt: Date.now(),
+            };
+            plates.put(saved);
+        });
+        if (saved && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
+                detail: { charId, rooms: [room] },
+            }));
+        }
+        return saved;
+    };
+    const write = (plateWriteQueues.get(key) ?? Promise.resolve()).then(run, run);
+    plateWriteQueues.set(key, write.catch(() => {}));
+    return write;
+}
+
 export async function mutatePlate(
     charId: string,
     room: PlateRoom,
