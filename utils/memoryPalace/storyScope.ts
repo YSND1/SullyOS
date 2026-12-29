@@ -54,14 +54,14 @@ const LEGACY_STORY_SCOPE_TAG_PREFIXES = [
 const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
     '第一世体验分支', '第二世体验分支', '第三世体验分支',
     '第一世现实主线', '大兰朝主线', 'AI连续剧情正文',
-    '原始来源摘录', '《养父》来源已标记',
+    '原始来源摘录', '《养父》来源已标记', 'ai连续剧情正文',
 ]);
 
 export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | undefined): boolean {
     if (!Array.isArray(tags)) return false;
     return tags.some(tag => {
         if (typeof tag !== 'string') return false;
-        const normalized = tag.trim();
+        const normalized = tag.normalize('NFKC').trim().toLocaleLowerCase();
         return LEGACY_STORY_SCOPE_TAG_PREFIXES.some(prefix => normalized.startsWith(prefix))
             || LEGACY_STORY_SCOPE_EXACT_TAGS.has(normalized)
             || normalized.includes('跨世次')
