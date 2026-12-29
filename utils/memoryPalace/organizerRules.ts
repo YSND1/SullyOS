@@ -23,7 +23,10 @@ export const MEMORY_ORGANIZER_PROMPT_MAX_CHARS = 30_000;
 
 /** Non-cryptographic revision fingerprint. It identifies the exact prompt text; it is not an integrity/security signature. */
 export interface MemoryOrganizerPromptRevision {
+    /** Fingerprint of the shared, saved rules text. */
     fingerprint: string;
+    /** Fingerprint of the complete system prompt sent to the model for this task. */
+    systemPromptFingerprint?: string;
     algorithm: 'fnv1a32';
     capturedAt: number;
     purpose: 'extraction' | 'event_compression' | 'external_import';
