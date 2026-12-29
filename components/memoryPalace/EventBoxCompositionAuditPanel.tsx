@@ -140,6 +140,25 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
             let audit: EventBoxCompositionAudit;
             if (hardAudit) {
                 audit = hardAudit;
+            } else if (members.length === 1) {
+                audit = {
+                    version: 1,
+                    status: 'uncertain',
+                    confidence: 0.5,
+                    clusters: [{
+                        id: 'single-member',
+                        label: '单条记忆',
+                        rationale: '只有一个成员，无法通过成员间关系判断正文内部是否混合；请人工阅读原文。',
+                        memberIds: snapshot.memberIds,
+                    }],
+                    memberIds: snapshot.memberIds,
+                    eventBoxSnapshot: snapshot.eventBoxSnapshot,
+                    sourceSnapshot: snapshot.sourceSnapshot,
+                    promptRevisionFingerprint: 'single-member-manual-review-v1',
+                    model: 'deterministic-single-member-review',
+                    createdAt: now,
+                    reviewStatus: 'pending',
+                };
             } else {
                 const llm = resolveMemoryPalaceLlm(readStoredMemoryLightLlm(), readStoredMainApi());
                 if (!hasRunnableMemoryPalaceLlm(llm)) {
