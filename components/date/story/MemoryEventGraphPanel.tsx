@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { EVENT_BOX_LIVE_HARD_CAP } from '../../../utils/memoryPalace/types';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemoryMembershipAudit, MemoryRelationAudit, MemorySourceRef } from '../../../utils/memoryPalace/types';
-import { buildMemoryEventGraphElements, suggestEventBoxSplitGroups } from '../../../utils/memoryPalace/eventGraph';
+import { buildMemoryEventGraphElements, suggestEventBoxMergeCandidates, suggestEventBoxSplitGroups } from '../../../utils/memoryPalace/eventGraph';
 import { resolveGraphNodeConnection } from '../../../utils/graphConnection';
 
 export type CytoscapeInstance = {
@@ -170,6 +170,10 @@ export default function MemoryEventGraphPanel({
             ? suggestEventBoxSplitGroups(selectedBox, movableMemories, links)
             : { groups: [], warnings: [] },
         [selectedBox, movableMemories, links],
+    );
+    const mergeSuggestions = useMemo(
+        () => suggestEventBoxMergeCandidates(boxes, memories),
+        [boxes, memories],
     );
     const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
         if (!a || !b) return !a && !b;
@@ -407,6 +411,28 @@ export default function MemoryEventGraphPanel({
                     </select>
                 </label>
             </div>
+            {mergeSuggestions.length > 0 && <div style={{ marginTop: 9, padding: 9, border: '1px solid #e2e8f0', borderRadius: 9, background: '#fafafa' }}>
+                <div style={{ fontSize: 10, fontWeight: 750, color: '#334155' }}>可能重复的事件盒（仅供人工复核）</div>
+                <div style={{ marginTop: 3, fontSize: 9, lineHeight: 1.5, color: '#64748b' }}>
+                    只根据规范化同名或完全相同的 Story Theater 来源楼层提出候选；不会自动合并，也不会把同一来源楼层视为事实相同。
+                </div>
+                {mergeSuggestions.map(candidate => {
+                    const left = boxById.get(candidate.sourceBoxId);
+                    const right = boxById.get(candidate.targetBoxId);
+                    if (!left || !right) return null;
+                    return <div key={candidate.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 7, padding: 8, border: '1px solid #e2e8f0', borderRadius: 8, background: '#fff' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 9, fontWeight: 700, color: '#334155' }}>{left.name} ↔ {right.name}</div>
+                            <div style={{ marginTop: 3, fontSize: 8, lineHeight: 1.45, color: '#64748b' }}>{candidate.reason}</div>
+                        </div>
+                        <button type="button" disabled={Boolean(busyKey)}
+                            onClick={() => { setSourceBoxId(left.id); setTargetBoxId(right.id); }}
+                            style={{ flexShrink: 0, border: '1px solid #cbd5e1', borderRadius: 7, padding: '5px 7px', background: '#fff', color: '#334155', fontSize: 8, fontWeight: 700 }}>
+                            填入复核
+                        </button>
+                    </div>;
+                })}
+            </div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                 <select aria-label="关系类型" value={relationType} onChange={event => setRelationType(event.target.value as LinkType)}
                     style={{ flex: 1, padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 11 }}>
