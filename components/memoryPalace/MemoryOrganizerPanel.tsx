@@ -12,7 +12,6 @@ import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
-import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
 import { resolveMemoryNodeStoryScopeForGrouping } from '../../utils/memoryPalace/storyScope';
 import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 import { isStoryHolderSealedSummaryCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
