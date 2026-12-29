@@ -372,6 +372,7 @@ export interface EventBoxRestoreAudit {
     id: string;
     at: number;
     action: 'restore_and_split';
+    operationGroupId: string;
     previousSummaryNodeId: string | null;
     /** null means a legacy box had unknown summary coverage metadata. */
     previousSummaryCoveredMemoryIds: string[] | null;
