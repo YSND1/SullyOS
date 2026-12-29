@@ -104,7 +104,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
             }
             return {
                 box, eligible: true, recallContext, holderPersonId, scope,
-                fingerprint: `${preflight.plan.eventBoxSnapshot}\n${preflight.plan.sourceSnapshot}`,
+                fingerprint: JSON.stringify([preflight.plan.eventBoxSnapshot, preflight.plan.sourceSnapshot]),
             };
         }), [charId, eventBoxes, nodes]);
 
