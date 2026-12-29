@@ -14,6 +14,8 @@ export interface LegacyStoryMirrorPairEvidence {
     mirrorRecordedAt: number;
     centralRecordedAt: number;
     timestampsMatch: boolean;
+    /** Numeric character/story clock from an explicitly versioned mirror, if available. */
+    storyTimestamp?: number;
     scopeResolution: 'unresolved';
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
@@ -23,6 +25,7 @@ export interface LegacyStoryCentralMessageEvidence {
     centralMessageId: number;
     theaterId: string;
     recordedAt: number;
+    storyTimestamp?: number;
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
 }
@@ -166,6 +169,9 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
             mirrorRecordedAt: mirror.timestamp,
             centralRecordedAt: central.timestamp,
             timestampsMatch: mirror.timestamp === central.timestamp,
+            ...(mirror.metadata?.theaterTimestampVersion === 1
+                && Number.isSafeInteger(mirror.metadata?.theaterTimelineTimestamp)
+                ? { storyTimestamp: Number(mirror.metadata.theaterTimelineTimestamp) } : {}),
             scopeResolution: 'unresolved',
             revisionStatus: hasVersionedRevision ? 'versioned' : 'unversioned',
             ...(hasVersionedRevision ? { centralRevision: Number(centralRevision) } : {}),
@@ -183,6 +189,9 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
             centralMessageId: message.id,
             theaterId,
             recordedAt: message.timestamp,
+            ...(message.metadata?.theaterTimestampVersion === 1
+                && Number.isSafeInteger(message.metadata?.theaterTimelineTimestamp)
+                ? { storyTimestamp: Number(message.metadata.theaterTimelineTimestamp) } : {}),
             revisionStatus: versioned ? 'versioned' as const : 'unversioned' as const,
             ...(versioned ? { centralRevision: Number(revision) } : {}),
         }];
@@ -315,6 +324,7 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
     centralMessageId: number;
     theaterId: string;
     recordedAt: number;
+    storyTimestamp?: number;
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
 } | undefined {
@@ -323,6 +333,8 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
             centralMessageId: item.pairEvidence.centralMessageId,
             theaterId: item.pairEvidence.theaterId,
             recordedAt: item.pairEvidence.centralRecordedAt,
+            ...(item.pairEvidence.storyTimestamp !== undefined
+                ? { storyTimestamp: item.pairEvidence.storyTimestamp } : {}),
             revisionStatus: item.pairEvidence.revisionStatus,
             ...(item.pairEvidence.centralRevision ? { centralRevision: item.pairEvidence.centralRevision } : {}),
         };
@@ -332,6 +344,8 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
             centralMessageId: item.centralMessageEvidence.centralMessageId,
             theaterId: item.centralMessageEvidence.theaterId,
             recordedAt: item.centralMessageEvidence.recordedAt,
+            ...(item.centralMessageEvidence.storyTimestamp !== undefined
+                ? { storyTimestamp: item.centralMessageEvidence.storyTimestamp } : {}),
             revisionStatus: item.centralMessageEvidence.revisionStatus,
             ...(item.centralMessageEvidence.centralRevision
                 ? { centralRevision: item.centralMessageEvidence.centralRevision } : {}),
@@ -423,6 +437,8 @@ export function buildMemorySourceRefFromReviewedLegacyCandidate(
         originConfidence: 'stable',
         sourceRevision: evidence.sourceRevision,
         recordedAt: evidence.recordedAt,
+        ...(sourceMessage?.storyTimestamp !== undefined
+            ? { storyTimestamp: sourceMessage.storyTimestamp } : {}),
     };
 }
 
@@ -529,6 +545,9 @@ export function buildStoryMemorySourceRefs(
             ...(Number.isSafeInteger(message.metadata?.theaterRevision) && Number(message.metadata?.theaterRevision) > 0
                 ? { sourceRevision: Number(message.metadata?.theaterRevision) } : {}),
             recordedAt: message.timestamp,
+            ...(message.metadata?.theaterTimestampVersion === 1
+                && Number.isSafeInteger(message.metadata?.theaterTimelineTimestamp)
+                ? { storyTimestamp: Number(message.metadata.theaterTimelineTimestamp) } : {}),
             ...(storyTime ? {
                 storyTime: {
                     label: storyTime,
@@ -585,6 +604,9 @@ export function buildStoryMirrorMemorySourceRefs(
             ...(Number.isSafeInteger(metadata?.theaterRevision) && Number(metadata?.theaterRevision) > 0
                 ? { sourceRevision: Number(metadata?.theaterRevision) } : {}),
             recordedAt: message.timestamp,
+            ...(message.metadata?.theaterTimestampVersion === 1
+                && Number.isSafeInteger(message.metadata?.theaterTimelineTimestamp)
+                ? { storyTimestamp: Number(message.metadata.theaterTimelineTimestamp) } : {}),
             ...(storyTime ? {
                 storyTime: {
                     label: storyTime,
