@@ -521,6 +521,39 @@ describe('legacy MemoryNode source review gate', () => {
         })).toThrow('剧情范围必须由用户独立确认');
     });
 
+    it('does not trust a forged review status when source evidence is inconsistent', () => {
+        const entry = makeEntry('branch-verified');
+        const central = makeMessage(entry, 712, { theaterRevision: 2 });
+        const mirrorRow = mirror(713, 712, entry.id, central.timestamp);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-forged-status',
+            mirrorMessageId: 713,
+            basis: 'manual_candidate',
+        }], auditLegacyStoryMirrorPairs([central, mirrorRow]));
+        const forged = { ...item, pairStatus: 'pair_unverified' as const };
+        expect(() => resolveLegacyMemorySourceReview(forged, 'confirm_source', 'user', 111))
+            .toThrow('中央消息配对未通过核验');
+        expect(buildMemorySourceRefFromReviewedLegacyCandidate({
+            ...forged,
+            nodeLinkStatus: 'user_confirmed',
+            storyScopeStatus: 'user_confirmed',
+            decision: 'confirm_source',
+            scope: {
+                storyId: 'story',
+                generationId: 'generation',
+                branchId: entry.id,
+                confidence: 'user_confirmed',
+            },
+        }, {
+            originBranchId: entry.id,
+            originMessageId: 712,
+            sourceFloor: 9,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            sourceRevision: 2,
+            recordedAt: central.timestamp,
+        })).toBeUndefined();
+    });
+
     it('does not promote after rejected/deferred decisions or when revision/floor evidence is incomplete', () => {
         const entry = makeEntry('branch-verified');
         const central = makeMessage(entry, 709, { theaterRevision: 3 });
@@ -555,11 +588,14 @@ describe('legacy MemoryNode source review gate', () => {
     });
 
     it('deduplicates repeated node/message candidates and ignores out-of-range scores', () => {
-        const [entry] = buildLegacyMemorySourceReviewQueue([
+        const entries = buildLegacyMemorySourceReviewQueue([
             { memoryNodeId: 'node-1', mirrorMessageId: 1, basis: 'fuzzy_similarity', score: 80 },
             { memoryNodeId: 'node-1', mirrorMessageId: 1, basis: 'timestamp_proximity', score: 90 },
             { memoryNodeId: 'node-2', mirrorMessageId: 2, basis: 'fuzzy_similarity', score: 101 },
-        ], { matchedPairs: [], rejectedMirrors: [], unpairedCentralMessageIds: [] });
-        expect(entry).toMatchObject({ memoryNodeId: 'node-1', basis: 'fuzzy_similarity', score: 80 });
+            { memoryNodeId: 'node-3', mirrorMessageId: 0, centralMessageId: 3, basis: 'manual_candidate' },
+            { memoryNodeId: 'node-4', mirrorMessageId: 4, centralMessageId: 5, basis: 'manual_candidate' },
+        ], { matchedPairs: [], rejectedMirrors: [], centralMessages: [], unpairedCentralMessageIds: [] });
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({ memoryNodeId: 'node-1', basis: 'fuzzy_similarity', score: 80 });
     });
 });
