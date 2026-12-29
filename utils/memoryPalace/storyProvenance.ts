@@ -245,11 +245,23 @@ const LEGACY_STORY_TAG_MARKERS = new Set([
  * deliberately not guessed; users can explicitly classify a detected record as
  * general or story-bound in the Memory Organizer.
  */
+export function buildLegacyStoryScopeReviewFingerprint(
+    node: Pick<MemoryNode, 'content' | 'tags'>,
+): string {
+    return JSON.stringify({
+        content: String(node.content || ''),
+        tags: [...(node.tags || [])].map(tag => String(tag || '').normalize('NFKC').trim()).sort(),
+    });
+}
+
 export function isLegacyStoryScopeUnverified(
-    node: Pick<MemoryNode, 'content' | 'tags' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'legacyStoryScopeStatus'>,
+    node: Pick<MemoryNode, 'content' | 'tags' | 'storyScope' | 'sourceRefs' | 'epistemic'
+        | 'legacyStoryScopeStatus' | 'legacyStoryScopeReviewFingerprint'>,
 ): boolean {
-    if (node.storyScope || (node.sourceRefs?.length || 0) > 0 || node.epistemic
-        || node.legacyStoryScopeStatus === 'confirmed_general') return false;
+    if (node.storyScope || (node.sourceRefs?.length || 0) > 0 || node.epistemic) return false;
+    if (node.legacyStoryScopeStatus === 'confirmed_general') {
+        return node.legacyStoryScopeReviewFingerprint !== buildLegacyStoryScopeReviewFingerprint(node);
+    }
     if (node.legacyStoryScopeStatus === 'confirmed_story') return true;
     const tags = (node.tags || []).map(tag => String(tag || '').normalize('NFKC').trim().toLocaleLowerCase());
     const markedTag = tags.some(tag => LEGACY_STORY_TAG_MARKERS.has(tag)
