@@ -3,7 +3,7 @@ import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
 import {storyTheaterThreadId} from './storyTheater';
 import {buildStoryEpistemicRecallContextForCharacter} from './storyPersonGraph';
-import {canShareStoryEpistemicAcrossGenerations,type StoryEpistemicRecord,type StoryEpistemicSource,type StoryEpistemicIdentityLink} from './storyEpistemic';
+import {canShareStoryEpistemicAcrossGenerations,createStoryEpistemicAuthorizationSnapshot,type StoryEpistemicRecord,type StoryEpistemicSource,type StoryEpistemicIdentityLink} from './storyEpistemic';
 import {storyArchiveFloorTimes} from './storyChronology';
 import {buildStoryMemorySourceRefs} from './memoryPalace/storyProvenance';
 import {withMemorySourceDependencyKeys} from './memoryPalace/sourceDependency';
@@ -65,7 +65,7 @@ export function buildStoryArchiveEpistemicRecord(
   const sourceId=`story-theater:${sourceBranchId}:${originMessageId}:r${revision}`;
   sources.push({
    kind:'story_message',sourceId,sourceBranchId,sourceFloor,sourceFloorBasis:'branch_ordinal_v1',
-   authorization:{holderPersonId,audience:audience as StoryEpistemicRecord['audience'],recipientPersonIds:audience==='recipients'?[holderPersonId]:[],acquisition:acquisition as StoryEpistemicRecord['acquisition'],...(tellerPersonId?{tellerPersonId}:{})},
+   authorization:{holderPersonId,audience:audience as StoryEpistemicRecord['audience'],recipientPersonIds:audience==='recipients'?[holderPersonId]:[],acquisition:acquisition as StoryEpistemicRecord['acquisition'],...(tellerPersonId?{tellerPersonId}:{}),snapshot:createStoryEpistemicAuthorizationSnapshot(sourceId,revision,message.timestamp)},
    createdBy,
    ...(createdBy==='assistant'?{generationRevisionId:sourceId}:{}),
   });

@@ -6,13 +6,16 @@ import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemorySourceReviewRecord, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
+import StoryHolderSealedSummaryGenerator from './StoryHolderSealedSummaryGenerator';
 import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
-import { hasCompleteStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
+import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
+import { isStoryHolderSealedSummaryCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
+import { confirmStoryHolderSealedSummaryReview } from '../../utils/memoryPalace/storyHolderSealedSummaryStore';
 import {
     auditLegacyStoryMirrorPairs,
     buildLegacyMemorySourceCandidates,
@@ -221,6 +224,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         .filter(node => node.isBoxSummary
             && !node.supersededAt
             && node.epistemic?.audience === 'holder_only'
+            && node.storyHolderSealedSummary?.holderCharacterId === charId
             && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => b.createdAt - a.createdAt),
     [nodes, query, branchFilter, generationFilter]);
@@ -539,9 +543,36 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const original = node.epistemic;
         if (!original || !['ai_inferred', 'pending_review'].includes(original.reviewStatus)
             || original.status !== 'active' || original.audience !== 'holder_only' || node.supersededAt) return;
-        if (!hasCompleteStoryEpistemicSourceAuthorization(original)) {
+        if (!hasCompleteStoryEpistemicSourceAuthorization(original)
+            || !hasVersionedStoryEpistemicSourceAuthorization(original)) {
             setError('这条记忆的逐来源授权不覆盖当前持有人，不能确认。');
             return;
+        }
+        const sealedRecallContext = node.storyHolderSealedSummary ? {
+            requester: {
+                perspective: 'character' as const,
+                personId: original.holderPersonId,
+                scope: {
+                    storyId: original.scope.storyId,
+                    generationId: original.scope.generationId,
+                    branchId: original.scope.branchId,
+                },
+            },
+            identityLinks: [],
+        } : undefined;
+        if (node.storyHolderSealedSummary && sealedRecallContext) {
+            const [freshForReview, allNodesForReview, boxesForReview] = await Promise.all([
+                MemoryNodeDB.getById(node.id),
+                MemoryNodeDB.getByCharId(charId),
+                EventBoxDB.getByCharId(charId),
+            ]);
+            const currentBox = boxesForReview.find(box => box.id === node.storyHolderSealedSummary?.eventBoxId);
+            if (!freshForReview || !isStoryHolderSealedSummaryCurrent(
+                freshForReview, allNodesForReview, currentBox, sealedRecallContext,
+            )) {
+                setError('摘要的原始来源或事件盒成员已经变化，不能确认；请重新生成并核对。');
+                return;
+            }
         }
         const isRevised = original.reviewStatus === 'pending_review';
         const confirmed = await requestConfirm({
@@ -563,22 +594,42 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 || !['ai_inferred', 'pending_review'].includes(currentEpistemic.reviewStatus)
                 || currentEpistemic.audience !== 'holder_only'
                 || currentEpistemic.status !== 'active'
-                || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)) {
+                || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)
+                || !hasVersionedStoryEpistemicSourceAuthorization(currentEpistemic)) {
                 throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
             }
-            const updatedEpistemic = {
-                ...currentEpistemic,
-                reviewStatus: 'user_confirmed' as const,
-                updatedAt: Date.now(),
-            };
-            const result = await MemoryNodeDB.commitGuarded([{
-                snapshot: fresh,
-                patch: { epistemic: updatedEpistemic },
-                check: 'epistemic',
-            }]);
-            const updated = result.written[0];
+            let updated: MemoryNode | undefined;
+            if (fresh.storyHolderSealedSummary && sealedRecallContext) {
+                const reviewed = await confirmStoryHolderSealedSummaryReview({
+                    summaryNodeId: fresh.id,
+                    expectedEpistemicId: currentEpistemic.id,
+                    recallContext: sealedRecallContext,
+                });
+                if (!reviewed.confirmed) {
+                    const messages: Record<string, string> = {
+                        missing_summary: '封存摘要已不存在。',
+                        stale_snapshot: '原始来源或事件盒成员已经变化，请重新生成摘要。',
+                        unauthorized_source: '当前持有人已无权核验这条摘要。',
+                        review_conflict: '摘要审核状态已变化，请刷新后重试。',
+                    };
+                    throw new Error(messages[reviewed.reason] || '封存摘要核验失败。');
+                }
+                updated = reviewed.node;
+            } else {
+                const updatedEpistemic = {
+                    ...currentEpistemic,
+                    reviewStatus: 'user_confirmed' as const,
+                    updatedAt: Date.now(),
+                };
+                const result = await MemoryNodeDB.commitGuarded([{
+                    snapshot: fresh,
+                    patch: { epistemic: updatedEpistemic },
+                    check: 'epistemic',
+                }]);
+                updated = result.written[0];
+            }
             if (!updated) throw new Error('这条记忆的知情凭据已变化，请刷新后重新核对。');
-            setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
+            setNodes(previous => previous.map(item => item.id === updated!.id ? updated! : item));
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : '确认角色记忆失败，请重试。');
         } finally {
@@ -981,14 +1032,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 </section>
             ) : timelineMode === 'sealed' ? (
                 sealedSummaryNodes.length === 0 ? (
+                    <>
+                    <StoryHolderSealedSummaryGenerator charId={charId} charName={charName} nodes={nodes} eventBoxes={eventBoxes} />
                     <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
                         <div style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>当前没有角色专属封存摘要</div>
                         <div style={{ marginTop: 6, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
                             当一个剧情事件盒的所有原始成员都具有完整且属于同一持有人的知情授权时，系统才会生成角色专属摘要。生成后默认等待人工核对，不会直接公开给其他角色或全局记忆。
                         </div>
                     </div>
+                    </>
                 ) : (
                     <section>
+                        <StoryHolderSealedSummaryGenerator charId={charId} charName={charName} nodes={nodes} eventBoxes={eventBoxes} />
                         <div style={{ marginBottom: 9, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
                             这里只显示已封存在持有人私有范围内的摘要。正文修订、来源楼层变更或派生父节点失效时，摘要会退出召回；原始成员仍保留在事件盒中。
                         </div>

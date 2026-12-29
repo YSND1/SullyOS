@@ -5,6 +5,9 @@ import {
     isStoryMemoryNodeEpistemicallyEligible,
     isMemoryNodeSourceLineageEligibleForRecall,
     hasCompleteStoryEpistemicSourceAuthorization,
+    hasVersionedStoryEpistemicSourceAuthorization,
+    createStoryEpistemicAuthorizationSnapshot,
+    revokeStoryEpistemicSourceAuthorization,
     filterStoryEpistemicRecordsForRequester,
     type StoryEpistemicIdentityLink,
     type StoryEpistemicRecord,
@@ -636,5 +639,83 @@ describe('cross-branch source floor coordinate integrity', () => {
             sharedBranchAncestorCutoffs: { sibling: {} },
         }));
         expect(result).toEqual({ allowed: true, reason: 'allowed' });
+    });
+});
+
+
+describe('Story Epistemic versioned source authorization snapshots', () => {
+    it('accepts a valid source-bound snapshot and rejects a mismatched source revision', () => {
+        const source = {
+            ...record().source,
+            authorization: {
+                ...record().source.authorization,
+                snapshot: createStoryEpistemicAuthorizationSnapshot('message-10', 1, 12),
+            },
+        };
+        const value = record({ source });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(value)).toBe(true);
+        expect(hasVersionedStoryEpistemicSourceAuthorization(value)).toBe(true);
+        expect(evaluateStoryEpistemicAccess(value, requester()).allowed).toBe(true);
+        const mismatched = record({
+            source: { ...source, authorization: {
+                ...source.authorization,
+                snapshot: { ...source.authorization.snapshot!, sourceRevisionId: 'different-source' },
+            } },
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(mismatched)).toBe(false);
+        expect(evaluateStoryEpistemicAccess(mismatched, requester())).toEqual({
+            allowed: false, reason: 'missing_source',
+        });
+    });
+
+    it('fails closed on malformed snapshots and partial revocation metadata', () => {
+        const malformed = record({
+            source: { ...record().source, authorization: {
+                ...record().source.authorization,
+                snapshot: { snapshotId: '', revision: 0, capturedAt: -1 },
+            } },
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(malformed)).toBe(false);
+        expect(evaluateStoryEpistemicAccess(malformed, requester()).reason).toBe('missing_source');
+        const partial = record({
+            source: { ...record().source, authorization: {
+                ...record().source.authorization,
+                snapshot: { snapshotId: 'partial', revision: 2, capturedAt: 20, revokedAt: 21 },
+            } },
+        });
+        expect(evaluateStoryEpistemicAccess(partial, requester()).reason).toBe('missing_source');
+    });
+
+    it('revokes a source immutably and denies a derived record when any source is revoked', () => {
+        const base = record({ audience: 'public_story' });
+        const activeSource = {
+            ...base.source,
+            authorization: {
+                ...base.source.authorization,
+                snapshot: createStoryEpistemicAuthorizationSnapshot(base.source.sourceId, 1, 10),
+            },
+        };
+        const revokedSource = revokeStoryEpistemicSourceAuthorization(
+            { ...activeSource, sourceId: 'message-11', authorization: {
+                ...activeSource.authorization,
+                snapshot: createStoryEpistemicAuthorizationSnapshot('message-11', 1, 10),
+            } },
+            'moderator-person',
+            'source audience withdrawn',
+            30,
+        );
+        const value = { ...base, source: activeSource, sources: [revokedSource] };
+        expect(revokedSource.authorization.history).toHaveLength(1);
+        expect(revokedSource.authorization.history?.[0]).toMatchObject({
+            revision: 1, sourceRevisionId: 'message-11',
+        });
+        expect(revokedSource.authorization.snapshot).toMatchObject({
+            revision: 2, capturedAt: 30, revokedAt: 30,
+            revokedByPersonId: 'moderator-person', revocationReason: 'source audience withdrawn',
+        });
+        expect(evaluateStoryEpistemicAccess(value, requester())).toEqual({
+            allowed: false, reason: 'source_revoked',
+        });
+        expect(hasVersionedStoryEpistemicSourceAuthorization(value)).toBe(false);
     });
 });

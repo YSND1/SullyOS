@@ -8,7 +8,7 @@
 import type { Message } from '../../types';
 import type { MemoryEntity, MemoryNode, MemoryRoom, MemoryStoryScope, MemorySourceRef } from './types';
 import type { LightLLMConfig } from './pipeline';
-import type { StoryEpistemicRecord, StoryEpistemicSource } from '../storyEpistemic';
+import { createStoryEpistemicAuthorizationSnapshot, type StoryEpistemicRecord, type StoryEpistemicSource } from '../storyEpistemic';
 import { extractContent, safeFetchJson } from '../safeApi';
 import { parseCompleteExternalMemoryReply } from './externalMemory';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
@@ -138,6 +138,7 @@ export function buildStoryEpistemicRecordFromMirrorBatch(
                 recipientPersonIds: [...new Set<string>(recipientPersonIds)],
                 acquisition: acquisition as StoryEpistemicRecord['acquisition'],
                 ...(tellerPersonId ? { tellerPersonId } : {}),
+                snapshot: createStoryEpistemicAuthorizationSnapshot(sourceId, revision, message.timestamp),
             },
             createdBy,
             ...(createdBy === 'assistant' ? { generationRevisionId: sourceId } : {}),

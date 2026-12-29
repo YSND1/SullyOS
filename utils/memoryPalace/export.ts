@@ -174,7 +174,9 @@ export interface ImportResult {
     vectors: number;
     /** 并入目标角色门牌的条目数（受各门牌容量上限约束，同文本去重） */
     roomPlateEntries: number;
-    /** 文件里带了向量但本次因模型不符等原因未启用语义检索时的提示（保留字段，当前恒空） */
+    /** Imported holder-sealed summaries are quarantined because ID remapping invalidates their source snapshots. */
+    quarantinedSealedSummaries: number;
+    /** Import warnings that require the user to regenerate or re-verify imported records. */
     warning?: string;
 }
 
@@ -264,6 +266,7 @@ export async function importMemoryPalace(
     let skippedLinks = 0;
     let skippedVectors = 0;
     let skippedPlateEntries = 0;
+    let quarantinedSealedSummaries = 0;
     const antsToSave: Anticipation[] = [];
 
     const remapId = (map: Map<string, string>, old?: string | null): string | undefined =>
@@ -350,6 +353,7 @@ export async function importMemoryPalace(
         // 节点
         for (const n of c.nodes || []) {
             const newId = nodeIdMap.get(n.id)!;
+            if (n.storyHolderSealedSummary) quarantinedSealedSummaries++;
             const exportedVector = vectorByOldId.get(n.id);
             let hasVector = !!exportedVector
                 && !!options.expectedEmbeddingModel
@@ -377,6 +381,9 @@ export async function importMemoryPalace(
             if (exportedVector && !hasVector) skippedVectors++;
             nodesToSave.push({
                 ...rest,
+                ...(rest.storyHolderSealedSummary && rest.epistemic ? {
+                    epistemic: { ...rest.epistemic, status: 'revoked' as const, updatedAt: Date.now() },
+                } : {}),
                 id: newId,
                 charId: targetCharId,
                 eventBoxId: remapId(
@@ -534,5 +541,9 @@ export async function importMemoryPalace(
         anticipations: antsToSave.length,
         vectors: vectorsToSave.length,
         roomPlateEntries: plateEntriesImported,
+        quarantinedSealedSummaries,
+        ...(quarantinedSealedSummaries > 0 ? {
+            warning: `${quarantinedSealedSummaries} 条角色专属封存摘要因导入时节点/事件盒 ID 重映射而被隔离，未参与角色召回；请在目标角色的记忆宫殿中重新生成并核验。`,
+        } : {}),
     };
 }

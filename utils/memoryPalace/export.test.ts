@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { MemoryNodeDB, MemoryVectorDB, MemoryLinkDB, EventBoxDB, AnticipationDB, RoomPlateDB, plateId } from './db';
 import { exportMemoryPalace, importMemoryPalace, isMemoryPalaceExportFile } from './export';
-import type { MemoryNode, EventBox, Anticipation, MemoryVector, RoomPlate } from './types';
+import type { MemoryNode, EventBox, Anticipation, MemoryVector, RoomPlate, StoryHolderSealedSummaryMetadata } from './types';
+import type { StoryEpistemicRecallContext } from '../storyEpistemic';
+import { createStoryEpistemicAuthorizationSnapshot } from '../storyEpistemic';
+import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
+import { buildStoryHolderSealedSummaryEventBoxSnapshot, buildStoryHolderSealedSummarySourceSnapshot, isStoryHolderSealedSummaryCurrent } from './storyHolderSealedSummary';
 import { PLATE_ENTRY_CAPS } from './types';
 import { MEMORY_NODES_CHANGED } from './nodeChanges';
 
@@ -439,6 +443,134 @@ describe('记忆宫殿导出 / 导入', () => {
         expect(isMemoryPalaceExportFile(null)).toBe(false);
         await expect(importMemoryPalace({ type: 'nope' } as any, 'whatever')).rejects.toThrow();
     });
+    it('导入时隔离角色专属封存摘要，避免 ID 重映射后继续召回', async () => {
+        const src = 'char_src_sealed_summary';
+        await seedChar(src);
+        const scope = {
+            storyId: 'sealed-story',
+            generationId: 'sealed-generation',
+            branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const sourceId = 'story-theater:main:12:r1';
+        const sourceRef = {
+            kind: 'story_theater' as const,
+            storyId: scope.storyId,
+            generationId: scope.generationId,
+            branchId: scope.branchId,
+            messageId: 12,
+            originMessageId: 12,
+            originBranchId: 'main',
+            sourceFloor: 12,
+            sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const,
+            sourceRevision: 1,
+            recordedAt: 1000,
+        };
+        const source = makeNode('n2', src, {
+            eventBoxId: 'box1',
+            sourceRefs: [sourceRef],
+            storyScope: scope,
+            epistemic: {
+                id: 'ep-source',
+                kind: 'knowledge',
+                holderPersonId: 'sealed-person',
+                scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+                acquisition: 'seen',
+                audience: 'holder_only',
+                recipientPersonIds: [],
+                source: {
+                    kind: 'story_message',
+                    sourceId,
+                    sourceBranchId: 'main',
+                    sourceFloor: 12,
+                    sourceFloorBasis: 'branch_ordinal_v1',
+                    authorization: {
+                        holderPersonId: 'sealed-person',
+                        audience: 'holder_only',
+                        recipientPersonIds: [],
+                        acquisition: 'seen',
+                        snapshot: createStoryEpistemicAuthorizationSnapshot(sourceId, 1, 1000),
+                    },
+                    generationRevisionId: 'generation-r1',
+                    createdBy: 'assistant',
+                    evidenceHash: 'sealed-source-evidence',
+                },
+                reviewStatus: 'source_verified',
+                status: 'active',
+                createdAt: 1000,
+                updatedAt: 1000,
+            },
+        });
+        const box: EventBox = {
+            id: 'box1', charId: src, name: '一次出游', tags: ['trip'],
+            summaryNodeId: 'n1', liveMemoryIds: ['n2'], archivedMemoryIds: [],
+            summaryCoveredMemoryIds: ['n2'], compressionCount: 1, createdAt: 1000, updatedAt: 2000,
+            lastCompressedAt: 2000, storyScope: scope,
+        };
+        const summaryEpistemic = buildHolderOnlyDerivedStoryEpistemicRecord(
+            [source], { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+            'ep-sealed-summary', 2000,
+        );
+        expect(summaryEpistemic).toBeTruthy();
+        const lineage = buildStoryHolderSealedSummarySourceSnapshot([source], [source]);
+        const eventBoxSnapshot = buildStoryHolderSealedSummaryEventBoxSnapshot(box);
+        expect(lineage).toBeTruthy();
+        expect(eventBoxSnapshot).toBeTruthy();
+        const metadata: StoryHolderSealedSummaryMetadata = {
+            version: 1,
+            holderCharacterId: src,
+            holderPersonId: 'sealed-person',
+            eventBoxId: box.id,
+            eventBoxSnapshot: eventBoxSnapshot!,
+            scope,
+            sourceMemoryIds: ['n2'],
+            lineageMemoryIds: ['n2'],
+            sourceSnapshot: lineage!.snapshot,
+            sourceSnapshotFingerprint: lineage!.fingerprint,
+            promptRevisionFingerprint: 'prompt-fingerprint',
+            summaryRevision: 1,
+            createdAt: 2000,
+        };
+        await MemoryNodeDB.saveMany([
+            source,
+            makeNode('n1', src, {
+                content: '角色专属封存摘要正文',
+                eventBoxId: 'box1',
+                isBoxSummary: true,
+                sourceRefs: [sourceRef],
+                storyScope: scope,
+                derivedFromMemoryIds: ['n2'],
+                epistemic: summaryEpistemic!,
+                storyHolderSealedSummary: metadata,
+            }),
+        ]);
+        await EventBoxDB.save(box);
+
+        const file = await exportMemoryPalace([{ id: src, name: '苏予' }], { includeVectors: false });
+        const dst = 'char_dst_sealed_summary';
+        const result = await importMemoryPalace(file, dst);
+        expect(result.quarantinedSealedSummaries).toBe(1);
+        expect(result.warning).toContain('重新生成并核验');
+
+        const importedNodes = await MemoryNodeDB.getByCharId(dst);
+        const importedSummary = importedNodes.find(node => node.content === '角色专属封存摘要正文')!;
+        const importedBox = (await EventBoxDB.getByCharId(dst)).find(item => item.name === '一次出游')!;
+        expect(importedSummary.storyHolderSealedSummary).toEqual(metadata);
+        expect(importedSummary.eventBoxId).toBe(importedBox.id);
+        expect(importedSummary.eventBoxId).not.toBe(metadata.eventBoxId);
+        expect(importedSummary.epistemic?.status).toBe('revoked');
+        const recallContext: StoryEpistemicRecallContext = {
+            requester: {
+                perspective: 'character',
+                personId: 'sealed-person',
+                scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+            },
+            identityLinks: [],
+        };
+        expect(isStoryHolderSealedSummaryCurrent(importedSummary, importedNodes, importedBox, recallContext)).toBe(false);
+    });
+
 });
 
 describe('窗台期盼人工纠错', () => {

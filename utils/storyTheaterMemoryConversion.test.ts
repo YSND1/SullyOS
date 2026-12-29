@@ -51,7 +51,7 @@ describe('story box → character memory',()=>{
   });
   expect(record?.sources).toHaveLength(2);
   expect(record?.sources?.[0]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'public_story',recipientPersonIds:[],acquisition:'participant'},sourceBranchId:entry.id,sourceFloor:1,sourceFloorBasis:'branch_ordinal_v1',createdBy:'assistant',generationRevisionId:`story-theater:${entry.id}:10:r2`});
-  expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-teller'},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
+  expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-teller',snapshot:{revision:1,capturedAt:200,sourceRevisionId:`story-theater:${entry.id}:11:r1`}},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
   expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
    {...recipientSource,metadata:{...recipientSource.metadata,theaterKnowledgeRecipientCharacterIds:['another-character']}},
   ],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500)).toBeUndefined();
