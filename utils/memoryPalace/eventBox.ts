@@ -18,7 +18,12 @@ import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { computeNodesDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
-import { canShareMemoryStoryScope } from './storyScope';
+import {
+    auditEventBoxStoryScopes,
+    canShareMemoryNodeStoryScope,
+    canShareMemoryStoryScope,
+    canShareMemoryStoryScopeWithNode,
+} from './storyScope';
 
 // ─── ID 生成 ───────────────────────────────────────────
 
@@ -58,31 +63,40 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
     const newIds = memoryIds.filter(id => !inBox.has(id));
     if (newIds.length === 0) return [];
 
+    // Validate the complete current box plus proposed members before any write.
+    // A node may carry Story refs without a redundant storyScope field.
+    const auditIds = [...new Set([...inBox, ...newIds])];
+    const auditRows = (await Promise.all(auditIds.map(id => MemoryNodeDB.getById(id))))
+        .filter((node): node is MemoryNode => Boolean(node));
+    const audit = auditEventBoxStoryScopes(box, auditRows);
+    if (audit.status !== 'legacy_unclassified' && audit.status !== 'consistent') {
+        console.warn(`📦 [EventBox] 拒绝向范围不一致的事件盒写入：${box.id} (${audit.status})`);
+        return [];
+    }
+
+    const added: string[] = [];
     for (const id of newIds) {
-        const node = await MemoryNodeDB.getById(id);
+        const node = auditRows.find(row => row.id === id);
         if (!node) continue;
-        if (!canShareMemoryStoryScope(box.storyScope, node.storyScope)) {
-            console.warn(`📦 [EventBox] 拒绝跨故事世代/分支绑定：${node.id} → ${box.id}`);
-            continue;
-        }
+        if (!canShareMemoryStoryScopeWithNode(box.storyScope, node)) continue;
         // 跳过已被其他 box 占用的（理论上调用方应已处理跨 box）
         if (node.eventBoxId && node.eventBoxId !== box.id) continue;
         node.eventBoxId = box.id;
-        // 加入活池前确保不是 archived/summary 状态
         if (!node.isBoxSummary && !node.archived) {
             box.liveMemoryIds.push(id);
         } else if (node.archived) {
             box.archivedMemoryIds.push(id);
         }
-        // summary 节点不加任何池（summaryNodeId 单独管理）
         await MemoryNodeDB.save(node);
+        added.push(id);
     }
 
+    if (added.length === 0) return [];
     // Keep structural revisions monotonic even if the wall clock moves backwards or
     // a prior batch detach deliberately advanced updatedAt within the same millisecond.
     box.updatedAt = Math.max(Date.now(), box.updatedAt + 1);
     await EventBoxDB.save(box);
-    return newIds;
+    return added;
 }
 
 // loadNode 必须显式传：事务里调用要传事务内的读法，默认另开事务的话会让调用方的事务提前提交。
@@ -117,6 +131,23 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
     const scope = boxes[0].storyScope;
     if (boxes.some(box => !canShareMemoryStoryScope(scope, box.storyScope))) {
         throw new Error('不能合并属于不同故事、世代或分支的事件盒');
+    }
+    // Audit every member (including summaries and covered IDs) before the first
+    // mutation. This prevents a sourceRefs-only legacy node from hiding a
+    // cross-branch EventBox behind an absent outer storyScope.
+    for (const box of boxes) {
+        const memberIds = [...new Set([
+            ...box.liveMemoryIds,
+            ...box.archivedMemoryIds,
+            ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+            ...(box.summaryCoveredMemoryIds || []),
+        ])];
+        const rows = (await Promise.all(memberIds.map(id => MemoryNodeDB.getById(id))))
+            .filter((node): node is MemoryNode => Boolean(node));
+        const audit = auditEventBoxStoryScopes(box, rows);
+        if (audit.status !== 'legacy_unclassified' && audit.status !== 'consistent') {
+            throw new Error(`事件盒包含混合或未验证的剧情范围，拒绝合并：${box.id} (${audit.status})`);
+        }
     }
 
     const sorted = [...boxes].sort((a, b) => {
@@ -248,7 +279,7 @@ export async function bindMemoriesIntoEventBox(
         }
 
         // 故事世代是硬边界：缺少 scope 的旧节点不能自动混入已分类的剧情记忆。
-        if (existingNodes.some(node => !canShareMemoryStoryScope(newNode.storyScope, node.storyScope))) {
+        if (existingNodes.some(node => !canShareMemoryNodeStoryScope(newNode, node))) {
             console.warn(`📦 [EventBox] 拒绝跨故事世代/分支关联：${newId}`);
             continue;
         }
@@ -268,7 +299,7 @@ export async function bindMemoriesIntoEventBox(
         }
 
         const candidateBoxes = [...openBoxes, ...sealedBoxes, ...overflowBoxes];
-        if (candidateBoxes.some(box => !canShareMemoryStoryScope(newNode.storyScope, box.storyScope))) {
+        if (candidateBoxes.some(box => !canShareMemoryStoryScopeWithNode(box.storyScope, newNode))) {
             console.warn(`📦 [EventBox] 拒绝并入 scope 不一致的已有事件盒：${newId}`);
             continue;
         }
@@ -393,7 +424,7 @@ export async function detachFromEventBoxInTx(
         if (isSummaryNode) {
             throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
         }
-        if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
+        if (!canShareMemoryStoryScopeWithNode(box.storyScope, node)) {
             throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
         }
         // The summary is a separate pointer, not a live/archived member. It may be
