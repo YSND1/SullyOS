@@ -1775,22 +1775,23 @@ export const EventBoxDB = {
                 if (finished || !sourceLoaded || pendingNodes !== 0) return;
                 finished = true;
                 try {
-                    if (!source || source.charId !== charId) {
+                    if (!source || currentSource.charId !== charId) {
                         throw new Error('来源事件盒不存在或不属于当前角色');
                     }
-                    if (source.summaryNodeId && source.summaryCoveredMemoryIds === undefined) {
+                    const currentSource = source;
+                    if (currentSource.summaryNodeId && currentSource.summaryCoveredMemoryIds === undefined) {
                         throw new Error('这个旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再拆分成员');
                     }
 
                     const selected = loadedNodes as MemoryNode[];
                     if (selected.some(node => !node || node.charId !== charId || node.supersededAt
-                        || node.isBoxSummary || node.id === source.summaryNodeId)) {
+                        || node.isBoxSummary || node.id === currentSource.summaryNodeId)) {
                         throw new Error('所选成员中存在已删除、失效或属于其他角色的记录；未执行拆分');
                     }
 
-                    const live = [...source.liveMemoryIds];
-                    const archived = [...source.archivedMemoryIds];
-                    const covered = new Set(source.summaryCoveredMemoryIds || []);
+                    const live = [...currentSource.liveMemoryIds];
+                    const archived = [...currentSource.archivedMemoryIds];
+                    const covered = new Set(currentSource.summaryCoveredMemoryIds || []);
                     const seenPools = new Set<string>();
                     const resolveNodeScopeKey = (node: MemoryNode): string | undefined => {
                         const keys = new Set<string>();
@@ -1832,10 +1833,10 @@ export const EventBoxDB = {
                     const now = Date.now();
                     const targetId = `eb_${now}_${Math.random().toString(36).slice(2, 8)}`;
                     const targetName = (name || '').replace(/\s+/g, ' ').trim().slice(0, 100)
-                        || `${source.name} · 拆分`;
+                        || `${currentSource.name} · 拆分`;
                     const targetTags = Array.isArray(tags)
                         ? [...new Set(tags.filter(tag => typeof tag === 'string').map(tag => tag.trim()).filter(Boolean))].slice(0, 20)
-                        : [...source.tags];
+                        : [...currentSource.tags];
                     const target: EventBox = {
                         id: targetId,
                         charId,
@@ -1853,12 +1854,12 @@ export const EventBoxDB = {
                         sealed: false,
                     };
 
-                    const sourceWasSealed = Boolean(source.sealed);
-                    const sourceLive = [...source.liveMemoryIds];
-                    const sourceArchived = [...source.archivedMemoryIds];
+                    const sourceWasSealed = Boolean(currentSource.sealed);
+                    const sourceLive = [...currentSource.liveMemoryIds];
+                    const sourceArchived = [...currentSource.archivedMemoryIds];
                     const targetLive: string[] = [];
-                    const history = [...(source.membershipHistory || [])];
-                    let at = Math.max(now, source.updatedAt + 1);
+                    const history = [...(currentSource.membershipHistory || [])];
+                    let at = Math.max(now, currentSource.updatedAt + 1);
                     const groupId = `split_${at}_${Math.random().toString(36).slice(2, 8)}`;
 
                     for (let index = 0; index < selected.length; index++) {
@@ -1901,10 +1902,10 @@ export const EventBoxDB = {
                         updatedNodes.push({ ...node, eventBoxId: targetId, archived: false });
                     }
 
-                    source.liveMemoryIds = sourceLive;
-                    source.archivedMemoryIds = sourceArchived;
-                    source.membershipHistory = history.slice(-100);
-                    source.updatedAt = at;
+                    currentSource.liveMemoryIds = sourceLive;
+                    currentSource.archivedMemoryIds = sourceArchived;
+                    currentSource.membershipHistory = history.slice(-100);
+                    currentSource.updatedAt = at;
                     target.updatedAt = at;
                     boxes.put(source);
                     boxes.add(target);
