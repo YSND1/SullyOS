@@ -195,6 +195,7 @@ export function memorySourceSnapshotKey(node: MemoryNode): string {
         summaryDateRange: node.summaryDateRange ?? null,
         isBoxSummary: node.isBoxSummary ?? false,
         origin: node.origin ?? null,
+        archived: node.archived ?? false,
     });
 }
 
@@ -211,7 +212,7 @@ export interface GuardedMemoryEdit {
      * 'content'：只看正文，给只依赖正文的向量用；'exists'：只要还在，给用户自己的保存用（以这次保存为准）。
      * 'scope'：Story / Generation / Branch 与 sourceRefs 必须保持不变，给提取产生的定向修改用。
      */
-    check?: 'edits' | 'content' | 'exists' | 'scope' | 'epistemic';
+    check?: 'edits' | 'content' | 'exists' | 'scope' | 'epistemic' | 'source_review';
 }
 
 /** 后台整理由几条源记忆产出的新记忆（合并、反刍出的困惑等） */
@@ -311,6 +312,10 @@ export const MemoryNodeDB = {
                 })) return;
                 if (check === 'epistemic' && JSON.stringify(current.epistemic || null)
                     !== JSON.stringify(edit.snapshot.epistemic || null)) return;
+                // Source-review confirmations bind the complete provenance/revision snapshot,
+                // not only the text or Story scope. Concurrent review/source changes must retry.
+                if (check === 'source_review'
+                    && memorySourceSnapshotKey(current) !== memorySourceSnapshotKey(edit.snapshot)) return;
                 result.intactIds.add(current.id);
                 if (edit.patch) {
                     const next: MemoryNode = withMemorySourceDependencyKeys({ ...current, ...edit.patch, id: current.id, charId: current.charId });
