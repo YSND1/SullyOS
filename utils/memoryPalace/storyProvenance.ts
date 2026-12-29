@@ -480,6 +480,29 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
 }
 
 /**
+ * A legacy node may accumulate more than one reviewed source floor, but every
+ * attached ref must belong to the exact same user-confirmed Story/Generation/Branch.
+ * Unknown-generation refs cannot be silently upgraded into a confirmed generation.
+ */
+export function canAppendLegacySourceRefToScope(
+    node: Pick<MemoryNode, 'sourceRefs' | 'storyScope'>,
+    scope: MemoryStoryScope,
+): boolean {
+    if (!scope?.storyId?.trim() || !scope.generationId?.trim() || !scope.branchId?.trim()) return false;
+    const sameScope = (value: MemoryStoryScope) =>
+        value.storyId === scope.storyId
+        && value.generationId === scope.generationId
+        && value.branchId === scope.branchId;
+    if (node.storyScope && !sameScope(node.storyScope)) return false;
+    return (node.sourceRefs || []).every(ref =>
+        ref.kind === 'story_theater'
+        && ref.storyId === scope.storyId
+        && ref.generationId === scope.generationId
+        && ref.branchId === scope.branchId,
+    );
+}
+
+/**
  * Apply an explicit human decision to the candidate link. Confirming a node link
  * never confirms its Story / Generation / Branch: that is a separate user decision.
  */
