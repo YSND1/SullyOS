@@ -262,7 +262,10 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         }
         setExpandedTraceId(entry.id);
         if (Object.prototype.hasOwnProperty.call(sourceNodesByEntry, entry.id)) return;
-        const ids = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+        const ids = [...new Set([
+            ...(entry.sourceMemoryIds || []),
+            ...(entry.sourceHistory || []).flatMap(revision => revision.sourceMemoryIds || []),
+        ].filter(id => typeof id === 'string' && id.trim()))];
         if (ids.length === 0) {
             setSourceNodesByEntry(current => ({ ...current, [entry.id]: [] }));
             return;
@@ -518,9 +521,27 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                             {' · '}{revision.sourceMemoryIds?.length || 0} 条历史来源
                                                                         </p>
                                                                         {(revision.sourceMemoryIds || []).length > 0 && (
-                                                                            <p className="text-[10px] text-slate-500 mt-1 break-all">
-                                                                                来源 ID：{revision.sourceMemoryIds?.join('、')}
-                                                                            </p>
+                                                                            <div className="mt-2 space-y-2">
+                                                                                {(revision.sourceMemoryIds || []).map(id => {
+                                                                                    const node = sourceNodesByEntry[e.id]?.find(item => item.id === id);
+                                                                                    const oldVersion = node?.revisionHistory?.find(item => item.at === revision.at);
+                                                                                    return (
+                                                                                        <div key={id} className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                                                                                            <p className="text-[10px] font-mono text-slate-500">{id}</p>
+                                                                                            {oldVersion ? (
+                                                                                                <>
+                                                                                                    <p className="text-[10px] text-slate-500 mt-1">该来源节点在同一修订时刻保存的旧正文：</p>
+                                                                                                    <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap mt-1">{oldVersion.content}</p>
+                                                                                                </>
+                                                                                            ) : node ? (
+                                                                                                <p className="text-[10px] text-amber-700 mt-1">来源节点仍存在，但没有与这条门牌修订同一时间保存的旧正文快照；当前版本仅供定位，不作为旧门牌内容的证据。</p>
+                                                                                            ) : (
+                                                                                                <p className="text-[10px] text-amber-700 mt-1">来源节点已不存在或不属于当前角色，保留的 ID 仍可供审计。</p>
+                                                                                            )}
+                                                                                        </div>
+                                                                                    );
+                                                                                })}
+                                                                            </div>
                                                                         )}
                                                                     </div>
                                                                 ))}
