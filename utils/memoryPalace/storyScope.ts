@@ -65,9 +65,9 @@ export function hasExplicitLegacyStoryScopeMarker(
     tags: readonly unknown[] | undefined,
     content?: string,
 ): boolean {
-    const contentText = String(content || '').trimStart();
+    const contentText = String(content || '').normalize('NFKC').trimStart().toLocaleLowerCase();
     if (contentText.startsWith('【剧情《') || contentText.startsWith('【剧情事件盒')
-        || contentText.startsWith('【StoryTheater') || contentText.startsWith('【Story Theater')) return true;
+        || contentText.startsWith('【storytheater') || contentText.startsWith('【story theater')) return true;
     if (!Array.isArray(tags)) return false;
     return tags.some(tag => {
         if (typeof tag !== 'string') return false;
