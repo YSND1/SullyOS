@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
-import { buildMemoryEventGraphElements, suggestEventBoxSplitGroups } from './eventGraph';
+import { buildMemoryEventGraphElements, suggestEventBoxMergeCandidates, suggestEventBoxSplitGroups } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
     id, charId: 'char', name: id, tags: [], summaryNodeId: `summary-${id}`,
@@ -864,5 +864,68 @@ describe('conservative mixed EventBox split suggestions', () => {
         expect(report.groups).toEqual([]);
         expect(report.warnings).toHaveLength(1);
         expect(report.warnings[0]).toContain('1 条成员');
+    });
+});
+
+
+describe('review-only EventBox merge candidates', () => {
+    const scope = { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' as const };
+    const box = (id: string, name: string, memberId: string, extra: Partial<EventBox> = {}): EventBox => ({
+        id, charId: 'char', name, tags: [], summaryNodeId: null,
+        liveMemoryIds: [memberId], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope: scope, ...extra,
+    });
+    const member = (id: string, boxId: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
+        ...makeNode(id, id), eventBoxId: boxId, storyScope: scope, archived: false, ...extra,
+    });
+
+    it('suggests exact normalized duplicate names only as manual-review candidates', () => {
+        const left = box('left', '  百花宴 ', 'left-node');
+        const right = box('right', '百花宴', 'right-node');
+        const result = suggestEventBoxMergeCandidates(
+            [left, right],
+            [member('left-node', left.id), member('right-node', right.id)],
+        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+            sourceBoxId: left.id, targetBoxId: right.id,
+            confidence: 'review_only', evidence: 'same_name', sharedSourceCount: 0,
+        });
+        expect(result[0].reason).toContain('只是候选线索');
+    });
+
+    it('suggests shared exact source floors but does not infer that the two memories are identical', () => {
+        const left = box('left', '一次见面', 'left-node');
+        const right = box('right', '初次相遇', 'right-node');
+        const sourceRef = {
+            kind: 'story_theater' as const, storyId: scope.storyId, generationId: scope.generationId,
+            branchId: scope.branchId, messageId: 42, originMessageId: 42,
+            originBranchId: 'main', sourceRevision: 3, originConfidence: 'stable' as const, recordedAt: 100,
+        };
+        const result = suggestEventBoxMergeCandidates(
+            [left, right],
+            [
+                member('left-node', left.id, { sourceRefs: [sourceRef] }),
+                member('right-node', right.id, { sourceRefs: [sourceRef] }),
+            ],
+        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({ evidence: 'shared_source', sharedSourceCount: 1 });
+        expect(result[0].reason).toContain('仍需人工核对');
+    });
+
+    it('suppresses candidates across story scopes and boxes with summary coverage', () => {
+        const left = box('left', '同名事件', 'left-node');
+        const crossScope = box('cross', '同名事件', 'cross-node', {
+            storyScope: { ...scope, storyId: 'story-b' },
+        });
+        const covered = box('covered', '同名事件', 'covered-node', { summaryCoveredMemoryIds: ['covered-node'] });
+        const nodes = [
+            member('left-node', left.id),
+            member('cross-node', crossScope.id, { storyScope: { ...scope, storyId: 'story-b' } }),
+            member('covered-node', covered.id),
+        ];
+        expect(suggestEventBoxMergeCandidates([left, crossScope], nodes)).toEqual([]);
+        expect(suggestEventBoxMergeCandidates([left, covered], nodes)).toEqual([]);
     });
 });
