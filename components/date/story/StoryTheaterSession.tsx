@@ -1372,6 +1372,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 return;
             }
         }
+        if (!rerollTarget && !continueRequested && preflightText
+            && instructionAudience === 'selected_participants'
+            && instructionRecipients.filter(id => actors.some(actor => actor.id === id)).length === 0) {
+            addToast('请至少选择一位角色接收本轮幕后指令。', 'error');
+            return;
+        }
+        if (!rerollTarget && !continueRequested && preflightText
+            && instructionAudience === 'director_only' && actors.length === 1) {
+            addToast('单角色模式没有独立导演请求；请改为指定该角色或全体参与者。', 'error');
+            return;
+        }
         if (archiveLock.current) return;
         sendLock.current = true;
         failedArchiveThisTurn.current = false;
@@ -1404,6 +1415,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 ? previousUser?.metadata?.theaterContinue === true
                 : continueRequested || (retry && latest?.metadata?.theaterContinue === true);
             const modelText = isContinueTurn ? buildStoryContinueInstruction(promptIdentityName) : text;
+            const instructionMetadataForTurn = isReroll
+                ? previousUser?.metadata
+                : retry
+                    ? latest?.metadata
+                    : (continueRequested || assistantOpening)
+                        ? { theaterInstructionAudience: 'all_participants', theaterInstructionPolicyVersion: 1 }
+                        : instructionAudienceMetadata;
             const draftAffinityInputs = affinityEnabled ? actors.map(actor => {
                 const draft = affinityDrafts[actor.id] || EMPTY_AFFINITY_DRAFT;
                 return normalizeAffinityInput({ ...draft, characterId: actor.id, characterName: actor.name }, actor);
@@ -1418,6 +1436,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     : retry
                         ? latest.id
                         : await saveCentralAndMirrors('user', text, {
+                            ...(instructionMetadataForTurn || {}),
                             ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
                             ...(isContinueTurn ? { theaterContinue: true } : {}),
                         });
@@ -1440,12 +1459,25 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             throwIfAborted(generation.signal);
+            const instructionFallback = '本轮没有发送给你的额外用户侧指令。请只根据你可见的公开剧情和角色上下文继续，不要猜测其他受众的幕后指令。';
+            const instructionForTarget = (target: StoryInstructionTarget) =>
+                projectStoryTheaterUserInstruction(promptEntry, modelText, instructionMetadataForTurn, target)
+                    ?? instructionFallback;
+            const singleInstructionTarget: StoryInstructionTarget = actors.length === 1
+                ? { kind: 'actor', characterId: actors[0].id }
+                : { kind: 'director' };
+            const singleInstructionText = instructionForTarget(singleInstructionTarget);
+            const publicInstructionText = projectStoryTheaterUserInstruction(
+                promptEntry, modelText, instructionMetadataForTurn, { kind: 'public_scene' },
+            ) || '';
             const [actorContextValue, maskMemoryContext, vectorRecall] = await generation.wait(Promise.all([
                 actors.length > 1
-                    ? Promise.all(actors.map(actor => buildActorContext(actor, modelText, promptEntry, current)))
-                    : buildActorContexts(modelText, promptEntry, current),
-                buildMaskMemoryContext(modelText, promptEntry, current),
-                independentRecall(modelText, selectStoryTheaterPublicMessages(promptEntry, visibleHistory).slice(-8), promptEntry, current),
+                    ? Promise.all(actors.map(actor => buildActorContext(
+                        actor, instructionForTarget({ kind: 'actor', characterId: actor.id }), promptEntry, current,
+                    )))
+                    : buildActorContexts(singleInstructionText, promptEntry, current),
+                buildMaskMemoryContext(actors.length === 0 ? singleInstructionText : '', promptEntry, current),
+                independentRecall(publicInstructionText, selectStoryTheaterPublicMessages(promptEntry, visibleHistory).slice(-8), promptEntry, current),
             ]));
             const actorContextBlocks = Array.isArray(actorContextValue) ? actorContextValue : [actorContextValue];
             // Archives have no holder/audience projection yet. Only narrator-only sessions may
@@ -1471,14 +1503,23 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 characterNames: string[],
                 historyRecipientId?: string,
                 publicHistoryOnly = false,
+                instructionTarget?: StoryInstructionTarget,
             ) => {
+                const resolvedInstructionTarget: StoryInstructionTarget = instructionTarget || (
+                    historyRecipientId && actors.some(actor => actor.id === historyRecipientId)
+                        ? { kind: 'actor', characterId: historyRecipientId }
+                        : { kind: 'director' }
+                );
                 const scopedAffinityInputs = actors.length > 1
                     ? historyRecipientId
                         ? affinityInputs.filter(item => item.characterId === historyRecipientId
                             || (!item.characterId && item.characterName === characterNames[0]))
                         : []
                     : affinityInputs;
-                const promptModelInput = appendStoryAffinityInputs(modelText, scopedAffinityInputs);
+                const projectedInstruction = projectStoryTheaterUserInstruction(
+                    promptEntry, modelText, instructionMetadataForTurn, resolvedInstructionTarget,
+                ) ?? instructionFallback;
+                const promptModelInput = appendStoryAffinityInputs(projectedInstruction, scopedAffinityInputs);
                 const pendingTurn = { role: 'user' as const, content: buildStoryTheaterUserInstructionEnvelope(promptModelInput) };
                 const hasRestrictedParticipant = !!promptEntry.branch?.world && [
                     'user', ...actors.map(actor => actor.id),
@@ -1491,6 +1532,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     : 'retain';
                 const authorizedHistoryRows = selectStoryTheaterPromptHistory(promptEntry, visibleHistory, {
                     recipientCharacterId: historyRecipientId,
+                    instructionTarget: resolvedInstructionTarget,
                     publicHistoryOnly,
                     recipientMemoryMode: recipientMode,
                     hasRestrictedParticipant,
@@ -1597,7 +1639,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     members: actors,
                     getMemberId: actor => actor.id,
                     prepareMember: async (actor, index) => {
-                        const prepared = compilePayload(actorContextBlocks[index] || '', [actor.name], actor.id);
+                        const prepared = compilePayload(actorContextBlocks[index] || '', [actor.name], actor.id, false, { kind: 'actor', characterId: actor.id });
                         const lastUserIndex = prepared.payload.map(message => message.role).lastIndexOf('user');
                         prepared.payload.splice(lastUserIndex >= 0 ? lastUserIndex : prepared.payload.length, 0, {
                             role: 'system', content: MULTI_ACTOR_PUBLIC_DRAFT_GUARD,
@@ -1629,7 +1671,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     orchestrate: async drafts => {
                         const usableDrafts = drafts.filter(draft => !draft.skipped);
                         if (!usableDrafts.length) return { timeline: '', callbacks: [] };
-                        const director = compilePayload(directorSlot, actors.map(actor => actor.name), undefined, true);
+                        const director = compilePayload(directorSlot, actors.map(actor => actor.name), undefined, true, { kind: 'director' });
                         const directorMessages = [...director.payload];
                         const lastUserIndex = directorMessages.map(message => message.role).lastIndexOf('user');
                         const draftBlock = '\\n\\n### 各角色独立草稿（仅导演可见）\\n'
@@ -1673,7 +1715,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 if (!generated.trim()) throw new Error('本轮所有角色的独立草稿均未能生成，请检查角色模型配置后重试。');
             } else {
                 const singleRecipientId = actors.length === 1 ? actors[0].id : mask.characterId || undefined;
-                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), singleRecipientId, actors.length === 0 && !singleRecipientId);
+                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), singleRecipientId, actors.length === 0 && !singleRecipientId, singleInstructionTarget);
                 promptTokenCount = estimateStoryTokens(single.payload.map(message => message.role + '\\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\\n'));
                 setContextTokens(promptTokenCount);
                 setContextTokensExact(false);
