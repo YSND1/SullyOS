@@ -148,7 +148,8 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
 
 function appendPlateSourceRevision(base: PlateEntry, now: number): PlateEntry['sourceHistory'] {
     const sourceMemoryIds = [...new Set((base.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
-    if (sourceMemoryIds.length === 0 && !base.provenanceStatus && !base.organizerPromptRevision) return base.sourceHistory;
+    // Callers invoke this only when text, source lineage, or prompt revision changes.
+    // Preserve even legacy/unknown snapshots so an untracked old entry is not overwritten silently.
     return [...(base.sourceHistory || []), {
         at: now,
         text: base.text,
@@ -189,6 +190,8 @@ export function mergePlateEntries(
             : base?.text === itemText && base.organizerPromptRevision
                 ? { organizerPromptRevision: { ...base.organizerPromptRevision } }
                 : { organizerPromptRevision: undefined };
+        const promptRevisionChanged = Boolean(base && organizerPromptRevision
+            && JSON.stringify(base.organizerPromptRevision || null) !== JSON.stringify(organizerPromptRevision));
         const cited = [...new Set((itemSourceIds || []).filter(id => typeof id === 'string' && id.trim()))];
         const validCitations = cited.length > 0
             && provenance.provenanceStatus === 'verified_general'
@@ -199,7 +202,8 @@ export function mergePlateEntries(
                 ...promptRevisionPatch,
                 provenanceStatus: 'verified_general' as const,
                 ...(base && (base.text !== itemText
-                    || JSON.stringify(base.sourceMemoryIds || []) !== JSON.stringify(cited))
+                    || JSON.stringify(base.sourceMemoryIds || []) !== JSON.stringify(cited)
+                    || promptRevisionChanged)
                     ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
             };
         }
@@ -208,7 +212,9 @@ export function mergePlateEntries(
                 ...(base.sourceMemoryIds?.length ? { sourceMemoryIds: base.sourceMemoryIds } : {}),
                 ...promptRevisionPatch,
                 provenanceStatus: base.provenanceStatus ?? 'legacy_unknown',
-                ...(base.sourceHistory ? { sourceHistory: base.sourceHistory } : {}),
+                ...(promptRevisionChanged
+                    ? { sourceHistory: appendPlateSourceRevision(base, now) }
+                    : base.sourceHistory ? { sourceHistory: base.sourceHistory } : {}),
             };
         }
         return {
