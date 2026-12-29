@@ -29,7 +29,7 @@ export interface MemoryOrganizerPromptRevision {
     systemPromptFingerprint?: string;
     algorithm: 'fnv1a32';
     capturedAt: number;
-    purpose: 'extraction' | 'event_compression' | 'external_import';
+    purpose: 'extraction' | 'event_compression' | 'external_import' | 'room_plate';
 }
 
 export interface MemoryOrganizerPromptSnapshot {
