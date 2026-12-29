@@ -203,7 +203,8 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                         const verified = Boolean(candidate.fingerprint && verifiedFingerprints[candidate.box.id] === candidate.fingerprint);
                         return (
                             <div key={candidate.box.id} style={{ display: 'grid', gap: 7, padding: 8, borderRadius: 9, background: '#fff', border: '1px solid #e0e7ff' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>\n                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                    <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ fontSize: 10, fontWeight: 700, color: '#1e293b' }}>{candidate.box.name}</div>
                                     <div style={{ marginTop: 2, fontSize: 8, color: candidate.eligible ? '#64748b' : '#92400e' }}>
                                         {candidate.eligible
