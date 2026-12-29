@@ -113,6 +113,22 @@ export interface EventBoxStoryScopeAudit {
     resolvedScope?: MemoryStoryScope;
 }
 
+/**
+ * Missing legacy IDs can be tolerated only for an unscoped legacy box whose
+ * surviving rows are all unclassified. Missing rows are not rendered; any known
+ * scoped/invalid member or declared box scope keeps the operation blocked.
+ */
+export function canContinueEventBoxScopeOperation(
+    boxScope: MemoryStoryScope | undefined,
+    audit: EventBoxStoryScopeAudit,
+): boolean {
+    if (audit.status === 'legacy_unclassified' || audit.status === 'consistent') return true;
+    return audit.status === 'missing_members'
+        && !boxScope
+        && audit.scopedMemoryIds.length === 0
+        && audit.invalidMemoryIds.length === 0;
+}
+
 /** Read-only audit; never modifies an EventBox or any MemoryNode. */
 export function auditEventBoxStoryScopes(
     box: {
