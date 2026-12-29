@@ -9,12 +9,13 @@ import { createSpaceStorage, listUserSpaces, rawSpaceStorage } from '../userSpac
 import type {
     MemoryNode, MemoryVector, MemoryLink, MemoryBatch,
     TopicBox, Anticipation, MemoryRoom, BoxStatus, AnticipationStatus,
-    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, MemoryMembershipAudit, MemoryStoryScope, MemorySourceRef, LinkType,
+    EventBox, EventBoxCompositionAudit, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, MemoryMembershipAudit, MemoryStoryScope, MemorySourceRef, LinkType,
 } from './types';
 import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP } from './types';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
+import { buildEventBoxCompositionSnapshot, validateEventBoxCompositionClusters } from './eventBoxComposition';
 import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
 
@@ -2802,6 +2803,179 @@ export const EventBoxDB = {
 
     getByCharId: (charId: string) =>
         getAllByIndex<EventBox>(STORE_EVENT_BOXES, 'charId', charId),
+
+    commitCompositionAudit: async (
+        charId: string,
+        boxId: string,
+        audit: EventBoxCompositionAudit,
+    ): Promise<EventBox> => {
+        const db = await openDB();
+        let saved: EventBox | undefined;
+        const result = await new Promise<EventBox>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            let box: EventBox | undefined;
+            let loadedNodes: Array<MemoryNode | undefined> = [];
+            let boxLoaded = false;
+            let pendingNodes = 0;
+            let failure: unknown;
+            tx.oncomplete = () => saved ? resolve(saved) : reject(failure || new Error('事件盒审计未提交'));
+            tx.onerror = () => reject(failure || tx.error || new Error('事件盒审计事务失败'));
+            tx.onabort = () => reject(failure || tx.error || new Error('事件盒审计已回滚'));
+
+            const commit = () => {
+                if (!boxLoaded || pendingNodes !== 0 || !box) return;
+                try {
+                    if (box.charId !== charId) throw new Error('事件盒不存在或不属于当前角色');
+                    const snapshot = buildEventBoxCompositionSnapshot(box, loadedNodes.filter(
+                        (node): node is MemoryNode => Boolean(node),
+                    ));
+                    if (!snapshot || snapshot.eventBoxSnapshot !== audit.eventBoxSnapshot
+                        || snapshot.sourceSnapshot !== audit.sourceSnapshot
+                        || JSON.stringify([...snapshot.memberIds].sort()) !== JSON.stringify([...audit.memberIds].sort())) {
+                        throw new Error('事件盒成员或来源在分析期间发生变化，请重新分析');
+                    }
+                    const clusters = validateEventBoxCompositionClusters(
+                        audit.status, audit.confidence, audit.clusters, snapshot.memberIds,
+                    );
+                    if (!clusters) throw new Error('模型返回的事件分组不完整或包含无效成员，未保存审计结果');
+                    saved = {
+                        ...box,
+                        updatedAt: audit.createdAt,
+                        compositionAudit: {
+                            ...audit,
+                            clusters,
+                            memberIds: snapshot.memberIds,
+                            eventBoxSnapshot: snapshot.eventBoxSnapshot,
+                            sourceSnapshot: snapshot.sourceSnapshot,
+                            reviewStatus: 'pending',
+                            reviewedAt: undefined,
+                        },
+                    };
+                    boxes.put(saved);
+                } catch (error) {
+                    failure = error;
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                }
+            };
+
+            const boxRequest = boxes.get(boxId);
+            boxRequest.onsuccess = () => {
+                box = boxRequest.result as EventBox | undefined;
+                boxLoaded = true;
+                if (!box || box.charId !== charId) {
+                    failure = new Error('事件盒不存在或不属于当前角色');
+                    tx.abort();
+                    return;
+                }
+                const memberIds = [...box.liveMemoryIds, ...box.archivedMemoryIds];
+                pendingNodes = memberIds.length;
+                loadedNodes = new Array(memberIds.length);
+                if (pendingNodes === 0) { commit(); return; }
+                memberIds.forEach((id, index) => {
+                    const request = nodes.get(id);
+                    request.onsuccess = () => {
+                        loadedNodes[index] = request.result as MemoryNode | undefined;
+                        pendingNodes--;
+                        commit();
+                    };
+                    request.onerror = () => {
+                        failure = request.error || new Error('读取事件盒成员失败');
+                        tx.abort();
+                    };
+                });
+            };
+            boxRequest.onerror = () => {
+                failure = boxRequest.error || new Error('读取事件盒失败');
+                tx.abort();
+            };
+        });
+        notifyMemoryNodesChanged(charId);
+        return result;
+    },
+
+    confirmCompositionAudit: async (
+        charId: string,
+        boxId: string,
+        now = Date.now(),
+    ): Promise<EventBox> => {
+        const db = await openDB();
+        let saved: EventBox | undefined;
+        const result = await new Promise<EventBox>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            let box: EventBox | undefined;
+            let loadedNodes: Array<MemoryNode | undefined> = [];
+            let boxLoaded = false;
+            let pendingNodes = 0;
+            let failure: unknown;
+            tx.oncomplete = () => saved ? resolve(saved) : reject(failure || new Error('事件盒范围确认未提交'));
+            tx.onerror = () => reject(failure || tx.error || new Error('事件盒范围确认事务失败'));
+            tx.onabort = () => reject(failure || tx.error || new Error('事件盒范围确认已回滚'));
+
+            const commit = () => {
+                if (!boxLoaded || pendingNodes !== 0 || !box) return;
+                try {
+                    const audit = box.compositionAudit;
+                    const snapshot = buildEventBoxCompositionSnapshot(box, loadedNodes.filter(
+                        (node): node is MemoryNode => Boolean(node),
+                    ));
+                    if (box.charId !== charId || !audit || !snapshot
+                        || audit.eventBoxSnapshot !== snapshot.eventBoxSnapshot
+                        || audit.sourceSnapshot !== snapshot.sourceSnapshot
+                        || JSON.stringify([...audit.memberIds].sort()) !== JSON.stringify([...snapshot.memberIds].sort())) {
+                        throw new Error('事件盒或来源已变化，当前审计结果过期，请重新分析');
+                    }
+                    if (audit.status === 'mixed') throw new Error('该事件盒被判定为混合事件，必须先拆分，不能确认成单一事件');
+                    if (audit.reviewStatus !== 'pending') throw new Error('该事件盒审计状态已变化，请刷新后重试');
+                    saved = {
+                        ...box,
+                        updatedAt: now,
+                        compositionAudit: { ...audit, reviewStatus: 'user_confirmed', reviewedAt: now },
+                    };
+                    boxes.put(saved);
+                } catch (error) {
+                    failure = error;
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                }
+            };
+
+            const boxRequest = boxes.get(boxId);
+            boxRequest.onsuccess = () => {
+                box = boxRequest.result as EventBox | undefined;
+                boxLoaded = true;
+                if (!box || box.charId !== charId) {
+                    failure = new Error('事件盒不存在或不属于当前角色');
+                    tx.abort();
+                    return;
+                }
+                const memberIds = [...box.liveMemoryIds, ...box.archivedMemoryIds];
+                pendingNodes = memberIds.length;
+                loadedNodes = new Array(memberIds.length);
+                if (pendingNodes === 0) { commit(); return; }
+                memberIds.forEach((id, index) => {
+                    const request = nodes.get(id);
+                    request.onsuccess = () => {
+                        loadedNodes[index] = request.result as MemoryNode | undefined;
+                        pendingNodes--;
+                        commit();
+                    };
+                    request.onerror = () => {
+                        failure = request.error || new Error('读取事件盒成员失败');
+                        tx.abort();
+                    };
+                });
+            };
+            boxRequest.onerror = () => {
+                failure = boxRequest.error || new Error('读取事件盒失败');
+                tx.abort();
+            };
+        });
+        notifyMemoryNodesChanged(charId);
+        return result;
+    },
 
     /** 批量保存（merge/compression 场景用） */
     saveMany: async (boxes: EventBox[]): Promise<void> => saveEventBoxesPreservingRelationHistory(boxes),
