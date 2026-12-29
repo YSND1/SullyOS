@@ -24,6 +24,7 @@ import { storyFloorDate } from './storyChronology';
 import { isImageValue } from './blobRef';
 import { normalizeStoryCanonForkSnapshot } from './storyCanon';
 import { normalizeStoryPersonGraph } from './storyPersonGraph';
+import { resolveStoryInstructionAudience } from './storyTheaterInstructionAudience';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
@@ -1390,12 +1391,29 @@ export const selectStoryTheaterMessagesVisibleToCharacter = (
     return !!stamp && stamp.recipientCharacterIds.includes(characterId);
 });
 
+const storyInstructionParticipantIds = (entry: StoryTheaterEntry): string[] => [
+    ...new Set([
+        ...(entry.characterIds || []),
+        ...(entry.mask?.type === 'character' ? [entry.mask.id] : []),
+    ].filter(id => typeof id === 'string' && id.trim())),
+];
+
+const isStoryInstructionVisibleTo = (
+    entry: StoryTheaterEntry,
+    row: Message,
+    target: { kind: 'actor'; characterId: string } | { kind: 'director' },
+): boolean => row.role !== 'user' || resolveStoryInstructionAudience(
+    row.metadata,
+    target,
+    storyInstructionParticipantIds(entry),
+).allowed;
+
 /** The director sees public story history only; recipient-scoped and unknown assistant turns stay private. */
 export const selectStoryTheaterPublicMessages = (
     entry: StoryTheaterEntry,
     rows: Message[],
 ): Message[] => rows.filter(row => {
-    if (row.role !== 'assistant') return true;
+    if (row.role === 'user') return isStoryInstructionVisibleTo(entry, row, { kind: 'director' });
     return resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story';
 });
 
@@ -1427,14 +1445,18 @@ export const selectStoryTheaterPromptHistory = (
         : options.publicHistoryOnly
             ? selectStoryTheaterPublicMessages(entry, rows)
             : rows;
+    const instructionTarget = options.recipientCharacterId
+        ? { kind: 'actor' as const, characterId: options.recipientCharacterId }
+        : { kind: 'director' as const };
+    const instructionScoped = selected.filter(row => isStoryInstructionVisibleTo(entry, row, instructionTarget));
     const shouldHideInheritedFloors = !!entry.branch?.world && (
         options.publicHistoryOnly
             ? options.hasRestrictedParticipant === true
             : options.recipientMemoryMode !== undefined && options.recipientMemoryMode !== 'retain'
     );
     return shouldHideInheritedFloors
-        ? selected.filter(message => message.metadata?.theaterInheritedFloor !== true)
-        : selected;
+        ? instructionScoped.filter(message => message.metadata?.theaterInheritedFloor !== true)
+        : instructionScoped;
 };
 
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
