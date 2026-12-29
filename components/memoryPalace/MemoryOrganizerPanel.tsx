@@ -414,6 +414,54 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         }
     };
 
+    const revalidateLegacySourceCandidate = async (
+        item: LegacyMemorySourceReviewItem,
+    ): Promise<LegacyMemorySourceReviewItem> => {
+        const allMessages = await DB.getMessagesByCharId(charId, true);
+        const mirrorRows = allMessages.filter(message =>
+            !message.groupId && message.metadata?.source === 'story_theater_memory',
+        );
+        const selectedMirror = item.mirrorMessageId
+            ? mirrorRows.find(message => message.id === item.mirrorMessageId) : undefined;
+        if (item.mirrorMessageId && !selectedMirror) {
+            throw new Error('原始剧情镜像已不存在，不能继续确认这条来源。');
+        }
+        const centralMessageId = item.centralMessageId
+            ?? item.pairEvidence?.centralMessageId
+            ?? item.centralMessageEvidence?.centralMessageId
+            ?? (Number.isSafeInteger(selectedMirror?.metadata?.theaterCentralId)
+                ? Number(selectedMirror?.metadata?.theaterCentralId) : undefined);
+        if (!Number.isSafeInteger(centralMessageId) || Number(centralMessageId) <= 0) {
+            throw new Error('候选没有可重新核验的中央剧情楼层 ID。');
+        }
+        const relatedMirrors = mirrorRows.filter(message =>
+            message.metadata?.theaterCentralId === centralMessageId,
+        );
+        const centralRows = await DB.getMessagesByIds([centralMessageId]);
+        const pairAudit = auditLegacyStoryMirrorPairs([...relatedMirrors, ...centralRows]);
+        const refreshed = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: item.memoryNodeId,
+            ...(item.mirrorMessageId ? { mirrorMessageId: item.mirrorMessageId } : {}),
+            ...(item.centralMessageId ? { centralMessageId: item.centralMessageId } : {}),
+            basis: item.basis,
+            ...(item.score !== undefined ? { score: item.score } : {}),
+        }], pairAudit)[0];
+        if (!refreshed || refreshed.pairStatus === 'pair_unverified') {
+            throw new Error('中央楼层与角色镜像的当前配对未通过核验；请重新载入候选。');
+        }
+        if (item.pairStatus === 'exact_pair_verified'
+            && (refreshed.pairStatus !== 'exact_pair_verified'
+                || JSON.stringify(item.pairEvidence) !== JSON.stringify(refreshed.pairEvidence))) {
+            throw new Error('中央楼层或镜像的修订/来源信息在审核期间发生变化；请重新载入候选。');
+        }
+        if (item.pairStatus === 'central_message_verified'
+            && (refreshed.pairStatus !== 'central_message_verified'
+                || JSON.stringify(item.centralMessageEvidence) !== JSON.stringify(refreshed.centralMessageEvidence))) {
+            throw new Error('中央剧情楼层在审核期间发生变化；请重新载入候选。');
+        }
+        return refreshed;
+    };
+
     const persistSourceReviewRecord = async (
         node: MemoryNode,
         record: MemorySourceReviewRecord,
@@ -445,7 +493,16 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError('这条候选尚未通过中央剧情楼层核验，不能确认节点来源。');
             return;
         }
-        const reviewed = resolveLegacyMemorySourceReview(item, decision, 'user', Date.now());
+        let currentItem = item;
+        if (decision === 'confirm_source') {
+            try {
+                currentItem = await revalidateLegacySourceCandidate(item);
+            } catch (reason) {
+                setError(reason instanceof Error ? reason.message : '来源凭据已变化，请重新审核。');
+                return;
+            }
+        }
+        const reviewed = resolveLegacyMemorySourceReview(currentItem, decision, 'user', Date.now());
         const candidateMirror = reviewed.mirrorMessageId
             ? sourceReviewViews[node.id]?.mirrorById.get(reviewed.mirrorMessageId) : undefined;
         const centralMessageId = reviewed.pairEvidence?.centralMessageId
@@ -500,15 +557,30 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError('当前原始楼层无法重新核验，请先重新载入候选来源。');
             return;
         }
+        const freshCandidate = await revalidateLegacySourceCandidate(candidate);
+        const freshEntries = await DB.getStoryTheaters();
+        const freshEntry = freshEntries.find(item => item.id === record.sourceTheaterId);
+        if (!freshEntry || freshCandidate.pairStatus === 'pair_unverified'
+            || (freshCandidate.pairEvidence?.theaterId ?? freshCandidate.centralMessageEvidence?.theaterId) !== record.sourceTheaterId) {
+            setError('原始剧情楼层或分支身份在审核期间发生变化；请重新载入并核对。');
+            return;
+        }
+        const currentIdentity = freshEntry.memoryIdentity;
+        if (!currentIdentity?.storyId?.trim() || !currentIdentity.generationId?.trim()
+            || currentIdentity.storyId !== identity.storyId
+            || currentIdentity.generationId !== identity.generationId) {
+            setError('剧情分支的 Story / Generation 身份在审核期间发生变化；未追加来源引用。');
+            return;
+        }
         const scope = {
-            storyId: identity.storyId,
-            ...(identity.storyLabel ? { storyLabel: identity.storyLabel } : {}),
-            generationId: identity.generationId,
-            ...(identity.generationLabel ? { generationLabel: identity.generationLabel } : {}),
-            branchId: entry.id,
+            storyId: currentIdentity.storyId,
+            ...(currentIdentity.storyLabel ? { storyLabel: currentIdentity.storyLabel } : {}),
+            generationId: currentIdentity.generationId,
+            ...(currentIdentity.generationLabel ? { generationLabel: currentIdentity.generationLabel } : {}),
+            branchId: freshEntry.id,
             confidence: 'user_confirmed' as const,
         };
-        const reviewed = resolveLegacyMemorySourceReview(candidate, 'confirm_source', 'user', Date.now(), scope);
+        const reviewed = resolveLegacyMemorySourceReview(freshCandidate, 'confirm_source', 'user', Date.now(), scope);
         const ref = buildTraceOnlyMemorySourceRefFromReviewedCandidate(reviewed);
         if (!ref) {
             setError('来源或范围凭据不完整，未创建原始楼层引用。');
