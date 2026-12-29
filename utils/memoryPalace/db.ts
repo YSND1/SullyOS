@@ -1721,7 +1721,7 @@ export const EventBoxDB = {
                     const previouslySummarizedStale = fresh.summaryNodeId ? retired : [];
                     const summaryCoveredMemoryIds = [...new Set([
                         ...previouslyCovered.filter(id => !dropped.has(id) && !uncoverIds.has(id)),
-                        ...included.filter(id => !uncoverIds.has(id)), ...previouslySummarizedStale,
+                        ...[...included].filter(id => !uncoverIds.has(id)), ...previouslySummarizedStale,
                     ])];
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
