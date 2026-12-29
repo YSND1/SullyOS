@@ -28,6 +28,81 @@ export interface MemoryOrganizerPromptSnapshot {
     prompt: string;
     revision: Omit<MemoryOrganizerPromptRevision, 'purpose'>;
 }
+export interface MemoryOrganizerPromptHistoryEntry {
+    /** Exact effective organizer rules prompt used by a real memory task. */
+    prompt: string;
+    /** Editable custom value to restore into the organizer settings field. */
+    organizerPromptValue: string | null;
+    revision: Omit<MemoryOrganizerPromptRevision, 'purpose'>;
+}
+
+const MEMORY_ORGANIZER_PROMPT_HISTORY_KEY = 'os_memory_palace_organizer_prompt_history';
+const MEMORY_ORGANIZER_PROMPT_HISTORY_LIMIT = 30;
+
+function readMemoryOrganizerPromptHistoryStore(): MemoryOrganizerPromptHistoryEntry[] {
+    try {
+        if (typeof localStorage === 'undefined') return [];
+        const raw = localStorage.getItem(MEMORY_ORGANIZER_PROMPT_HISTORY_KEY);
+        if (!raw) return [];
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed.filter((item): item is MemoryOrganizerPromptHistoryEntry => {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+            const value = item as Record<string, unknown>;
+            const revision = value.revision as Record<string, unknown> | undefined;
+            return typeof value.prompt === 'string'
+                && (value.organizerPromptValue === null || typeof value.organizerPromptValue === 'string')
+                && !!revision
+                && typeof revision.fingerprint === 'string'
+                && /^fnv1a32:[0-9a-f]{8}$/i.test(revision.fingerprint)
+                && revision.algorithm === 'fnv1a32'
+                && Number.isFinite(revision.capturedAt)
+                && Number(revision.capturedAt) > 0;
+        }).slice(-MEMORY_ORGANIZER_PROMPT_HISTORY_LIMIT);
+    } catch (error) {
+        console.warn('[MemoryPalace] failed to read organizer prompt revision history', error);
+        return [];
+    }
+}
+
+function persistMemoryOrganizerPromptHistory(
+    snapshot: MemoryOrganizerPromptSnapshot,
+    organizerPromptValue: unknown,
+): void {
+    try {
+        if (typeof localStorage === 'undefined') return;
+        const history = readMemoryOrganizerPromptHistoryStore();
+        const existing = history.findIndex(item => item.revision.fingerprint === snapshot.revision.fingerprint);
+        const entry: MemoryOrganizerPromptHistoryEntry = {
+            prompt: snapshot.prompt,
+            organizerPromptValue: typeof organizerPromptValue === 'string' ? organizerPromptValue : null,
+            revision: { ...snapshot.revision },
+        };
+        if (existing >= 0) history.splice(existing, 1);
+        history.push(entry);
+        localStorage.setItem(
+            MEMORY_ORGANIZER_PROMPT_HISTORY_KEY,
+            JSON.stringify(history.slice(-MEMORY_ORGANIZER_PROMPT_HISTORY_LIMIT)),
+        );
+    } catch (error) {
+        // History is an audit aid; a storage quota error must not block memory work.
+        console.warn('[MemoryPalace] failed to persist organizer prompt revision history', error);
+    }
+}
+
+/** Returns prompt versions actually used by a task, newest first. */
+export function readMemoryOrganizerPromptHistory(): MemoryOrganizerPromptHistoryEntry[] {
+    return readMemoryOrganizerPromptHistoryStore().slice().reverse();
+}
+
+/** Returns a custom settings value suitable for restoring; null means the saved default. */
+export function getOrganizerPromptRestoreValue(
+    fingerprint: string,
+): string | null | undefined {
+    return readMemoryOrganizerPromptHistoryStore()
+        .find(item => item.revision.fingerprint === fingerprint)?.organizerPromptValue;
+}
+
 
 /** Stable deterministic fingerprint over the final prompt including system hard boundaries. */
 export function fingerprintMemoryOrganizerPrompt(prompt: string): string {
@@ -69,7 +144,10 @@ export function buildMemoryOrganizerPromptSnapshot(
 
 /** Read prompt text and its exact revision together so the stored fingerprint matches the prompt sent to the model. */
 export function readMemoryOrganizerPromptSnapshot(capturedAt = Date.now()): MemoryOrganizerPromptSnapshot {
-    return buildMemoryOrganizerPromptSnapshot(readStoredMemoryOrganizerPromptValue(), capturedAt);
+    const organizerPromptValue = readStoredMemoryOrganizerPromptValue();
+    const snapshot = buildMemoryOrganizerPromptSnapshot(organizerPromptValue, capturedAt);
+    persistMemoryOrganizerPromptHistory(snapshot, organizerPromptValue);
+    return snapshot;
 }
 
 export const MEMORY_ORGANIZER_HARD_BOUNDARIES = `【系统硬边界（不可由自定义提示词关闭或覆盖）】
