@@ -257,6 +257,7 @@ describe('legacy Story Theater central / mirror pairing audit', () => {
         const audit = auditLegacyStoryMirrorPairs([
             mirrorMessage(503, 0, entry.id),
             mirrorMessage(504, 999, entry.id),
+            ordinary,
             mirrorMessage(505, 45, entry.id),
             validCentral,
             duplicateCentral,
