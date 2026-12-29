@@ -105,9 +105,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
+    const latestSourceReviewRecords = (node: MemoryNode) => {
+        const latestByCandidate = new Map<string, MemorySourceReviewRecord>();
+        for (const record of node.sourceReviewHistory || []) {
+            const key = JSON.stringify([record.mirrorMessageId ?? null, record.centralMessageId ?? null]);
+            latestByCandidate.set(key, record);
+        }
+        return [...latestByCandidate.values()].sort((a, b) => b.at - a.at);
+    };
+
     const latestSourceLinkReview = (node: MemoryNode) => {
         const fingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
-        return (node.sourceReviewHistory || []).slice().reverse().find(record =>
+        return latestSourceReviewRecords(node).find(record =>
             (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed')
             && record.memorySnapshotFingerprint === fingerprint,
         );
@@ -365,7 +374,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             if (manualMessageId && manualCandidate.length === 0) {
                 throw new Error('这个消息 ID 不是可核验的剧情中央楼层或当前角色的剧情镜像。');
             }
-            const remembered: LegacyMemorySourceCandidate[] = (node.sourceReviewHistory || [])
+            const remembered: LegacyMemorySourceCandidate[] = latestSourceReviewRecords(node)
                 .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
                 .map((record): LegacyMemorySourceCandidate => ({
                     memoryNodeId: node.id,
@@ -376,7 +385,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     ...(record.score !== undefined ? { score: record.score } : {}),
                 }))
                 .filter(record => Boolean(record.mirrorMessageId) !== Boolean(record.centralMessageId));
-            const rejectedKeys = new Set((node.sourceReviewHistory || [])
+            const rejectedKeys = new Set(latestSourceReviewRecords(node)
                 .filter(record => record.decision === 'source_rejected')
                 .map(record => JSON.stringify([record.mirrorMessageId || null, record.centralMessageId || null])));
             const activeGenerated: LegacyMemorySourceCandidate[] = generated.filter(candidate =>
@@ -543,9 +552,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 ...(reviewed.mirrorMessageId ? { mirrorMessageId: reviewed.mirrorMessageId } : {}),
                 ...(centralMessageId ? { centralMessageId } : {}),
                 ...(sourceTheaterId ? { sourceTheaterId } : {}),
-                ...(decision === 'confirm_source'
-                    ? { memorySnapshotFingerprint: buildLegacyMemorySourceCandidateFingerprint(freshNode) }
-                    : {}),
+                memorySnapshotFingerprint: buildLegacyMemorySourceCandidateFingerprint(freshNode),
                 scopeStatus: 'unresolved',
             };
             await persistSourceReviewRecord(node, record, {}, view.nodeSnapshotKey);
@@ -614,7 +621,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError('记忆正文、来源或范围已变化，或已有来源与当前故事范围不一致；未追加来源引用。');
             return;
         }
-        const latestCandidateReview = [...(fresh.sourceReviewHistory || [])].reverse().find(review =>
+        const latestCandidateReview = latestSourceReviewRecords(fresh).find(review =>
             review.centralMessageId === record.centralMessageId
             && review.mirrorMessageId === record.mirrorMessageId,
         );
@@ -1543,7 +1550,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         ) : null}
                                         {(() => {
                                             const currentFingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
-                                            const pendingScope = [...(node.sourceReviewHistory || [])].reverse()
+                                            const pendingScope = latestSourceReviewRecords(node)
                                                 .find(record => record.decision === 'source_confirmed'
                                                     && record.scopeStatus === 'unresolved'
                                                     && record.memorySnapshotFingerprint === currentFingerprint);
@@ -1740,11 +1747,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                                     || item.pairStatus === 'central_message_verified';
                                                                 const reviewHistory = node.sourceReviewHistory || [];
                                                                 const currentFingerprint = buildLegacyMemorySourceCandidateFingerprint(node);
-                                                                const alreadyConfirmed = reviewHistory.some(record =>
+                                                                const latestCandidateReview = latestSourceReviewRecords(node).find(record =>
                                                                     record.centralMessageId === centralId
-                                                                    && (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed')
-                                                                    && record.memorySnapshotFingerprint === currentFingerprint,
+                                                                    && record.mirrorMessageId === item.mirrorMessageId,
                                                                 );
+                                                                const alreadyConfirmed = Boolean(latestCandidateReview
+                                                                    && (latestCandidateReview.decision === 'source_confirmed'
+                                                                        || latestCandidateReview.decision === 'scope_confirmed')
+                                                                    && latestCandidateReview.memorySnapshotFingerprint === currentFingerprint);
                                                                 const basisLabel = item.basis === 'explicit_node_pointer' ? '原记忆中的消息指针'
                                                                     : item.basis === 'exact_content_match' ? '正文完全匹配'
                                                                         : item.basis === 'fuzzy_similarity' ? '正文相似度候选'
