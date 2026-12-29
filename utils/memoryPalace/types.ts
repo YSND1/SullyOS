@@ -148,6 +148,30 @@ export interface MemoryNodeRevision {
     epistemic?: StoryEpistemicRecord;
 }
 
+export type MemorySourceReviewDecision =
+    | 'source_confirmed'
+    | 'source_rejected'
+    | 'deferred'
+    | 'scope_confirmed';
+
+/**
+ * Immutable audit record for a user-reviewed legacy source candidate.
+ * Confirming a message link and confirming a Story/Generation/Branch scope
+ * are deliberately separate decisions.
+ */
+export interface MemorySourceReviewRecord {
+    at: number;
+    decision: MemorySourceReviewDecision;
+    basis: 'explicit_node_pointer' | 'exact_content_match' | 'fuzzy_similarity' | 'timestamp_proximity' | 'manual_candidate';
+    score?: number;
+    pairStatus: 'exact_pair_verified' | 'central_message_verified' | 'pair_unverified';
+    mirrorMessageId?: number;
+    centralMessageId: number;
+    sourceTheaterId: string;
+    scopeStatus: 'unresolved' | 'user_confirmed';
+    scope?: MemoryStoryScope;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -176,6 +200,8 @@ export interface MemoryNode {
     supersededAt?: number | null;
     /** Latest 20 immutable content/provenance snapshots captured before manual edits. */
     revisionHistory?: MemoryNodeRevision[];
+    /** User decisions linking legacy nodes to original floors and separately confirming their Story scope. */
+    sourceReviewHistory?: MemorySourceReviewRecord[];
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
     sourceRefs?: MemorySourceRef[];
     /** Derived multiEntry index keys for precise source-floor invalidation; rebuilt on every write. */
