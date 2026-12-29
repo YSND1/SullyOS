@@ -1860,7 +1860,7 @@ export const EventBoxDB = {
                             targetLiveMemoryIdsAfterMove: [...created.liveMemoryIds],
                             targetArchivedMemoryIdsAfterMove: [],
                         };
-                        created.membershipHistory.push(audit);
+                        created.membershipHistory = [...(created.membershipHistory || []), audit];
                         auditIds.push(audit.id);
                         committedNodes.push({ ...node, eventBoxId: id, archived: false });
                     }
