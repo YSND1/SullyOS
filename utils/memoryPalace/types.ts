@@ -184,6 +184,21 @@ export interface MemorySourceReviewRecord {
     scope?: MemoryStoryScope;
 }
 
+/** Durable audit marker for a holder-private Story Theater summary revision. */
+export interface StoryHolderSealedSummaryMetadata {
+    version: 1;
+    holderCharacterId: string;
+    holderPersonId: string;
+    scope: MemoryStoryScope;
+    sourceMemoryIds: string[];
+    lineageMemoryIds: string[];
+    sourceSnapshot: string;
+    sourceSnapshotFingerprint: string;
+    promptRevisionFingerprint: string;
+    summaryRevision: number;
+    createdAt: number;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -208,6 +223,8 @@ export interface MemoryNode {
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
     /** Exact source MemoryNode IDs for multi-source derived summaries; recursively verified before global reuse. */
     derivedFromMemoryIds?: string[];
+    /** Optional holder-private Story Theater summary marker; legacy summaries are never auto-promoted. */
+    storyHolderSealedSummary?: StoryHolderSealedSummaryMetadata;
     /** Superseded by a changed upstream source; retained for audit but excluded from recall. */
     supersededAt?: number | null;
     /** Latest 20 immutable content/provenance/prompt snapshots captured before manual edits. */
