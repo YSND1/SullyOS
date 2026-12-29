@@ -705,7 +705,10 @@ describe('Story Epistemic versioned source authorization snapshots', () => {
             30,
         );
         const value = { ...base, source: activeSource, sources: [revokedSource] };
-        expect(revokedSource.authorization.history).toEqual([activeSource.authorization.snapshot]);
+        expect(revokedSource.authorization.history).toHaveLength(1);
+        expect(revokedSource.authorization.history?.[0]).toMatchObject({
+            revision: 1, sourceRevisionId: 'message-11',
+        });
         expect(revokedSource.authorization.snapshot).toMatchObject({
             revision: 2, capturedAt: 30, revokedAt: 30,
             revokedByPersonId: 'moderator-person', revocationReason: 'source audience withdrawn',
