@@ -144,6 +144,12 @@ describe('holder-sealed summary source planning', () => {
         });
     });
 
+    it('fails closed for a legacy source node without Epistemic metadata', () => {
+        expect(prepare([sourceNode({ epistemic: undefined })])).toEqual({
+            ok: false, reason: 'missing_provenance',
+        });
+    });
+
     it('rejects revoked epistemic evidence', () => {
         const node = sourceNode();
         node.epistemic = { ...node.epistemic!, status: 'revoked' };
