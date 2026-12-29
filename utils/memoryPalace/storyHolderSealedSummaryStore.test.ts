@@ -47,7 +47,7 @@ function sourceNode(id: string, content = id, overrides: Partial<MemoryNode> = {
             sourceBranchId: 'main',
             sourceFloor: floor,
             sourceFloorBasis: 'branch_ordinal_v1',
-            authorization,
+            authorization: { ...authorization, snapshot: { snapshotId: `${sourceId}:authorization:1`, revision: 1, capturedAt: 1, sourceRevisionId: sourceId } },
             generationRevisionId: 'generation-revision-1',
             createdBy: 'assistant',
             evidenceHash: `evidence-${id}`,
