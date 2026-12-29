@@ -317,7 +317,7 @@ describe('regenerateEventBoxSummary', () => {
         const automatic = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
         expect(automatic).toEqual({ compressed: 0, skipped: 1 });
         await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
-            .rejects.toThrow('来源缺少完整且同一持有人的授权');
+            .rejects.toThrow('事件盒来源授权不完整或跨人物');
         expect(mocks.safeFetchJson).not.toHaveBeenCalled();
         expect((await EventBoxDB.getById('box-1'))?.liveMemoryIds).toEqual(['live-1', 'live-2', 'live-3', 'live-4']);
         expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(false);
