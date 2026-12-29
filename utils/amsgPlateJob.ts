@@ -120,12 +120,23 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     const row = m as Record<string, unknown>;
     const lines = asStringArray(row.lines);
     const sourceMemoryIds = row.sourceMemoryIds === undefined ? undefined : asStringArray(row.sourceMemoryIds);
+    const unattributedLines = row.unattributedLines === undefined ? undefined : asStringArray(row.unattributedLines);
+    const evidenceLines = row.evidenceLines === undefined ? undefined
+      : Array.isArray(row.evidenceLines) && row.evidenceLines.every(line =>
+          !!line && typeof line === 'object'
+          && typeof (line as Record<string, unknown>).sourceMemoryId === 'string'
+          && typeof (line as Record<string, unknown>).text === 'string')
+        ? row.evidenceLines as Array<{ sourceMemoryId: string; text: string }> : null;
     if (!isPlateRoomValue(row.room) || !lines
         || (row.sourceMemoryIds !== undefined && !sourceMemoryIds)
+        || (row.unattributedLines !== undefined && !unattributedLines)
+        || (row.evidenceLines !== undefined && !evidenceLines)
         || (row.provenanceStatus !== undefined && row.provenanceStatus !== 'verified_general' && row.provenanceStatus !== 'legacy_unknown')) return null;
     materials.push({
       room: row.room, lines,
       ...(sourceMemoryIds ? { sourceMemoryIds } : {}),
+      ...(evidenceLines ? { evidenceLines } : {}),
+      ...(unattributedLines ? { unattributedLines } : {}),
       ...(row.provenanceStatus ? { provenanceStatus: row.provenanceStatus as 'verified_general' | 'legacy_unknown' } : {}),
     });
   }
@@ -248,9 +259,14 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
     });
   }
 
-  const items = o.items.filter(
-    (i): i is PlateLLMItem => !!i && typeof i === 'object' && typeof (i as PlateLLMItem).text === 'string',
-  );
+  const items = o.items.flatMap((value): PlateLLMItem[] => {
+    if (!value || typeof value !== 'object' || typeof (value as PlateLLMItem).text !== 'string') return [];
+    const item = value as PlateLLMItem;
+    const sourceMemoryIds = Array.isArray(item.sourceMemoryIds)
+      && item.sourceMemoryIds.every(id => typeof id === 'string')
+      ? [...new Set(item.sourceMemoryIds)] : undefined;
+    return [{ ...item, ...(sourceMemoryIds ? { sourceMemoryIds } : { sourceMemoryIds: undefined }) }];
+  });
   const usage = normalizePlateUsage(o.usage);
 
   return {
