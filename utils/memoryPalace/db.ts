@@ -2058,7 +2058,7 @@ export const EventBoxDB = {
                         history.push(audit);
                         auditIds.push(audit.id);
                         movedMemoryIds.push(node.id);
-                        committedNodes.push({ ...node, eventBoxId: targetBoxId });
+                        committedNodes.push({ ...node, eventBoxId: targetBoxId, archived: collection === 'archived' });
                     };
                     for (const node of liveNodes) append(node, 'live');
                     for (const node of archivedNodes) append(node, 'archived');
