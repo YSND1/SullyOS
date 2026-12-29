@@ -370,6 +370,7 @@ export async function updatePlateFromBoxSummary(
             room,
             lines: [summaryContent.trim()],
             sourceMemoryIds: [sourceNode.id],
+            evidenceLines: [{ sourceMemoryId: sourceNode.id, text: summaryContent.trim() }],
             provenanceStatus: 'verified_general',
         }],
         llmConfig,
@@ -438,12 +439,19 @@ export async function consolidateAllPlates(
             .filter(Boolean)
             .map(l => l.slice(0, MATERIAL_LINE_MAX_CHARS * 2)); // 领悟全文可到 200 字，放宽截断
         const sourceNodes = pickMaterialNodes(allNodes, room, sinceTs);
+        const evidenceLines = sourceNodes.map(n => ({
+            sourceMemoryId: n.id,
+            text: n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS),
+        }));
         return {
             room,
-            lines: [...extra, ...sourceNodes.map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS))],
-            ...(sourceNodes.length ? { sourceMemoryIds: sourceNodes.map(n => n.id) } : {}),
-            ...(extra.length ? { provenanceStatus: 'legacy_unknown' as const }
-                : sourceNodes.length ? { provenanceStatus: 'verified_general' as const } : {}),
+            lines: [...extra, ...evidenceLines.map(line => line.text)],
+            ...(evidenceLines.length ? {
+                evidenceLines,
+                sourceMemoryIds: evidenceLines.map(line => line.sourceMemoryId),
+            } : {}),
+            ...(extra.length ? { unattributedLines: extra, provenanceStatus: 'legacy_unknown' as const }
+                : evidenceLines.length ? { provenanceStatus: 'verified_general' as const } : {}),
         };
     });
     // extraMaterial 同时作为 prioritySubmissions 传入：LLM 整理失败时机械兜底并入，不许蒸发。
@@ -554,10 +562,15 @@ export async function bootstrapPlatesFromHistory(
         if (batchNodes.length === 0) { nextBatch = i + 1; continue; }
         const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
             const sourceNodes = byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH);
+            const evidenceLines = sourceNodes.map(node => ({ sourceMemoryId: node.id, text: fmtLine(node) }));
             return {
                 room,
-                lines: sourceNodes.map(fmtLine),
-                ...(sourceNodes.length ? { sourceMemoryIds: sourceNodes.map(node => node.id), provenanceStatus: 'verified_general' as const } : {}),
+                lines: evidenceLines.map(line => line.text),
+                ...(evidenceLines.length ? {
+                    evidenceLines,
+                    sourceMemoryIds: evidenceLines.map(line => line.sourceMemoryId),
+                    provenanceStatus: 'verified_general' as const,
+                } : {}),
             };
         });
         // 进度在批次**开始**时上报：慢批次跑着的时候用户看到的是"正在第 N 批"，
