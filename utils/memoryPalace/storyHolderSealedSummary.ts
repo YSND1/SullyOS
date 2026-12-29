@@ -185,8 +185,8 @@ export function prepareStoryHolderSealedSummary(
 ): StoryHolderSealedSummaryPlanResult {
     if (!input || !nonEmpty(input.holderCharacterId) || !nonEmpty(input.holderPersonId)
         || !input.eventBox || input.eventBox.charId !== input.holderCharacterId
-        || (input.eventBox.storyScope && !sameScope(input.eventBox.storyScope, input.scope))
         || !input.scope || !nonEmpty(input.scope.storyId)
+        || (input.eventBox.storyScope && !sameScope(input.eventBox.storyScope, input.scope))
         || !nonEmpty(input.scope.generationId) || !nonEmpty(input.scope.branchId)
         || !['user_confirmed', 'source_verified'].includes(input.scope.confidence)
         || !Array.isArray(input.sourceNodes) || !Array.isArray(input.lineageNodes)
