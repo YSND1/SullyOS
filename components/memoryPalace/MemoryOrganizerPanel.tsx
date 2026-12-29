@@ -13,7 +13,7 @@ import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryO
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
-import { hasCompleteStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
+import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 import {
     auditLegacyStoryMirrorPairs,
     buildLegacyMemorySourceCandidates,
@@ -222,6 +222,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         .filter(node => node.isBoxSummary
             && !node.supersededAt
             && node.epistemic?.audience === 'holder_only'
+            && node.storyHolderSealedSummary?.holderCharacterId === charId
             && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => b.createdAt - a.createdAt),
     [nodes, query, branchFilter, generationFilter]);
@@ -540,7 +541,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const original = node.epistemic;
         if (!original || !['ai_inferred', 'pending_review'].includes(original.reviewStatus)
             || original.status !== 'active' || original.audience !== 'holder_only' || node.supersededAt) return;
-        if (!hasCompleteStoryEpistemicSourceAuthorization(original)) {
+        if (!hasCompleteStoryEpistemicSourceAuthorization(original)
+            || !hasVersionedStoryEpistemicSourceAuthorization(original)) {
             setError('这条记忆的逐来源授权不覆盖当前持有人，不能确认。');
             return;
         }
@@ -564,7 +566,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 || !['ai_inferred', 'pending_review'].includes(currentEpistemic.reviewStatus)
                 || currentEpistemic.audience !== 'holder_only'
                 || currentEpistemic.status !== 'active'
-                || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)) {
+                || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)
+                || !hasVersionedStoryEpistemicSourceAuthorization(currentEpistemic)) {
                 throw new Error('这条记忆或来源状态已变化，请刷新后重新核对。');
             }
             const updatedEpistemic = {
