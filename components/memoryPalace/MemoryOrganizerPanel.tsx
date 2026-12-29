@@ -13,6 +13,7 @@ import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryO
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
+import { resolveMemoryNodeStoryScopeForGrouping } from '../../utils/memoryPalace/storyScope';
 import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 import { isStoryHolderSealedSummaryCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
 import type { EventBoxSplitSnapshot } from '../../utils/memoryPalace/eventSplitAnalysis';
@@ -1038,19 +1039,21 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                                         <input type="checkbox"
                                             checked={selectedUnboxedIds.includes(node.id)}
-                                            disabled={creatingUnboxedBox || (selectedUnboxedIds.length > 0
-                                                && (() => {
-                                                    const first = nodes.find(item => item.id === selectedUnboxedIds[0]);
-                                                    if (!first) return false;
-                                                    const key = (item: MemoryNode) => {
-                                                        const scopes = getMemoryNodeStoryScopes(item);
-                                                        if (scopes.length > 1) return '';
-                                                        return scopes.length ? JSON.stringify([
-                                                            scopes[0].storyId, scopes[0].generationId || '', scopes[0].branchId,
-                                                        ]) : 'unclassified';
-                                                    };
-                                                    return key(node) !== key(first);
-                                                })())}
+                                            disabled={creatingUnboxedBox
+                                                || ['invalid', 'legacy_story_unresolved'].includes(resolveMemoryNodeStoryScopeForGrouping(node).status)
+                                                || (selectedUnboxedIds.length > 0
+                                                    && (() => {
+                                                        const first = nodes.find(item => item.id === selectedUnboxedIds[0]);
+                                                        if (!first) return false;
+                                                        const key = (item: MemoryNode) => {
+                                                            const resolution = resolveMemoryNodeStoryScopeForGrouping(item);
+                                                            if (resolution.status === 'invalid' || resolution.status === 'legacy_story_unresolved') return '';
+                                                            return resolution.status === 'resolved'
+                                                                ? JSON.stringify([resolution.scope.storyId, resolution.scope.generationId, resolution.scope.branchId])
+                                                                : 'unclassified';
+                                                        };
+                                                        return key(node) !== key(first);
+                                                    })())}
                                             onChange={event => setSelectedUnboxedIds(current => event.target.checked
                                                 ? [...current, node.id]
                                                 : current.filter(id => id !== node.id))}
