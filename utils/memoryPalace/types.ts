@@ -381,6 +381,28 @@ export interface MemoryMembershipAudit {
  * LLM 把"旧 summary? + 新活节点"整合成一个新 summary MemoryNode，
  * 原活节点全部 archived=true 不再参与召回，box.compressionCount++
  */
+export interface EventBoxCompositionCluster {
+    id: string;
+    label: string;
+    memberIds: string[];
+    rationale: string;
+}
+
+export interface EventBoxCompositionAudit {
+    version: 1;
+    status: 'coherent' | 'mixed' | 'uncertain';
+    confidence: number;
+    clusters: EventBoxCompositionCluster[];
+    memberIds: string[];
+    eventBoxSnapshot: string;
+    sourceSnapshot: string;
+    promptRevisionFingerprint: string;
+    model: string;
+    createdAt: number;
+    reviewStatus: 'pending' | 'user_confirmed' | 'rejected';
+    reviewedAt?: number;
+}
+
 export interface EventBox {
     /** All members of a scoped box must share the same narrative isolation key. */
     storyScope?: MemoryStoryScope;
@@ -409,6 +431,8 @@ export interface EventBox {
     splitFromBoxId?: string;
     /** Last 100 user edits to directed relationships originating at this event box. */
     relationHistory?: MemoryRelationAudit[];
+    /** AI-assisted event-cohesion audit, valid only for its exact member/source snapshot. */
+    compositionAudit?: EventBoxCompositionAudit;
     /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
     membershipHistory?: MemoryMembershipAudit[];
 }
