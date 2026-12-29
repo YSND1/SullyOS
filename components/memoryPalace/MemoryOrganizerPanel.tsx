@@ -553,6 +553,36 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         </button>
                                     ))}
                                 </div>
+                                {(node.revisionHistory || []).length > 0 && (
+                                    <details style={{ marginTop: 10, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
+                                        <summary style={{ cursor: 'pointer', fontSize: 10, fontWeight: 700, color: '#475569' }}>
+                                            正文修订历史（{node.revisionHistory?.length || 0}）
+                                        </summary>
+                                        <div style={{ marginTop: 7, display: 'grid', gap: 7 }}>
+                                            {node.revisionHistory?.slice().reverse().map((revision, index) => (
+                                                <div key={index} style={{ border: '1px solid #e2e8f0', borderRadius: 9, padding: 8, background: '#fafafa' }}>
+                                                    <div style={{ fontSize: 10, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap' }}>{revision.content}</div>
+                                                    <div style={{ marginTop: 4, fontSize: 9, color: '#64748b' }}>
+                                                        {formatDateTime(revision.at)} · 人工正文修订 · {revision.sourceRefs?.length || 0} 条旧来源
+                                                    </div>
+                                                    {revision.storyScope && <div style={{ marginTop: 3, fontSize: 9, color: '#6d28d9' }}>
+                                                        历史范围：{revision.storyScope.generationLabel || revision.storyScope.generationId} · {revision.storyScope.storyLabel || revision.storyScope.storyId} · {revision.storyScope.branchId}
+                                                    </div>}
+                                                    {(revision.sourceRefs || []).map((source, sourceIndex) => (
+                                                        <button key={source.branchId + ':' + source.messageId + ':' + sourceIndex}
+                                                            type="button" onClick={() => onOpenSource(source)}
+                                                            style={{ margin: '5px 5px 0 0', border: '1px solid #e0e7ff', borderRadius: 7, padding: '5px 7px', background: '#fff', color: '#4338ca', fontSize: 9 }}>
+                                                            历史原文 #{source.messageId} · revision {source.sourceRevision || '未记录'}
+                                                        </button>
+                                                    ))}
+                                                    {revision.epistemic && <div style={{ marginTop: 4, fontSize: 9, color: '#92400e' }}>
+                                                        历史知情范围：仅持有人 / {revision.epistemic.reviewStatus}
+                                                    </div>}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </details>
+                                )}
                             </article>
                         ))}
                         {unlinkedNodes.length > 0 && <section style={{ marginTop: 16, border: '1px solid #fde68a', background: '#fffbeb', borderRadius: 14, padding: 12 }}>
@@ -582,6 +612,28 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         ) : <div style={{ marginTop: 6, fontSize: 10, color: '#a16207' }}>没有已保存的故事 / 世代 / 分支标记；系统不会猜测它属于哪一世或哪条分支。</div>}
                                         <div style={{ marginTop: 5, fontSize: 10, color: '#64748b' }}>记忆日期：{formatDateTime(node.createdAt)} · 标签：{node.tags?.join('、') || '无'}</div>
                                         <div style={{ marginTop: 3, fontSize: 9, color: '#a16207' }}>原始剧情楼层未建立；核对来源后才能补录，不会自动生成虚构楼层引用。</div>
+                                        {(node.revisionHistory || []).length > 0 && (
+                                            <details style={{ marginTop: 8, borderTop: '1px solid #fef3c7', paddingTop: 7 }}>
+                                                <summary style={{ cursor: 'pointer', fontSize: 9, fontWeight: 700, color: '#92400e' }}>
+                                                    正文修订历史（{node.revisionHistory?.length || 0}）
+                                                </summary>
+                                                <div style={{ marginTop: 7, display: 'grid', gap: 6 }}>
+                                                    {node.revisionHistory?.slice().reverse().map((revision, index) => (
+                                                        <div key={index} style={{ padding: 8, border: '1px solid #f1f5f9', borderRadius: 8, background: '#fafafa' }}>
+                                                            <div style={{ fontSize: 10, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap' }}>{revision.content}</div>
+                                                            <div style={{ marginTop: 3, fontSize: 9, color: '#64748b' }}>{formatDateTime(revision.at)} · {revision.sourceRefs?.length || 0} 条历史来源</div>
+                                                            {(revision.sourceRefs || []).map((source, sourceIndex) => (
+                                                                <button key={source.branchId + ':' + source.messageId + ':' + sourceIndex}
+                                                                    type="button" onClick={() => onOpenSource(source)}
+                                                                    style={{ margin: '5px 5px 0 0', border: '1px solid #e0e7ff', borderRadius: 7, padding: '5px 7px', background: '#fff', color: '#4338ca', fontSize: 9 }}>
+                                                                    历史原文 #{source.messageId}
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </details>
+                                        )}
                                     </article>
                                 ))}
                             </div>}
