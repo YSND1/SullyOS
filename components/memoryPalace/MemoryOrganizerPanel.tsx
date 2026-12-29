@@ -407,9 +407,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const history = [...(fresh.sourceReviewHistory || []), record].slice(-50);
         const { written } = await MemoryNodeDB.commitGuarded([{
             snapshot: fresh,
-            check: 'content',
-            patch: { ...additionalPatch, sourceReviewHistory: history },
             check,
+            patch: { ...additionalPatch, sourceReviewHistory: history },
         }]);
         const updated = written[0];
         if (!updated) throw new Error('记忆正文在审核期间发生变化，请重新打开审核面板。');
