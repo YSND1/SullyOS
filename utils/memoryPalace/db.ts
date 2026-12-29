@@ -1778,9 +1778,12 @@ export const EventBoxDB = {
                         if (!sameMemoryStoryScope(node.storyScope, source.storyScope)) {
                             throw new Error('所选成员与来源事件盒的故事/世代/分支范围不一致');
                         }
-                        const inLive = live.includes(node.id);
-                        const inArchived = archived.includes(node.id);
-                        if (inLive === inArchived || seenPools.has(node.id)) {
+                        const liveCount = live.filter(id => id === node.id).length;
+                        const archivedCount = archived.filter(id => id === node.id).length;
+                        const inLive = liveCount === 1;
+                        const inArchived = archivedCount === 1;
+                        if (seenPools.has(node.id) || (inLive === inArchived)
+                            || liveCount > 1 || archivedCount > 1) {
                             throw new Error('所选成员在事件盒中的归属不唯一或不存在；未执行拆分');
                         }
                         if ((inLive && node.archived === true) || (inArchived && node.archived === false)) {
