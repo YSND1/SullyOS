@@ -131,6 +131,39 @@ describe('hasSummaryReasoningLeak', () => {
 });
 
 describe('automatic EventBox summary provenance', () => {
+    it('invalidates automatic compression when an archived source changes during the model call', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
+            summaryCoveredMemoryIds: ['archived-1'],
+        });
+        const archived = memory('archived-1', '此前摘要覆盖的归档来源', {
+            archived: true, eventBoxId: 'box-1',
+        });
+        const previousSummary = memory('summary-1', '旧摘要', {
+            archived: false, eventBoxId: 'box-1', isBoxSummary: true,
+            derivedFromMemoryIds: ['archived-1'],
+        });
+        await MemoryNodeDB.saveMany([archived, previousSummary]);
+        for (let i = 1; i <= 4; i += 1) {
+            await MemoryNodeDB.save(memory(`live-${i}`, `新增普通事实 ${i}`, {
+                archived: false, eventBoxId: 'box-1',
+            }));
+        }
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await MemoryNodeDB.save({ ...archived, content: '模型运行期间变化的归档来源' });
+            return completion('不应提交的自动摘要。');
+        });
+
+        const result = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
+        expect(result).toEqual({ compressed: 0, skipped: 1 });
+        expect((await EventBoxDB.getById('box-1'))?.summaryNodeId).toBe('summary-1');
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toBe('旧摘要');
+        for (let i = 1; i <= 4; i += 1) {
+            expect((await MemoryNodeDB.getById(`live-${i}`))?.archived).toBe(false);
+        }
+    });
+
     it('stores all source member IDs on a newly compressed summary', async () => {
         await EventBoxDB.save({
             ...box(),
