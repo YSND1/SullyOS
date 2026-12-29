@@ -337,7 +337,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             const activeGenerated: LegacyMemorySourceCandidate[] = generated.filter(candidate =>
                 !rejectedKeys.has(JSON.stringify([candidate.mirrorMessageId || null, candidate.centralMessageId || null])),
             );
-            const candidates: LegacyMemorySourceCandidate[] = [...remembered, ...manualCandidate, ...activeGenerated].filter((candidate, index, all) =>
+            const candidatePool: LegacyMemorySourceCandidate[] = [
+                ...remembered,
+                ...manualCandidate,
+                ...activeGenerated,
+            ];
+            const candidates = candidatePool.filter((candidate, index, all) =>
                 all.findIndex(item => item.mirrorMessageId === candidate.mirrorMessageId
                     && item.centralMessageId === candidate.centralMessageId) === index,
             );
