@@ -437,10 +437,11 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         if (!Number.isSafeInteger(centralMessageId) || Number(centralMessageId) <= 0) {
             throw new Error('候选没有可重新核验的中央剧情楼层 ID。');
         }
+        const verifiedCentralMessageId = Number(centralMessageId);
         const relatedMirrors = mirrorRows.filter(message =>
-            message.metadata?.theaterCentralId === centralMessageId,
+            message.metadata?.theaterCentralId === verifiedCentralMessageId,
         );
-        const centralRows = await DB.getMessagesByIds([centralMessageId]);
+        const centralRows = await DB.getMessagesByIds([verifiedCentralMessageId]);
         const pairAudit = auditLegacyStoryMirrorPairs([...relatedMirrors, ...centralRows]);
         const refreshed = buildLegacyMemorySourceReviewQueue([{
             memoryNodeId: item.memoryNodeId,
