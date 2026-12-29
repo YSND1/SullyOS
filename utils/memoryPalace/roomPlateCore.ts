@@ -16,7 +16,7 @@
  */
 
 import type { PlateEntry, PlateRoom } from './types';
-import type { MemoryOrganizerPromptRevision } from './organizerRules';
+import type { MemoryOrganizerPromptRevision } from './types';
 import {
     PLATE_ENTRY_CAPS,
     PLATE_ENTRY_HARD_MAX_CHARS,
