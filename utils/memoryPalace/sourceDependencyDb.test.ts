@@ -290,4 +290,56 @@ describe('MemoryNodeDB source dependency index', () => {
         ]);
         expect(invalidated.sort()).toEqual([nodeA.id, nodeB.id, legacy.id].sort());
     });
+
+    it('rejects a source-review decision if content or provenance changes after the review snapshot', async () => {
+        const node = makeNode('source-review-cas', makeRef('main', 41, 1));
+        await MemoryNodeDB.save(node);
+        const snapshot = (await MemoryNodeDB.getById(node.id))!;
+
+        await MemoryNodeDB.save({
+            ...snapshot,
+            sourceRefs: [makeRef('main', 41, 2)],
+        });
+        const stale = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            check: 'source_review',
+            patch: {
+                sourceReviewHistory: [{
+                    at: 10,
+                    decision: 'source_confirmed',
+                    basis: 'mirror_pair',
+                    pairStatus: 'exact_pair_verified',
+                    mirrorMessageId: 99,
+                    centralMessageId: 41,
+                    scopeStatus: 'unresolved',
+                }],
+            },
+        }]);
+        expect(stale.written).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(node.id))?.sourceReviewHistory).toBeUndefined();
+    });
+
+    it('commits a source-review decision only against the exact unchanged provenance snapshot', async () => {
+        const node = makeNode('source-review-cas-valid', makeRef('main', 42, 3));
+        await MemoryNodeDB.save(node);
+        const snapshot = (await MemoryNodeDB.getById(node.id))!;
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            check: 'source_review',
+            patch: {
+                sourceReviewHistory: [{
+                    at: 20,
+                    decision: 'source_confirmed',
+                    basis: 'mirror_pair',
+                    pairStatus: 'exact_pair_verified',
+                    mirrorMessageId: 100,
+                    centralMessageId: 42,
+                    scopeStatus: 'unresolved',
+                }],
+            },
+        }]);
+        expect(result.written).toHaveLength(1);
+        expect((await MemoryNodeDB.getById(node.id))?.sourceReviewHistory).toHaveLength(1);
+    });
+
 });
