@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
     mergePlateEntries,
     backfillRoomPlateEntrySources,
+    confirmRoomPlateEntrySourceCandidate,
     violatesBedroomRule,
     formatRoomPlatesSection,
     isRoomPlateEntrySafeForInjection,
@@ -282,7 +283,7 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(out).toContain('- 父母离异');
     });
 
-    it('旧门牌只按精确文本回填来源，无法证明的条目保持隔离', () => {
+    it('旧门牌精确文本匹配只产生待人工审核候选，不写入来源或提升可信状态', () => {
         const general = {
             id: 'general-source', charId: 'c1', content: '普通长期事实',
             room: 'user_room', tags: [], importance: 3, mood: 'neutral',
@@ -308,16 +309,38 @@ describe('formatRoomPlatesSection — 注入格式', () => {
 
         const result = backfillRoomPlateEntrySources([legacyPlate], [general, story]);
         const entries = new Map(result.plates[0].entries.map(item => [item.id, item]));
-        expect(entries.get('exact-general')).toMatchObject({
-            sourceMemoryIds: ['general-source'], provenanceStatus: 'verified_general',
-        });
-        expect(entries.get('exact-story')).toMatchObject({
-            sourceMemoryIds: ['story-source'], provenanceStatus: 'legacy_unknown',
-        });
-        expect(entries.get('unknown-legacy')).toMatchObject({ provenanceStatus: 'legacy_unknown' });
-        expect(entries.get('unknown-legacy')?.sourceMemoryIds).toEqual([]);
+        expect(entries.get('exact-general')).toMatchObject({ provenanceStatus: undefined });
+        expect(entries.get('exact-general')?.sourceMemoryIds).toBeUndefined();
+        expect(result.candidatesByEntryId.get('exact-general')).toEqual(['general-source']);
+        expect(result.candidatesByEntryId.has('exact-story')).toBe(false);
+        expect(entries.get('exact-story')?.sourceMemoryIds).toBeUndefined();
+        expect(entries.get('unknown-legacy')).toMatchObject({ provenanceStatus: undefined });
+        expect(entries.get('unknown-legacy')?.sourceMemoryIds).toBeUndefined();
         expect(entries.get('manual-approval')).toMatchObject({ provenanceStatus: 'user_confirmed' });
-        expect(result.changedPlateIds).toEqual(['c1:user_room']);
+        expect(result.changedPlateIds).toEqual([]);
+        expect(result.plates[0]).toBe(legacyPlate);
+    });
+
+
+    it('only attaches a suggested RoomPlate source after explicit user confirmation', () => {
+        const source = {
+            id: 'candidate-source', charId: 'c1', content: '同一条稳定事实',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const legacy = entry('candidate-entry', '同一条稳定事实');
+        const confirmed = confirmRoomPlateEntrySourceCandidate('c1', legacy, source.id, [source], NOW);
+        expect(confirmed.sourceMemoryIds).toEqual([source.id]);
+        expect(confirmed.provenanceStatus).toBe('user_confirmed');
+        expect(confirmed.sourceHistory?.[0]).toMatchObject({ text: legacy.text, at: NOW });
+
+        const story = {
+            ...source, id: 'story-candidate',
+            storyScope: { storyId: 'story', generationId: 'generation', branchId: 'main' },
+            sourceRefs: [{ kind: 'story_theater' }],
+        } as unknown as MemoryNode;
+        expect(() => confirmRoomPlateEntrySourceCandidate('c1', legacy, story.id, [story], NOW))
+            .toThrow('来源候选已变化');
     });
 
     it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
