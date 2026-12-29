@@ -2,6 +2,171 @@ import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
 import { buildStorySourceBatchId, getStoryFloorOrigin } from './storyLineage';
 
+/**
+ * Read-only evidence for restoring legacy character-chat mirrors to their
+ * authoritative central Story Theater message. This intentionally does not
+ * manufacture storyId / generationId / branchId or a MemorySourceRef.
+ */
+export interface LegacyStoryMirrorPairEvidence {
+    mirrorMessageId: number;
+    centralMessageId: number;
+    theaterId: string;
+    mirrorRecordedAt: number;
+    centralRecordedAt: number;
+    timestampsMatch: boolean;
+    scopeResolution: 'unresolved';
+    revisionStatus: 'unversioned' | 'versioned';
+    centralRevision?: number;
+}
+
+export interface LegacyStoryMirrorPairRejection {
+    mirrorMessageId: number;
+    centralMessageId?: number;
+    reason:
+        | 'invalid_central_reference'
+        | 'missing_central_message'
+        | 'ambiguous_central_message'
+        | 'central_message_not_story_theater'
+        | 'missing_theater_id'
+        | 'theater_mismatch'
+        | 'duplicate_mirror_reference';
+}
+
+export interface LegacyStoryMirrorPairAudit {
+    matchedPairs: LegacyStoryMirrorPairEvidence[];
+    rejectedMirrors: LegacyStoryMirrorPairRejection[];
+    unpairedCentralMessageIds: number[];
+}
+
+/**
+ * Pair old mirror records to central Story Theater rows using only the explicit
+ * theaterCentralId pointer and matching theaterId. Timestamp equality is reported
+ * as corroborating evidence, not used to infer or replace message identity.
+ *
+ * A successful pair proves message provenance only. Scope and revision remain
+ * independent: legacy rows without user-confirmed Story identity must stay
+ * unclassified, even when the pointer is exact.
+ */
+export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMirrorPairAudit {
+    const allById = new Map<number, Message[]>();
+    const mirrors: Message[] = [];
+    const centralRows: Message[] = [];
+
+    for (const message of messages) {
+        if (!Number.isSafeInteger(message.id) || message.id <= 0) continue;
+        const bucket = allById.get(message.id) || [];
+        bucket.push(message);
+        allById.set(message.id, bucket);
+
+        if (message.groupId) continue;
+        if (message.metadata?.source === 'story_theater_memory') mirrors.push(message);
+        if (message.metadata?.source === 'story_theater') centralRows.push(message);
+    }
+
+    const mirrorReferenceCounts = new Map<number, number>();
+    for (const mirror of mirrors) {
+        const centralId = mirror.metadata?.theaterCentralId;
+        if (Number.isSafeInteger(centralId) && centralId > 0) {
+            mirrorReferenceCounts.set(centralId, (mirrorReferenceCounts.get(centralId) || 0) + 1);
+        }
+    }
+
+    const matchedPairs: LegacyStoryMirrorPairEvidence[] = [];
+    const rejectedMirrors: LegacyStoryMirrorPairRejection[] = [];
+    const successfullyPairedCentralIds = new Set<number>();
+
+    for (const mirror of mirrors) {
+        const centralId = mirror.metadata?.theaterCentralId;
+        if (!Number.isSafeInteger(centralId) || centralId <= 0) {
+            rejectedMirrors.push({ mirrorMessageId: mirror.id, reason: 'invalid_central_reference' });
+            continue;
+        }
+
+        if ((mirrorReferenceCounts.get(centralId) || 0) > 1) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'duplicate_mirror_reference',
+            });
+            continue;
+        }
+
+        const candidates = allById.get(centralId) || [];
+        if (candidates.length === 0) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'missing_central_message',
+            });
+            continue;
+        }
+        if (candidates.length !== 1) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'ambiguous_central_message',
+            });
+            continue;
+        }
+
+        const central = candidates[0];
+        if (central.groupId || central.metadata?.source !== 'story_theater') {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'central_message_not_story_theater',
+            });
+            continue;
+        }
+
+        const mirrorTheaterId = mirror.metadata?.theaterId;
+        const centralTheaterId = central.metadata?.theaterId;
+        if (typeof mirrorTheaterId !== 'string' || !mirrorTheaterId
+            || typeof centralTheaterId !== 'string' || !centralTheaterId) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'missing_theater_id',
+            });
+            continue;
+        }
+        if (mirrorTheaterId !== centralTheaterId) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'theater_mismatch',
+            });
+            continue;
+        }
+
+        const centralRevision = central.metadata?.theaterRevision;
+        const hasVersionedRevision = Number.isSafeInteger(centralRevision) && centralRevision > 0;
+        matchedPairs.push({
+            mirrorMessageId: mirror.id,
+            centralMessageId: central.id,
+            theaterId: centralTheaterId,
+            mirrorRecordedAt: mirror.timestamp,
+            centralRecordedAt: central.timestamp,
+            timestampsMatch: mirror.timestamp === central.timestamp,
+            scopeResolution: 'unresolved',
+            revisionStatus: hasVersionedRevision ? 'versioned' : 'unversioned',
+            ...(hasVersionedRevision ? { centralRevision: Number(centralRevision) } : {}),
+        });
+        successfullyPairedCentralIds.add(central.id);
+    }
+
+    return {
+        matchedPairs: matchedPairs.sort((a, b) => a.mirrorMessageId - b.mirrorMessageId),
+        rejectedMirrors: rejectedMirrors.sort((a, b) => a.mirrorMessageId - b.mirrorMessageId),
+        // Not mirrored does not mean lost: some theaters intentionally do not write
+        // character-memory mirrors, so callers must review this list rather than restore it.
+        unpairedCentralMessageIds: centralRows
+            .filter(message => !successfullyPairedCentralIds.has(message.id))
+            .map(message => message.id)
+            .sort((a, b) => a - b),
+    };
+}
+
 /** Snapshot of authoritative central Story Theater message revisions, keyed by message ID. */
 export type StorySourceRevisionSnapshot = Map<number, { revision: number; theaterId: string }>;
 
