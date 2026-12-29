@@ -53,12 +53,24 @@ export interface StoryEpistemicScope {
     branchId: string;
 }
 
+export interface StoryEpistemicAuthorizationSnapshot {
+    snapshotId: string;
+    revision: number;
+    capturedAt: number;
+    sourceRevisionId?: string;
+    revokedAt?: number;
+    revokedByPersonId?: string;
+    revocationReason?: string;
+}
+
 export interface StoryEpistemicSourceAuthorization {
     holderPersonId: string;
     audience: StoryEpistemicAudience;
     recipientPersonIds: string[];
     acquisition: StoryEpistemicAcquisition;
     tellerPersonId?: string;
+    /** Optional only for legacy rows; every new Story message adapter writes a snapshot. */
+    snapshot?: StoryEpistemicAuthorizationSnapshot;
 }
 
 export interface StoryEpistemicSource {
@@ -140,7 +152,8 @@ export type StoryEpistemicDenialReason =
     | 'cross_generation_unconfirmed'
     | 'audience_denied'
     | 'report_without_teller'
-    | 'source_authorization_mismatch';
+    | 'source_authorization_mismatch'
+    | 'source_revoked';
 
 export type StoryEpistemicAccess =
     | { allowed: true; reason: 'allowed' }
@@ -148,6 +161,47 @@ export type StoryEpistemicAccess =
 
 const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length > 0;
+
+function isValidAuthorizationSnapshot(snapshot: StoryEpistemicAuthorizationSnapshot | undefined): boolean {
+    if (snapshot === undefined) return true; // Preserve the legacy read path.
+    if (!snapshot || !nonEmpty(snapshot.snapshotId)
+        || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1
+        || !Number.isFinite(snapshot.capturedAt) || snapshot.capturedAt < 0
+        || (snapshot.sourceRevisionId !== undefined && !nonEmpty(snapshot.sourceRevisionId))) return false;
+    const hasRevocation = snapshot.revokedAt !== undefined
+        || snapshot.revokedByPersonId !== undefined
+        || snapshot.revocationReason !== undefined;
+    if (!hasRevocation) return true;
+    return Number.isFinite(snapshot.revokedAt) && (snapshot.revokedAt as number) >= snapshot.capturedAt
+        && nonEmpty(snapshot.revokedByPersonId) && nonEmpty(snapshot.revocationReason);
+}
+
+/** Deterministic source-local authorization version; revocation creates a later snapshot. */
+export function createStoryEpistemicAuthorizationSnapshot(
+    sourceId: string,
+    revision: number,
+    capturedAt: number,
+): StoryEpistemicAuthorizationSnapshot {
+    if (!nonEmpty(sourceId) || !Number.isSafeInteger(revision) || revision < 1
+        || !Number.isFinite(capturedAt) || capturedAt < 0) {
+        throw new Error('Invalid Story Epistemic authorization snapshot input');
+    }
+    return {
+        snapshotId: `${sourceId}:authorization:${revision}`,
+        revision,
+        capturedAt,
+        sourceRevisionId: sourceId,
+    };
+}
+
+/** New derived workflows require every contributing source to carry a valid versioned decision. */
+export function hasVersionedStoryEpistemicSourceAuthorization(record: StoryEpistemicRecord): boolean {
+    if (!hasCompleteStoryEpistemicSourceAuthorization(record)) return false;
+    const evidence = record.sources ? [record.source, ...record.sources] : [record.source];
+    return evidence.every(source => source.authorization.snapshot !== undefined
+        && isValidAuthorizationSnapshot(source.authorization.snapshot)
+        && source.authorization.snapshot.revokedAt === undefined);
+}
 
 function matchesEpistemicRecordScope(scope: unknown, record: StoryEpistemicRecord): boolean {
     if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return false;
@@ -258,6 +312,7 @@ export function hasCompleteStoryEpistemicSourceAuthorization(record: StoryEpiste
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
+            && isValidAuthorizationSnapshot(authorization.snapshot)
             && storyEpistemicSourceAuthorizationCoversRecord(source, record);
     });
 }
@@ -309,7 +364,8 @@ export function evaluateStoryEpistemicAccess(
             && Array.isArray(authorization.recipientPersonIds)
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
-            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId));
+            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
+            && isValidAuthorizationSnapshot(authorization.snapshot);
     };
     if (!validSource(record.source)
         || (record.sources !== undefined && (!Array.isArray(record.sources)
@@ -317,6 +373,9 @@ export function evaluateStoryEpistemicAccess(
         return { allowed: false, reason: 'missing_source' };
     }
     const sourceEvidence = record.sources ? [record.source, ...record.sources] : [record.source];
+    if (sourceEvidence.some(source => source.authorization.snapshot?.revokedAt !== undefined)) {
+        return { allowed: false, reason: 'source_revoked' };
+    }
     if (sourceEvidence.some(source => !storyEpistemicSourceAuthorizationCoversRecord(source, record))) {
         return { allowed: false, reason: 'source_authorization_mismatch' };
     }
