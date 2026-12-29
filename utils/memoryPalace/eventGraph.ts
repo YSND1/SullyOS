@@ -273,9 +273,11 @@ export function suggestEventBoxMergeCandidates(
             });
         }
     }
+    const evidenceRank = (evidence: EventBoxMergeCandidate['evidence']) =>
+        evidence === 'same_name_and_shared_source' ? 0 : evidence === 'shared_source' ? 1 : 2;
     return candidates.sort((a, b) =>
         b.sharedSourceCount - a.sharedSourceCount
-        || (a.evidence === 'same_name_and_shared_source' ? -1 : 0)
+        || evidenceRank(a.evidence) - evidenceRank(b.evidence)
         || a.id.localeCompare(b.id),
     ).slice(0, Math.max(0, maxResults));
 }
