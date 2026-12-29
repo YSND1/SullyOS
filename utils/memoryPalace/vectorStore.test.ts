@@ -115,9 +115,12 @@ describe('Story source/content retry dedup', () => {
             epistemic: { ...oldNode.epistemic!, holderPersonId: 'person-b' },
         };
         const supersede = vi.spyOn(MemoryNodeDB, 'supersedeBySourceRefs').mockResolvedValue([
-            oldNode.id, 'old-derived-child',
+            oldNode.id, 'old-derived-child-a', 'old-derived-child-b',
         ]);
         vi.spyOn(MemoryNodeDB, 'getByCharId').mockResolvedValue([oldNode]);
+        vi.spyOn(MemoryNodeDB, 'getById').mockImplementation(async id => ({
+            ...(id === oldNode.id ? oldNode : { ...oldNode, id, charId: id.endsWith('-b') ? 'character-b' : 'character-a' }),
+        }));
         vi.spyOn(MemoryVectorDB, 'getAllByCharId').mockResolvedValue([]);
         const invalidatePlate = vi.spyOn(RoomPlates, 'invalidateRoomPlateEntriesForMemoryIds').mockResolvedValue(1);
 
@@ -130,8 +133,13 @@ describe('Story source/content retry dedup', () => {
 
         expect(supersede).toHaveBeenCalledWith(oldNode.sourceRefs, expect.any(Number));
         expect(invalidatePlate).toHaveBeenCalledWith(
-            oldNode.charId,
-            [oldNode.id, 'old-derived-child'],
+            'character-a',
+            [oldNode.id, 'old-derived-child-a'],
+            expect.any(Number),
+        );
+        expect(invalidatePlate).toHaveBeenCalledWith(
+            'character-b',
+            ['old-derived-child-b'],
             expect.any(Number),
         );
         expect(result.storedIds).toEqual([newNode.id]);
