@@ -136,6 +136,7 @@ export async function commitStoryHolderSealedSummary(input: {
         const sourceById = new Map(sources.map(row => [row.id, row]));
         if (sourceById.size !== plan.sourceMemoryIds.length
             || sources.some(source => source.charId !== plan.holderCharacterId
+                || (source.eventBoxId && source.eventBoxId !== plan.eventBoxId)
                 || source.storyScope?.storyId !== plan.scope.storyId
                 || source.storyScope?.generationId !== plan.scope.generationId
                 || source.storyScope?.branchId !== plan.scope.branchId
