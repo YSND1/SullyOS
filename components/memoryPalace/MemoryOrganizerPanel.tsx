@@ -219,16 +219,19 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
 
     const confirmEpistemicReview = async (node: MemoryNode) => {
         const original = node.epistemic;
-        if (!original || original.reviewStatus !== 'ai_inferred' || original.status !== 'active'
-            || original.audience !== 'holder_only' || node.supersededAt) return;
+        if (!original || !['ai_inferred', 'pending_review'].includes(original.reviewStatus)
+            || original.status !== 'active' || original.audience !== 'holder_only' || node.supersededAt) return;
         if (!hasCompleteStoryEpistemicSourceAuthorization(original)) {
             setError('这条记忆的逐来源授权不覆盖当前持有人，不能确认。');
             return;
         }
+        const isRevised = original.reviewStatus === 'pending_review';
         const confirmed = await requestConfirm({
-            title: '确认这条角色记忆？',
-            message: `这条记忆由 AI 整理，当前尚未进入角色召回。确认后会标记为已确认，并继续保持“仅持有人可召回”；不会把它改成公开剧情。请先核对正文和下方原始楼层。`,
-            confirmText: '确认并允许角色回忆',
+            title: isRevised ? '确认这条修订后的角色记忆？' : '确认这条角色记忆？',
+            message: isRevised
+                ? `这条记忆的正文刚刚经过人工修订，旧派生记忆与相关门牌已被隔离。请核对新正文是否仍由下方原始楼层支持。确认后仅保持“持有人可召回”，不会扩大为公开剧情。`
+                : `这条记忆由 AI 整理，当前尚未进入角色召回。确认后会标记为已确认，并继续保持“仅持有人可召回”；不会把它改成公开剧情。请先核对正文和下方原始楼层。`,
+            confirmText: '核对来源并确认',
             variant: 'warning',
         });
         if (!confirmed) return;
@@ -239,7 +242,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             const currentEpistemic = fresh?.epistemic;
             if (!fresh || fresh.charId !== charId || fresh.supersededAt
                 || !currentEpistemic || currentEpistemic.id !== original.id
-                || currentEpistemic.reviewStatus !== 'ai_inferred'
+                || !['ai_inferred', 'pending_review'].includes(currentEpistemic.reviewStatus)
                 || currentEpistemic.audience !== 'holder_only'
                 || currentEpistemic.status !== 'active'
                 || !hasCompleteStoryEpistemicSourceAuthorization(currentEpistemic)) {
@@ -512,10 +515,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                             {node.storyScope.generationLabel || node.storyScope.generationId} · {node.storyScope.storyLabel || node.storyScope.storyId}
                                             {node.storyScope.confidence === 'source_verified' && <span style={{ color: '#15803d', marginLeft: 5 }}>已按原文来源自动关联世代</span>}
                                         </div>}
-                                {node.epistemic?.reviewStatus === 'ai_inferred' && node.epistemic.audience === 'holder_only' && (
+                                {node.epistemic && ['ai_inferred', 'pending_review'].includes(node.epistemic.reviewStatus)
+                                    && node.epistemic.audience === 'holder_only' && (
                                     <div style={{ marginTop: 9, border: '1px solid #fde68a', borderRadius: 10, background: '#fffbeb', padding: 9 }}>
                                         <div style={{ fontSize: 10, lineHeight: 1.6, color: '#92400e' }}>
-                                            AI 整理 · 待确认。确认后仅 {charName} 可召回，不会扩大为公开剧情。
+                                            {node.epistemic.reviewStatus === 'pending_review'
+                                                ? '正文已修订 · 等待重新核对来源。确认后仅持有人可召回，不会扩大为公开剧情。'
+                                                : `AI 整理 · 待确认。确认后仅 ${charName} 可召回，不会扩大为公开剧情。`}
                                         </div>
                                         <button type="button" disabled={savingReviewId === node.id}
                                             onClick={() => void confirmEpistemicReview(node)}
