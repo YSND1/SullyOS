@@ -344,9 +344,7 @@ describe('holder-sealed summary source planning', () => {
             },
         };
         const child = sourceNode({ id: 'memory-child', sourceId: 'memory-parent' });
-        const result = prepareStoryHolderSealedSummary(
-            [child], scope, recallContext(), [child, legacyParent],
-        );
+        const result = prepareFor([child], scope, recallContext(), [child, legacyParent]);
         expect(result).toEqual({ ok: false, reason: 'missing_provenance' });
     });
 
