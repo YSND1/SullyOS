@@ -246,11 +246,12 @@ const LEGACY_STORY_TAG_MARKERS = new Set([
  * general or story-bound in the Memory Organizer.
  */
 export function buildLegacyStoryScopeReviewFingerprint(
-    node: Pick<MemoryNode, 'content' | 'tags'>,
+    node: Pick<MemoryNode, 'content' | 'tags' | 'sourceRefs'>,
 ): string {
     return JSON.stringify({
         content: String(node.content || ''),
         tags: [...(node.tags || [])].map(tag => String(tag || '').normalize('NFKC').trim()).sort(),
+        sourceRefs: node.sourceRefs || [],
     });
 }
 
