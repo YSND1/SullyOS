@@ -189,6 +189,7 @@ export function mergePlateEntries(
             };
         }
         return {
+            sourceMemoryIds: undefined,
             provenanceStatus: 'legacy_unknown' as const,
             ...(base ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
         };
