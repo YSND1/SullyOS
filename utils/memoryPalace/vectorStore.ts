@@ -180,30 +180,19 @@ export async function vectorizeAndStore(
             const oldNode = existingNodes.find(node => node.id === oldId);
             if (!oldNode || oldNode.supersededAt) continue;
 
-            // Authorization changes invalidate the whole source projection, not
-            // just this duplicate node: every descendant and RoomPlate entry that
-            // depended on the old holder/audience decision must be quarantined too.
-            let invalidatedIds = oldNode.sourceRefs?.length
-                ? await MemoryNodeDB.supersedeBySourceRefs(oldNode.sourceRefs, supersededAt)
-                : [];
-            if (!invalidatedIds.includes(oldId)) {
-                const descendants = await MemoryNodeDB.supersedeDescendantsBySourceIds([oldId], supersededAt);
-                await MemoryNodeDB.save({ ...oldNode, supersededAt });
-                await MemoryVectorDB.delete(oldId);
-                invalidatedIds = [...new Set([oldId, ...invalidatedIds, ...descendants])];
-            }
-            const invalidatedNodes = await Promise.all(invalidatedIds.map(id => MemoryNodeDB.getById(id)));
-            const idsByCharacter = new Map<string, string[]>();
-            invalidatedIds.forEach((id, index) => {
-                const charId = invalidatedNodes[index]?.charId || (id === oldId ? oldNode.charId : undefined);
-                if (!charId) return;
-                const ids = idsByCharacter.get(charId) || [];
-                ids.push(id);
-                idsByCharacter.set(charId, ids);
-            });
-            for (const [charId, ids] of idsByCharacter) {
-                await invalidateRoomPlateEntriesForMemoryIds(charId, ids, supersededAt);
-            }
+            // Authorization changes invalidate this holder's old projection and
+            // its derived descendants. Do not invalidate every node sharing the
+            // same story floor: another holder may already have a valid projection.
+            const invalidatedDescendants = await MemoryNodeDB.supersedeDescendantsBySourceIds(
+                [oldId], supersededAt,
+            );
+            await MemoryNodeDB.save({ ...oldNode, supersededAt });
+            await MemoryVectorDB.delete(oldId);
+            await invalidateRoomPlateEntriesForMemoryIds(
+                oldNode.charId,
+                [oldId, ...invalidatedDescendants],
+                supersededAt,
+            );
         }
     }
     if (activeNodes.length === 0) {
