@@ -15,6 +15,7 @@ import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyS
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
 import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 import { isStoryHolderSealedSummaryCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
+import type { EventBoxSplitSnapshot } from '../../utils/memoryPalace/eventSplitAnalysis';
 import { confirmStoryHolderSealedSummaryReview } from '../../utils/memoryPalace/storyHolderSealedSummaryStore';
 import {
     auditLegacyStoryMirrorPairs,
@@ -683,8 +684,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         await refreshGraphData();
     };
 
-    const splitEventBoxMembers = async (sourceBoxId: string, memoryNodeIds: string[], name?: string) => {
-        const result = await EventBoxDB.splitMembers(charId, sourceBoxId, memoryNodeIds, name);
+    const splitEventBoxMembers = async (
+        sourceBoxId: string, memoryNodeIds: string[], name?: string, expectedSnapshot?: EventBoxSplitSnapshot,
+    ) => {
+        const result = await EventBoxDB.splitMembers(charId, sourceBoxId, memoryNodeIds, name, undefined, expectedSnapshot);
         if (!result.changed || !result.targetBox) throw new Error('事件拆分没有写入，请刷新后重试');
         await refreshGraphData();
     };
