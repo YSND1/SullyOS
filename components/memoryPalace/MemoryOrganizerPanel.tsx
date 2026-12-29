@@ -1093,6 +1093,12 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                         核验原始剧情来源
                                                     </button>
                                                 )}
+                                                {isLegacyStoryScopeUnverified(node) && (
+                                                    <button type="button" onClick={() => void confirmLegacyStoryScopeAsGeneral(node)}
+                                                        style={{ border: '1px solid #cbd5e1', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#475569', fontSize: 8 }}>
+                                                        确认这是普通记忆
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
