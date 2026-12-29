@@ -23,7 +23,7 @@ import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from 
 import { getLocalDateKey } from '../localDate';
 import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
-import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
 import type { MemoryOrganizerPromptRevision, MemoryOrganizerPromptSnapshot } from './organizerRules';
 
 function generateId(): string {
@@ -854,7 +854,11 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
 
         const memories = parseMemoryNodesFromBuffer(
             parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates,
-            { ...effectiveOrganizerPromptSnapshot.revision, purpose: 'extraction' },
+            {
+                ...effectiveOrganizerPromptSnapshot.revision,
+                systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
+                purpose: 'extraction',
+            },
         );
 
         // 真实时间陪伴会把 Story Theater 楼层镜像到角色消息流。
