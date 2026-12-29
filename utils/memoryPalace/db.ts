@@ -1570,6 +1570,7 @@ function mergeEventBoxAuditHistory(snapshot: EventBox, existing?: EventBox): Eve
     if (!existing || existing.charId !== snapshot.charId) return snapshot;
     const relationHistory = mergeAuditHistory(snapshot.relationHistory, existing.relationHistory);
     const membershipHistory = mergeAuditHistory(snapshot.membershipHistory, existing.membershipHistory);
+    const restoreHistory = mergeAuditHistory(snapshot.restoreHistory, existing.restoreHistory);
     const staleStructuralSnapshot = snapshot.updatedAt < existing.updatedAt;
     return {
         ...snapshot,
@@ -1585,10 +1586,12 @@ function mergeEventBoxAuditHistory(snapshot: EventBox, existing?: EventBox): Eve
             predecessorBoxId: existing.predecessorBoxId,
             storyScope: existing.storyScope,
             summaryCoveredMemoryIds: existing.summaryCoveredMemoryIds ? [...existing.summaryCoveredMemoryIds] : undefined,
+            restoreHistory: existing.restoreHistory ? [...existing.restoreHistory] : undefined,
         } : {}),
         updatedAt: Math.max(snapshot.updatedAt, existing.updatedAt),
         ...(relationHistory ? { relationHistory } : {}),
         ...(membershipHistory ? { membershipHistory } : {}),
+        ...(restoreHistory ? { restoreHistory } : {}),
     };
 }
 
