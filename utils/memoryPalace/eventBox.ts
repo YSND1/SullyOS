@@ -20,6 +20,7 @@ import { notifyMemoryNodesChanged } from './nodeChanges';
 import { computeNodesDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
 import {
     auditEventBoxStoryScopes,
+    canContinueEventBoxScopeOperation,
     canShareMemoryNodeStoryScope,
     canShareMemoryStoryScope,
     canShareMemoryStoryScopeWithNode,
@@ -74,7 +75,7 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
     const auditRows = (await Promise.all(auditIds.map(id => MemoryNodeDB.getById(id))))
         .filter((node): node is MemoryNode => Boolean(node));
     const audit = auditEventBoxStoryScopes(box, auditRows);
-    if (audit.status !== 'legacy_unclassified' && audit.status !== 'consistent') {
+    if (!canContinueEventBoxScopeOperation(box.storyScope, audit)) {
         console.warn(`📦 [EventBox] 拒绝向范围不一致的事件盒写入：${box.id} (${audit.status})`);
         return [];
     }
@@ -150,7 +151,7 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
         const rows = (await Promise.all(memberIds.map(id => MemoryNodeDB.getById(id))))
             .filter((node): node is MemoryNode => Boolean(node));
         const audit = auditEventBoxStoryScopes(box, rows);
-        if (audit.status !== 'legacy_unclassified' && audit.status !== 'consistent') {
+        if (!canContinueEventBoxScopeOperation(box.storyScope, audit)) {
             throw new Error(`事件盒包含混合或未验证的剧情范围，拒绝合并：${box.id} (${audit.status})`);
         }
     }
