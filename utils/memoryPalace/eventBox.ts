@@ -66,7 +66,11 @@ async function addMemoriesToBox(box: EventBox, memoryIds: string[]): Promise<str
 
     // Validate the complete current box plus proposed members before any write.
     // A node may carry Story refs without a redundant storyScope field.
-    const auditIds = [...new Set([...inBox, ...newIds])];
+    const auditIds = [...new Set([
+        ...inBox,
+        ...newIds,
+        ...(box.summaryCoveredMemoryIds || []),
+    ])];
     const auditRows = (await Promise.all(auditIds.map(id => MemoryNodeDB.getById(id))))
         .filter((node): node is MemoryNode => Boolean(node));
     const audit = auditEventBoxStoryScopes(box, auditRows);
@@ -432,7 +436,7 @@ export async function detachFromEventBoxInTx(
         if (isSummaryNode) {
             throw new Error('整合回忆是事件盒的摘要节点，不能单独移出');
         }
-        if (!canShareMemoryStoryScopeWithNode(box.storyScope, node)) {
+        if (!canShareMemoryStoryScope(node.storyScope, box.storyScope)) {
             throw new Error('这条记忆的故事/世代/分支范围与事件盒不一致，已阻止移出');
         }
         // The summary is a separate pointer, not a live/archived member. It may be
