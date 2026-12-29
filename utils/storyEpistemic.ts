@@ -667,6 +667,7 @@ export function isStoryMemoryNodeEpistemicallyEligible(
         sourceRefs?: readonly unknown[];
         epistemic?: StoryEpistemicRecord;
         tags?: readonly string[];
+        content?: string;
     } | undefined,
     context?: StoryEpistemicRecallContext,
 ): boolean {
@@ -674,7 +675,7 @@ export function isStoryMemoryNodeEpistemicallyEligible(
     const hasStoryProvenance = Boolean(node.storyScope)
         || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
         || Boolean(node.epistemic)
-        || hasExplicitLegacyStoryScopeMarker(node.tags);
+        || hasExplicitLegacyStoryScopeMarker(node.tags, node.content);
 
     // A complete Story/generation/branch requester is a strict narrative recall:
     // without provenance, an old node cannot be presumed global. Story Theater's
