@@ -1531,7 +1531,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     )
                     : 'retain';
                 const authorizedHistoryRows = selectStoryTheaterPromptHistory(promptEntry, visibleHistory, {
-                    recipientCharacterId: historyRecipientId,
+                    recipientCharacterId: historyRecipientId && actors.some(actor => actor.id === historyRecipientId)
+                        ? historyRecipientId : undefined,
                     instructionTarget: resolvedInstructionTarget,
                     publicHistoryOnly,
                     recipientMemoryMode: recipientMode,
@@ -1715,7 +1716,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 if (!generated.trim()) throw new Error('本轮所有角色的独立草稿均未能生成，请检查角色模型配置后重试。');
             } else {
                 const singleRecipientId = actors.length === 1 ? actors[0].id : mask.characterId || undefined;
-                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), singleRecipientId, actors.length === 0 && !singleRecipientId, singleInstructionTarget);
+                const single = compilePayload(actorContextBlocks[0] || '', actors.map(actor => actor.name), singleRecipientId, actors.length === 0, singleInstructionTarget);
                 promptTokenCount = estimateStoryTokens(single.payload.map(message => message.role + '\\n' + (typeof message.content === 'string' ? message.content : JSON.stringify(message.content))).join('\\n'));
                 setContextTokens(promptTokenCount);
                 setContextTokensExact(false);
