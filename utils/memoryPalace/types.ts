@@ -102,7 +102,10 @@ export interface MemorySourceRef {
     sourceBatchId?: string;
     /** Revision of the source Story Theater message; rerolls supersede older revisions. */
     sourceRevision?: number;
+    /** Real message receipt/creation time; used for real-world ordering and interaction intervals. */
     recordedAt: number;
+    /** Versioned fictional timeline clock, stored separately from recordedAt and never used for real-world ordering. */
+    storyTimestamp?: number;
     storyTime?: MemoryStoryTime;
 }
 
