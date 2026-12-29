@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
-import { buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { auditEventBoxStoryScopes, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -61,6 +61,108 @@ describe('story memory isolation scope', () => {
 
     it('rejects incomplete scope keys', () => {
         expect(canShareMemoryStoryScope({ ...firstLife, generationId: ' ' }, firstLife)).toBe(false);
+    });
+
+    it('uses every MemorySourceRef when checking EventBox grouping boundaries', () => {
+        const mainlineRef = {
+            kind: 'story_theater' as const,
+            storyId: 'suyu-main',
+            generationId: 'second-life',
+            branchId: 'mainline',
+            messageId: 90,
+            originMessageId: 90,
+            originBranchId: 'mainline',
+            sourceFloor: 12,
+            sourceFloorBasis: 'branch_ordinal_v1' as const,
+            originConfidence: 'stable' as const,
+            sourceRevision: 1,
+            recordedAt: 100,
+        };
+        const siblingRef = { ...mainlineRef, branchId: 'white-tower', messageId: 91, originBranchId: 'white-tower', originMessageId: 91 };
+        const mainlineNode = { id: 'source-only-mainline', sourceRefs: [mainlineRef] };
+        const sameNode = { id: 'source-only-mainline-2', sourceRefs: [{ ...mainlineRef }] };
+        const siblingNode = { id: 'source-only-white-tower', sourceRefs: [siblingRef] };
+
+        expect(canShareMemoryNodeStoryScope(mainlineNode, sameNode)).toBe(true);
+        expect(canShareMemoryNodeStoryScope(mainlineNode, siblingNode)).toBe(false);
+        expect(canShareMemoryStoryScopeWithNode(undefined, mainlineNode)).toBe(false);
+        expect(canShareMemoryStoryScopeWithNode(secondLife, mainlineNode)).toBe(false);
+        expect(canShareMemoryStoryScopeWithNode({ ...secondLife, branchId: 'mainline' }, mainlineNode)).toBe(true);
+    });
+
+    it('rejects a node whose explicit scope conflicts with any source ref', () => {
+        const node = {
+            id: 'conflicted-node',
+            storyScope: { ...secondLife, branchId: 'mainline' },
+            sourceRefs: [{
+                kind: 'story_theater' as const,
+                storyId: 'suyu-main',
+                generationId: 'second-life',
+                branchId: 'white-tower',
+                messageId: 92,
+                originMessageId: 92,
+                originBranchId: 'white-tower',
+                originConfidence: 'stable' as const,
+                recordedAt: 101,
+            }],
+        };
+        expect(canShareMemoryNodeStoryScope(node, { id: 'other', storyScope: { ...secondLife, branchId: 'mainline' } })).toBe(false);
+    });
+
+    it('audits mixed EventBox members without mutating the box or the nodes', () => {
+        const mainlineRef = {
+            kind: 'story_theater' as const,
+            storyId: 'suyu-main',
+            generationId: 'second-life',
+            branchId: 'mainline',
+            messageId: 93,
+            originMessageId: 93,
+            originBranchId: 'mainline',
+            originConfidence: 'stable' as const,
+            recordedAt: 102,
+        };
+        const siblingRef = { ...mainlineRef, branchId: 'white-tower', messageId: 94, originBranchId: 'white-tower', originMessageId: 94 };
+        const box = {
+            id: 'mixed-box',
+            liveMemoryIds: ['mainline-member', 'sibling-member'],
+            archivedMemoryIds: [],
+            summaryNodeId: null,
+        };
+        const members = [
+            { id: 'mainline-member', sourceRefs: [mainlineRef] },
+            { id: 'sibling-member', sourceRefs: [siblingRef] },
+        ];
+        const snapshot = JSON.stringify({ box, members });
+        const audit = auditEventBoxStoryScopes(box, members);
+
+        expect(audit.status).toBe('mixed_scope');
+        expect(audit.scopedMemoryIds).toEqual(['mainline-member', 'sibling-member']);
+        expect(JSON.stringify({ box, members })).toBe(snapshot);
+    });
+
+    it('distinguishes mixed classified/unclassified boxes, missing members and consistent scopes', () => {
+        const scoped = {
+            id: 'scoped',
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        };
+        expect(auditEventBoxStoryScopes({
+            liveMemoryIds: ['scoped', 'legacy'],
+            archivedMemoryIds: [],
+        }, [scoped, { id: 'legacy' }]).status).toBe('mixed_classification');
+        expect(auditEventBoxStoryScopes({
+            liveMemoryIds: ['scoped', 'missing'],
+            archivedMemoryIds: [],
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        }, [scoped]).status).toBe('missing_members');
+        expect(auditEventBoxStoryScopes({
+            liveMemoryIds: ['scoped'],
+            archivedMemoryIds: [],
+            storyScope: { ...secondLife, branchId: 'mainline' },
+        }, [scoped]).status).toBe('consistent');
+        expect(auditEventBoxStoryScopes({
+            liveMemoryIds: ['legacy'],
+            archivedMemoryIds: [],
+        }, [{ id: 'legacy' }]).status).toBe('legacy_unclassified');
     });
 
     it('allows grouping when every memory has the same complete scope', () => {
