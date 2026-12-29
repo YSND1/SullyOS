@@ -9,7 +9,7 @@ import { createSpaceStorage, listUserSpaces, rawSpaceStorage } from '../userSpac
 import type {
     MemoryNode, MemoryVector, MemoryLink, MemoryBatch,
     TopicBox, Anticipation, MemoryRoom, BoxStatus, AnticipationStatus,
-    EventBox, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, MemoryMembershipAudit, MemoryStoryScope, MemorySourceRef, LinkType,
+    EventBox, EventBoxRestoreAudit, RoomPlate, PlateRoom, DigestReport, RemoteVectorConfig, MemoryRelationAudit, MemoryMembershipAudit, MemoryStoryScope, MemorySourceRef, LinkType,
 } from './types';
 import { DIGEST_REPORT_KEEP, EVENT_BOX_SEAL_THRESHOLD, EVENT_BOX_LIVE_HARD_CAP } from './types';
 import { bm25Index } from './bm25Index';
@@ -17,7 +17,7 @@ import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
 import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
-import { buildEventBoxSplitSnapshot, type EventBoxSplitSnapshot } from './eventSplitAnalysis';
+import { buildEventBoxSplitSnapshot, type EventBoxSplitSnapshot, type EventBoxSemanticSplitGroup } from './eventSplitAnalysis';
 
 // ─── Store 名称常量 ────────────────────────────────────
 
