@@ -470,7 +470,6 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         node: MemoryNode,
         record: MemorySourceReviewRecord,
         additionalPatch: Partial<MemoryNode> = {},
-        check: 'content' | 'scope' = 'content',
     ) => {
         const fresh = await MemoryNodeDB.getById(node.id);
         if (!fresh || fresh.charId !== charId || fresh.supersededAt) {
@@ -479,7 +478,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const history = [...(fresh.sourceReviewHistory || []), record].slice(-50);
         const { written } = await MemoryNodeDB.commitGuarded([{
             snapshot: fresh,
-            check,
+            check: 'source_review',
             patch: { ...additionalPatch, sourceReviewHistory: history },
         }]);
         const updated = written[0];
@@ -610,7 +609,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             await persistSourceReviewRecord(fresh, recordNext, {
                 storyScope: scope,
                 sourceRefs: nextRefs,
-            }, 'scope');
+            });
             setExpandedSourceReviewId(null);
             setManualSourceMessageId('');
             setSourceReviewViews(current => {
@@ -641,7 +640,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     legacyStoryScopeReviewedAt: reviewedAt,
                     legacyStoryScopeReviewFingerprint: reviewFingerprint,
                 },
-                check: 'edits',
+                check: 'source_review',
             }]);
             const updated = result.written[0];
             if (!updated) throw new Error('记忆内容或来源在核验期间发生变化，请刷新后重试。');
