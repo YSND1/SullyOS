@@ -69,4 +69,4 @@ jobs:
           utils/storyTheaterReply.test.ts
           utils/storyTheaterArchive.test.ts
           utils/storyTheaterBranches.test.ts
-          utils/storyBranchCarryover.test.ts
+          utils/storyTheaterCarryover.test.ts
