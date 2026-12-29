@@ -1038,7 +1038,8 @@ describe('automatic compression vs. edits made while the LLM was running', () =>
         expect(saved.liveMemoryIds).toEqual([]);
         expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'archived-stale']));
         expect(saved.archivedMemoryIds).not.toContain('gone-1');
-        expect(saved.summaryCoveredMemoryIds).toContain('archived-stale');
+        // This already-archived node was not sent to the LLM, so it is retired from the live pool but not covered by this new summary.
+        expect(saved.summaryCoveredMemoryIds).not.toContain('archived-stale');
         expect(await MemoryNodeDB.getById('gone-1')).toBeUndefined();
     });
 
