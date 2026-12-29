@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryNodeDB, MemoryVectorDB } from './db';
 import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
-import { filterDuplicateStorySourceNodes, storySourceContentDedupKey } from './vectorStore';
+import * as RoomPlates from './roomPlates';
+import { filterDuplicateStorySourceNodes, storySourceContentDedupKey, vectorizeAndStore } from './vectorStore';
+
+vi.mock('./memoryEmbeddings', () => ({
+    getMemoryEmbeddings: vi.fn(async (nodes: unknown[]) => nodes.map(() => Float32Array.from([1, 0]))),
+}));
+
+afterEach(() => vi.restoreAllMocks());
 
 const scope: MemoryStoryScope = {
     storyId: 'story-1',
@@ -74,6 +82,59 @@ describe('Story source/content retry dedup', () => {
         const changedAuthorization = filterDuplicateStorySourceNodes([holderB], [holderA]);
         expect(changedAuthorization.nodes).toEqual([holderB]);
         expect(changedAuthorization.supersededIds).toEqual(['holder-a']);
+    });
+
+    it('invalidates descendants and RoomPlate entries when a source projection changes authorization', async () => {
+        const oldNode = node('old-holder-projection', '同一来源事实');
+        oldNode.epistemic = {
+            id: 'old-epistemic',
+            kind: 'observation',
+            holderPersonId: 'person-a',
+            scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+            acquisition: 'seen',
+            audience: 'public_story',
+            recipientPersonIds: [],
+            source: {
+                kind: 'story_message',
+                sourceId: 'story-theater:branch-a:10:r1',
+                sourceBranchId: 'branch-a',
+                sourceFloor: 10,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: { holderPersonId: 'person-a', audience: 'public_story', recipientPersonIds: [], acquisition: 'seen' },
+                generationRevisionId: 'revision-1',
+                createdBy: 'assistant',
+            },
+            reviewStatus: 'source_verified',
+            status: 'active',
+            createdAt: 10,
+            updatedAt: 10,
+        } as any;
+        const newNode = {
+            ...oldNode,
+            id: 'new-holder-projection',
+            epistemic: { ...oldNode.epistemic!, holderPersonId: 'person-b' },
+        };
+        const supersede = vi.spyOn(MemoryNodeDB, 'supersedeBySourceRefs').mockResolvedValue([
+            oldNode.id, 'old-derived-child',
+        ]);
+        vi.spyOn(MemoryNodeDB, 'getByCharId').mockResolvedValue([oldNode]);
+        vi.spyOn(MemoryVectorDB, 'getAllByCharId').mockResolvedValue([]);
+        const invalidatePlate = vi.spyOn(RoomPlates, 'invalidateRoomPlateEntriesForMemoryIds').mockResolvedValue(1);
+
+        const result = await vectorizeAndStore(
+            [newNode],
+            { baseUrl: 'https://embedding.invalid/v1', apiKey: 'test', model: 'test-model', dimensions: 2 },
+            undefined,
+            { dedupBySourceRefs: true, commit: async () => undefined },
+        );
+
+        expect(supersede).toHaveBeenCalledWith(oldNode.sourceRefs, expect.any(Number));
+        expect(invalidatePlate).toHaveBeenCalledWith(
+            oldNode.charId,
+            [oldNode.id, 'old-derived-child'],
+            expect.any(Number),
+        );
+        expect(result.storedIds).toEqual([newNode.id]);
     });
 
     it('treats a new source revision as a new extraction identity', () => {
