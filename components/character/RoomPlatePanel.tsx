@@ -162,7 +162,15 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         const run = async () => {
             try {
                 const saved = await mutatePlate(charId, room, change);
-                if (saved) setPlates(prev => new Map(prev).set(saved.room, saved));
+                if (saved) {
+                    setPlates(prev => new Map(prev).set(saved.room, saved));
+                    const [freshPlates, freshNodes] = await Promise.all([
+                        RoomPlateDB.getByCharId(charId),
+                        MemoryNodeDB.getByCharId(charId),
+                    ]);
+                    const candidates = backfillRoomPlateEntrySources(freshPlates, freshNodes).candidatesByEntryId;
+                    setSourceCandidatesByEntry(Object.fromEntries(candidates.entries()));
+                }
             } catch (e) {
                 console.warn('[RoomPlatePanel] 门牌改动没存上', e);
                 setNotice('这次改动没能存进去，再试一次吧。');
