@@ -102,17 +102,21 @@ export function validateEventBoxCompositionClusters(
     const allowed = new Set(memberIds);
     const seen = new Set<string>();
     const normalized: EventBoxCompositionCluster[] = [];
+    const clusterIds = new Set<string>();
     for (let index = 0; index < clusters.length; index++) {
         const cluster = clusters[index];
         if (!cluster || typeof cluster.label !== 'string' || !cluster.label.trim()
             || typeof cluster.rationale !== 'string' || !cluster.rationale.trim()
             || !Array.isArray(cluster.memberIds) || cluster.memberIds.length === 0) return null;
+        const clusterId = typeof cluster.id === 'string' && cluster.id.trim() ? cluster.id.trim() : `cluster-${index + 1}`;
+        if (clusterIds.has(clusterId)) return null;
+        clusterIds.add(clusterId);
         const ids = [...new Set(cluster.memberIds)];
         if (ids.length !== cluster.memberIds.length
             || ids.some(id => !allowed.has(id) || seen.has(id))) return null;
         ids.forEach(id => seen.add(id));
         normalized.push({
-            id: typeof cluster.id === 'string' && cluster.id.trim() ? cluster.id.trim() : `cluster-${index + 1}`,
+            id: clusterId,
             label: cluster.label.trim().slice(0, 80),
             rationale: cluster.rationale.trim().slice(0, 400),
             memberIds: ids,
