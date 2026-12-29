@@ -14,7 +14,8 @@ export type StoryInstructionAudience =
 
 export type StoryInstructionTarget =
     | { kind: 'actor'; characterId: string }
-    | { kind: 'director' };
+    | { kind: 'director' }
+    | { kind: 'public_scene' };
 
 export interface StoryInstructionAudienceMetadata {
     theaterInstructionAudience?: unknown;
@@ -57,7 +58,7 @@ export function resolveStoryInstructionAudience(
         return target.kind === 'actor' && nonEmpty(target.characterId)
             && participantCharacterIds.includes(target.characterId)
             ? { allowed: true, audience: 'legacy_all', reason: 'legacy_compatibility' }
-            : target.kind === 'director'
+            : target.kind === 'director' || target.kind === 'public_scene'
                 ? { allowed: true, audience: 'legacy_all', reason: 'legacy_compatibility' }
                 : { allowed: false, audience: 'legacy_all', reason: 'unknown_target' };
     }
@@ -69,7 +70,7 @@ export function resolveStoryInstructionAudience(
     }
 
     if (rawAudience === 'all_participants') {
-        if (target.kind === 'director') {
+        if (target.kind === 'director' || target.kind === 'public_scene') {
             return { allowed: true, audience: rawAudience, reason: 'all_participants' };
         }
         return nonEmpty(target.characterId) && participantCharacterIds.includes(target.characterId)
@@ -91,7 +92,7 @@ export function resolveStoryInstructionAudience(
         return { allowed: false, audience: rawAudience, reason: 'invalid_recipients' };
     }
     const recipients = new Set(rawRecipients as string[]);
-    if (target.kind === 'director') {
+    if (target.kind !== 'actor') {
         return { allowed: false, audience: rawAudience, reason: 'not_selected' };
     }
     if (!nonEmpty(target.characterId) || !participantCharacterIds.includes(target.characterId)) {
