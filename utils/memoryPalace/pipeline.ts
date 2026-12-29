@@ -89,6 +89,7 @@ import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
     buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs, buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    getLegacyStoryScopeQuarantinedMemoryIds,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
@@ -787,6 +788,13 @@ export async function retrieveMemories(
             let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
             let allNodes = rawNodes.filter(node => !node.supersededAt);
             let allVectors = rawVectors;
+            const legacyStoryQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(allNodes);
+            if (legacyStoryQuarantinedIds.size > 0) {
+                allNodes = allNodes.filter(node => !legacyStoryQuarantinedIds.has(node.id));
+                if (allVectors) allVectors = allVectors.filter(vector => !legacyStoryQuarantinedIds.has(vector.memoryId));
+                console.warn('[MemoryPalace] quarantined legacy Story-tagged memories until source scope is reviewed',
+                    legacyStoryQuarantinedIds.size);
+            }
             if (allNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                 try {
                     const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
@@ -842,9 +850,10 @@ export async function retrieveMemories(
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBoxes have no holder-level source authorization. Exclude story-scoped
             // boxes and legacy unscoped boxes containing story-derived members.
-            const storyDerivedNodeIds = new Set(allNodes
-                .filter(node => node.storyScope || node.sourceRefs?.length || node.epistemic)
-                .map(node => node.id));
+            const storyDerivedNodeIds = new Set([
+                ...legacyStoryQuarantinedIds,
+                ...allNodes.filter(node => node.storyScope || node.sourceRefs?.length || node.epistemic).map(node => node.id),
+            ]);
             const scopedEventBoxes = recallOptions?.epistemicAccess
                 ? []
                 : (allEventBoxes || []).filter(box =>
@@ -1028,6 +1037,8 @@ export async function retrieveMemories(
                 fallbackNodes = (await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
                 )).filter(node => !node.supersededAt);
+                const fallbackLegacyQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(fallbackNodes);
+                fallbackNodes = fallbackNodes.filter(node => !fallbackLegacyQuarantinedIds.has(node.id));
                 fallbackEventBoxes = recallOptions?.epistemicAccess
                     ? await tRetrieve('EventBoxDB.getByCharId(fallback sealed-summary gate)', 'IDB',
                         EventBoxDB.getByCharId(charId)).catch(error => {
