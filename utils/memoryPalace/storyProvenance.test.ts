@@ -14,6 +14,7 @@ import {
     resolveLegacyMemorySourceReview,
     needsLegacyMemorySourceReview,
     isLegacyStoryScopeUnverified,
+    buildLegacyStoryScopeReviewFingerprint,
     getLegacyStoryScopeQuarantinedMemoryIds,
 } from './storyProvenance';
 
@@ -742,7 +743,14 @@ describe('legacy Story scope quarantine', () => {
     });
 
     it('respects explicit user review and keeps story-bound legacy records quarantined', () => {
-        expect(isLegacyStoryScopeUnverified(base('general', { tags: ['剧情'], legacyStoryScopeStatus: 'confirmed_general' }))).toBe(false);
+        const general = base('general', { tags: ['剧情'], legacyStoryScopeStatus: 'confirmed_general' });
+        expect(isLegacyStoryScopeUnverified(general)).toBe(true);
+        const reviewed = {
+            ...general,
+            legacyStoryScopeReviewFingerprint: buildLegacyStoryScopeReviewFingerprint(general),
+        };
+        expect(isLegacyStoryScopeUnverified(reviewed)).toBe(false);
+        expect(isLegacyStoryScopeUnverified({ ...reviewed, content: '正文后来被修改' })).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('story', { legacyStoryScopeStatus: 'confirmed_story' }))).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('scoped', {
             tags: ['剧情'],
