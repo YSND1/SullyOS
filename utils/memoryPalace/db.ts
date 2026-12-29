@@ -1907,6 +1907,606 @@ export const EventBoxDB = {
         return result;
     },
 
+    restoreAndSplitMembers: async (
+        charId: string,
+        sourceBoxId: string,
+        groups: EventBoxSemanticSplitGroup[],
+        expectedSnapshot: EventBoxSplitSnapshot,
+        now = Date.now(),
+    ): Promise<{
+        changed: boolean;
+        sourceBox?: EventBox;
+        targetBoxes: EventBox[];
+        auditId?: string;
+        invalidatedDerivedMemoryIds: string[];
+        invalidationError?: string;
+    }> => {
+        if (!charId.trim() || !sourceBoxId.trim() || !Number.isFinite(now) || now < 0) {
+            throw new Error('恢复与拆分参数无效');
+        }
+        if (!expectedSnapshot || !Array.isArray(expectedSnapshot.memberIds)
+            || expectedSnapshot.memberIds.length < 2 || !expectedSnapshot.snapshot) {
+            throw new Error('缺少完整的事件盒快照，请重新分析');
+        }
+        if (!Array.isArray(groups) || groups.length < 2
+            || groups.some(group => group.uncertain || !group.label?.trim()
+                || !Array.isArray(group.memoryNodeIds) || group.memoryNodeIds.length === 0
+                || group.memoryNodeIds.length > EVENT_BOX_LIVE_HARD_CAP)) {
+            throw new Error(\`必须先得到完整、无待定成员的分组；每组最多 \${EVENT_BOX_LIVE_HARD_CAP} 条\`);
+        }
+        const expectedIds = [...expectedSnapshot.memberIds];
+        if (new Set(expectedIds).size !== expectedIds.length) throw new Error('事件盒快照包含重复成员');
+        const groupedIds = groups.flatMap(group => group.memoryNodeIds);
+        if (new Set(groupedIds).size !== groupedIds.length
+            || groupedIds.length !== expectedIds.length
+            || expectedIds.some(id => !groupedIds.includes(id))
+            || groupedIds.some(id => !expectedIds.includes(id))) {
+            throw new Error('拆分分组必须把事件盒全部原始成员不重不漏地分配一次');
+        }
+
+        const db = await openDB();
+        let sourceBox: EventBox | undefined;
+        let targetBoxes: EventBox[] = [];
+        let committedNodes: MemoryNode[] = [];
+        let supersededSummary: MemoryNode | undefined;
+        let auditId: string | undefined;
+        const result = await new Promise<{ changed: boolean; sourceBox?: EventBox; targetBoxes: EventBox[]; auditId?: string }>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxesStore = tx.objectStore(STORE_EVENT_BOXES);
+            const nodesStore = tx.objectStore(STORE_MEMORY_NODES);
+            let source: EventBox | undefined;
+            let loadedNodes = new Map<string, MemoryNode | undefined>();
+            let sourceLoaded = false;
+            let pendingNodes = 0;
+            let finished = false;
+            let failure: unknown;
+            let value: { changed: boolean; sourceBox?: EventBox; targetBoxes: EventBox[]; auditId?: string } = {
+                changed: false, targetBoxes: [],
+            };
+            tx.oncomplete = () => resolve(value);
+            tx.onerror = () => reject(failure || tx.error || new Error('恢复并拆分事件盒事务失败'));
+            tx.onabort = () => reject(failure || tx.error || new Error('恢复并拆分已回滚，原始事件盒保持不变'));
+
+            const commit = () => {
+                if (finished || !sourceLoaded || pendingNodes !== 0) return;
+                finished = true;
+                try {
+                    if (!source || source.charId !== charId) throw new Error('来源事件盒不存在或不属于当前角色');
+                    const currentIds = [...source.liveMemoryIds, ...source.archivedMemoryIds];
+                    if (new Set(currentIds).size !== currentIds.length
+                        || JSON.stringify([...currentIds].sort()) !== JSON.stringify([...expectedIds].sort())) {
+                        throw new Error('事件盒成员列表已变化，请重新分析后再恢复拆分');
+                    }
+                    const members = expectedIds.map(id => loadedNodes.get(id));
+                    if (members.some((node): node is undefined => !node)) {
+                        throw new Error('部分原始成员已不存在，请先修复成员索引');
+                    }
+                    const memberRows = members as MemoryNode[];
+                    const currentSnapshot = buildEventBoxSplitSnapshot(source, memberRows);
+                    if (currentSnapshot.snapshot !== expectedSnapshot.snapshot
+                        || JSON.stringify([...currentSnapshot.memberIds].sort()) !== JSON.stringify([...expectedIds].sort())) {
+                        throw new Error('事件盒或成员内容已变化，AI 分组建议已过期；请重新分析');
+                    }
+
+                    const summaryNode = source.summaryNodeId ? loadedNodes.get(source.summaryNodeId) : undefined;
+                    if (source.summaryNodeId && (!summaryNode || summaryNode.charId !== charId
+                        || !summaryNode.isBoxSummary || summaryNode.supersededAt
+                        || (summaryNode.eventBoxId && summaryNode.eventBoxId !== sourceBoxId))) {
+                        throw new Error('当前摘要节点缺失、已失效或归属不一致；未执行恢复拆分');
+                    }
+                    const liveIds = [...source.liveMemoryIds];
+                    const archivedIds = [...source.archivedMemoryIds];
+                    const liveSet = new Set(liveIds);
+                    const archivedSet = new Set(archivedIds);
+                    const coveredSet = new Set(source.summaryCoveredMemoryIds || []);
+                    if ([...coveredSet].some(id => !expectedIds.includes(id))) {
+                        throw new Error('摘要覆盖列表包含不属于当前事件盒的成员；请先修复索引');
+                    }
+                    for (const node of memberRows) {
+                        if (node.charId !== charId || node.supersededAt || node.isBoxSummary
+                            || node.id === source.summaryNodeId || (node.eventBoxId && node.eventBoxId !== sourceBoxId)) {
+                            throw new Error('原始成员中存在已失效、已归盒到其他事件或不属于当前角色的记录');
+                        }
+                        const inLive = liveSet.has(node.id);
+                        const inArchived = archivedSet.has(node.id);
+                        if (inLive === inArchived
+                            || (inLive && node.archived === true)
+                            || (inArchived && node.archived === false)) {
+                            throw new Error('成员归属或归档状态与事件盒列表不一致；未执行恢复拆分');
+                        }
+                    }
+
+                    const scopeKeyFromScope = (scope: MemoryStoryScope): string =>
+                        JSON.stringify([scope.storyId, scope.generationId || '', scope.branchId]);
+                    const resolveNodeScopeKey = (node: MemoryNode): string | undefined => {
+                        const keys = new Set<string>();
+                        if (node.storyScope) keys.add(scopeKeyFromScope(node.storyScope));
+                        for (const ref of node.sourceRefs || []) {
+                            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
+                            keys.add(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId]));
+                        }
+                        return keys.size > 1 ? undefined : [...keys][0] || 'unclassified';
+                    };
+                    const resolveGroupStoryScope = (groupNodes: MemoryNode[], groupScopeKey: string): MemoryStoryScope | undefined => {
+                        const explicitScopes = groupNodes.map(node => node.storyScope).filter(
+                            (scope): scope is MemoryStoryScope => Boolean(scope),
+                        );
+                        if (explicitScopes.length > 0) {
+                            const first = explicitScopes[0];
+                            if (explicitScopes.some(scope => !sameMemoryStoryScope(scope, first))
+                                || scopeKeyFromScope(first) !== groupScopeKey) return undefined;
+                            return { ...first };
+                        }
+                        if (source.storyScope && scopeKeyFromScope(source.storyScope) === groupScopeKey) {
+                            return { ...source.storyScope };
+                        }
+                        return undefined;
+                    };
+                    const groupRows = groups.map(group => {
+                        const rows = group.memoryNodeIds.map(id => memberRows.find(node => node.id === id)!);
+                        const groupScopeKey = resolveNodeScopeKey(rows[0]);
+                        if (!groupScopeKey || rows.some(node => resolveNodeScopeKey(node) !== groupScopeKey)) {
+                            throw new Error(\`“\${group.label}”包含不同或冲突的剧情范围，不能合并成一个新事件盒\`);
+                        }
+                        return {
+                            group,
+                            rows,
+                            storyScope: resolveGroupStoryScope(rows, groupScopeKey),
+                        };
+                    });
+
+                    const operationAt = Math.max(now, source.updatedAt + 1);
+                    const operationGroupId = \`restore_split_\${operationAt}_\${Math.random().toString(36).slice(2, 8)}\`;
+                    const makeBoxName = (label: string) =>
+                        \`\${source!.name} · \${label.trim()}\`.replace(/\s+/g, ' ').slice(0, 100);
+                    const makeGroupTags = (rows: MemoryNode[]) => {
+                        const shared = source!.tags.filter(tag => rows.every(node => (node.tags || []).includes(tag)));
+                        return [...new Set([...shared, ...rows.flatMap(node => node.tags || [])])].filter(Boolean).slice(0, 20);
+                    };
+                    const makeSealed = (count: number) =>
+                        count >= EVENT_BOX_SEAL_THRESHOLD || count >= EVENT_BOX_LIVE_HARD_CAP;
+                    const groupBoxIds = groupRows.map((_, index) => index === 0
+                        ? sourceBoxId
+                        : \`eb_\${operationAt}_\${index}_\${Math.random().toString(36).slice(2, 7)}\`);
+                    const firstGroup = groupRows[0];
+                    const postSourceName = makeBoxName(firstGroup.group.label);
+                    const postSourceTags = makeGroupTags(firstGroup.rows);
+                    const postSourceSealed = makeSealed(firstGroup.rows.length);
+                    const postSourceLiveMemoryIds = [...firstGroup.group.memoryNodeIds];
+                    let auditAt = operationAt;
+                    const membershipHistory = [...(source.membershipHistory || [])];
+                    const createdTargets: EventBox[] = [];
+                    const movedNodes: MemoryNode[] = [];
+                    const originalLiveIndex = new Map(liveIds.map((id, index) => [id, index]));
+                    const originalArchivedIndex = new Map(archivedIds.map((id, index) => [id, index]));
+
+                    for (let groupIndex = 1; groupIndex < groupRows.length; groupIndex++) {
+                        const entry = groupRows[groupIndex];
+                        const targetId = groupBoxIds[groupIndex];
+                        const targetName = makeBoxName(entry.group.label);
+                        const targetTags = makeGroupTags(entry.rows);
+                        const targetSealed = makeSealed(entry.rows.length);
+                        const target: EventBox = {
+                            id: targetId,
+                            charId,
+                            ...(entry.storyScope ? { storyScope: { ...entry.storyScope } } : {}),
+                            name: targetName,
+                            tags: targetTags,
+                            summaryNodeId: null,
+                            summaryCoveredMemoryIds: [],
+                            liveMemoryIds: [...entry.group.memoryNodeIds],
+                            archivedMemoryIds: [],
+                            compressionCount: 0,
+                            createdAt: operationAt,
+                            updatedAt: operationAt,
+                            lastCompressedAt: null,
+                            splitFromBoxId: sourceBoxId,
+                            sealed: targetSealed,
+                            membershipHistory: [],
+                        };
+                        for (const node of entry.rows) {
+                            const sourceCollection: 'live' | 'archived' = originalLiveIndex.has(node.id) ? 'live' : 'archived';
+                            const sourceIndex = sourceCollection === 'live'
+                                ? originalLiveIndex.get(node.id)!
+                                : originalArchivedIndex.get(node.id)!;
+                            auditAt = Math.max(Date.now(), auditAt + 1);
+                            const membershipAudit: MemoryMembershipAudit = {
+                                id: \`mma_\${auditAt}_\${Math.random().toString(36).slice(2, 9)}\`,
+                                at: auditAt,
+                                action: 'split',
+                                operationGroupId,
+                                sourceBoxId,
+                                targetBoxId: targetId,
+                                targetCollection: 'live',
+                                memoryNodeId: node.id,
+                                sourceCollection,
+                                sourceIndex,
+                                ...(node.archived !== undefined ? { previousArchived: node.archived } : {}),
+                                sourceWasSealed: Boolean(source.sealed),
+                                sourceLiveMemoryIdsAfterMove: postSourceLiveMemoryIds,
+                                sourceArchivedMemoryIdsAfterMove: [],
+                                targetWasSealed: false,
+                                targetSealedAfterMove: targetSealed,
+                                targetLiveMemoryIdsAfterMove: [...entry.group.memoryNodeIds],
+                                targetArchivedMemoryIdsAfterMove: [],
+                            };
+                            membershipHistory.push(membershipAudit);
+                            target.membershipHistory = [...(target.membershipHistory || []), membershipAudit];
+                            movedNodes.push({ ...node, eventBoxId: targetId, archived: false });
+                        }
+                        target.updatedAt = auditAt;
+                        createdTargets.push(target);
+                    }
+
+                    const finalAt = auditAt;
+                    const postTargetGroups = createdTargets.map(target => ({
+                        boxId: target.id,
+                        memberIds: [...target.liveMemoryIds],
+                        name: target.name,
+                        tags: [...target.tags],
+                        ...(target.storyScope ? { storyScope: { ...target.storyScope } } : {}),
+                        sealed: Boolean(target.sealed),
+                        updatedAt: target.updatedAt,
+                    }));
+                    const restoreAudit: EventBoxRestoreAudit = {
+                        id: \`er_\${finalAt}_\${Math.random().toString(36).slice(2, 8)}\`,
+                        at: finalAt,
+                        action: 'restore_and_split',
+                        operationGroupId,
+                        previousSummaryNodeId: source.summaryNodeId || null,
+                        previousSummaryCoveredMemoryIds: source.summaryCoveredMemoryIds === undefined
+                            ? null : [...source.summaryCoveredMemoryIds],
+                        previousLiveMemoryIds: [...liveIds],
+                        previousArchivedMemoryIds: [...archivedIds],
+                        previousSealed: Boolean(source.sealed),
+                        previousName: source.name,
+                        previousTags: [...source.tags],
+                        ...(source.storyScope ? { previousStoryScope: { ...source.storyScope } } : {}),
+                        previousCompressionCount: source.compressionCount,
+                        previousLastCompressedAt: source.lastCompressedAt ?? null,
+                        ...(summaryNode ? {
+                            previousSummaryNodeArchived: summaryNode.archived,
+                            previousSummaryNodeSupersededAt: summaryNode.supersededAt,
+                            previousSummaryNodeUpdatedAt: summaryNode.updatedAt,
+                            postSummaryNodeUpdatedAt: finalAt,
+                        } : {}),
+                        postSourceLiveMemoryIds,
+                        postSourceArchivedMemoryIds: [],
+                        postSourceName,
+                        postSourceTags,
+                        ...(firstGroup.storyScope ? { postSourceStoryScope: { ...firstGroup.storyScope } } : {}),
+                        postSourceSealed,
+                        postSourceUpdatedAt: finalAt,
+                        createdTargetBoxIds: createdTargets.map(target => target.id),
+                        postTargetGroups,
+                    };
+                    const updatedSource: EventBox = {
+                        ...source,
+                        name: postSourceName,
+                        tags: postSourceTags,
+                        storyScope: firstGroup.storyScope ? { ...firstGroup.storyScope } : undefined,
+                        summaryNodeId: null,
+                        summaryCoveredMemoryIds: [],
+                        liveMemoryIds: postSourceLiveMemoryIds,
+                        archivedMemoryIds: [],
+                        compressionCount: 0,
+                        lastCompressedAt: null,
+                        sealed: postSourceSealed,
+                        membershipHistory: membershipHistory.slice(-100),
+                        restoreHistory: [...(source.restoreHistory || []), restoreAudit].slice(-50),
+                        updatedAt: finalAt,
+                    };
+                    const sourceRows = firstGroup.rows.map(node => ({ ...node, eventBoxId: sourceBoxId, archived: false }));
+                    committedNodes = [...sourceRows, ...movedNodes];
+                    sourceBox = updatedSource;
+                    targetBoxes = createdTargets;
+                    supersededSummary = summaryNode ? {
+                        ...summaryNode,
+                        archived: true,
+                        supersededAt: finalAt,
+                        updatedAt: finalAt,
+                    } : undefined;
+                    boxesStore.put(updatedSource);
+                    createdTargets.forEach(target => boxesStore.add(target));
+                    committedNodes.forEach(node => nodesStore.put(withMemorySourceDependencyKeys(node)));
+                    if (supersededSummary) nodesStore.put(withMemorySourceDependencyKeys(supersededSummary));
+                    auditId = restoreAudit.id;
+                    value = { changed: true, sourceBox: updatedSource, targetBoxes: createdTargets, auditId };
+                } catch (error) {
+                    failure = error;
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                }
+            };
+
+            const sourceRequest = boxesStore.get(sourceBoxId);
+            sourceRequest.onsuccess = () => {
+                source = sourceRequest.result as EventBox | undefined;
+                sourceLoaded = true;
+                if (!source || source.charId !== charId) {
+                    failure = new Error('来源事件盒不存在或不属于当前角色');
+                    tx.abort();
+                    return;
+                }
+                const readIds = [...new Set([...expectedIds, ...(source.summaryNodeId ? [source.summaryNodeId] : [])])];
+                pendingNodes = readIds.length;
+                if (pendingNodes === 0) { commit(); return; }
+                readIds.forEach(id => {
+                    const request = nodesStore.get(id);
+                    request.onsuccess = () => {
+                        loadedNodes.set(id, request.result as MemoryNode | undefined);
+                        pendingNodes--;
+                        commit();
+                    };
+                    request.onerror = () => {
+                        failure = request.error || new Error('读取事件盒成员失败');
+                        tx.abort();
+                    };
+                });
+            };
+            sourceRequest.onerror = () => {
+                failure = sourceRequest.error || new Error('读取来源事件盒失败');
+                tx.abort();
+            };
+        });
+
+        let invalidatedDerivedMemoryIds: string[] = [];
+        let invalidationError: string | undefined;
+        if (result.changed && sourceBox) {
+            bm25Index.onNodesSaved(committedNodes);
+            if (supersededSummary) {
+                bm25Index.onNodeDeleted(supersededSummary.id);
+                syncNodeMetadataToRemote(supersededSummary);
+                try {
+                    invalidatedDerivedMemoryIds = await MemoryNodeDB.supersedeDescendantsBySourceIds(
+                        [supersededSummary.id], supersededSummary.supersededAt || now,
+                    );
+                    if (auditId) {
+                        const auditDb = await openDB();
+                        await new Promise<void>((resolve, reject) => {
+                            const tx = auditDb.transaction(STORE_EVENT_BOXES, 'readwrite');
+                            const store = tx.objectStore(STORE_EVENT_BOXES);
+                            const request = store.get(sourceBoxId);
+                            request.onsuccess = () => {
+                                const current = request.result as EventBox | undefined;
+                                if (current) {
+                                    const history = [...(current.restoreHistory || [])];
+                                    const index = history.findIndex(item => item.id === auditId);
+                                    if (index >= 0) history[index] = { ...history[index], invalidatedDerivedMemoryIds };
+                                    store.put({ ...current, restoreHistory: history });
+                                }
+                            };
+                            tx.oncomplete = () => resolve();
+                            tx.onerror = () => reject(tx.error || new Error('保存派生失效审计失败'));
+                            tx.onabort = () => reject(tx.error || new Error('保存派生失效审计已回滚'));
+                        });
+                    }
+                } catch (error) {
+                    invalidationError = error instanceof Error ? error.message : '派生记忆失效传播失败';
+                }
+            }
+            committedNodes.forEach(syncNodeMetadataToRemote);
+            notifyMemoryNodesChanged(charId);
+        }
+        return {
+            ...result,
+            invalidatedDerivedMemoryIds,
+            ...(invalidationError ? { invalidationError } : {}),
+        };
+    },
+
+    undoRestoreAndSplit: async (
+        charId: string,
+        sourceBoxId: string,
+        auditId: string,
+        now = Date.now(),
+    ): Promise<{ changed: boolean; restoredMemberCount: number; reactivatedSummary: boolean }> => {
+        if (!charId.trim() || !sourceBoxId.trim() || !auditId.trim() || !Number.isFinite(now) || now < 0) {
+            throw new Error('撤销恢复拆分参数无效');
+        }
+        const db = await openDB();
+        let restoredNodes: MemoryNode[] = [];
+        let restoredSummary: MemoryNode | undefined;
+        const result = await new Promise<{ changed: boolean; restoredMemberCount: number; reactivatedSummary: boolean }>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxesStore = tx.objectStore(STORE_EVENT_BOXES);
+            const nodesStore = tx.objectStore(STORE_MEMORY_NODES);
+            let source: EventBox | undefined;
+            let audit: EventBoxRestoreAudit | undefined;
+            let loadedTargets: Array<EventBox | undefined> = [];
+            let loadedNodes = new Map<string, MemoryNode | undefined>();
+            let pending = 0;
+            let sourceLoaded = false;
+            let failure: unknown;
+            let finished = false;
+            let value = { changed: false, restoredMemberCount: 0, reactivatedSummary: false };
+            tx.oncomplete = () => resolve(value);
+            tx.onerror = () => reject(failure || tx.error || new Error('撤销恢复拆分事务失败'));
+            tx.onabort = () => reject(failure || tx.error || new Error('撤销恢复拆分已回滚'));
+
+            const commit = () => {
+                if (finished || !sourceLoaded || pending !== 0 || !source || !audit) return;
+                finished = true;
+                try {
+                    if (audit.undoneAt) throw new Error('这次恢复拆分已经撤销');
+                    const sameIds = (left: string[], right: string[]) =>
+                        JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
+                    if (source.charId !== charId
+                        || !sameIds(source.liveMemoryIds, audit.postSourceLiveMemoryIds)
+                        || !sameIds(source.archivedMemoryIds, audit.postSourceArchivedMemoryIds)
+                        || source.summaryNodeId
+                        || (source.summaryCoveredMemoryIds || []).length > 0
+                        || source.name !== audit.postSourceName
+                        || JSON.stringify(source.tags) !== JSON.stringify(audit.postSourceTags)
+                        || !sameMemoryStoryScope(source.storyScope, audit.postSourceStoryScope)
+                        || Boolean(source.sealed) !== audit.postSourceSealed
+                        || source.updatedAt !== audit.postSourceUpdatedAt) {
+                        throw new Error('来源事件盒在拆分后又发生变化，不能安全撤销；请先检查当前关系');
+                    }
+                    const targetById = new Map(loadedTargets.filter((box): box is EventBox => Boolean(box)).map(box => [box.id, box]));
+                    if (targetById.size !== audit.postTargetGroups.length) {
+                        throw new Error('部分拆分目标盒已不存在，不能安全撤销');
+                    }
+                    for (const group of audit.postTargetGroups) {
+                        const target = targetById.get(group.boxId);
+                        if (!target || target.charId !== charId
+                            || !sameIds(target.liveMemoryIds, group.memberIds)
+                            || target.archivedMemoryIds.length > 0 || target.summaryNodeId
+                            || (target.summaryCoveredMemoryIds || []).length > 0
+                            || target.name !== group.name || JSON.stringify(target.tags) !== JSON.stringify(group.tags)
+                            || !sameMemoryStoryScope(target.storyScope, group.storyScope)
+                            || Boolean(target.sealed) !== group.sealed || target.updatedAt !== group.updatedAt) {
+                            throw new Error('拆分目标盒已被编辑或移动，不能安全撤销');
+                        }
+                    }
+                    const assignment = new Map<string, string>();
+                    audit.postSourceLiveMemoryIds.forEach(id => assignment.set(id, sourceBoxId));
+                    for (const group of audit.postTargetGroups) {
+                        for (const id of group.memberIds) {
+                            if (assignment.has(id)) throw new Error('恢复审计中存在重复成员分配');
+                            assignment.set(id, group.boxId);
+                        }
+                    }
+                    const originalIds = [...audit.previousLiveMemoryIds, ...audit.previousArchivedMemoryIds];
+                    if (assignment.size !== originalIds.length || originalIds.some(id => !assignment.has(id))) {
+                        throw new Error('恢复审计无法完整还原原始成员集合');
+                    }
+                    const memberRows = originalIds.map(id => loadedNodes.get(id));
+                    if (memberRows.some((node): node is undefined => !node)) {
+                        throw new Error('部分原始成员已不存在，不能安全撤销');
+                    }
+                    for (const node of memberRows as MemoryNode[]) {
+                        if (node.charId !== charId || node.supersededAt || node.isBoxSummary
+                            || node.archived !== false || node.eventBoxId !== assignment.get(node.id)) {
+                            throw new Error('拆分后的成员归属或状态已变化，不能安全撤销');
+                        }
+                    }
+                    const summaryNode = audit.previousSummaryNodeId
+                        ? loadedNodes.get(audit.previousSummaryNodeId)
+                        : undefined;
+                    if (audit.previousSummaryNodeId && (!summaryNode || summaryNode.charId !== charId
+                        || !summaryNode.isBoxSummary || summaryNode.supersededAt !== audit.at
+                        || summaryNode.updatedAt !== audit.postSummaryNodeUpdatedAt || summaryNode.archived !== true)) {
+                        throw new Error('旧摘要节点已变化，不能安全重新启用');
+                    }
+
+                    const history = (source.restoreHistory || []).map(item =>
+                        item.id === auditId ? { ...item, undoneAt: now } : item);
+                    const splitAuditIds = new Set((source.membershipHistory || [])
+                        .filter(item => item.operationGroupId === audit.operationGroupId)
+                        .map(item => item.id));
+                    const restoredSource: EventBox = {
+                        ...source,
+                        name: audit.previousName,
+                        tags: [...audit.previousTags],
+                        storyScope: audit.previousStoryScope ? { ...audit.previousStoryScope } : undefined,
+                        summaryNodeId: audit.previousSummaryNodeId,
+                        summaryCoveredMemoryIds: audit.previousSummaryCoveredMemoryIds === null
+                            ? undefined : [...audit.previousSummaryCoveredMemoryIds],
+                        liveMemoryIds: [...audit.previousLiveMemoryIds],
+                        archivedMemoryIds: [...audit.previousArchivedMemoryIds],
+                        compressionCount: audit.previousCompressionCount,
+                        lastCompressedAt: audit.previousLastCompressedAt,
+                        sealed: audit.previousSealed,
+                        membershipHistory: (source.membershipHistory || []).map(item =>
+                            splitAuditIds.has(item.id) ? { ...item, undoneAt: now } : item),
+                        restoreHistory: history,
+                        updatedAt: now,
+                    };
+                    restoredNodes = (memberRows as MemoryNode[]).map(node => ({
+                        ...node,
+                        eventBoxId: sourceBoxId,
+                        archived: audit.previousArchivedMemoryIds.includes(node.id),
+                    }));
+                    restoredSummary = undefined;
+                    if (summaryNode) {
+                        const summaryBase = { ...summaryNode };
+                        if (audit.previousSummaryNodeSupersededAt === undefined) delete summaryBase.supersededAt;
+                        else summaryBase.supersededAt = audit.previousSummaryNodeSupersededAt;
+                        restoredSummary = {
+                            ...summaryBase,
+                            archived: audit.previousSummaryNodeArchived ?? false,
+                            updatedAt: audit.previousSummaryNodeUpdatedAt ?? summaryNode.updatedAt,
+                        };
+                    }
+                    boxesStore.put(restoredSource);
+                    audit.createdTargetBoxIds.forEach(id => boxesStore.delete(id));
+                    restoredNodes.forEach(node => nodesStore.put(withMemorySourceDependencyKeys(node)));
+                    if (restoredSummary) nodesStore.put(withMemorySourceDependencyKeys(restoredSummary));
+                    value = {
+                        changed: true,
+                        restoredMemberCount: restoredNodes.length,
+                        reactivatedSummary: Boolean(restoredSummary),
+                    };
+                } catch (error) {
+                    failure = error;
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                }
+            };
+
+            const sourceRequest = boxesStore.get(sourceBoxId);
+            sourceRequest.onsuccess = () => {
+                source = sourceRequest.result as EventBox | undefined;
+                sourceLoaded = true;
+                if (!source || source.charId !== charId) {
+                    failure = new Error('来源事件盒不存在或不属于当前角色');
+                    tx.abort();
+                    return;
+                }
+                audit = (source.restoreHistory || []).find(item => item.id === auditId);
+                if (!audit) {
+                    failure = new Error('找不到这次恢复拆分的审计记录');
+                    tx.abort();
+                    return;
+                }
+                const targetRequests = audit.createdTargetBoxIds.map(id => boxesStore.get(id));
+                const memberIds = [...new Set([
+                    ...audit.previousLiveMemoryIds,
+                    ...audit.previousArchivedMemoryIds,
+                    ...(audit.previousSummaryNodeId ? [audit.previousSummaryNodeId] : []),
+                ])];
+                pending = targetRequests.length + memberIds.length;
+                loadedTargets = new Array(targetRequests.length);
+                targetRequests.forEach((request, index) => {
+                    request.onsuccess = () => {
+                        loadedTargets[index] = request.result as EventBox | undefined;
+                        pending--;
+                        commit();
+                    };
+                    request.onerror = () => {
+                        failure = request.error || new Error('读取拆分目标盒失败');
+                        tx.abort();
+                    };
+                });
+                memberIds.forEach(id => {
+                    const request = nodesStore.get(id);
+                    request.onsuccess = () => {
+                        loadedNodes.set(id, request.result as MemoryNode | undefined);
+                        pending--;
+                        commit();
+                    };
+                    request.onerror = () => {
+                        failure = request.error || new Error('读取原始成员失败');
+                        tx.abort();
+                    };
+                });
+                if (pending === 0) commit();
+            };
+            sourceRequest.onerror = () => {
+                failure = sourceRequest.error || new Error('读取来源事件盒失败');
+                tx.abort();
+            };
+        });
+
+        if (result.changed) {
+            bm25Index.onNodesSaved(restoredNodes);
+            if (restoredSummary) bm25Index.onNodesSaved([restoredSummary]);
+            restoredNodes.forEach(syncNodeMetadataToRemote);
+            if (restoredSummary) syncNodeMetadataToRemote(restoredSummary);
+            notifyMemoryNodesChanged(charId);
+        }
+        return result;
+    },
+
     /**
      * Merge two uncompressed EventBoxes without discarding either member history.
      * The source box remains as an empty audit container so every move can be
