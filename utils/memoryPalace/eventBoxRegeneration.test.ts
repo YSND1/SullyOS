@@ -31,6 +31,7 @@ vi.mock('../safeApi', () => ({
 import {
     hasSummaryReasoningLeak,
     regenerateEventBoxSummary,
+    regenerateEventBoxSummaryExcludingMembers,
     maybeCompressEventBoxes,
 } from './eventBoxCompression';
 import { EventBoxDB, MemoryNodeDB, MemoryVectorDB } from './db';
@@ -153,6 +154,87 @@ describe('automatic EventBox summary provenance', () => {
         const summary = await MemoryNodeDB.getById(updatedBox!.summaryNodeId!);
         expect(summary?.derivedFromMemoryIds).toEqual(expect.arrayContaining(['live-1', 'live-2', 'live-3', 'live-4']));
         expect(summary?.derivedFromMemoryIds).toHaveLength(4);
+    });
+});
+
+describe('EventBox regeneration source CAS and covered-member restoration', () => {
+    it('rejects regeneration when an archived source changes while the model is running', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            summaryCoveredMemoryIds: ['archived-1'],
+        });
+        const archived = memory('archived-1', '原始归档来源', {
+            archived: true, eventBoxId: 'box-1',
+        });
+        const live = memory('live-1', '当前活跃来源', {
+            archived: false, eventBoxId: 'box-1',
+        });
+        const previousSummary = memory('summary-1', '旧摘要', {
+            archived: false, eventBoxId: 'box-1', isBoxSummary: true,
+            derivedFromMemoryIds: ['archived-1', 'live-1'],
+        });
+        await MemoryNodeDB.saveMany([archived, live, previousSummary]);
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await MemoryNodeDB.save({ ...archived, content: '模型运行期间被修订的归档来源' });
+            return completion('不应提交的旧快照摘要。');
+        });
+
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('原始记忆已被修改');
+        expect((await EventBoxDB.getById('box-1'))?.summaryNodeId).toBe('summary-1');
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toBe('旧摘要');
+        expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(false);
+    });
+
+    it('rebuilds a summary without selected covered members, then allows their reviewed split', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            summaryCoveredMemoryIds: ['archived-1'],
+        });
+        const archived = memory('archived-1', '需要从旧摘要中恢复的原始事件', {
+            archived: true, eventBoxId: 'box-1',
+        });
+        const live = memory('live-1', '保留在原事件盒中的事实', {
+            archived: false, eventBoxId: 'box-1',
+        });
+        const previousSummary = memory('summary-1', '包含两条来源的旧摘要', {
+            archived: false, eventBoxId: 'box-1', isBoxSummary: true,
+            derivedFromMemoryIds: ['archived-1', 'live-1'],
+        });
+        await MemoryNodeDB.saveMany([archived, live, previousSummary]);
+        mocks.responses.push(completion('只包含保留来源的新摘要。'));
+
+        const result = await regenerateEventBoxSummaryExcludingMembers(
+            'box-1', ['archived-1'], llmConfig, embeddingConfig, '角色甲',
+        );
+        expect(result.summary.derivedFromMemoryIds).toEqual(['live-1']);
+        const updatedBox = await EventBoxDB.getById('box-1');
+        expect(updatedBox?.archivedMemoryIds).toContain('archived-1');
+        expect(updatedBox?.summaryCoveredMemoryIds).not.toContain('archived-1');
+        expect(updatedBox?.summaryCoveredMemoryIds).toContain('live-1');
+        expect((await MemoryNodeDB.getById('archived-1'))?.archived).toBe(true);
+
+        const split = await EventBoxDB.splitMembers('char-1', 'box-1', ['archived-1'], '恢复的独立事件');
+        expect(split.changed).toBe(true);
+        expect(split.targetBox?.liveMemoryIds).toContain('archived-1');
+        expect((await EventBoxDB.getById('box-1'))?.summaryCoveredMemoryIds).not.toContain('archived-1');
+    });
+
+    it('refuses to uncover a member whose coverage is unknown or whose source has changed', async () => {
+        await EventBoxDB.save({ ...box(), summaryCoveredMemoryIds: undefined });
+        await MemoryNodeDB.save(memory('archived-1', '旧来源', {
+            archived: true, eventBoxId: 'box-1',
+        }));
+        await MemoryNodeDB.save(memory('live-1', '活跃来源', {
+            archived: false, eventBoxId: 'box-1',
+        }));
+        await MemoryNodeDB.save(memory('summary-1', '旧摘要', {
+            archived: false, eventBoxId: 'box-1', isBoxSummary: true,
+            derivedFromMemoryIds: ['archived-1', 'live-1'],
+        }));
+        await expect(regenerateEventBoxSummaryExcludingMembers(
+            'box-1', ['archived-1'], llmConfig, embeddingConfig, '角色甲',
+        )).rejects.toThrow('覆盖范围未知');
     });
 });
 
