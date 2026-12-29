@@ -146,6 +146,72 @@ export type StoryEpistemicAccess =
 const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length > 0;
 
+/**
+ * Strong legacy tags that explicitly identify a narrative worldline, generation,
+ * branch, or Story Theater archive. They are not enough to assign a scope, but
+ * they are enough to keep an unscoped legacy node out of ordinary recall.
+ *
+ * Deliberately do not scan content or generic tags such as "dream" / "memory":
+ * those are too ambiguous to classify without source evidence.
+ */
+const LEGACY_STORY_SCOPE_TAG_PREFIXES = [
+    '世界线', '世次', '体验分支', '现代阶段分支',
+    '第一世', '第二世', '第三世', '大兰朝',
+    '独立体验分支', '独立角色扮演世界线', '药王谷独立世界线',
+] as const;
+
+const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
+    '第一世体验分支',
+    '第二世体验分支',
+    '第三世体验分支',
+    '第一世现实主线',
+    '大兰朝主线',
+    'AI连续剧情正文',
+    '原始来源摘录',
+    '《养父》来源已标记',
+]);
+
+/**
+ * A positive legacy marker is a quarantine signal, not a scope inference.
+ * It must never be used to manufacture storyId / generationId / branchId.
+ */
+export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | undefined): boolean {
+    if (!Array.isArray(tags)) return false;
+    return tags.some(tag => {
+        if (typeof tag !== 'string') return false;
+        const normalized = tag.trim();
+        return LEGACY_STORY_SCOPE_TAG_PREFIXES.some(prefix => normalized.startsWith(prefix))
+            || LEGACY_STORY_SCOPE_EXACT_TAGS.has(normalized)
+            || normalized.includes('跨世次')
+            || normalized.includes('跨世界线');
+    });
+}
+
+function matchesEpistemicRecordScope(scope: unknown, record: StoryEpistemicRecord): boolean {
+    if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return false;
+    const candidate = scope as Record<string, unknown>;
+    return nonEmpty(candidate.storyId)
+        && nonEmpty(candidate.generationId)
+        && nonEmpty(candidate.branchId)
+        && candidate.storyId === record.scope?.storyId
+        && candidate.generationId === record.scope?.generationId
+        && candidate.branchId === record.scope?.branchId;
+}
+
+function sourceRefsMatchEpistemicScope(
+    sourceRefs: readonly unknown[],
+    record: StoryEpistemicRecord,
+): boolean {
+    return sourceRefs.every(ref => {
+        if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return false;
+        const candidate = ref as Record<string, unknown>;
+        return candidate.kind === 'story_theater'
+            && candidate.storyId === record.scope?.storyId
+            && candidate.generationId === record.scope?.generationId
+            && candidate.branchId === record.scope?.branchId;
+    });
+}
+
 const EPISTEMIC_KINDS: StoryEpistemicKind[] = ['fact', 'observation', 'awareness', 'knowledge', 'belief', 'narrative_memory'];
 const ACQUISITIONS: StoryEpistemicAcquisition[] = ['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'];
 const AUDIENCES: StoryEpistemicAudience[] = ['public_story', 'holder_only', 'recipients', 'narrator_only', 'unknown'];
@@ -431,7 +497,7 @@ export type StoryMemoryLineageNode = Pick<
     MemoryNode,
     'id' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'sourceId'
     | 'derivedFromMemoryIds' | 'isBoxSummary' | 'supersededAt'
-> & { charId?: string };
+> & { charId?: string; tags?: readonly string[] };
 
 /**
  * Verify a derived memory against every known parent before it enters recall.
@@ -457,7 +523,8 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
 
         const hasStoryProvenance = Boolean(candidate.storyScope)
             || (Array.isArray(candidate.sourceRefs) && candidate.sourceRefs.length > 0)
-            || Boolean(candidate.epistemic);
+            || Boolean(candidate.epistemic)
+            || hasExplicitLegacyStoryScopeMarker(candidate.tags);
         if (hasStoryProvenance && !isStoryMemoryNodeEpistemicallyEligible(candidate, context)) {
             visiting.delete(candidate.id);
             memo.set(candidate.id, false);
@@ -496,14 +563,32 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
 }
 
 export function isStoryMemoryNodeEpistemicallyEligible(
-    node: { storyScope?: unknown; sourceRefs?: readonly unknown[]; epistemic?: StoryEpistemicRecord } | undefined,
+    node: {
+        storyScope?: unknown;
+        sourceRefs?: readonly unknown[];
+        epistemic?: StoryEpistemicRecord;
+        tags?: readonly string[];
+    } | undefined,
     context?: StoryEpistemicRecallContext,
 ): boolean {
     if (!node || typeof node !== 'object') return false;
     const hasStoryProvenance = Boolean(node.storyScope)
         || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
-        || Boolean(node.epistemic);
+        || Boolean(node.epistemic)
+        || hasExplicitLegacyStoryScopeMarker(node.tags);
+
+    // Legacy nodes with explicit story/worldline tags are known to be narrative
+    // records, but do not have enough evidence to assign a safe generation/branch.
+    // Quarantine them rather than treating missing provenance as ordinary memory.
     if (!hasStoryProvenance) return true;
     if (!context || !node.epistemic) return false;
+
+    // The node-level isolation key and its holder-scoped record must describe the
+    // same story/generation/branch. A valid Epistemic record cannot override a
+    // conflicting or malformed outer scope.
+    if (node.storyScope && !matchesEpistemicRecordScope(node.storyScope, node.epistemic)) return false;
+    if (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0
+        && !sourceRefsMatchEpistemicScope(node.sourceRefs, node.epistemic)) return false;
+
     return evaluateStoryEpistemicAccess(node.epistemic, context.requester, context.identityLinks || []).allowed;
 }
