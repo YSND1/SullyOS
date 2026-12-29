@@ -157,12 +157,6 @@ export function buildStoryHolderSealedSummaryEventBoxSnapshot(box: EventBox): st
         storyScope: box.storyScope ?? null,
         liveMemoryIds: box.liveMemoryIds,
         archivedMemoryIds: box.archivedMemoryIds,
-        summaryCoveredMemoryIds: box.summaryCoveredMemoryIds ?? null,
-        summaryNodeId: box.summaryNodeId,
-        compressionCount: box.compressionCount,
-        sealed: box.sealed ?? false,
-        predecessorBoxId: box.predecessorBoxId ?? null,
-        splitFromBoxId: box.splitFromBoxId ?? null,
     }));
 }
 
