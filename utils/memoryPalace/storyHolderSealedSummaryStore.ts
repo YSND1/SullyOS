@@ -87,12 +87,15 @@ export async function commitStoryHolderSealedSummary(input: {
         || metadata.holderPersonId !== plan.holderPersonId
         || metadata.holderCharacterId !== plan.holderCharacterId
         || !node.epistemic || node.epistemic.holderPersonId !== plan.holderPersonId
+        || node.epistemic.scope?.storyId !== plan.scope.storyId
+        || node.epistemic.scope?.generationId !== plan.scope.generationId
+        || node.epistemic.scope?.branchId !== plan.scope.branchId
         || !hasVersionedStoryEpistemicSourceAuthorization(node.epistemic)
         || node.epistemic.audience !== 'holder_only'
         || node.epistemic.status !== 'active'
+        || (node.epistemic.reviewStatus !== 'ai_inferred' && node.epistemic.reviewStatus !== 'pending_review')
         || !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0
-        || !hasCompleteStoryEpistemicSourceLineage(node)
-        || !isStoryMemoryNodeEpistemicallyEligible(node, recallContext)) {
+        || !hasCompleteStoryEpistemicSourceLineage(node)) {
         return { committed: false, reason: 'invalid_summary' };
     }
 
