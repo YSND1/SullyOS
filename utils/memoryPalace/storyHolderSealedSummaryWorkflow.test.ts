@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventBox, MemoryNode, MemoryStoryScope } from './types';
 import type { StoryEpistemicRecallContext } from '../storyEpistemic';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
-import { MemoryNodeDB } from './db';
+import { EventBoxDB, MemoryNodeDB } from './db';
 import { createStoryHolderSealedSummary } from './storyHolderSealedSummaryWorkflow';
 
 const charId = 'workflow-character';
@@ -114,12 +114,14 @@ const promptRevision = {
 
 afterEach(async () => {
     for (const node of await MemoryNodeDB.getByCharId(charId)) await MemoryNodeDB.delete(node.id);
+    for (const eventBox of await EventBoxDB.getByCharId(charId)) await EventBoxDB.delete(eventBox.id);
 });
 
 describe('holder-sealed summary workflow', () => {
     it('creates a private AI-inferred summary that stays out of recall until human review', async () => {
         const source = sourceNode();
         await MemoryNodeDB.save(source);
+        await EventBoxDB.save(box);
         const result = await createStoryHolderSealedSummary({
             charId,
             box,
@@ -156,6 +158,7 @@ describe('holder-sealed summary workflow', () => {
         const source = sourceNode();
         source.epistemic!.source.authorization.snapshot = undefined;
         await MemoryNodeDB.save(source);
+        await EventBoxDB.save(box);
         const generateSummary = vi.fn(async () => '不应生成');
         const result = await createStoryHolderSealedSummary({
             charId, box, nodes: [source], recallContext: context, promptRevision,
@@ -168,6 +171,7 @@ describe('holder-sealed summary workflow', () => {
     it('rejects a source changed while the model is generating', async () => {
         const source = sourceNode();
         await MemoryNodeDB.save(source);
+        await EventBoxDB.save(box);
         const result = await createStoryHolderSealedSummary({
             charId, box, nodes: [source], recallContext: context, promptRevision,
             promptRevisionFingerprint: 'fnv1a32:system-v1', now: 100,
