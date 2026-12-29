@@ -242,6 +242,7 @@ export interface MemoryNode {
     /** Explicit user review for a legacy node whose tags/content strongly mark it as Story Theater data. */
     legacyStoryScopeStatus?: 'confirmed_general' | 'confirmed_story';
     legacyStoryScopeReviewedAt?: number;
+    legacyStoryScopeReviewFingerprint?: string;
     /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
     storyScope?: MemoryStoryScope;
     /** Explicit holder-scoped knowledge evidence; absent legacy nodes fail closed when Epistemic recall is enabled. */
