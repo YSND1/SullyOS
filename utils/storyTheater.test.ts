@@ -59,6 +59,7 @@ import {
     selectStoryTheaterPromptHistory,
     selectStoryTheaterPublicMessages,
     projectStoryTheaterUserInstruction,
+    shouldMirrorStoryTheaterMessage,
     buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
@@ -158,6 +159,12 @@ describe('Story Theater prompt-level history isolation', () => {
         expect(director.map(row => row.id)).toContain(8);
         expect(actorA.map(row => row.id)).toContain(4);
         expect(director.map(row => row.id)).toContain(4);
+    });
+
+    it('never mirrors user-authored instructions into character memory', () => {
+        expect(shouldMirrorStoryTheaterMessage('user', { ...entry, writesToCharacterMemory: true })).toBe(false);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: true })).toBe(true);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: false })).toBe(false);
     });
 
     it('projects the live user instruction only to its selected actor or director target', () => {
