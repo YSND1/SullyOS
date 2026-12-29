@@ -18,6 +18,7 @@ import {
     buildLegacyMemorySourceCandidates,
     buildLegacyMemorySourceReviewQueue,
     buildTraceOnlyMemorySourceRefFromReviewedCandidate,
+    canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
 } from '../../utils/memoryPalace/storyProvenance';
 import type { LegacyMemorySourceCandidate, LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
@@ -494,11 +495,8 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         }
         const fresh = await MemoryNodeDB.getById(node.id);
         if (!fresh || fresh.charId !== charId || fresh.supersededAt
-            || fresh.sourceRefs?.length
-            || (fresh.storyScope && (fresh.storyScope.storyId !== scope.storyId
-                || fresh.storyScope.generationId !== scope.generationId
-                || fresh.storyScope.branchId !== scope.branchId))) {
-            setError('记忆或范围状态已变化，未写入来源引用。');
+            || !canAppendLegacySourceRefToScope(fresh, scope)) {
+            setError('记忆已有来源与当前故事范围不一致，或世次信息不完整；未追加来源引用。');
             return;
         }
         const nextRefs = [...(fresh.sourceRefs || []), ref].filter((item, index, all) =>
@@ -1148,6 +1146,83 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         </button>
                                     ))}
                                 </div>
+                                <button type="button"
+                                    disabled={Boolean(savingReviewId)}
+                                    onClick={() => {
+                                        if (expandedSourceReviewId === node.id) setExpandedSourceReviewId(null);
+                                        else void loadLegacySourceReview(node);
+                                    }}
+                                    style={{ marginTop: 8, width: '100%', border: '1px solid #d6b76b', borderRadius: 8, padding: '7px 9px', background: '#fffdf5', color: '#92400e', fontSize: 9, fontWeight: 700, textAlign: 'left' }}>
+                                    {expandedSourceReviewId === node.id ? '收起来源核验' : '核验 / 补充其他原始来源'}
+                                </button>
+                                {expandedSourceReviewId === node.id && (
+                                    <div style={{ marginTop: 7, padding: 8, border: '1px solid #f1e0b5', borderRadius: 9, background: '#fffefa' }}>
+                                        <div style={{ fontSize: 9, color: '#78350f', lineHeight: 1.5 }}>
+                                            可为同一条记忆追加多个原始楼层；每条来源仍须逐条核验，且必须属于当前已确认的同一故事、世代与分支。候选排序不代表来源证明。
+                                        </div>
+                                        <div style={{ display: 'flex', gap: 6, marginTop: 7 }}>
+                                            <input value={manualSourceMessageId}
+                                                onChange={event => setManualSourceMessageId(event.target.value.replace(/[^0-9]/g, ''))}
+                                                inputMode="numeric" placeholder="手动输入原始剧情消息 ID"
+                                                aria-label="手动输入其他原始剧情消息 ID"
+                                                style={{ flex: 1, minWidth: 0, border: '1px solid #e2e8f0', borderRadius: 7, padding: '6px 8px', fontSize: 9 }} />
+                                            <button type="button" disabled={!manualSourceMessageId || sourceReviewLoadingId === node.id}
+                                                onClick={() => {
+                                                    const id = Number(manualSourceMessageId);
+                                                    if (Number.isSafeInteger(id) && id > 0) void loadLegacySourceReview(node, id);
+                                                }}
+                                                style={{ border: '1px solid #d6b76b', borderRadius: 7, padding: '6px 9px', background: '#fff', color: '#92400e', fontSize: 9, fontWeight: 700 }}>
+                                                按 ID 查找
+                                            </button>
+                                        </div>
+                                        {sourceReviewLoadingId === node.id ? (
+                                            <div style={{ marginTop: 7, fontSize: 9, color: '#64748b' }}>正在核对来源…</div>
+                                        ) : sourceReviewViews[node.id]?.items.length ? (
+                                            <div style={{ marginTop: 7, display: 'grid', gap: 6 }}>
+                                                {sourceReviewViews[node.id].items.map(item => {
+                                                    const centralId = item.pairEvidence?.centralMessageId
+                                                        ?? item.centralMessageEvidence?.centralMessageId
+                                                        ?? item.centralMessageId;
+                                                    const central = centralId ? sourceReviewViews[node.id].centralById.get(centralId) : undefined;
+                                                    const mirror = item.mirrorMessageId ? sourceReviewViews[node.id].mirrorById.get(item.mirrorMessageId) : undefined;
+                                                    const verified = item.pairStatus === 'exact_pair_verified' || item.pairStatus === 'central_message_verified';
+                                                    const confirmed = (node.sourceReviewHistory || []).some(record =>
+                                                        record.centralMessageId === centralId
+                                                        && (record.decision === 'source_confirmed' || record.decision === 'scope_confirmed'));
+                                                    return (
+                                                        <div key={item.mirrorMessageId ? `mirror:${item.mirrorMessageId}` : `central:${item.centralMessageId}`}
+                                                            style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 7, background: '#fff' }}>
+                                                            <div style={{ fontSize: 9, color: '#334155', fontWeight: 700 }}>
+                                                                {central?.metadata?.theaterId || mirror?.metadata?.theaterId || '剧场未知'} · 中央楼层 #{centralId || '未知'}
+                                                            </div>
+                                                            <div style={{ marginTop: 3, fontSize: 9, color: '#64748b', whiteSpace: 'pre-wrap' }}>
+                                                                {central?.content || mirror?.content || '原文内容不可用'}
+                                                            </div>
+                                                            {confirmed ? (
+                                                                <div style={{ marginTop: 5, fontSize: 8, color: '#166534' }}>该来源已有人工确认记录</div>
+                                                            ) : (
+                                                                <div style={{ display: 'flex', gap: 5, marginTop: 6 }}>
+                                                                    <button type="button" disabled={!verified || savingReviewId === node.id}
+                                                                        onClick={() => void decideLegacySourceCandidate(node, item, 'confirm_source')}
+                                                                        style={{ border: '1px solid #86efac', borderRadius: 6, padding: '4px 7px', background: '#f0fdf4', color: '#166534', fontSize: 8 }}>
+                                                                        确认来源
+                                                                    </button>
+                                                                    <button type="button" disabled={savingReviewId === node.id}
+                                                                        onClick={() => void decideLegacySourceCandidate(node, item, 'reject_source')}
+                                                                        style={{ border: '1px solid #fecaca', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#b91c1c', fontSize: 8 }}>
+                                                                        排除
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : sourceReviewViews[node.id] ? (
+                                            <div style={{ marginTop: 7, fontSize: 9, color: '#92400e' }}>没有新的候选来源；原有引用保持不变。</div>
+                                        ) : null}
+                                    </div>
+                                )}
                                 {(node.sourceReviewHistory || []).length > 0 && (
                                     <details style={{ marginTop: 9, borderTop: '1px solid #f1f5f9', paddingTop: 8 }}>
                                         <summary style={{ cursor: 'pointer', fontSize: 10, fontWeight: 700, color: '#475569' }}>
