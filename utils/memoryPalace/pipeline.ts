@@ -837,7 +837,7 @@ export async function retrieveMemories(
                 .map(node => {
                     const marker = node.storyHolderSealedSummary!;
                     const currentBox = allEventBoxes?.find(box => box.id === marker.eventBoxId);
-                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, allNodes, currentBox)] as const;
+                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, allNodes, currentBox, recallOptions?.epistemicAccess)] as const;
                 }));
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
             // EventBoxes have no holder-level source authorization. Exclude story-scoped
@@ -1062,7 +1062,7 @@ export async function retrieveMemories(
                 .map(node => {
                     const marker = node.storyHolderSealedSummary!;
                     const currentBox = fallbackEventBoxes?.find(box => box.id === marker.eventBoxId);
-                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, fallbackNodes, currentBox)] as const;
+                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, fallbackNodes, currentBox, recallOptions?.epistemicAccess)] as const;
                 }));
             const fallbackEligibleNodes = fallbackNodes.filter(node =>
                 canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs)
