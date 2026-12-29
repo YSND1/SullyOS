@@ -1992,13 +1992,17 @@ export const EventBoxDB = {
                     let at = Math.max(now, source.updatedAt + 1, target.updatedAt + 1);
                     const groupId = `merge_${at}_${Math.random().toString(36).slice(2, 8)}`;
                     const history = [...(source.membershipHistory || [])];
-                    const append = (node: MemoryNode, collection: 'live' | 'archived', sourceIndex: number) => {
+                    const append = (node: MemoryNode, collection: 'live' | 'archived') => {
                         const targetWasSealedAtMove = Boolean(target!.sealed);
+                        const sourceIndex = collection === 'live'
+                            ? source!.liveMemoryIds.indexOf(node.id)
+                            : source!.archivedMemoryIds.indexOf(node.id);
+                        if (sourceIndex < 0) throw new Error('来源成员索引在合并期间发生变化');
                         if (collection === 'live') {
-                            source!.liveMemoryIds = source!.liveMemoryIds.filter(id => id !== node.id);
+                            source!.liveMemoryIds.splice(sourceIndex, 1);
                             target!.liveMemoryIds.push(node.id);
                         } else {
-                            source!.archivedMemoryIds = source!.archivedMemoryIds.filter(id => id !== node.id);
+                            source!.archivedMemoryIds.splice(sourceIndex, 1);
                             target!.archivedMemoryIds.push(node.id);
                         }
                         target!.sealed = target!.liveMemoryIds.length >= EVENT_BOX_SEAL_THRESHOLD
@@ -2029,8 +2033,8 @@ export const EventBoxDB = {
                         movedMemoryIds.push(node.id);
                         committedNodes.push({ ...node, eventBoxId: targetBoxId });
                     };
-                    for (let index = 0; index < sourceLive.length; index++) append(liveNodes[index], 'live', index);
-                    for (let index = 0; index < sourceArchived.length; index++) append(archivedNodes[index], 'archived', index);
+                    for (const node of liveNodes) append(node, 'live');
+                    for (const node of archivedNodes) append(node, 'archived');
 
                     source.membershipHistory = history.slice(-100);
                     source.updatedAt = at;
