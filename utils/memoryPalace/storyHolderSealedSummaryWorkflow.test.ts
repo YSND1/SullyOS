@@ -5,6 +5,7 @@ import type { StoryEpistemicRecallContext } from '../storyEpistemic';
 import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import { EventBoxDB, MemoryNodeDB } from './db';
 import { createStoryHolderSealedSummary } from './storyHolderSealedSummaryWorkflow';
+import { buildEventBoxCompositionSnapshot } from './eventBoxComposition';
 
 const charId = 'workflow-character';
 const holderPersonId = 'workflow-person';
@@ -121,10 +122,21 @@ describe('holder-sealed summary workflow', () => {
     it('creates a private AI-inferred summary that stays out of recall until human review', async () => {
         const source = sourceNode();
         await MemoryNodeDB.save(source);
-        await EventBoxDB.save(box);
+        const auditedBox = { ...box };
+        const compositionSnapshot = buildEventBoxCompositionSnapshot(auditedBox, [source])!;
+        auditedBox.compositionAudit = {
+            version: 1, status: 'coherent', confidence: 1,
+            clusters: [{ id: 'all', label: 'single event', rationale: 'test fixture', memberIds: compositionSnapshot.memberIds }],
+            memberIds: compositionSnapshot.memberIds,
+            eventBoxSnapshot: compositionSnapshot.eventBoxSnapshot,
+            sourceSnapshot: compositionSnapshot.sourceSnapshot,
+            promptRevisionFingerprint: 'test-prompt', model: 'test-model', createdAt: 10,
+            reviewStatus: 'user_confirmed', reviewedAt: 10,
+        };
+        await EventBoxDB.save(auditedBox);
         const result = await createStoryHolderSealedSummary({
             charId,
-            box,
+            box: auditedBox,
             nodes: [source],
             recallContext: context,
             promptRevision,
