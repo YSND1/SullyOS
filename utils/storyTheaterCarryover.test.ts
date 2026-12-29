@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planBranchCarryover, type BranchCarryoverItem, type CarryoverContext } from './storyBranchCarryover';
+import { planBranchCarryover, type BranchCarryoverItem, type CarryoverContext } from './storyTheaterCarryover';
 
 const context: CarryoverContext = {
   sourceBranchId: 'branch-a',
