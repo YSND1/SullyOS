@@ -75,6 +75,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const [expandedSourceReviewId, setExpandedSourceReviewId] = useState<string | null>(null);
     const [sourceReviewLoadingId, setSourceReviewLoadingId] = useState<string | null>(null);
     const [sourceReviewViews, setSourceReviewViews] = useState<Record<string, LegacySourceReviewView>>({});
+    const [manualSourceMessageId, setManualSourceMessageId] = useState('');
     const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
@@ -238,9 +239,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         setEventLinks(await MemoryLinkDB.getByNodeIds(memberIds));
     };
 
-    const loadLegacySourceReview = async (node: MemoryNode) => {
+    const loadLegacySourceReview = async (node: MemoryNode, manualMessageId?: number) => {
         setExpandedSourceReviewId(node.id);
-        if (sourceReviewViews[node.id]) return;
+        if (sourceReviewViews[node.id] && manualMessageId === undefined) return;
         setSourceReviewLoadingId(node.id);
         try {
             let mirrorRows = mirrorMessagesCacheRef.current?.charId === charId
@@ -260,9 +261,19 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     ...(record.mirrorMessageId ? [record.mirrorMessageId] : []),
                     ...(record.centralMessageId ? [record.centralMessageId] : []),
                 ]),
+                ...(manualMessageId && Number.isSafeInteger(manualMessageId) && manualMessageId > 0 ? [manualMessageId] : []),
             ])];
             const pointerMessages = pointerIds.length ? await DB.getMessagesByIds(pointerIds) : [];
             const generated = buildLegacyMemorySourceCandidates(node, mirrorRows, pointerMessages, 8);
+            const manualRow = manualMessageId ? pointerMessages.find(message => message.id === manualMessageId) : undefined;
+            const manualCandidate = manualRow?.metadata?.source === 'story_theater'
+                ? [{ memoryNodeId: node.id, centralMessageId: manualRow.id, basis: 'manual_candidate' as const, score: 100 }]
+                : manualRow?.metadata?.source === 'story_theater_memory' && manualRow.charId === charId
+                    ? [{ memoryNodeId: node.id, mirrorMessageId: manualRow.id, basis: 'manual_candidate' as const, score: 100 }]
+                    : [];
+            if (manualMessageId && manualCandidate.length === 0) {
+                throw new Error('这个消息 ID 不是可核验的剧情中央楼层或当前角色的剧情镜像。');
+            }
             const remembered = (node.sourceReviewHistory || [])
                 .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
                 .map(record => ({
@@ -274,7 +285,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                     ...(record.score !== undefined ? { score: record.score } : {}),
                 }))
                 .filter(record => Boolean(record.mirrorMessageId) !== Boolean(record.centralMessageId));
-            const candidates = [...remembered, ...generated].filter((candidate, index, all) =>
+            const candidates = [...remembered, ...manualCandidate, ...generated].filter((candidate, index, all) =>
                 all.findIndex(item => item.mirrorMessageId === candidate.mirrorMessageId
                     && item.centralMessageId === candidate.centralMessageId) === index,
             );
@@ -445,6 +456,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 sourceRefs: nextRefs,
             });
             setExpandedSourceReviewId(null);
+            setManualSourceMessageId('');
             setSourceReviewViews(current => {
                 const next = { ...current };
                 delete next[node.id];
@@ -924,6 +936,25 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                 <div style={{ marginTop: 8, padding: 9, border: '1px solid #f1e0b5', borderRadius: 9, background: '#fffefa' }}>
                                                     <div style={{ fontSize: 9, lineHeight: 1.55, color: '#78350f' }}>
                                                         下列项目只是按原始消息指针、正文相似度和记录时间排列的候选。只有中央消息配对通过核验后，才能确认节点来源；确认节点来源仍不会自动确认世次或分支。
+                                                    </div>
+                                                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                                                        <input
+                                                            value={manualSourceMessageId}
+                                                            onChange={event => setManualSourceMessageId(event.target.value.replace(/[^0-9]/g, ''))}
+                                                            inputMode="numeric"
+                                                            placeholder="手动输入原始剧情消息 ID"
+                                                            aria-label="手动输入原始剧情消息 ID"
+                                                            style={{ flex: 1, minWidth: 0, border: '1px solid #e2e8f0', borderRadius: 7, padding: '6px 8px', fontSize: 9 }}
+                                                        />
+                                                        <button type="button"
+                                                            disabled={!manualSourceMessageId || sourceReviewLoadingId === node.id}
+                                                            onClick={() => {
+                                                                const id = Number(manualSourceMessageId);
+                                                                if (Number.isSafeInteger(id) && id > 0) void loadLegacySourceReview(node, id);
+                                                            }}
+                                                            style={{ border: '1px solid #d6b76b', borderRadius: 7, padding: '6px 9px', background: '#fff', color: '#92400e', fontSize: 9, fontWeight: 700 }}>
+                                                            按 ID 查找
+                                                        </button>
                                                     </div>
                                                     {sourceReviewLoadingId === node.id ? (
                                                         <div style={{ marginTop: 8, fontSize: 10, color: '#64748b' }}>正在读取角色聊天镜像并核对中央剧情楼层…</div>
