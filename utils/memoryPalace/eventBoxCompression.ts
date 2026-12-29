@@ -31,7 +31,7 @@ import { safeFetchJson, extractContent, extractJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
-import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
 import type { MemoryOrganizerPromptSnapshot } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import { buildHolderOnlyDerivedStoryEpistemicRecord, hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
@@ -333,6 +333,7 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             mood: typeof parsed.mood === 'string' && parsed.mood.trim() ? parsed.mood.trim() : 'neutral',
             organizerPromptRevision: {
                 ...organizerPromptSnapshot.revision,
+                systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
                 purpose: 'event_compression',
             },
         };
