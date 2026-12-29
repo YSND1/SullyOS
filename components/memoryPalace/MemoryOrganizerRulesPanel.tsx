@@ -101,7 +101,7 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
                                     {entry.prompt.slice(0, 260)}{entry.prompt.length > 260 ? '…' : ''}
                                 </div>
                                 <button type="button"
-                                    disabled={entry.organizerPromptValue === null || draftSnapshot.revision.fingerprint === entry.revision.fingerprint}
+                                    disabled={draftSnapshot.revision.fingerprint === entry.revision.fingerprint}
                                     onClick={() => setDraft(entry.organizerPromptValue ?? '')}
                                     style={{ marginTop: 6, border: '1px solid #cbd5e1', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#334155', fontSize: 9, fontWeight: 700 }}>
                                     恢复到编辑草稿
