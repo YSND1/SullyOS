@@ -31,7 +31,8 @@ import { safeFetchJson, extractContent, extractJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import type { MemoryOrganizerPromptSnapshot } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
 import { buildHolderOnlyDerivedStoryEpistemicRecord, hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
 import { canRecallMemoryStoryScope } from './storyScope';
@@ -121,6 +122,7 @@ interface CompressionLLMResult {
     room: MemoryRoom;
     importance: number;
     mood: string;
+    organizerPromptRevision: import('./organizerRules').MemoryOrganizerPromptRevision;
 }
 
 /**
@@ -193,6 +195,7 @@ async function callCompressionLLM(
     llmConfig: LightLLMConfig,
     charName: string,
     userName: string | undefined,
+    organizerPromptSnapshot: MemoryOrganizerPromptSnapshot = readMemoryOrganizerPromptSnapshot(),
 ): Promise<CompressionLLMResult | null> {
     const userLabel = userName || '用户';
 
@@ -221,7 +224,7 @@ async function callCompressionLLM(
         : `\n## 关于这件事的零散记忆碎片：\n`;
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(`${oldSummaryContent || ''}\n${livesText}`);
 
-    const organizerRulesBlock = readMemoryOrganizerPrompt();
+    const organizerRulesBlock = organizerPromptSnapshot.prompt;
     const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
 请把它们整合成一段连贯的、第一人称（「我」）的回忆。
 
@@ -310,7 +313,7 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             console.warn(`🗜️ [Compression] LLM summary ${content.length} 字，尝试精简一次；不达标时保留完整正文`);
             content = await enforceSummaryLengthBudget(
                 content,
-                (t) => recompressSummary(t, EVENT_BOX_SUMMARY_TARGET_MAX_CHARS, llmConfig, charName, box.charId),
+                (t) => recompressSummary(t, EVENT_BOX_SUMMARY_TARGET_MAX_CHARS, llmConfig, charName, box.charId, organizerPromptSnapshot),
                 EVENT_BOX_SUMMARY_HARD_MAX_CHARS,
             );
         }
@@ -328,6 +331,10 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             room: VALID_ROOMS.includes(parsed.room) ? parsed.room : 'living_room',
             importance: Math.max(1, Math.min(10, Math.round(Number(parsed.importance) || 5))),
             mood: typeof parsed.mood === 'string' && parsed.mood.trim() ? parsed.mood.trim() : 'neutral',
+            organizerPromptRevision: {
+                ...organizerPromptSnapshot.revision,
+                purpose: 'event_compression',
+            },
         };
     } catch (err: any) {
         console.error(`🗜️ [Compression] LLM 调用失败: ${err?.message || err}`);
@@ -347,8 +354,9 @@ async function recompressSummary(
     llmConfig: LightLLMConfig,
     charName: string,
     charId: string,
+    organizerPromptSnapshot: MemoryOrganizerPromptSnapshot,
 ): Promise<string | null> {
-    const systemPrompt = `你是 ${charName}。下面这段第一人称回忆写得太长了。请在**不丢关键信息**（具体人物、地点、事件、转折、情绪）的前提下，把它压缩到 ${targetMaxChars} 字以内。
+    const systemPrompt = `${organizerPromptSnapshot.prompt}\n\n你是 ${charName}。下面这段第一人称回忆写得太长了。请在**不丢关键信息**（具体人物、地点、事件、转折、情绪）的前提下，把它压缩到 ${targetMaxChars} 字以内。
 要求：保持第一人称（「我」）、连贯通顺；只删语气填充和重复铺陈，不删事实；引用一律用「」《》或单引号，不要用半角双引号。
 直接输出压缩后的回忆正文，不要解释、不要 JSON、不要 markdown 包裹。`;
     try {
@@ -419,8 +427,9 @@ function canReuseEventBoxSummary(
     box: EventBox,
     sourceNodes: MemoryNode[],
     summary: MemoryNode | undefined,
+    currentPromptFingerprint: string,
 ): boolean {
-    if (!summary) return false;
+    if (!summary || summary.organizerPromptRevision?.fingerprint !== currentPromptFingerprint) return false;
     if (!hasStoryCompressionProvenance(summary)) return !box.storyScope;
     if (!box.storyScope || !summary.storyScope || !summary.epistemic
         || !Array.isArray(summary.sourceRefs) || summary.sourceRefs.length === 0
@@ -450,6 +459,7 @@ async function compressEventBox(
         if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     if (liveNodes.length === 0) return false;
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
     // 2. 加载旧 summary（如有）。它也是这次整合的原料，提交时要核对它没被改
@@ -479,14 +489,18 @@ async function compressEventBox(
         console.warn(`🗜️ [Compression] ${box.id} 来源缺少完整且同一持有人的授权，拒绝向摘要模型发送内容`);
         return false;
     }
-    const reusePreviousSummary = canReuseEventBoxSummary(box, allSourceNodes, previousSummary);
+    const reusePreviousSummary = canReuseEventBoxSummary(
+        box, allSourceNodes, previousSummary, organizerPromptSnapshot.revision.fingerprint,
+    );
     const oldSummaryContent = reusePreviousSummary ? previousSummary!.content : null;
     const compressionInputNodes = reusePreviousSummary ? liveNodes : allSourceNodes;
 
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
 
     // 3. LLM 整合
-    const result = await callCompressionLLM(box, oldSummaryContent, compressionInputNodes, llmConfig, charName, userName);
+    const result = await callCompressionLLM(
+        box, oldSummaryContent, compressionInputNodes, llmConfig, charName, userName, organizerPromptSnapshot,
+    );
     if (!result) {
         console.error(`🗜️ [Compression] ${box.id} "${box.name}" LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
         return false;
@@ -521,6 +535,7 @@ async function compressEventBox(
             importance: result.importance,
             mood: result.mood,
             tags: result.tags,
+            organizerPromptRevision: { ...result.organizerPromptRevision },
             lastAccessedAt: now,
             embedded: false,  // 重新向量化
             eventBoxId: box.id,
@@ -629,6 +644,7 @@ function createSummaryNode(box: EventBox, result: CompressionLLMResult, now: num
         isBoxSummary: true,
         archived: false,
         origin: 'system',
+        organizerPromptRevision: { ...result.organizerPromptRevision },
     };
 }
 
@@ -670,6 +686,7 @@ async function regenerateEventBoxSummaryUnlocked(
 ): Promise<RegenerateEventBoxSummaryResult> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) throw new Error('这个事件盒已经不存在了');
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
 
     const sourceIds = [...new Set([
         ...box.archivedMemoryIds,
@@ -705,6 +722,7 @@ async function regenerateEventBoxSummaryUnlocked(
             llmConfig,
             charName,
             userName,
+            organizerPromptSnapshot,
         );
         if (candidate && !hasSummaryReasoningLeak(candidate.content)) {
             result = candidate;
@@ -745,6 +763,7 @@ async function regenerateEventBoxSummaryUnlocked(
             importance: result.importance,
             mood: result.mood,
             tags: result.tags,
+            organizerPromptRevision: { ...result.organizerPromptRevision },
             lastAccessedAt: now,
             embedded: false,
             eventBoxId: box.id,
