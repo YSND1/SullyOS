@@ -562,6 +562,9 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(isRoomPlateEntrySafeForInjection({
             ...linked, provenanceStatus: 'user_confirmed', sourceAssociationBasis: undefined,
         }, new Set(['memory-general']))).toBe(false);
+        expect(isRoomPlateEntrySafeForInjection({
+            ...linked, provenanceStatus: 'user_confirmed', sourceAssociationBasis: 'llm_cited',
+        }, new Set(['memory-general']))).toBe(true);
         expect(isRoomPlateEntrySafeForInjection(manuallyReviewed)).toBe(true);
         expect(isRoomPlateEntrySafeForInjection({
             ...linked, provenanceStatus: 'legacy_unknown',
