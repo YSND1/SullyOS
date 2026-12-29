@@ -179,8 +179,20 @@ export async function vectorizeAndStore(
         for (const oldId of filtered.supersededIds) {
             const oldNode = existingNodes.find(node => node.id === oldId);
             if (!oldNode || oldNode.supersededAt) continue;
-            await MemoryNodeDB.save({ ...oldNode, supersededAt });
-            await MemoryVectorDB.delete(oldId);
+
+            // Authorization changes invalidate the whole source projection, not
+            // just this duplicate node: every descendant and RoomPlate entry that
+            // depended on the old holder/audience decision must be quarantined too.
+            let invalidatedIds = oldNode.sourceRefs?.length
+                ? await MemoryNodeDB.supersedeBySourceRefs(oldNode.sourceRefs, supersededAt)
+                : [];
+            if (!invalidatedIds.includes(oldId)) {
+                const descendants = await MemoryNodeDB.supersedeDescendantsBySourceIds([oldId], supersededAt);
+                await MemoryNodeDB.save({ ...oldNode, supersededAt });
+                await MemoryVectorDB.delete(oldId);
+                invalidatedIds = [...new Set([oldId, ...invalidatedIds, ...descendants])];
+            }
+            await invalidateRoomPlateEntriesForMemoryIds(oldNode.charId, invalidatedIds, supersededAt);
         }
     }
     if (activeNodes.length === 0) {
