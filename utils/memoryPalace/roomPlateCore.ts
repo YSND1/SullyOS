@@ -132,6 +132,7 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
             text: entry.text,
             ...(previousSources.length ? { sourceMemoryIds: previousSources } : {}),
             ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+            ...(entry.sourceAssociationBasis ? { sourceAssociationBasis: entry.sourceAssociationBasis } : {}),
             ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
         });
     }
@@ -140,6 +141,7 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
         text,
         sourceMemoryIds: undefined,
         provenanceStatus: 'legacy_unknown',
+        sourceAssociationBasis: undefined,
         organizerPromptRevision: undefined,
         sourceHistory: sourceHistory.slice(-20),
         updatedAt: now,
@@ -155,6 +157,7 @@ function appendPlateSourceRevision(base: PlateEntry, now: number): PlateEntry['s
         text: base.text,
         ...(sourceMemoryIds.length ? { sourceMemoryIds } : {}),
         ...(base.provenanceStatus ? { provenanceStatus: base.provenanceStatus } : {}),
+        ...(base.sourceAssociationBasis ? { sourceAssociationBasis: base.sourceAssociationBasis } : {}),
         ...(base.organizerPromptRevision ? { organizerPromptRevision: { ...base.organizerPromptRevision } } : {}),
     }].slice(-20);
 }
@@ -201,6 +204,7 @@ export function mergePlateEntries(
                 sourceMemoryIds: cited,
                 ...promptRevisionPatch,
                 provenanceStatus: 'verified_general' as const,
+                sourceAssociationBasis: 'llm_cited' as const,
                 ...(base && (base.text !== itemText
                     || JSON.stringify(base.sourceMemoryIds || []) !== JSON.stringify(cited)
                     || promptRevisionChanged)
@@ -212,6 +216,7 @@ export function mergePlateEntries(
                 ...(base.sourceMemoryIds?.length ? { sourceMemoryIds: base.sourceMemoryIds } : {}),
                 ...promptRevisionPatch,
                 provenanceStatus: base.provenanceStatus ?? 'legacy_unknown',
+                ...(base.sourceAssociationBasis ? { sourceAssociationBasis: base.sourceAssociationBasis } : {}),
                 ...(promptRevisionChanged
                     ? { sourceHistory: appendPlateSourceRevision(base, now) }
                     : base.sourceHistory ? { sourceHistory: base.sourceHistory } : {}),
@@ -221,6 +226,7 @@ export function mergePlateEntries(
             sourceMemoryIds: undefined,
             ...promptRevisionPatch,
             provenanceStatus: 'legacy_unknown' as const,
+            sourceAssociationBasis: undefined,
             ...(base ? { sourceHistory: appendPlateSourceRevision(base, now) } : {}),
         };
     };
