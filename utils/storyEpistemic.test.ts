@@ -532,3 +532,103 @@ describe('Story Epistemic access gate', () => {
         expect(allowed.map(item => item.id)).toEqual(['visible']);
     });
 });
+
+
+describe('Story Epistemic versioned source authorization snapshots', () => {
+    it('accepts a well-formed immutable authorization snapshot', () => {
+        const value = record({
+            source: {
+                ...record().source,
+                authorization: {
+                    ...record().source.authorization,
+                    snapshot: {
+                        snapshotId: 'auth-snapshot-1',
+                        revision: 1,
+                        capturedAt: 12,
+                        sourceRevisionId: 'message-revision-10',
+                    },
+                },
+            },
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(value)).toBe(true);
+        expect(evaluateStoryEpistemicAccess(value, requester()).allowed).toBe(true);
+    });
+
+    it('fails closed when a source authorization snapshot is malformed', () => {
+        const value = record({
+            source: {
+                ...record().source,
+                authorization: {
+                    ...record().source.authorization,
+                    snapshot: { snapshotId: '', revision: 0, capturedAt: -1 },
+                },
+            },
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(value)).toBe(false);
+        expect(evaluateStoryEpistemicAccess(value, requester())).toEqual({
+            allowed: false,
+            reason: 'missing_source',
+        });
+    });
+
+    it('revokes a derived record when any contributing source snapshot is revoked', () => {
+        const base = record({ audience: 'public_story' });
+        const activeSource = {
+            ...base.source,
+            authorization: {
+                ...base.source.authorization,
+                audience: 'public_story' as const,
+                snapshot: {
+                    snapshotId: 'auth-snapshot-active',
+                    revision: 2,
+                    capturedAt: 20,
+                    sourceRevisionId: 'source-r2',
+                },
+            },
+        };
+        const revokedSource = {
+            ...activeSource,
+            sourceId: 'message-11',
+            authorization: {
+                ...activeSource.authorization,
+                snapshot: {
+                    snapshotId: 'auth-snapshot-revoked',
+                    revision: 3,
+                    capturedAt: 21,
+                    sourceRevisionId: 'source-r3',
+                    revokedAt: 30,
+                    revokedByPersonId: 'user-1',
+                    revocationReason: 'source audience withdrawn',
+                },
+            },
+        };
+        const value = {
+            ...base,
+            source: activeSource,
+            sources: [revokedSource],
+        };
+        expect(evaluateStoryEpistemicAccess(value, requester())).toEqual({
+            allowed: false,
+            reason: 'source_revoked',
+        });
+    });
+
+    it('rejects partial revocation metadata rather than treating it as active', () => {
+        const value = record({
+            source: {
+                ...record().source,
+                authorization: {
+                    ...record().source.authorization,
+                    snapshot: {
+                        snapshotId: 'auth-snapshot-partial',
+                        revision: 2,
+                        capturedAt: 20,
+                        revokedAt: 21,
+                    } as any,
+                },
+            },
+        });
+        expect(hasCompleteStoryEpistemicSourceAuthorization(value)).toBe(false);
+        expect(evaluateStoryEpistemicAccess(value, requester()).reason).toBe('missing_source');
+    });
+});
