@@ -138,6 +138,16 @@ export interface MemoryStoryRecallScope extends MemoryStoryScope {
     sharedBranchAncestorCutoffs?: Record<string, Record<string, number>>;
 }
 
+/** Immutable snapshot of a MemoryNode's previous text and provenance before a manual content edit. */
+export interface MemoryNodeRevision {
+    at: number;
+    kind: 'user_content_edit';
+    content: string;
+    sourceRefs?: MemorySourceRef[];
+    storyScope?: MemoryStoryScope;
+    epistemic?: StoryEpistemicRecord;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -164,6 +174,8 @@ export interface MemoryNode {
     derivedFromMemoryIds?: string[];
     /** Superseded by a changed upstream source; retained for audit but excluded from recall. */
     supersededAt?: number | null;
+    /** Latest 20 immutable content/provenance snapshots captured before manual edits. */
+    revisionHistory?: MemoryNodeRevision[];
     /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
     sourceRefs?: MemorySourceRef[];
     /** Derived multiEntry index keys for precise source-floor invalidation; rebuilt on every write. */
