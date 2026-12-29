@@ -204,6 +204,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => a.createdAt - b.createdAt),
     [nodes, boxMembershipsByNode, query, branchFilter, generationFilter]);
+    const unboxedSourceReviewCount = useMemo(
+        () => unboxedAuditNodes.filter(needsLegacyMemorySourceReview).length,
+        [unboxedAuditNodes],
+    );
     const inconsistentMembershipNodes = useMemo(() => nodes
         .filter(node => {
             if (node.supersededAt || node.isBoxSummary) return false;
@@ -899,6 +903,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                         <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>未归盒记忆审计</div>
                         <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#475569' }}>
                             这里只列出没有 eventBoxId、也没有出现在任何事件盒成员列表中的有效记忆。系统不会根据相似度自动归盒；选择同一事件的成员并明确确认后，才会创建新事件盒。已经存在成员索引冲突的记录会单独列出，不允许当作未归盒节点处理。
+                        </div>
+                        <div style={{ marginTop: 6, fontSize: 9, color: '#1e40af' }}>
+                            当前筛选：{unboxedAuditNodes.length} 条未归盒记忆 · {unboxedSourceReviewCount} 条仍需核验原始剧情来源 · {inconsistentMembershipNodes.length} 条成员索引冲突
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                             {unboxedOriginCounts.map(([origin, count]) => (
