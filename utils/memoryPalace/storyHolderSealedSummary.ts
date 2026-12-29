@@ -1,5 +1,6 @@
 import type { MemoryNode, MemoryStoryScope } from './types';
 import {
+    hasVersionedStoryEpistemicSourceAuthorization,
     isMemoryNodeSourceLineageEligibleForRecall,
     isStoryMemoryNodeEpistemicallyEligible,
     type StoryEpistemicRecallContext,
@@ -190,7 +191,8 @@ export function prepareStoryHolderSealedSummary(
         if (node.supersededAt || node.epistemic.status !== 'active') {
             return { ok: false, reason: 'inactive_source' };
         }
-        if (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0) {
+        if (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0
+            || !hasVersionedStoryEpistemicSourceAuthorization(node.epistemic)) {
             return { ok: false, reason: 'missing_provenance' };
         }
         if (!isStoryMemoryNodeEpistemicallyEligible(node, input.recallContext)) {
