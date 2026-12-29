@@ -129,6 +129,9 @@ export function buildStoryHolderSealedSummarySourceSnapshot(
         storyScope: node.storyScope,
         epistemic: node.epistemic,
         sourceId: node.sourceId ?? null,
+        eventBoxId: node.eventBoxId ?? null,
+        isBoxSummary: node.isBoxSummary ?? false,
+        storyHolderSealedSummary: node.storyHolderSealedSummary ?? null,
         derivedFromMemoryIds: node.derivedFromMemoryIds ?? [],
         revisionHistory: node.revisionHistory ?? [],
         supersededAt: node.supersededAt ?? null,
@@ -168,7 +171,7 @@ export function buildStoryHolderSealedSummaryEventBoxSnapshot(box: EventBox): st
  * both its full transitive MemoryNode lineage and its EventBox membership are
  * byte-for-byte equivalent to the snapshots captured at generation time.
  */
-export function isStoryHolderSealedSummarySnapshotCurrent(
+export function isStoryHolderSealedSummaryCurrent(
     summaryNode: MemoryNode,
     allNodes: readonly MemoryNode[],
     currentBox: EventBox | undefined,
@@ -347,7 +350,7 @@ export function prepareStoryHolderSealedSummary(
 }
 
 /** Exact compare token; never use the short FNV fingerprint as an authorization proof. */
-export function isStoryHolderSealedSummaryCurrent(
+export function isStoryHolderSealedSummaryPlanSnapshotCurrent(
     plan: StoryHolderSealedSummaryPlan,
     currentSourceSnapshot: string,
 ): boolean {
