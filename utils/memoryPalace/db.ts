@@ -2307,6 +2307,34 @@ export const EventBoxDB = {
                     if (!audit || audit.undoneAt) return;
                     const memory = node;
                     if (!memory || memory.charId !== charId) throw new Error('原记忆已不存在，无法撤销');
+                    if (audit.action === 'attach') {
+                        const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+                        if (audit.sourceCollection !== 'unboxed' || audit.targetBoxId !== null
+                            || memory.eventBoxId !== source.id || memory.archived !== false
+                            || source.liveMemoryIds.filter(id => id === memory.id).length !== 1
+                            || source.archivedMemoryIds.includes(memory.id)
+                            || !sameIds(source.liveMemoryIds, audit.targetLiveMemoryIdsAfterMove || [])
+                            || !sameIds(source.archivedMemoryIds, audit.targetArchivedMemoryIdsAfterMove || [])
+                            || (audit.targetSealedAfterMove !== undefined && Boolean(source.sealed) !== audit.targetSealedAfterMove)) {
+                            throw new Error('新事件盒或成员在归盒后又发生变化；为避免覆盖后续整理，本次撤销已停止');
+                        }
+                        if (!sameMemoryStoryScope(memory.storyScope, source.storyScope)) {
+                            throw new Error('记忆的故事范围与新事件盒已不一致，无法撤销归盒');
+                        }
+                        const at = Math.max(Date.now(), source.updatedAt + 1);
+                        source.liveMemoryIds = source.liveMemoryIds.filter(id => id !== memory.id);
+                        source.sealed = audit.targetWasSealed ?? false;
+                        source.updatedAt = at;
+                        audit.undoneAt = at;
+                        source.membershipHistory = (source.membershipHistory || []).map(item => item.id === audit!.id ? audit! : item);
+                        boxes.put(source);
+                        memory.eventBoxId = null;
+                        memory.archived = audit.previousArchived ?? false;
+                        nodes.put(withMemorySourceDependencyKeys(memory));
+                        changedMemoryId = memory.id;
+                        result.undone = true;
+                        return;
+                    }
                     if (memory.eventBoxId !== (audit.targetBoxId || null)) {
                         throw new Error('这条记忆之后又被移动过，本次撤销已停止以免覆盖新修改');
                     }
