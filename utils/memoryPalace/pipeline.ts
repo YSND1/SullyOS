@@ -891,7 +891,7 @@ export async function retrieveMemories(
             const rerankPoolPromise: Promise<ScoredMemory[]> = doRerank
                 ? hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                     queryVector: queryVectors[queriesToEmbed.length - 1],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
@@ -1023,9 +1023,16 @@ export async function retrieveMemories(
                 : await canSearchRemote(remoteVectorConfig, charId);
             let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
             try {
-                const fallbackNodes = (await tRetrieve(
+                let fallbackNodes = (await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
                 )).filter(node => !node.supersededAt);
+                const fallbackEventBoxes = recallOptions?.epistemicAccess
+                    ? await tRetrieve('EventBoxDB.getByCharId(fallback sealed-summary gate)', 'IDB',
+                        EventBoxDB.getByCharId(charId)).catch(error => {
+                            console.warn('[MemoryPalace] fallback EventBox snapshot unavailable; sealed summaries fail closed', error);
+                            return undefined;
+                        })
+                    : undefined;
                 if (fallbackNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                     const sourceIds = fallbackNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
@@ -1039,9 +1046,31 @@ export async function retrieveMemories(
                 fallbackSourceRevisionSnapshot = new Map();
                 useRemoteVector = false;
             }
+            const fallbackStaleRoots = fallbackSourceRevisionSnapshot
+                ? fallbackNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+                    && !isMemoryNodeSourceRevisionCurrent(node, fallbackSourceRevisionSnapshot!)).map(node => node.id)
+                : [];
+            const fallbackInvalidDescendants = fallbackStaleRoots.length
+                ? await tRetrieve('MemoryNodeDB.getDescendantsBySourceIds(fallback stale lineage)', 'IDB',
+                    MemoryNodeDB.getDescendantsBySourceIds(fallbackStaleRoots, charId))
+                : [];
+            const fallbackBlockedIds = new Set([...fallbackStaleRoots, ...fallbackInvalidDescendants.map(node => node.id)]);
+            fallbackNodes = fallbackNodes.filter(node => !fallbackBlockedIds.has(node.id)
+                && (!fallbackSourceRevisionSnapshot || isMemoryNodeSourceRevisionCurrent(node, fallbackSourceRevisionSnapshot)));
+            sealedSummaryValidity = new Map(fallbackNodes
+                .filter(node => Boolean(node.storyHolderSealedSummary))
+                .map(node => {
+                    const marker = node.storyHolderSealedSummary!;
+                    const currentBox = fallbackEventBoxes?.find(box => box.id === marker.eventBoxId);
+                    return [node.id, isStoryHolderSealedSummarySnapshotCurrent(node, fallbackNodes, currentBox)] as const;
+                }));
+            const fallbackEligibleNodes = fallbackNodes.filter(node =>
+                canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs)
+                && isEpistemicallyEligibleNode(node));
             recallOptions.sourceRevisionSnapshot = fallbackSourceRevisionSnapshot;
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
             const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
+                allNodes: fallbackEligibleNodes,
                 storyScope: recallOptions?.storyScope,
                 epistemicAccess: recallOptions?.epistemicAccess,
                 sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
@@ -1051,6 +1080,7 @@ export async function retrieveMemories(
                     const rrT0 = performance.now();
                     try {
                         const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
+                            allNodes: fallbackEligibleNodes,
                             storyScope: recallOptions?.storyScope,
                             epistemicAccess: recallOptions?.epistemicAccess,
                             sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
