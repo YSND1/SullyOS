@@ -166,8 +166,8 @@ export interface MemorySourceReviewRecord {
     score?: number;
     pairStatus: 'exact_pair_verified' | 'central_message_verified' | 'pair_unverified';
     mirrorMessageId?: number;
-    centralMessageId: number;
-    sourceTheaterId: string;
+    centralMessageId?: number;
+    sourceTheaterId?: string;
     scopeStatus: 'unresolved' | 'user_confirmed';
     scope?: MemoryStoryScope;
 }
