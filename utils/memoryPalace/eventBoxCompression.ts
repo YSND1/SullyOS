@@ -592,10 +592,13 @@ async function compressEventBox(
         skipDedup: true,
         commit: async entries => {
             if (entries.length !== 1) throw new Error('摘要向量不完整，事件盒仍保留原始记忆');
+            const includedIds = new Set(sourceNodes.map(node => node.id));
             committed = await EventBoxDB.commitRegeneration(
-                box, liveNodes, entries[0], result.name, now, previousSummary,
-                box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
-                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !archivedNodeMap.has(id)),
+                box, sourceNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !includedIds.has(id) && !excludedIds.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId
+                    && !includedIds.has(id) && !excludedIds.has(id) && !archivedNodeMap.has(id)),
+                excludedNodes,
             );
         },
     });
@@ -675,7 +678,29 @@ export async function regenerateEventBoxSummary(
     remoteVectorConfig?: RemoteVectorConfig,
 ): Promise<RegenerateEventBoxSummaryResult> {
     return withEventBoxCompressionLock(boxId, () => regenerateEventBoxSummaryUnlocked(
-        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig,
+        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig, [],
+    ));
+}
+
+/**
+ * Rebuild the EventBox summary without selected members that were previously covered
+ * by the summary. The originals remain archived but become eligible for a reviewed split.
+ */
+export async function regenerateEventBoxSummaryExcludingMembers(
+    boxId: string,
+    excludedMemoryIds: string[],
+    llmConfig: LightLLMConfig,
+    embeddingConfig: EmbeddingConfig,
+    charName: string,
+    userName?: string,
+    remoteVectorConfig?: RemoteVectorConfig,
+): Promise<RegenerateEventBoxSummaryResult> {
+    const ids = [...new Set((excludedMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    if (ids.length === 0 || ids.length !== excludedMemoryIds.length) {
+        throw new Error('请选择不重复的摘要覆盖成员');
+    }
+    return withEventBoxCompressionLock(boxId, () => regenerateEventBoxSummaryUnlocked(
+        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig, ids,
     ));
 }
 
@@ -686,19 +711,39 @@ async function regenerateEventBoxSummaryUnlocked(
     charName: string,
     userName?: string,
     remoteVectorConfig?: RemoteVectorConfig,
+    excludedMemoryIds: string[] = [],
 ): Promise<RegenerateEventBoxSummaryResult> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) throw new Error('这个事件盒已经不存在了');
     const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
 
-    const sourceIds = [...new Set([
+    const excludedIds = new Set(excludedMemoryIds);
+    const allMemberIds = [...new Set([
         ...box.archivedMemoryIds,
         ...box.liveMemoryIds,
     ])].filter(id => id !== box.summaryNodeId);
+    if (excludedIds.size !== excludedMemoryIds.length
+        || [...excludedIds].some(id => !allMemberIds.includes(id))) {
+        throw new Error('待恢复成员已不属于当前事件盒，请刷新后重新选择');
+    }
+    if (excludedIds.size > 0 && (!box.summaryNodeId || box.summaryCoveredMemoryIds === undefined
+        || [...excludedIds].some(id => !box.summaryCoveredMemoryIds!.includes(id)))) {
+        throw new Error('只能从明确记录在当前摘要覆盖范围内的成员中恢复；旧摘要覆盖范围未知时必须先人工核验');
+    }
+    const sourceIds = allMemberIds;
     const loaded = await Promise.all(sourceIds.map(id => MemoryNodeDB.getById(id)));
+    const excludedNodes = loaded.filter((node): node is MemoryNode => Boolean(
+        node && excludedIds.has(node.id) && node.charId === box.charId
+        && (!node.eventBoxId || node.eventBoxId === box.id)
+        && node.id !== box.summaryNodeId && !node.isBoxSummary && !node.supersededAt,
+    ));
+    if (excludedNodes.length !== excludedIds.size) {
+        throw new Error('待恢复成员缺失、失效或归属已变化，不能重建摘要');
+    }
     const sourceNodes = loaded
         .filter((node): node is MemoryNode => Boolean(
             node
+            && !excludedIds.has(node.id)
             && node.charId === box.charId
             && (!node.eventBoxId || node.eventBoxId === box.id)
             && node.id !== box.summaryNodeId
@@ -706,11 +751,12 @@ async function regenerateEventBoxSummaryUnlocked(
             && !node.supersededAt,
         ))
         .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
-    if (sourceNodes.length === 0) throw new Error('盒内没有可用于重新整合的原始记忆');
-    const hasStorySource = Boolean(box.storyScope) || sourceNodes.some(hasStoryCompressionProvenance);
+    if (sourceNodes.length === 0) throw new Error('不能把事件盒内全部原始成员都排除；至少保留一条用于新摘要');
+    const completeSourceSet = [...sourceNodes, ...excludedNodes];
+    const hasStorySource = Boolean(box.storyScope) || completeSourceSet.some(hasStoryCompressionProvenance);
     if (hasStorySource && (
         loaded.some(node => !node)
-        || !hasAuthorizedStoryCompressionSourceSet(box, sourceNodes)
+        || !hasAuthorizedStoryCompressionSourceSet(box, completeSourceSet)
     )) {
         throw new Error('事件盒来源授权不完整或跨人物，拒绝向摘要模型发送内容');
     }
