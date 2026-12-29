@@ -77,11 +77,13 @@ import {
     storyTheaterMemoryRecipientIds,
     selectStoryTheaterPublicMessages,
     selectStoryTheaterPromptHistory,
+    projectStoryTheaterUserInstruction,
     storyTheaterThreadId,
     type StoryAffinityInput,
     type StoryApiMessage,
     type StoryGenerationSettings,
 } from '../../../utils/storyTheater';
+import type { StoryInstructionAudience, StoryInstructionTarget } from '../../../utils/storyTheaterInstructionAudience';
 import {
     backfillStoryHolderMemoryProjectionsForEntry,
     hasRunnableMemoryPalaceLlm,
@@ -421,6 +423,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const [memoryStatus, setMemoryStatus] = useState('');
     const [contextTokens, setContextTokens] = useState(0);
     const [contextTokensExact, setContextTokensExact] = useState(false);
+    const [showInstructionAudience, setShowInstructionAudience] = useState(false);
+    const [instructionAudience, setInstructionAudience] = useState<StoryInstructionAudience>('all_participants');
+    const [instructionRecipients, setInstructionRecipients] = useState<string[]>([]);
+    const instructionAudienceMetadata = useMemo(() => ({
+        theaterInstructionAudience: instructionAudience,
+        theaterInstructionPolicyVersion: 1,
+        ...(instructionAudience === 'selected_participants'
+            ? { theaterInstructionRecipientCharacterIds: instructionRecipients.filter(id => actors.some(actor => actor.id === id)) }
+            : {}),
+    }), [instructionAudience, instructionRecipients, actors]);
     const [showKnowledgeScope, setShowKnowledgeScope] = useState(false);
     const [knowledgeAudience, setKnowledgeAudience] = useState<'unknown' | 'public_story' | 'recipients'>('unknown');
     const [knowledgeAcquisition, setKnowledgeAcquisition] = useState<'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred'>('participant');
