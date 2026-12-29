@@ -773,6 +773,7 @@ export async function invalidateRoomPlateEntriesForMemoryIds(
                     ...entry,
                     sourceMemoryIds: [],
                     provenanceStatus: 'legacy_unknown' as const,
+                    sourceAssociationBasis: undefined,
                     organizerPromptRevision: undefined,
                     sourceHistory: [...(entry.sourceHistory || []), revision].slice(-20),
                     updatedAt: at,
