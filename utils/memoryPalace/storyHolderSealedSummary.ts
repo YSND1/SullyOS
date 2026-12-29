@@ -218,6 +218,20 @@ export function prepareStoryHolderSealedSummary(
     const sourceMemoryIds = [...ids].sort();
     const lineageSnapshot = buildStoryHolderSealedSummarySourceSnapshot(input.sourceNodes, input.lineageNodes);
     if (!lineageSnapshot) return { ok: false, reason: 'incomplete_lineage' };
+    const lineageById = new Map(input.lineageNodes.map(node => [node.id, node]));
+    for (const lineageId of lineageSnapshot.memoryIds) {
+        const ancestor = lineageById.get(lineageId);
+        if (!ancestor || ancestor.charId !== input.holderCharacterId
+            || !ancestor.epistemic || !hasVersionedStoryEpistemicSourceAuthorization(ancestor.epistemic)) {
+            return { ok: false, reason: 'missing_provenance' };
+        }
+        if (ancestor.supersededAt || ancestor.epistemic.status !== 'active') {
+            return { ok: false, reason: 'inactive_source' };
+        }
+        if (!isStoryMemoryNodeEpistemicallyEligible(ancestor, input.recallContext)) {
+            return { ok: false, reason: 'unauthorized_source' };
+        }
+    }
     const sourceSnapshot = lineageSnapshot.snapshot;
 
     return {
