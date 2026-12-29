@@ -525,11 +525,15 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
             || (Array.isArray(candidate.sourceRefs) && candidate.sourceRefs.length > 0)
             || Boolean(candidate.epistemic)
             || hasExplicitLegacyStoryScopeMarker(candidate.tags);
+        const parentIds = [...new Set([
+            ...(candidate.derivedFromMemoryIds || []),
+            ...(candidate.sourceId ? [candidate.sourceId] : []),
+        ].filter(id => typeof id === 'string' && id.trim()))];
 
-        // A Story request must not inherit legacy summaries through the ordinary
-        // EventBox compatibility path. In the absence of source lineage, there is
-        // no proof that the summary is global or public to this narrative scope.
-        if (context && !hasStoryProvenance) {
+        // A Story request may admit an unscoped derived summary only when every
+        // recorded parent is recursively verified. A summary with no source chain
+        // is not presumed global merely because it predates provenance metadata.
+        if (context && !hasStoryProvenance && parentIds.length === 0) {
             visiting.delete(candidate.id);
             memo.set(candidate.id, false);
             return false;
@@ -540,11 +544,6 @@ export function isMemoryNodeSourceLineageEligibleForRecall(
             memo.set(candidate.id, false);
             return false;
         }
-
-        const parentIds = [...new Set([
-            ...(candidate.derivedFromMemoryIds || []),
-            ...(candidate.sourceId ? [candidate.sourceId] : []),
-        ].filter(id => typeof id === 'string' && id.trim()))];
         // Ordinary pre-lineage EventBox summaries remain readable for backward
         // compatibility. Story-derived summaries, including central Story Theater
         // containers, must still prove an explicit source chain before recall.
