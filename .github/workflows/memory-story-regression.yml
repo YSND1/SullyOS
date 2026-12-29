@@ -6,6 +6,7 @@ on:
       - 'utils/memoryPalace/**'
       - 'utils/storyCanon*.ts'
       - 'utils/storyPersonGraph*.ts'
+      - 'utils/storyEpistemic*.ts'
       - 'utils/storyTheater*.ts'
       - 'utils/storySummaryBoxes.ts'
       - 'components/date/story/**'
@@ -54,9 +55,11 @@ jobs:
           utils/storyCanon.test.ts
           utils/storyCanonEmbedding.test.ts
           utils/storyPersonGraph.test.ts
+          utils/storyEpistemic.test.ts
           utils/storyTheater.test.ts
           utils/storyTheaterDeletion.test.ts
           utils/storyTheaterMemoryConversion.test.ts
           utils/storyTheaterReply.test.ts
           utils/storyTheaterArchive.test.ts
           utils/storyTheaterBranches.test.ts
+          utils/storyTheaterInstructionAudience.test.ts
