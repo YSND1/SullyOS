@@ -43,7 +43,7 @@ describe('门牌快照时间随任务和结果往返', () => {
       }],
     });
     const restoredInput = parsePlateJobInput(JSON.parse(JSON.stringify(provenanceInput)))!;
-    expect(restoredInput.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
+    expect(restoredInput.rooms[0].sourceMemoryIds).toEqual(['memory-a']);
     expect(restoredInput.materials[0].provenanceStatus).toBe('verified_general');
     expect(restoredInput.materials[0].evidenceLines).toEqual([{ sourceMemoryId: 'memory-a', text: '新事实' }]);
     expect(restoredInput.materials[0].unattributedLines).toEqual(['未核验补充材料']);
@@ -52,12 +52,30 @@ describe('门牌快照时间随任务和结果往返', () => {
     expect(prompt).toContain('[来源未核验] 未核验补充材料');
     const payload = buildPlateConsolidateResult({
       ...restoredInput, jobId: 'j-provenance',
-      items: [{ room: 'user_room', text: '新事实', basedOn: 'U0' }],
+      items: [{ room: 'user_room', text: '新事实', basedOn: 'U0', sourceMemoryIds: ['memory-a'] }],
     });
     const restoredResult = parsePlateConsolidateResult(JSON.parse(JSON.stringify(payload)))!;
-    expect(restoredResult.rooms[0].sourceMemoryIds).toEqual(['memory-a', 'memory-b']);
+    expect(restoredResult.rooms[0].sourceMemoryIds).toEqual(['memory-a']);
     expect(restoredResult.rooms[0].provenanceStatus).toBe('verified_general');
     expect(restoredResult.items[0].sourceMemoryIds).toEqual(['memory-a']);
+  });
+
+  it('旧云端任务只有房间来源并集、没有逐行证据时继续可读但不能验证来源', () => {
+    const legacyJob = buildPlateJobInput({
+      ...input(),
+      rooms: [{
+        room: 'user_room', entries: ['旧事实'], entryIds: ['e1'],
+        sourceMemoryIds: ['legacy-a', 'legacy-b'], provenanceStatus: 'verified_general',
+      }],
+      materials: [{
+        room: 'user_room', lines: ['旧任务中的未标注材料'],
+        sourceMemoryIds: ['legacy-a', 'legacy-b'], provenanceStatus: 'verified_general',
+      }],
+    });
+    const restored = parsePlateJobInput(JSON.parse(JSON.stringify(legacyJob)))!;
+    expect(restored.rooms[0].sourceMemoryIds).toEqual([]);
+    expect(restored.rooms[0].provenanceStatus).toBe('legacy_unknown');
+    expect(buildPlateJobMessages(restored)[0].content).toContain('[来源未核验] 旧任务中的未标注材料');
   });
 
   it('自定义记忆整理规范会随云端门牌任务往返并进入实际 system prompt', () => {
