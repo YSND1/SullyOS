@@ -202,7 +202,12 @@ export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
     const refs = new Map<string, MemorySourceRef>();
     for (const ref of [...(parent.sourceRefs || []), ...(child.sourceRefs || [])]) {
         if (!ref || typeof ref !== 'object') continue;
-        const key = JSON.stringify([ref.kind, ref.storyId, ref.branchId, ref.messageId, ref.sourceRevision ?? null]);
+        // Keep the lineage key aligned with memorySourceDependencyKey: generation is
+        // part of source identity. The same theater/branch/message tuple can exist in
+        // different generations and must never collapse into one authorization chain.
+        const key = JSON.stringify([
+            ref.kind, ref.storyId, ref.generationId || '', ref.branchId, ref.messageId, ref.sourceRevision ?? null,
+        ]);
         refs.set(key, ref);
     }
     const storyScope = child.storyScope || parent.storyScope;
