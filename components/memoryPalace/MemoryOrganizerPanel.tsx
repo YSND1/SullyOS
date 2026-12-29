@@ -14,7 +14,7 @@ import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/gen
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
 import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
 import { hasCompleteStoryEpistemicSourceAuthorization, hasVersionedStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
-import { isStoryHolderSealedSummarySnapshotCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
+import { isStoryHolderSealedSummaryCurrent } from '../../utils/memoryPalace/storyHolderSealedSummary';
 import { confirmStoryHolderSealedSummaryReview } from '../../utils/memoryPalace/storyHolderSealedSummaryStore';
 import {
     auditLegacyStoryMirrorPairs,
@@ -567,7 +567,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 EventBoxDB.getByCharId(charId),
             ]);
             const currentBox = boxesForReview.find(box => box.id === node.storyHolderSealedSummary?.eventBoxId);
-            if (!freshForReview || !isStoryHolderSealedSummarySnapshotCurrent(
+            if (!freshForReview || !isStoryHolderSealedSummaryCurrent(
                 freshForReview, allNodesForReview, currentBox, sealedRecallContext,
             )) {
                 setError('摘要的原始来源或事件盒成员已经变化，不能确认；请重新生成并核对。');
