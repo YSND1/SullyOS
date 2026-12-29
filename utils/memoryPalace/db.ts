@@ -1967,11 +1967,16 @@ export const EventBoxDB = {
                     const sourceArchived = [...source.archivedMemoryIds];
                     const allSourceIds = [...sourceLive, ...sourceArchived];
                     if (allSourceIds.length === 0) throw new Error('来源事件盒没有可合并成员');
+                    const targetLive = [...target.liveMemoryIds];
+                    const targetArchived = [...target.archivedMemoryIds];
+                    const allTargetIds = [...targetLive, ...targetArchived];
                     if (new Set(allSourceIds).size !== allSourceIds.length
-                        || allSourceIds.some(id => targetLive.includes(id) || targetArchived.includes(id))) {
+                        || new Set(allTargetIds).size !== allTargetIds.length
+                        || allSourceIds.some(id => allTargetIds.includes(id))) {
                         throw new Error('两个事件盒的成员索引存在重复或冲突；请先修复成员索引');
                     }
                     const members = allSourceIds.map(id => loaded.get(id));
+                    const targetMembers = allTargetIds.map(id => loaded.get(id));
                     if (members.some(node => !node || node.charId !== charId || node.supersededAt
                         || node.isBoxSummary || node.eventBoxId !== sourceBoxId)) {
                         throw new Error('来源事件盒包含失效、缺失或成员指针不一致的记录；未执行合并');
@@ -1985,6 +1990,27 @@ export const EventBoxDB = {
                     }
                     if (liveNodes.some(node => node.archived === true) || archivedNodes.some(node => node.archived === false)) {
                         throw new Error('来源事件盒的归档成员标记与节点状态不一致；未执行合并');
+                    }
+                    if (targetMembers.some(node => !node || node.charId !== charId || node.supersededAt
+                        || node.isBoxSummary || node.eventBoxId !== targetBoxId)) {
+                        throw new Error('目标事件盒包含失效、缺失或成员指针不一致的记录；未执行合并');
+                    }
+                    const targetLiveNodes = targetLive.map(id => loaded.get(id)!);
+                    const targetArchivedNodes = targetArchived.map(id => loaded.get(id)!);
+                    if (targetLiveNodes.some(node => node.archived === true)
+                        || targetArchivedNodes.some(node => node.archived === false)) {
+                        throw new Error('目标事件盒的归档成员标记与节点状态不一致；未执行合并');
+                    }
+                    const scopeKey = (node: MemoryNode): string | undefined => {
+                        const scopes = getMemoryNodeStoryScopes(node);
+                        if (scopes.length > 1) return undefined;
+                        if (scopes.length === 0) return 'unclassified';
+                        return JSON.stringify([scopes[0].storyId, scopes[0].generationId || '', scopes[0].branchId]);
+                    };
+                    const allScopeKeys = [...liveNodes, ...archivedNodes, ...targetLiveNodes, ...targetArchivedNodes]
+                        .map(scopeKey);
+                    if (allScopeKeys.some(key => !key) || new Set(allScopeKeys).size > 1) {
+                        throw new Error('两个事件盒的成员来源跨越不同或冲突的故事/世代/分支范围；未执行合并');
                     }
 
                     const sourceWasSealed = Boolean(source.sealed);
@@ -2056,7 +2082,10 @@ export const EventBoxDB = {
                     commit();
                     return;
                 }
-                const ids = [...new Set([...source.liveMemoryIds, ...source.archivedMemoryIds])];
+                const ids = [...new Set([
+                    ...source.liveMemoryIds, ...source.archivedMemoryIds,
+                    ...target.liveMemoryIds, ...target.archivedMemoryIds,
+                ])];
                 pendingNodes = ids.length;
                 if (pendingNodes === 0) {
                     commit();
