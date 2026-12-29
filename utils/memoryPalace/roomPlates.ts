@@ -659,7 +659,8 @@ export function isRoomPlateEntrySafeForInjection(
     if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') return false;
     const sourceIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
     if (sourceIds.length === 0) return entry.provenanceStatus === 'user_confirmed';
-    if (entry.provenanceStatus === 'user_confirmed' && entry.sourceAssociationBasis !== 'user_confirmed') return false;
+    if (entry.provenanceStatus === 'user_confirmed'
+        && entry.sourceAssociationBasis !== 'user_confirmed' && entry.sourceAssociationBasis !== 'llm_cited') return false;
     return sourceIds.every(id => verifiedSourceMemoryIds.has(id));
 }
 
@@ -893,7 +894,8 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
         if (entry.provenanceStatus !== 'verified_general' && entry.provenanceStatus !== 'user_confirmed') continue;
         if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') continue;
         if (entry.provenanceStatus === 'user_confirmed' && (entry.sourceMemoryIds || []).length > 0
-            && entry.sourceAssociationBasis !== 'user_confirmed') continue;
+            && entry.sourceAssociationBasis !== 'user_confirmed'
+            && entry.sourceAssociationBasis !== 'llm_cited') continue;
         for (const id of entry.sourceMemoryIds || []) {
             if (verifier.verifyId(id)) result.add(id);
         }
