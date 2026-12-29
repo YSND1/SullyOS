@@ -659,6 +659,7 @@ export function isRoomPlateEntrySafeForInjection(
     if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') return false;
     const sourceIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
     if (sourceIds.length === 0) return entry.provenanceStatus === 'user_confirmed';
+    if (entry.provenanceStatus === 'user_confirmed' && entry.sourceAssociationBasis !== 'user_confirmed') return false;
     return sourceIds.every(id => verifiedSourceMemoryIds.has(id));
 }
 
@@ -823,6 +824,33 @@ export function backfillRoomPlateEntrySources(
     return { plates, changedPlateIds: [], candidatesByEntryId };
 }
 
+/**
+ * User approval of general use must not silently bless legacy guessed source IDs.
+ * If an entry has source IDs but no evidence basis, move those IDs to history and
+ * require separate per-source confirmation before they can participate in recall.
+ */
+export function confirmRoomPlateEntryForGeneralUse(entry: PlateEntry, at = Date.now()): PlateEntry {
+    const existingIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const unverifiedLegacyIds = existingIds.length > 0 && !entry.sourceAssociationBasis;
+    const sourceHistory = unverifiedLegacyIds
+        ? [...(entry.sourceHistory || []), {
+            at,
+            text: entry.text,
+            sourceMemoryIds: existingIds,
+            ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+            ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
+        }].slice(-20)
+        : entry.sourceHistory;
+    return {
+        ...entry,
+        ...(unverifiedLegacyIds ? { sourceMemoryIds: [] } : {}),
+        provenanceStatus: 'user_confirmed',
+        sourceAssociationBasis: entry.sourceAssociationBasis || 'user_confirmed',
+        ...(sourceHistory ? { sourceHistory } : {}),
+        updatedAt: at,
+    };
+}
+
 export function confirmRoomPlateEntrySourceCandidate(
     charId: string,
     entry: PlateEntry,
@@ -864,6 +892,8 @@ export function collectVerifiedRoomPlateSourceMemoryIds(
     for (const entry of plates.flatMap(plate => plate.entries)) {
         if (entry.provenanceStatus !== 'verified_general' && entry.provenanceStatus !== 'user_confirmed') continue;
         if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') continue;
+        if (entry.provenanceStatus === 'user_confirmed' && (entry.sourceMemoryIds || []).length > 0
+            && entry.sourceAssociationBasis !== 'user_confirmed') continue;
         for (const id of entry.sourceMemoryIds || []) {
             if (verifier.verifyId(id)) result.add(id);
         }
