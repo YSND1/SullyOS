@@ -313,6 +313,7 @@ export function hasCompleteStoryEpistemicSourceAuthorization(record: StoryEpiste
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
             && isValidAuthorizationSnapshot(authorization.snapshot)
+            && (authorization.snapshot === undefined || authorization.snapshot.sourceRevisionId === source.sourceId)
             && storyEpistemicSourceAuthorizationCoversRecord(source, record);
     });
 }
@@ -365,7 +366,8 @@ export function evaluateStoryEpistemicAccess(
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
-            && isValidAuthorizationSnapshot(authorization.snapshot);
+            && isValidAuthorizationSnapshot(authorization.snapshot)
+            && (authorization.snapshot === undefined || authorization.snapshot.sourceRevisionId === source.sourceId);
     };
     if (!validSource(record.source)
         || (record.sources !== undefined && (!Array.isArray(record.sources)
