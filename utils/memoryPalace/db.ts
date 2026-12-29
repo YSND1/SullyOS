@@ -167,6 +167,33 @@ export function memoryEditKey(node: MemoryNode): string {
     ]);
 }
 
+/**
+ * Full source snapshot used by summary regeneration. Unlike memoryEditKey (which
+ * intentionally tracks user-editable fields), this also binds provenance, holder
+ * authorization, derivation lineage, and revision metadata.
+ */
+export function memorySourceSnapshotKey(node: MemoryNode): string {
+    return JSON.stringify({
+        edit: memoryEditKey(node),
+        entities: node.entities ?? [],
+        relativeTimeAnchor: node.relativeTimeAnchor ?? null,
+        storyScope: node.storyScope ?? null,
+        sourceRefs: node.sourceRefs ?? [],
+        epistemic: node.epistemic ?? null,
+        sourceId: node.sourceId ?? null,
+        derivedFromMemoryIds: node.derivedFromMemoryIds ?? [],
+        sourceDependencyKeys: node.sourceDependencyKeys ?? [],
+        revisionHistory: node.revisionHistory ?? [],
+        sourceReviewHistory: node.sourceReviewHistory ?? [],
+        legacyStoryScopeStatus: node.legacyStoryScopeStatus ?? null,
+        legacyStoryScopeReviewFingerprint: node.legacyStoryScopeReviewFingerprint ?? null,
+        organizerPromptRevision: node.organizerPromptRevision ?? null,
+        summaryDateRange: node.summaryDateRange ?? null,
+        isBoxSummary: node.isBoxSummary ?? false,
+        origin: node.origin ?? null,
+    });
+}
+
 /** 后台整理对一条已有记忆的写回 */
 export interface GuardedMemoryEdit {
     /** 整理开始时读到的那份（整理自己的改动不能先改在它身上） */
@@ -1671,7 +1698,7 @@ export const EventBoxDB = {
                     if (!sources.length || uniqueSourceIds.size !== sources.length
                         || current.some((node, i) => {
                             if (!node || node.supersededAt || node.isBoxSummary || !members.has(node.id)
-                                || memoryEditKey(node) !== memoryEditKey(sources[i])) return true;
+                                || memorySourceSnapshotKey(node) !== memorySourceSnapshotKey(sources[i])) return true;
                             return snapshotLiveIds.has(node.id) !== fresh.liveMemoryIds.includes(node.id)
                                 || snapshotArchivedIds.has(node.id) !== fresh.archivedMemoryIds.includes(node.id);
                         })) {
@@ -1683,14 +1710,14 @@ export const EventBoxDB = {
                         const source = uncoverSources[i];
                         return !node || node.supersededAt || node.isBoxSummary || !members.has(node.id)
                             || !fresh.summaryCoveredMemoryIds?.includes(node.id)
-                            || memoryEditKey(node) !== memoryEditKey(source)
+                            || memorySourceSnapshotKey(node) !== memorySourceSnapshotKey(source)
                             || snapshotLiveIds.has(node.id) !== fresh.liveMemoryIds.includes(node.id)
                             || snapshotArchivedIds.has(node.id) !== fresh.archivedMemoryIds.includes(node.id);
                     })) {
                         throw new MemoryCommitConflictError('待恢复的摘要成员已变化、移出或不再属于当前摘要覆盖范围，请重新整合');
                     }
                     const summaryNow = summaryRequest?.result as MemoryNode | undefined;
-                    if (previousSummary && (!summaryNow || summaryNow.supersededAt || memoryEditKey(summaryNow) !== memoryEditKey(previousSummary))) {
+                    if (previousSummary && (!summaryNow || summaryNow.supersededAt || memorySourceSnapshotKey(summaryNow) !== memorySourceSnapshotKey(previousSummary))) {
                         throw new MemoryCommitConflictError('原总结已被修改或删除，本次整合未保存');
                     }
                     const included = new Set(sources.map(source => source.id));
