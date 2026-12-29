@@ -385,6 +385,8 @@ export interface EventBoxRestoreAudit {
     previousLastCompressedAt: number | null;
     previousSummaryNodeArchived?: boolean;
     previousSummaryNodeSupersededAt?: number;
+    previousSummaryNodeUpdatedAt?: number;
+    postSummaryNodeUpdatedAt?: number;
     postSourceLiveMemoryIds: string[];
     postSourceArchivedMemoryIds: string[];
     postSourceName: string;
