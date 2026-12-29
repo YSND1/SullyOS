@@ -152,7 +152,7 @@ export async function commitStoryHolderSealedSummary(input: {
                 ...previous,
                 supersededAt: plan.capturedAt,
                 epistemic: previous.epistemic
-                    ? { ...previous.epistemic, status: 'superseded', updatedAt: plan.capturedAt }
+                    ? { ...previous.epistemic, status: 'superseded' as const, updatedAt: plan.capturedAt }
                     : previous.epistemic,
             });
             store.put(next);
