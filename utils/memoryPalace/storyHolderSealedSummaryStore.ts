@@ -6,7 +6,7 @@ import {
 import { runMemoryTransaction, txRequest } from './db';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
-import { withMemorySourceDependencyKeys } from './sourceDependency';
+import { hasCompleteStoryEpistemicSourceLineage, withMemorySourceDependencyKeys } from './sourceDependency';
 import type { MemoryNode, StoryHolderSealedSummaryMetadata } from './types';
 import {
     buildStoryHolderSealedSummarySourceSnapshot,
@@ -89,6 +89,7 @@ export async function commitStoryHolderSealedSummary(input: {
         || node.epistemic.audience !== 'holder_only'
         || node.epistemic.status !== 'active'
         || !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0
+        || !hasCompleteStoryEpistemicSourceLineage(node)
         || !isStoryMemoryNodeEpistemicallyEligible(node, recallContext)) {
         return { committed: false, reason: 'invalid_summary' };
     }
@@ -102,6 +103,7 @@ export async function commitStoryHolderSealedSummary(input: {
     });
     const superseded: MemoryNode[] = [];
 
+    try {
     await runMemoryTransaction(['memory_nodes'], async tx => {
         const store = tx.objectStore('memory_nodes');
         const sourceRows = await Promise.all(plan.sourceMemoryIds.map(id =>
@@ -137,7 +139,7 @@ export async function commitStoryHolderSealedSummary(input: {
         const activePrevious = allForHolder.filter(candidate =>
             candidate.id !== savedNode.id && sameSummaryKey(candidate, metadata) && !candidate.supersededAt,
         );
-        const latestRevision = activePrevious.reduce((max, candidate) =>
+        const latestRevision = allForHolder.filter(candidate => sameSummaryKey(candidate, metadata)).reduce((max, candidate) =>
             Math.max(max, candidate.storyHolderSealedSummary?.summaryRevision || 0), 0);
         if (plan.summaryRevision !== latestRevision + 1) {
             throw new Error('SEALED_SUMMARY_REVISION_CONFLICT');
@@ -154,14 +156,15 @@ export async function commitStoryHolderSealedSummary(input: {
             superseded.push(next);
         }
         store.put(savedNode);
-    }).catch(error => {
-        const message = error instanceof Error ? error.message : '';
-        if (message === 'SEALED_SUMMARY_MISSING_SOURCE') throw error;
-        if (message === 'SEALED_SUMMARY_UNAUTHORIZED_SOURCE') throw error;
-        if (message === 'SEALED_SUMMARY_STALE_SNAPSHOT') throw error;
-        if (message === 'SEALED_SUMMARY_REVISION_CONFLICT') throw error;
-        throw error;
     });
+    } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'SEALED_SUMMARY_MISSING_SOURCE') return { committed: false, reason: 'missing_source' };
+        if (message === 'SEALED_SUMMARY_UNAUTHORIZED_SOURCE') return { committed: false, reason: 'unauthorized_source' };
+        if (message === 'SEALED_SUMMARY_STALE_SNAPSHOT') return { committed: false, reason: 'stale_snapshot' };
+        if (message === 'SEALED_SUMMARY_REVISION_CONFLICT') return { committed: false, reason: 'revision_conflict' };
+        throw error;
+    }
 
     bm25Index.onNodesSaved([...superseded, savedNode]);
     notifyMemoryNodesChanged(savedNode.charId);
