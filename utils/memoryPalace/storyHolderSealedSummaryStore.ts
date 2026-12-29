@@ -57,6 +57,7 @@ export async function confirmStoryHolderSealedSummaryReview(input: {
     reviewedAt?: number;
 }): Promise<ConfirmStoryHolderSealedSummaryReviewResult> {
     const reviewedAt = input.reviewedAt ?? Date.now();
+    if (!Number.isFinite(reviewedAt) || reviewedAt < 0) return { confirmed: false, reason: 'review_conflict' };
     const requester = input.recallContext?.requester;
     if (!input.summaryNodeId || !input.expectedEpistemicId
         || requester?.perspective !== 'character' || !requester.personId) {
@@ -71,10 +72,11 @@ export async function confirmStoryHolderSealedSummaryReview(input: {
             const metadata = summary?.storyHolderSealedSummary;
             if (!summary || !metadata) throw new Error('SEALED_REVIEW_MISSING');
             const box = await txRequest<EventBox | undefined>(boxStore.get(metadata.eventBoxId));
-            if (!box || box.charId !== metadata.holderCharacterId
+            const currentBoxSnapshot = box ? buildStoryHolderSealedSummaryEventBoxSnapshot(box) : null;
+            if (!box || !currentBoxSnapshot || !metadata.eventBoxSnapshot || box.charId !== metadata.holderCharacterId
                 || JSON.stringify([...box.liveMemoryIds, ...box.archivedMemoryIds].sort())
                     !== JSON.stringify([...metadata.sourceMemoryIds].sort())
-                || buildStoryHolderSealedSummaryEventBoxSnapshot(box) !== metadata.eventBoxSnapshot
+                || currentBoxSnapshot !== metadata.eventBoxSnapshot
                 || summary.charId !== metadata.holderCharacterId
                 || summary.eventBoxId !== metadata.eventBoxId
                 || summary.supersededAt
