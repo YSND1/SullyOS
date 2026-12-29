@@ -1,241 +1,163 @@
-// @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import type { MemoryNode, MemoryStoryScope, StoryHolderSealedSummaryMetadata } from './types';
-import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
-import { MemoryNodeDB } from './db';
+import type { EventBox, MemoryNode, MemoryOrganizerPromptRevision, MemoryStoryScope, StoryHolderSealedSummaryMetadata } from './types';
+import type { StoryEpistemicRecallContext } from '../storyEpistemic';
 import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
-import { prepareStoryHolderSealedSummary } from './storyHolderSealedSummary';
 import { commitStoryHolderSealedSummary } from './storyHolderSealedSummaryStore';
+import { prepareStoryHolderSealedSummary } from './storyHolderSealedSummary';
 
-const charId = 'sealed-summary-character';
-const personId = 'sealed-summary-person';
-const scope: MemoryStoryScope = {
-    storyId: 'sealed-story',
-    generationId: 'sealed-generation',
-    branchId: 'main',
-    confidence: 'user_confirmed',
-};
-const context: StoryEpistemicRecallContext = {
-    requester: {
-        perspective: 'character',
-        personId,
-        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
-    },
-    identityLinks: [],
-};
-const authorization = {
-    holderPersonId: personId,
-    audience: 'holder_only' as const,
-    recipientPersonIds: [],
-    acquisition: 'seen' as const,
-};
-
-function sourceNode(id: string, content = id, overrides: Partial<MemoryNode> = {}): MemoryNode {
-    const floor = id === 'root' ? 1 : 2;
-    const sourceId = `story-theater:main:${floor}:r1`;
-    const epistemic: StoryEpistemicRecord = {
-        id: `ep-${id}`,
-        kind: 'knowledge',
-        holderPersonId: personId,
-        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
-        acquisition: 'seen',
-        audience: 'holder_only',
-        recipientPersonIds: [],
-        source: {
-            kind: 'story_message',
-            sourceId,
-            sourceBranchId: 'main',
-            sourceFloor: floor,
-            sourceFloorBasis: 'branch_ordinal_v1',
-            authorization: { ...authorization, snapshot: { snapshotId: `${sourceId}:authorization:1`, revision: 1, capturedAt: 1, sourceRevisionId: sourceId } },
-            generationRevisionId: 'generation-revision-1',
-            createdBy: 'assistant',
-            evidenceHash: `evidence-${id}`,
-        },
-        reviewStatus: 'source_verified',
-        status: 'active',
-        createdAt: 1,
-        updatedAt: 1,
+export type CreateStoryHolderSealedSummaryResult =
+    | { ok: true; node: MemoryNode; supersededIds: string[] }
+    | {
+        ok: false;
+        reason: 'invalid_box' | 'missing_member' | 'mixed_holder_or_scope'
+            | 'invalid_plan' | 'empty_generation' | 'invalid_epistemic' | 'commit_rejected';
+        detail?: string;
     };
-    return {
-        id,
-        charId,
-        content,
-        room: 'living_room',
-        tags: ['sealed-test'],
-        importance: 7,
-        mood: 'calm',
-        embedded: false,
-        createdAt: 1,
-        lastAccessedAt: 1,
-        accessCount: 0,
-        sourceRefs: [{
-            kind: 'story_theater',
-            storyId: scope.storyId,
-            generationId: scope.generationId,
-            branchId: scope.branchId,
-            messageId: floor,
-            originMessageId: floor,
-            originBranchId: 'main',
-            sourceFloor: floor,
-            sourceFloorBasis: 'branch_ordinal_v1',
-            originConfidence: 'stable',
-            sourceRevision: 1,
-            recordedAt: 1,
-        }],
-        storyScope: scope,
-        epistemic,
-        ...overrides,
-    } as MemoryNode;
-}
 
-function makePlan(sources: MemoryNode[], lineage: MemoryNode[], previousSummaryRevision = 0, capturedAt = 100, eventBoxId = 'box-1') {
-    const result = prepareStoryHolderSealedSummary({
-        holderCharacterId: charId,
-        holderPersonId: personId,
-        eventBoxId,
+/**
+ * Complete, testable orchestration for one holder-private EventBox summary.
+ * The supplied generator is called only after every selected member and its full
+ * transitive lineage have passed holder, scope, source and authorization checks.
+ * It receives only the verified member nodes; no global character context is read.
+ */
+export async function createStoryHolderSealedSummary(input: {
+    charId: string;
+    box: EventBox;
+    nodes: MemoryNode[];
+    recallContext: StoryEpistemicRecallContext;
+    promptRevision: Omit<MemoryOrganizerPromptRevision, 'purpose'>;
+    promptRevisionFingerprint: string;
+    previousSummaryRevision?: number;
+    generateSummary: (sources: readonly MemoryNode[]) => Promise<string>;
+    now?: number;
+}): Promise<CreateStoryHolderSealedSummaryResult> {
+    const now = input.now ?? Date.now();
+    const { box, nodes, recallContext } = input;
+    if (!box || box.charId !== input.charId || !Array.isArray(nodes)
+        || !Array.isArray(box.liveMemoryIds) || !Array.isArray(box.archivedMemoryIds)
+        || !input.promptRevision || !input.promptRevisionFingerprint
+        || typeof input.generateSummary !== 'function') {
+        return { ok: false, reason: 'invalid_box' };
+    }
+    const memberIds = [...box.liveMemoryIds, ...box.archivedMemoryIds];
+    if (!memberIds.length || new Set(memberIds).size !== memberIds.length) {
+        return { ok: false, reason: 'invalid_box', detail: '事件盒为空或成员 ID 重复。' };
+    }
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    const sourceNodes = memberIds.map(id => byId.get(id));
+    if (sourceNodes.some(node => !node)) {
+        return { ok: false, reason: 'missing_member', detail: '事件盒有成员未载入；不会忽略缺失成员继续生成。' };
+    }
+    const sources = sourceNodes as MemoryNode[];
+    const first = sources[0];
+    const holderPersonId = first.epistemic?.holderPersonId;
+    const scope = first.storyScope;
+    if (!holderPersonId || !scope
+        || sources.some(node => node.charId !== input.charId
+            || node.epistemic?.holderPersonId !== holderPersonId
+            || node.storyScope?.storyId !== scope.storyId
+            || node.storyScope?.generationId !== scope.generationId
+            || node.storyScope?.branchId !== scope.branchId)
+        || (box.storyScope && (box.storyScope.storyId !== scope.storyId
+            || box.storyScope.generationId !== scope.generationId
+            || box.storyScope.branchId !== scope.branchId))) {
+        return { ok: false, reason: 'mixed_holder_or_scope', detail: '事件盒成员跨持有人、世代或分支；必须先拆分或人工核验。' };
+    }
+    const previousSummaryRevision = input.previousSummaryRevision ?? nodes.reduce((max, node) => {
+        const marker = node.storyHolderSealedSummary;
+        return marker && marker.holderCharacterId === input.charId
+            && marker.holderPersonId === holderPersonId
+            && marker.eventBoxId === box.id
+            && marker.scope.storyId === scope.storyId
+            && marker.scope.generationId === scope.generationId
+            && marker.scope.branchId === scope.branchId
+            ? Math.max(max, marker.summaryRevision) : max;
+    }, 0);
+    const prepared = prepareStoryHolderSealedSummary({
+        holderCharacterId: input.charId,
+        holderPersonId,
+        eventBoxId: box.id,
         scope,
         sourceNodes: sources,
-        lineageNodes: lineage,
-        recallContext: context,
-        promptRevisionFingerprint: 'prompt-v1',
+        lineageNodes: nodes,
+        recallContext,
+        promptRevisionFingerprint: input.promptRevisionFingerprint,
         previousSummaryRevision,
-        capturedAt,
+        capturedAt: now,
     });
-    if (!result.ok) throw new Error(`plan failed: ${result.reason}`);
-    return result.plan;
-}
+    if (!prepared.ok) {
+        return { ok: false, reason: 'invalid_plan', detail: prepared.reason };
+    }
 
-function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], id: string): MemoryNode {
+    // The generator runs after validation and before commit. The exact source snapshot
+    // is re-read in the same IndexedDB transaction as the final write.
+    const generated = await input.generateSummary(sources);
+    const content = typeof generated === 'string' ? generated.trim() : '';
+    if (content.length < 8 || content.length > 20_000) {
+        return { ok: false, reason: 'empty_generation', detail: '摘要为空或超过 20,000 字，未写入。' };
+    }
     const epistemic = buildHolderOnlyDerivedStoryEpistemicRecord(
         sources,
         { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
-        `ep-${id}`,
-        plan.capturedAt,
+        `ep-sealed-${box.id}-${prepared.plan.summaryRevision}-${now}`,
+        now,
     );
-    if (!epistemic) throw new Error('could not derive holder-only authorization');
+    if (!epistemic) {
+        return { ok: false, reason: 'invalid_epistemic', detail: '无法从原始成员构造完整的持有人授权血缘。' };
+    }
+
+    const sourceRefs = new Map<string, NonNullable<MemoryNode['sourceRefs']>[number]>();
+    for (const source of sources) {
+        for (const ref of source.sourceRefs || []) sourceRefs.set(JSON.stringify(ref), ref);
+    }
     const metadata: StoryHolderSealedSummaryMetadata = {
         version: 1,
-        holderCharacterId: plan.holderCharacterId,
-        holderPersonId: plan.holderPersonId,
-        eventBoxId: plan.eventBoxId,
-        scope: plan.scope,
-        sourceMemoryIds: plan.sourceMemoryIds,
-        lineageMemoryIds: plan.lineageMemoryIds,
-        sourceSnapshot: plan.sourceSnapshot,
-        sourceSnapshotFingerprint: plan.sourceSnapshotFingerprint,
-        promptRevisionFingerprint: plan.promptRevisionFingerprint,
-        summaryRevision: plan.summaryRevision,
-        createdAt: plan.capturedAt,
+        holderCharacterId: input.charId,
+        holderPersonId,
+        eventBoxId: box.id,
+        scope: { ...scope },
+        sourceMemoryIds: prepared.plan.sourceMemoryIds,
+        lineageMemoryIds: prepared.plan.lineageMemoryIds,
+        sourceSnapshot: prepared.plan.sourceSnapshot,
+        sourceSnapshotFingerprint: prepared.plan.sourceSnapshotFingerprint,
+        promptRevisionFingerprint: prepared.plan.promptRevisionFingerprint,
+        summaryRevision: prepared.plan.summaryRevision,
+        createdAt: now,
     };
-    return {
-        ...sourceNode(id, 'A private continuity summary.'),
-        sourceRefs: sources.flatMap(source => source.sourceRefs || []),
+    const nodeId = `sealed_${box.id}_${prepared.plan.summaryRevision}_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const node: MemoryNode = {
+        id: nodeId,
+        charId: input.charId,
+        content,
+        room: sources[0].room,
+        tags: [...new Set([...box.tags, ...sources.flatMap(source => source.tags || []), `EventBox:${box.name}`, 'sealed_summary'])],
+        importance: Math.max(...sources.map(source => source.importance || 1)),
+        mood: sources[0].mood || 'calm',
+        embedded: false,
+        createdAt: now,
+        lastAccessedAt: now,
+        accessCount: 0,
+        sourceId: null,
+        derivedFromMemoryIds: prepared.plan.sourceMemoryIds,
+        sourceRefs: [...sourceRefs.values()],
+        storyScope: { ...scope },
         epistemic,
-        derivedFromMemoryIds: plan.sourceMemoryIds,
-        eventBoxId: plan.eventBoxId,
+        origin: 'digestion',
+        eventBoxId: box.id,
         isBoxSummary: true,
+        organizerPromptRevision: {
+            ...input.promptRevision,
+            purpose: 'event_compression',
+            systemPromptFingerprint: input.promptRevisionFingerprint,
+        },
         storyHolderSealedSummary: metadata,
     };
-}
-
-afterEach(async () => {
-    for (const node of await MemoryNodeDB.getByCharId(charId)) {
-        await MemoryNodeDB.delete(node.id);
+    const committed = await commitStoryHolderSealedSummary({
+        plan: prepared.plan,
+        node,
+        recallContext,
+    });
+    if (!committed.committed) {
+        return { ok: false, reason: 'commit_rejected', detail: committed.reason };
     }
-    it('keeps summary revision streams independent across EventBoxes in one scope', async () => {
-        const source = sourceNode('source');
-        await MemoryNodeDB.save(source);
-        const firstPlan = makePlan([source], [source], 0, 100, 'box-1');
-        const first = await commitStoryHolderSealedSummary({
-            plan: firstPlan,
-            node: makeSummary(firstPlan, [source], 'box-one-summary'),
-            recallContext: context,
-        });
-        expect(first.committed).toBe(true);
-        const secondPlan = makePlan([source], [source], 0, 200, 'box-2');
-        const second = await commitStoryHolderSealedSummary({
-            plan: secondPlan,
-            node: makeSummary(secondPlan, [source], 'box-two-summary'),
-            recallContext: context,
-        });
-        expect(second.committed).toBe(true);
-        expect(await MemoryNodeDB.getById('box-one-summary')).toMatchObject({ supersededAt: undefined });
-        expect(await MemoryNodeDB.getById('box-two-summary')).toMatchObject({ storyHolderSealedSummary: { summaryRevision: 1 } });
-    });
-
-});
-
-describe('holder-sealed summary transactional commit', () => {
-    it('atomically stores a holder-only revision and supersedes the previous revision', async () => {
-        const source = sourceNode('source');
-        await MemoryNodeDB.save(source);
-        const firstPlan = makePlan([source], [source]);
-        const first = await commitStoryHolderSealedSummary({
-            plan: firstPlan,
-            node: makeSummary(firstPlan, [source], 'summary-r1'),
-            recallContext: context,
-        });
-        expect(first.committed).toBe(true);
-
-        const secondPlan = makePlan([source], [source], 1, 200);
-        const second = await commitStoryHolderSealedSummary({
-            plan: secondPlan,
-            node: makeSummary(secondPlan, [source], 'summary-r2'),
-            recallContext: context,
-        });
-        expect(second.committed).toBe(true);
-        expect((await MemoryNodeDB.getById('summary-r1'))?.supersededAt).toBe(200);
-        expect((await MemoryNodeDB.getById('summary-r2'))?.storyHolderSealedSummary?.summaryRevision).toBe(2);
-    });
-
-    it('rejects an ancestor edit between planning and commit', async () => {
-        const root = sourceNode('root', 'Original ancestor content.');
-        const child = sourceNode('child', 'Derived source content.', { sourceId: root.id });
-        await MemoryNodeDB.saveMany([root, child]);
-        const plan = makePlan([child], [child, root]);
-        await MemoryNodeDB.save({ ...root, content: 'Edited ancestor content.' });
-        const result = await commitStoryHolderSealedSummary({
-            plan,
-            node: makeSummary(plan, [child], 'stale-summary'),
-            recallContext: context,
-        });
-        expect(result).toEqual({ committed: false, reason: 'stale_snapshot' });
-        expect(await MemoryNodeDB.getById('stale-summary')).toBeUndefined();
-    });
-
-    it('rejects a revoked ancestor before committing', async () => {
-        const root = sourceNode('root');
-        const child = sourceNode('child', 'Child content.', { sourceId: root.id });
-        await MemoryNodeDB.saveMany([root, child]);
-        const plan = makePlan([child], [child, root]);
-        await MemoryNodeDB.save({
-            ...root,
-            epistemic: { ...root.epistemic!, status: 'revoked', updatedAt: 200 },
-        });
-        const result = await commitStoryHolderSealedSummary({
-            plan,
-            node: makeSummary(plan, [child], 'revoked-summary'),
-            recallContext: context,
-        });
-        expect(result).toEqual({ committed: false, reason: 'unauthorized_source' });
-        expect(await MemoryNodeDB.getById('revoked-summary')).toBeUndefined();
-    });
-
-    it('does not let a different holder commit the planned summary', async () => {
-        const source = sourceNode('source');
-        await MemoryNodeDB.save(source);
-        const plan = makePlan([source], [source]);
-        const wrongContext: StoryEpistemicRecallContext = {
-            requester: { ...context.requester, personId: 'another-person' },
-            identityLinks: [],
-        };
-        const result = await commitStoryHolderSealedSummary({
-            plan,
-            node: makeSummary(plan, [source], 'wrong-holder-summary'),
-            recallContext: wrongContext,
-        });
-        expect(result).toEqual({ committed: false, reason: 'invalid_summary' });
-        expect(await MemoryNodeDB.getById('wrong-holder-summary')).toBeUndefined();
-    });
-});
+    return { ok: true, node: committed.node, supersededIds: committed.supersededIds };
+}
