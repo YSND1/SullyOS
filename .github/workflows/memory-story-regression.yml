@@ -63,3 +63,4 @@ jobs:
           utils/storyTheaterArchive.test.ts
           utils/storyTheaterBranches.test.ts
           utils/storyTheaterInstructionAudience.test.ts
+          # Keep Story instruction audience boundary coverage in the same regression gate.
