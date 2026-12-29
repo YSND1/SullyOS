@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
+import type { MemoryNode } from './types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
 import {
     auditLegacyStoryMirrorPairs,
@@ -12,6 +13,8 @@ import {
     canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
     needsLegacyMemorySourceReview,
+    isLegacyStoryScopeUnverified,
+    getLegacyStoryScopeQuarantinedMemoryIds,
 } from './storyProvenance';
 
 const makeEntry = (id = 'source-root'): StoryTheaterEntry => ({
@@ -721,5 +724,40 @@ describe('legacy source review eligibility', () => {
             storyScope: scope,
             sourceRefs: [{ ...stableRef, branchId: 'branch-b' }],
         })).toBe(true);
+    });
+});
+
+
+describe('legacy Story scope quarantine', () => {
+    const base = (id: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
+        id, charId: 'char', content: '一条旧记忆', room: 'living_room', tags: [],
+        importance: 5, mood: 'neutral', embedded: false, createdAt: 1,
+        lastAccessedAt: 1, accessCount: 0, ...extra,
+    });
+
+    it('detects explicit Story Theater content prefixes and strong legacy tags only', () => {
+        expect(isLegacyStoryScopeUnverified(base('prefix', { content: '【剧情《冬夜》的经历】发生了什么' }))).toBe(true);
+        expect(isLegacyStoryScopeUnverified(base('tag', { tags: ['校园', '第二世'] }))).toBe(true);
+        expect(isLegacyStoryScopeUnverified(base('ordinary', { tags: ['故事感', '日常', '梦境'] }))).toBe(false);
+    });
+
+    it('respects explicit user review and keeps story-bound legacy records quarantined', () => {
+        expect(isLegacyStoryScopeUnverified(base('general', { tags: ['剧情'], legacyStoryScopeStatus: 'confirmed_general' }))).toBe(false);
+        expect(isLegacyStoryScopeUnverified(base('story', { legacyStoryScopeStatus: 'confirmed_story' }))).toBe(true);
+        expect(isLegacyStoryScopeUnverified(base('scoped', {
+            tags: ['剧情'],
+            storyScope: { storyId: 's', generationId: 'g', branchId: 'b', confidence: 'user_confirmed' },
+        }))).toBe(false);
+    });
+
+    it('transitively quarantines derived descendants until the legacy root is explicitly reviewed', () => {
+        const root = base('root', { tags: ['IF线'] });
+        const child = base('child', { sourceId: 'root' });
+        const grandchild = base('grandchild', { derivedFromMemoryIds: ['child'] });
+        const unrelated = base('unrelated');
+        expect([...getLegacyStoryScopeQuarantinedMemoryIds([root, child, grandchild, unrelated])].sort())
+            .toEqual(['child', 'grandchild', 'root']);
+        const reviewedRoot = { ...root, legacyStoryScopeStatus: 'confirmed_general' as const };
+        expect([...getLegacyStoryScopeQuarantinedMemoryIds([reviewedRoot, child, grandchild, unrelated])]).toEqual([]);
     });
 });
