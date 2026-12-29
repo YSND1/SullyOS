@@ -883,7 +883,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         };
         await DB.updateMessageMetadata(centralId, previous => ({ ...previous, ...provenanceMetadata }))
             .catch(error => console.warn('[StoryTheater] 来源版本标记写入失败，相关记忆将保持不可召回', { messageId: centralId, error }));
-        if (!entry.writesToCharacterMemory) return centralId;
+        // User turns are meta-level instructions with their own audience metadata;
+        // they are never character-memory facts or actor mirror messages.
+        if (role === 'user' || !entry.writesToCharacterMemory) return centralId;
 
         const knowledgeStamp = resolveStoryTheaterKnowledgeStamp(entry, stampedMetadata);
         const mirrorActors = knowledgeStamp
