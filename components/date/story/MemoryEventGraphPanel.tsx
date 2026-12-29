@@ -112,11 +112,12 @@ interface Props {
     onMergeBoxes: (sourceBoxId: string, targetBoxId: string) => Promise<void>;
     onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
     onRestoreCoveredMembers: (sourceBoxId: string, memoryNodeIds: string[]) => Promise<boolean>;
+    onRebuildSummaryCoverage: (sourceBoxId: string) => Promise<boolean>;
 }
 
 export default function MemoryEventGraphPanel({
     boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
-    onMoveMemory, onSplitMembers, onMergeBoxes, onUndoMemoryMove, onRestoreCoveredMembers,
+    onMoveMemory, onSplitMembers, onMergeBoxes, onUndoMemoryMove, onRestoreCoveredMembers, onRebuildSummaryCoverage,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
@@ -610,7 +611,24 @@ export default function MemoryEventGraphPanel({
                 </div>}
                 {summaryCoverageUnknown && (
                     <div style={{ marginTop: 10, padding: 9, border: '1px solid #fed7aa', borderRadius: 9, background: '#fff7ed', fontSize: 9, color: '#9a3412', lineHeight: 1.5 }}>
-                        旧摘要没有精确的成员覆盖清单。为避免误把未被摘要覆盖的原文从记忆中移走，系统暂不提供自动恢复；必须先完成摘要来源核验。
+                        旧摘要没有精确的成员覆盖清单。系统不会猜测哪些原文已经进入摘要；先完整重建一次摘要，生成精确覆盖清单后，才能安全恢复和拆分成员。
+                        <button type="button" disabled={Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                            onClick={async () => {
+                                if (!selectedBox) return;
+                                setBusyKey(`rebuild-coverage:${selectedBox.id}`);
+                                setFeedback('');
+                                try {
+                                    const rebuilt = await onRebuildSummaryCoverage(selectedBox.id);
+                                    if (rebuilt) setFeedback('摘要已重新生成，并建立了精确成员覆盖清单；现在可以选择需要恢复的原始成员。');
+                                } catch (reason) {
+                                    setFeedback(reason instanceof Error ? reason.message : '重新建立摘要覆盖清单失败');
+                                } finally {
+                                    setBusyKey('');
+                                }
+                            }}
+                            style={{ display: 'block', marginTop: 8, border: '1px solid #f59e0b', borderRadius: 7, padding: '6px 9px', background: '#fef3c7', color: '#92400e', fontSize: 9, fontWeight: 800 }}>
+                            {busyKey.startsWith('rebuild-coverage:') ? '正在重建摘要…' : '重建摘要并核定成员覆盖范围'}
+                        </button>
                     </div>
                 )}
                 {coveredMemories.length > 0 && (
