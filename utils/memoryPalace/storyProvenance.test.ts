@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import { createStoryTheaterDraft, storyTheaterThreadId } from '../storyTheater';
 import {
-    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs,
+    auditLegacyStoryMirrorPairs, buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs,
     buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
 } from './storyProvenance';
 
@@ -185,5 +185,134 @@ describe('story memory provenance', () => {
 
         const refs = buildStoryMemorySourceRefs(entry, [first, other, group, second]);
         expect(refs.map(ref => ref.messageId)).toEqual([3, 8]);
+    });
+});
+
+
+
+describe('legacy Story Theater central / mirror pairing audit', () => {
+    const mirrorMessage = (
+        id: number,
+        centralId: number,
+        theaterId: string,
+        timestamp = 1_700_000_000_000 + centralId,
+        metadata: Record<string, unknown> = {},
+    ): Message => ({
+        id,
+        charId: 'chat-suyu',
+        role: 'assistant',
+        type: 'text',
+        timestamp,
+        content: 'mirror text',
+        metadata: {
+            source: 'story_theater_memory',
+            theaterId,
+            theaterCentralId: centralId,
+            ...metadata,
+        },
+    });
+
+    it('restores an exact central pointer without inventing Story scope or revision', () => {
+        const entry = makeEntry('legacy-theater');
+        const central = makeMessage(entry, 42);
+        const mirror = mirrorMessage(501, 42, entry.id, central.timestamp);
+        const audit = auditLegacyStoryMirrorPairs([central, mirror]);
+
+        expect(audit.matchedPairs).toEqual([{
+            mirrorMessageId: 501,
+            centralMessageId: 42,
+            theaterId: entry.id,
+            mirrorRecordedAt: central.timestamp,
+            centralRecordedAt: central.timestamp,
+            timestampsMatch: true,
+            scopeResolution: 'unresolved',
+            revisionStatus: 'unversioned',
+        }]);
+        expect(audit.rejectedMirrors).toEqual([]);
+        expect(audit.unpairedCentralMessageIds).toEqual([]);
+    });
+
+    it('records timestamp mismatch as evidence but does not replace the exact ID pointer', () => {
+        const entry = makeEntry('legacy-theater');
+        const central = makeMessage(entry, 43);
+        const mirror = mirrorMessage(502, 43, entry.id, central.timestamp + 5_000);
+        const audit = auditLegacyStoryMirrorPairs([central, mirror]);
+
+        expect(audit.matchedPairs[0]).toMatchObject({
+            mirrorMessageId: 502,
+            centralMessageId: 43,
+            timestampsMatch: false,
+            scopeResolution: 'unresolved',
+        });
+    });
+
+    it('rejects missing, invalid, ambiguous and non-Story central references', () => {
+        const entry = makeEntry('legacy-theater');
+        const ordinary: Message = {
+            ...makeMessage(entry, 45),
+            metadata: { source: 'ordinary_chat' },
+        };
+        const validCentral = makeMessage(entry, 46);
+        const duplicateCentral = { ...makeMessage(entry, 46), content: 'duplicate id' };
+        const audit = auditLegacyStoryMirrorPairs([
+            mirrorMessage(503, 0, entry.id),
+            mirrorMessage(504, 999, entry.id),
+            mirrorMessage(505, 45, entry.id),
+            validCentral,
+            duplicateCentral,
+            mirrorMessage(506, 46, entry.id),
+        ]);
+
+        expect(audit.rejectedMirrors.map(item => item.reason)).toEqual([
+            'invalid_central_reference',
+            'missing_central_message',
+            'central_message_not_story_theater',
+            'ambiguous_central_message',
+        ]);
+        expect(audit.matchedPairs).toEqual([]);
+    });
+
+    it('rejects theater mismatch and duplicate mirror pointers, leaving the central row unpaired', () => {
+        const entry = makeEntry('legacy-theater');
+        const central = makeMessage(entry, 47);
+        const audit = auditLegacyStoryMirrorPairs([
+            central,
+            mirrorMessage(507, 47, 'different-theater'),
+            mirrorMessage(508, 47, entry.id),
+            mirrorMessage(509, 47, entry.id),
+        ]);
+
+        expect(audit.matchedPairs).toEqual([]);
+        expect(audit.rejectedMirrors.map(item => item.reason)).toEqual([
+            'duplicate_mirror_reference',
+            'duplicate_mirror_reference',
+            'theater_mismatch',
+        ]);
+        expect(audit.unpairedCentralMessageIds).toEqual([47]);
+    });
+
+    it('reports validly identified central floors with no mirror without treating them as lost', () => {
+        const entry = makeEntry('legacy-theater');
+        const centralA = makeMessage(entry, 48);
+        const centralB = makeMessage(entry, 49);
+        const audit = auditLegacyStoryMirrorPairs([centralA, centralB, mirrorMessage(510, 48, entry.id)]);
+
+        expect(audit.matchedPairs.map(item => item.centralMessageId)).toEqual([48]);
+        expect(audit.unpairedCentralMessageIds).toEqual([49]);
+    });
+
+    it('retains an explicit central revision when present but never upgrades unresolved Story scope', () => {
+        const entry = makeEntry('legacy-theater');
+        const central = makeMessage(entry, 50, { theaterRevision: 3 });
+        const mirror = mirrorMessage(511, 50, entry.id, central.timestamp, {
+            theaterRevision: 2,
+        });
+        const audit = auditLegacyStoryMirrorPairs([central, mirror]);
+
+        expect(audit.matchedPairs[0]).toMatchObject({
+            centralRevision: 3,
+            revisionStatus: 'versioned',
+            scopeResolution: 'unresolved',
+        });
     });
 });
