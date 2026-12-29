@@ -1,4 +1,4 @@
-import type { EventBox, MemoryNode, MemoryOrganizerPromptRevision, MemoryStoryScope, StoryHolderSealedSummaryMetadata } from './types';
+import type { EventBox, MemoryNode, MemoryOrganizerPromptRevision, StoryHolderSealedSummaryMetadata } from './types';
 import type { StoryEpistemicRecallContext } from '../storyEpistemic';
 import { buildHolderOnlyDerivedStoryEpistemicRecord } from './sourceDependency';
 import { commitStoryHolderSealedSummary } from './storyHolderSealedSummaryStore';
