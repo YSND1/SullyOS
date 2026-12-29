@@ -592,10 +592,11 @@ async function compressEventBox(
         skipDedup: true,
         commit: async entries => {
             if (entries.length !== 1) throw new Error('摘要向量不完整，事件盒仍保留原始记忆');
+            const includedIds = new Set(allSourceNodes.map(node => node.id));
             committed = await EventBoxDB.commitRegeneration(
-                box, liveNodes, entries[0], result.name, now, previousSummary,
-                box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
-                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !archivedNodeMap.has(id)),
+                box, allSourceNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !includedIds.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !includedIds.has(id)),
             );
         },
     });
