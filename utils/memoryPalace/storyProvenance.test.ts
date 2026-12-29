@@ -381,6 +381,50 @@ describe('legacy MemoryNode source review gate', () => {
         expect(item.pairEvidence?.centralMessageId).toBe(701);
     });
 
+    it('supports direct central-floor candidates without promoting the MemoryNode link automatically', () => {
+        const entry = makeEntry('direct-central-branch');
+        const central = makeMessage(entry, 711, { theaterRevision: 5 });
+        const audit = auditLegacyStoryMirrorPairs([central]);
+        const [item] = buildLegacyMemorySourceReviewQueue([{
+            memoryNodeId: 'legacy-node-direct',
+            centralMessageId: 711,
+            basis: 'fuzzy_similarity',
+            score: 84,
+        }], audit);
+
+        expect(item).toMatchObject({
+            memoryNodeId: 'legacy-node-direct',
+            centralMessageId: 711,
+            pairStatus: 'central_message_verified',
+            nodeLinkStatus: 'pending_review',
+            storyScopeStatus: 'unresolved',
+            autoPromotion: 'forbidden',
+        });
+        const scope = {
+            storyId: 'direct-story',
+            generationId: 'direct-generation',
+            branchId: entry.id,
+            confidence: 'user_confirmed' as const,
+        };
+        const confirmed = resolveLegacyMemorySourceReview(item, 'confirm_source', 'user', 110, scope);
+        const ref = buildMemorySourceRefFromReviewedLegacyCandidate(confirmed, {
+            originBranchId: entry.id,
+            originMessageId: 711,
+            sourceFloor: 11,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            sourceRevision: 5,
+            recordedAt: central.timestamp,
+        });
+        expect(ref).toMatchObject({
+            messageId: 711,
+            storyId: 'direct-story',
+            generationId: 'direct-generation',
+            branchId: entry.id,
+            sourceRevision: 5,
+            sourceFloor: 11,
+        });
+    });
+
     it('requires a user decision to confirm the node link and keeps Story scope unresolved separately', () => {
         const entry = makeEntry('branch-verified');
         const central = makeMessage(entry, 703, { theaterRevision: 4 });
@@ -454,6 +498,7 @@ describe('legacy MemoryNode source review gate', () => {
         }], {
             matchedPairs: [],
             rejectedMirrors: [],
+            centralMessages: [],
             unpairedCentralMessageIds: [],
         });
         expect(unverified.pairStatus).toBe('pair_unverified');
