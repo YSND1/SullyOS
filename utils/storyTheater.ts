@@ -1422,6 +1422,12 @@ export const buildStoryTheaterUserInstructionEnvelope = (content: string): strin
 ].join('\n\n');
 
 /** Project a live user-authored instruction for one actor, the director, or shared-scene recall. */
+/** User turns are authoring instructions, never character-memory mirror facts. */
+export const shouldMirrorStoryTheaterMessage = (
+    role: Message['role'],
+    entry: StoryTheaterEntry,
+): boolean => role === 'assistant' && entry.writesToCharacterMemory;
+
 export const projectStoryTheaterUserInstruction = (
     entry: StoryTheaterEntry,
     content: string,
