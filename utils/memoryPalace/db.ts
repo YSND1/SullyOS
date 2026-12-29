@@ -168,9 +168,9 @@ export function memoryEditKey(node: MemoryNode): string {
 }
 
 /**
- * Full source snapshot used by summary regeneration. Unlike memoryEditKey (which
- * intentionally tracks user-editable fields), this also binds provenance, holder
- * authorization, derivation lineage, and revision metadata.
+ * Full provenance snapshot used by summary regeneration and source-review CAS.
+ * Unlike memoryEditKey (which intentionally tracks user-editable fields), this
+ * also binds authorization, derivation lineage, archive state, and revision metadata.
  */
 export function memorySourceSnapshotKey(node: MemoryNode): string {
     return JSON.stringify({
@@ -211,6 +211,7 @@ export interface GuardedMemoryEdit {
      * 比对什么，默认 'edits'（用户能改的那几项都要没变）。
      * 'content'：只看正文，给只依赖正文的向量用；'exists'：只要还在，给用户自己的保存用（以这次保存为准）。
      * 'scope'：Story / Generation / Branch 与 sourceRefs 必须保持不变，给提取产生的定向修改用。
+     * 'source_review'：完整来源、授权、修订、审核历史与正文快照必须保持不变。
      */
     check?: 'edits' | 'content' | 'exists' | 'scope' | 'epistemic' | 'source_review';
 }
