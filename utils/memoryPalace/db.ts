@@ -17,6 +17,7 @@ import { notifyMemoryNodesChanged } from './nodeChanges';
 import { compactMemoryLink } from './linkPrecision';
 import { getMemoryNodeStoryScopes, intersectMemoryNodeStoryScopes, memorySourceDependencyLookupKeys, withMemorySourceDependencyKeys, type MemoryStorySourceScope } from './sourceDependency';
 import type { VectorIndexEntry as VectorBackupIndexEntry } from '../backupFormat';
+import { buildEventBoxSplitSnapshot, type EventBoxSplitSnapshot } from './eventSplitAnalysis';
 
 // ─── Store 名称常量 ────────────────────────────────────
 
@@ -1740,6 +1741,7 @@ export const EventBoxDB = {
         memoryNodeIds: string[],
         name?: string,
         tags?: string[],
+        expectedSnapshot?: EventBoxSplitSnapshot,
     ): Promise<{ changed: boolean; targetBox?: EventBox; auditIds: string[] }> => {
         const ids = [...new Set((memoryNodeIds || []).filter(id => typeof id === 'string' && id.trim()))];
         if (!charId.trim() || ids.length === 0) throw new Error('请选择至少一条未归盒记忆');
@@ -2137,6 +2139,13 @@ export const EventBoxDB = {
         if (ids.length > EVENT_BOX_LIVE_HARD_CAP) {
             throw new Error(`一次最多拆分 ${EVENT_BOX_LIVE_HARD_CAP} 条成员，请分批处理`);
         }
+        if (expectedSnapshot && (new Set(expectedSnapshot.memberIds).size !== expectedSnapshot.memberIds.length
+            || expectedSnapshot.memberIds.some(id => !ids.includes(id)))) {
+            throw new Error('AI 拆分快照与所选成员不匹配，请重新分析');
+        }
+        const readIds = expectedSnapshot
+            ? [...new Set([...ids, ...expectedSnapshot.memberIds])]
+            : ids;
         const db = await openDB();
         let updatedNodes: MemoryNode[] = [];
         let committedBox: EventBox | undefined;
@@ -2146,11 +2155,11 @@ export const EventBoxDB = {
             const boxes = tx.objectStore(STORE_EVENT_BOXES);
             const nodes = tx.objectStore(STORE_MEMORY_NODES);
             const sourceRequest = boxes.get(sourceBoxId);
-            const nodeRequests = ids.map(id => nodes.get(id));
+            const nodeRequests = readIds.map(id => nodes.get(id));
             let source: EventBox | undefined;
-            let loadedNodes: Array<MemoryNode | undefined> = new Array(ids.length);
+            let loadedNodes: Array<MemoryNode | undefined> = new Array(readIds.length);
             let sourceLoaded = false;
-            let pendingNodes = ids.length;
+            let pendingNodes = readIds.length;
             let finished = false;
             let value: { changed: boolean; targetBox?: EventBox; auditIds: string[] } = {
                 changed: false, auditIds: [],
@@ -2172,7 +2181,18 @@ export const EventBoxDB = {
                         throw new Error('这个旧事件盒尚未记录摘要覆盖范围；请先重新整合摘要，再拆分成员');
                     }
 
-                    const selected = loadedNodes as MemoryNode[];
+                    const loadedById = new Map(readIds.map((id, index) => [id, loadedNodes[index]]));
+                    if (expectedSnapshot) {
+                        const snapshotMembers = expectedSnapshot.memberIds.map(id => loadedById.get(id));
+                        if (snapshotMembers.some(node => !node)) {
+                            throw new Error('AI 拆分建议涉及的成员已变化，请重新分析');
+                        }
+                        const currentSnapshot = buildEventBoxSplitSnapshot(currentSource, snapshotMembers as MemoryNode[]);
+                        if (currentSnapshot.snapshot !== expectedSnapshot.snapshot) {
+                            throw new Error('事件盒或成员内容已变化，AI 拆分建议已过期；请重新分析');
+                        }
+                    }
+                    const selected = ids.map(id => loadedById.get(id));
                     if (selected.some(node => !node || node.charId !== charId || node.supersededAt
                         || node.isBoxSummary || node.id === currentSource.summaryNodeId)) {
                         throw new Error('所选成员中存在已删除、失效或属于其他角色的记录；未执行拆分');
