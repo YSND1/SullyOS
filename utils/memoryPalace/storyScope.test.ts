@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemoryStoryRecallScope, MemoryStoryScope, MemoryVector } from './types';
-import { auditEventBoxStoryScopes, canContinueEventBoxScopeOperation, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { auditEventBoxStoryScopes, canContinueEventBoxScopeOperation, resolveMemoryNodeStoryScopeForGrouping, buildStoryTheaterAncestorCutoffs, restrictStoryRecallScopeForParticipant, buildStoryTheaterRecallScope, canGroupStoryScopedMemories, canShareMemoryNodeStoryScope, canShareMemoryStoryScopeWithNode, filterStoryMessagesForCharacter, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope, filterMemoryVectorsForStoryRecallScope, filterStoryMessagesForSharedScene, groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
 
 const firstLife: MemoryStoryScope = {
     storyId: 'suyu-main',
@@ -61,6 +61,26 @@ describe('story memory isolation scope', () => {
 
     it('rejects incomplete scope keys', () => {
         expect(canShareMemoryStoryScope({ ...firstLife, generationId: ' ' }, firstLife)).toBe(false);
+    });
+
+    it('quarantines explicitly story-tagged legacy nodes without inventing a branch', () => {
+        const lifeOneNode = { id: 'legacy-life-one', tags: ['世界线：第一世', '现代阶段分支：现代共同生活'] };
+        const branchNode = { id: 'legacy-2019', tags: ['第一世', '体验分支：2019光华大学时空支线'] };
+        const ordinaryNode = { id: 'ordinary', tags: ['家庭', '工作'] };
+
+        expect(resolveMemoryNodeStoryScopeForGrouping(lifeOneNode).status).toBe('legacy_story_unresolved');
+        expect(resolveMemoryNodeStoryScopeForGrouping(branchNode).status).toBe('legacy_story_unresolved');
+        expect(resolveMemoryNodeStoryScopeForGrouping(ordinaryNode).status).toBe('unclassified');
+        expect(canShareMemoryNodeStoryScope(lifeOneNode, branchNode)).toBe(false);
+        expect(canShareMemoryStoryScopeWithNode(undefined, lifeOneNode)).toBe(false);
+
+        const audit = auditEventBoxStoryScopes({
+            liveMemoryIds: [lifeOneNode.id, branchNode.id],
+            archivedMemoryIds: [],
+        }, [lifeOneNode, branchNode]);
+        expect(audit.status).toBe('legacy_story_unresolved');
+        expect(audit.legacyStoryUnresolvedMemoryIds).toEqual(['legacy-life-one', 'legacy-2019']);
+        expect(canContinueEventBoxScopeOperation(undefined, audit)).toBe(false);
     });
 
     it('uses every MemorySourceRef when checking EventBox grouping boundaries', () => {
