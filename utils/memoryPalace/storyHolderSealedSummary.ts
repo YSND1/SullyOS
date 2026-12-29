@@ -325,6 +325,12 @@ export function prepareStoryHolderSealedSummary(
             return { ok: false, reason: 'unauthorized_source' };
         }
     }
+    const compositionAudit = input.eventBox.compositionAudit;
+    if (!compositionAudit || compositionAudit.status === 'mixed'
+        || compositionAudit.reviewStatus !== 'user_confirmed'
+        || !isEventBoxCompositionAuditCurrent(input.eventBox, input.lineageNodes)) {
+        return { ok: false, reason: 'composition_unreviewed' };
+    }
     const sourceSnapshot = lineageSnapshot.snapshot;
 
     return {
