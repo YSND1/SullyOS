@@ -48,7 +48,7 @@ export {
 export type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import { isPlateRoom, mergePlateEntries } from './roomPlateCore';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
 
 // ─── LLM 蒸馏调用 ─────────────────────────────────────
 
@@ -68,13 +68,14 @@ async function callPlateLLM(
     llmConfig: LightLLMConfig,
     identityContext: string,
     ): Promise<PlateLLMItem[]> {
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
     const systemPrompt = buildPlateConsolidationPrompt({
         charName,
         userName,
         identityContext,
         plates: plates.map(p => ({ room: p.room, entries: p.entries.map(e => e.text) })),
         materials,
-        organizerRules: readMemoryOrganizerPrompt(),
+        organizerRules: organizerPromptSnapshot.prompt,
     });
 
     const data = await safeFetchJson(
@@ -100,7 +101,16 @@ async function callPlateLLM(
         2, PLATE_LLM_TIMEOUT_MS, { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '门牌整理' }
     );
 
-    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '');
+    const items = parsePlateLlmReply(data.choices?.[0]?.message?.content || '');
+    const organizerPromptRevision = {
+        ...organizerPromptSnapshot.revision,
+        systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
+        purpose: 'room_plate' as const,
+    };
+    return items.map(item => ({
+        ...item,
+        organizerPromptRevision: { ...organizerPromptRevision },
+    }));
 }
 
 /**
@@ -756,11 +766,13 @@ export async function invalidateRoomPlateEntriesForMemoryIds(
                     text: entry.text,
                     sourceMemoryIds: sources,
                     provenanceStatus: entry.provenanceStatus || 'legacy_unknown',
+                    ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
                 };
                 return {
                     ...entry,
                     sourceMemoryIds: [],
                     provenanceStatus: 'legacy_unknown' as const,
+                    organizerPromptRevision: undefined,
                     sourceHistory: [...(entry.sourceHistory || []), revision].slice(-20),
                     updatedAt: at,
                 };
