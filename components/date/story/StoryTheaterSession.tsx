@@ -1372,17 +1372,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 return;
             }
         }
-        if (!rerollTarget && !continueRequested && preflightText
-            && instructionAudience === 'selected_participants'
-            && instructionRecipients.filter(id => actors.some(actor => actor.id === id)).length === 0) {
-            addToast('请至少选择一位角色接收本轮幕后指令。', 'error');
-            return;
-        }
-        if (!rerollTarget && !continueRequested && preflightText
-            && instructionAudience === 'director_only' && actors.length === 1) {
-            addToast('单角色模式没有独立导演请求；请改为指定该角色或全体参与者。', 'error');
-            return;
-        }
         if (archiveLock.current) return;
         sendLock.current = true;
         failedArchiveThisTurn.current = false;
@@ -1409,6 +1398,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : '')));
             if (!text) return;
             const retry = !isReroll && latest?.role === 'user' && latest.content === text;
+            if (!isReroll && !retry && !continueRequested && typedText
+                && instructionAudience === 'selected_participants'
+                && instructionRecipients.filter(id => actors.some(actor => actor.id === id)).length === 0) {
+                addToast('请至少选择一位角色接收本轮幕后指令。', 'error');
+                return;
+            }
+            if (!isReroll && !retry && !continueRequested && typedText
+                && instructionAudience === 'director_only' && actors.length === 1) {
+                addToast('单角色模式没有独立导演请求；请改为指定该角色或全体参与者。', 'error');
+                return;
+            }
             // 重新生成与失败重试都从消息标记恢复“继续”，模型始终收到模式专属调度词；
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
             const isContinueTurn = isReroll
@@ -1813,7 +1813,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContext, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, knowledgeScopeMetadata, loadMessages, mask, memoryActors, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldbookOwners, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContext, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, knowledgeScopeMetadata, instructionAudienceMetadata, instructionAudience, instructionRecipients, loadMessages, mask, memoryActors, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldbookOwners, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
