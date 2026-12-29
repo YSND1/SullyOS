@@ -30,6 +30,7 @@ function sameSummaryKey(
     return !!current
         && current.holderCharacterId === metadata.holderCharacterId
         && current.holderPersonId === metadata.holderPersonId
+        && current.eventBoxId === metadata.eventBoxId
         && current.scope.storyId === metadata.scope.storyId
         && current.scope.generationId === metadata.scope.generationId
         && current.scope.branchId === metadata.scope.branchId;
@@ -49,7 +50,7 @@ export async function commitStoryHolderSealedSummary(input: {
     if (!plan || plan.version !== 1 || !node || !recallContext
         || !Array.isArray(plan.sourceMemoryIds) || !Array.isArray(plan.lineageMemoryIds)
         || !plan.sourceMemoryIds.length || !plan.lineageMemoryIds.length
-        || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
+        || !plan.eventBoxId || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
         || node.charId !== plan.holderCharacterId
         || node.storyScope?.storyId !== plan.scope.storyId
         || node.storyScope?.generationId !== plan.scope.generationId
@@ -59,6 +60,7 @@ export async function commitStoryHolderSealedSummary(input: {
             version: 1,
             holderCharacterId: plan.holderCharacterId,
             holderPersonId: plan.holderPersonId,
+            eventBoxId: plan.eventBoxId,
             scope: plan.scope,
             sourceMemoryIds: plan.sourceMemoryIds,
             lineageMemoryIds: plan.lineageMemoryIds,
@@ -81,6 +83,8 @@ export async function commitStoryHolderSealedSummary(input: {
         || JSON.stringify(metadata.lineageMemoryIds) !== JSON.stringify(plan.lineageMemoryIds)
         || metadata.holderPersonId !== plan.holderPersonId
         || metadata.holderCharacterId !== plan.holderCharacterId
+        || metadata.eventBoxId !== plan.eventBoxId
+        || node.eventBoxId !== plan.eventBoxId
         || !node.epistemic || node.epistemic.holderPersonId !== plan.holderPersonId
         || node.epistemic.scope?.storyId !== plan.scope.storyId
         || node.epistemic.scope?.generationId !== plan.scope.generationId
