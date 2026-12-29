@@ -10,6 +10,7 @@ export interface StoryHolderSealedSummaryPlan {
     version: 1;
     holderCharacterId: string;
     holderPersonId: string;
+    eventBoxId: string;
     scope: MemoryStoryScope;
     sourceMemoryIds: string[];
     /** Complete transitive parent closure, including sourceId and derivedFromMemoryIds. */
@@ -41,6 +42,7 @@ export type StoryHolderSealedSummaryPlanResult =
 export interface PrepareStoryHolderSealedSummaryInput {
     holderCharacterId: string;
     holderPersonId: string;
+    eventBoxId: string;
     scope: MemoryStoryScope;
     sourceNodes: MemoryNode[];
     /** Full local node set used to verify derivedFromMemoryIds / sourceId ancestry. */
@@ -158,6 +160,7 @@ export function prepareStoryHolderSealedSummary(
     input: PrepareStoryHolderSealedSummaryInput,
 ): StoryHolderSealedSummaryPlanResult {
     if (!input || !nonEmpty(input.holderCharacterId) || !nonEmpty(input.holderPersonId)
+        || !nonEmpty(input.eventBoxId)
         || !input.scope || !nonEmpty(input.scope.storyId)
         || !nonEmpty(input.scope.generationId) || !nonEmpty(input.scope.branchId)
         || !['user_confirmed', 'source_verified'].includes(input.scope.confidence)
@@ -240,6 +243,7 @@ export function prepareStoryHolderSealedSummary(
             version: 1,
             holderCharacterId: input.holderCharacterId,
             holderPersonId: input.holderPersonId,
+            eventBoxId: input.eventBoxId,
             scope: { ...input.scope },
             sourceMemoryIds,
             lineageMemoryIds: lineageSnapshot.memoryIds,
