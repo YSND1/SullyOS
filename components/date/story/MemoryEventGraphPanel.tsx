@@ -107,12 +107,13 @@ interface Props {
     onUndoRelation: (sourceBoxId: string, auditId: string) => Promise<void>;
     onMoveMemory: (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => Promise<void>;
     onSplitMembers: (sourceBoxId: string, memoryNodeIds: string[], name?: string) => Promise<void>;
+    onMergeBoxes: (sourceBoxId: string, targetBoxId: string) => Promise<void>;
     onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
 }
 
 export default function MemoryEventGraphPanel({
     boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
-    onMoveMemory, onSplitMembers, onUndoMemoryMove,
+    onMoveMemory, onSplitMembers, onMergeBoxes, onUndoMemoryMove,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
@@ -417,6 +418,39 @@ export default function MemoryEventGraphPanel({
                     {busyKey === 'add' ? '保存中…' : '添加关系'}
                 </button>
             </div>
+
+            {selectedSource && selectedTarget && (
+                <div style={{ marginTop: 10, border: '1px solid #dbeafe', borderRadius: 9, background: '#f8fbff', padding: 9 }}>
+                    <div style={{ fontSize: 10, fontWeight: 750, color: '#1e3a8a' }}>合并两个事件盒</div>
+                    <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.5 }}>
+                        将「{selectedSource.name}」的 {selectedSource.liveMemoryIds.length + selectedSource.archivedMemoryIds.length} 条成员合并到「{selectedTarget.name}」。来源盒会保留为空的审计容器，成员逐条记录原位置并可按相反顺序撤销。
+                    </div>
+                    {(selectedSource.summaryNodeId || selectedTarget.summaryNodeId
+                        || (selectedSource.summaryCoveredMemoryIds?.length || 0) > 0
+                        || (selectedTarget.summaryCoveredMemoryIds?.length || 0) > 0) && (
+                        <div style={{ marginTop: 5, fontSize: 9, color: '#92400e' }}>
+                            其中至少一个事件盒已有摘要或摘要覆盖范围，当前不能直接合并；请先恢复/重新整合摘要。
+                        </div>
+                    )}
+                    <button type="button"
+                        disabled={sourceBoxId === targetBoxId
+                            || !sameStoryScope(selectedSource.storyScope, selectedTarget.storyScope)
+                            || Boolean(selectedTarget.sealed)
+                            || selectedTarget.liveMemoryIds.length + selectedSource.liveMemoryIds.length > EVENT_BOX_LIVE_HARD_CAP
+                            || Boolean(selectedSource.summaryNodeId) || Boolean(selectedTarget.summaryNodeId)
+                            || Boolean(selectedSource.summaryCoveredMemoryIds?.length) || Boolean(selectedTarget.summaryCoveredMemoryIds?.length)
+                            || selectedSource.liveMemoryIds.length + selectedSource.archivedMemoryIds.length === 0
+                            || Boolean(busyKey)}
+                        onClick={() => void runAction('merge-event-boxes', async () => {
+                            await onMergeBoxes(sourceBoxId, targetBoxId);
+                            setSourceBoxId(targetBoxId);
+                            setTargetBoxId(sourceBoxId);
+                        }, '事件盒已合并，来源盒保留为审计容器，可逐条撤销成员移动')}
+                        style={{ marginTop: 7, width: '100%', border: '1px solid #93c5fd', borderRadius: 7, padding: '7px 9px', background: '#eff6ff', color: '#1d4ed8', fontSize: 9, fontWeight: 750, opacity: busyKey ? 0.55 : 1 }}>
+                        {busyKey === 'merge-event-boxes' ? '合并中…' : '确认合并事件盒'}
+                    </button>
+                </div>
+            )}
 
             <div style={{ marginTop: 14, fontSize: 11, fontWeight: 700, color: '#334155' }}>当前关系（{relationEdges.length}）</div>
             {relationEdges.length === 0 ? <div style={{ padding: 10, color: '#94a3b8', fontSize: 10 }}>当前筛选范围内还没有手工或自动建立的事件关系。</div> :
