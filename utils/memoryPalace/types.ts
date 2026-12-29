@@ -274,7 +274,9 @@ export interface MemoryRelationAudit {
 export interface MemoryMembershipAudit {
     id: string;
     at: number;
-    action: 'move' | 'detach';
+    action: 'move' | 'detach' | 'split';
+    /** Correlates every member moved by one atomic EventBox split operation. */
+    operationGroupId?: string;
     sourceBoxId: string;
     targetBoxId: string | null;
     memoryNodeId: string;
@@ -330,6 +332,8 @@ export interface EventBox {
     sealed?: boolean;
     /** 封盒后若有新相关记忆，新建盒会把旧盒 id 记在这里供追溯（非召回路径使用）。 */
     predecessorBoxId?: string | null;
+    /** Original EventBox from which this box was created by a user-confirmed split. */
+    splitFromBoxId?: string;
     /** Last 100 user edits to directed relationships originating at this event box. */
     relationHistory?: MemoryRelationAudit[];
     /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
