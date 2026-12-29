@@ -185,6 +185,8 @@ export function isStoryHolderSealedSummarySnapshotCurrent(
         || summaryNode.eventBoxId !== metadata.eventBoxId
         || currentBox.id !== metadata.eventBoxId
         || currentBox.charId !== metadata.holderCharacterId
+        || JSON.stringify([...currentBox.liveMemoryIds, ...currentBox.archivedMemoryIds].sort())
+            !== JSON.stringify([...metadata.sourceMemoryIds].sort())
         || metadata.eventBoxSnapshot !== buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox)
         || summaryNode.epistemic?.holderPersonId !== metadata.holderPersonId
         || summaryNode.epistemic.audience !== 'holder_only'
