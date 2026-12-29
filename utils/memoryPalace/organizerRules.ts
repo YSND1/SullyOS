@@ -1,3 +1,6 @@
+import type { MemoryOrganizerPromptRevision } from './types';
+export type { MemoryOrganizerPromptRevision } from './types';
+
 /**
  * Memory Organizer rules shared by extraction / consolidation / import prompts.
  *
@@ -20,17 +23,6 @@ export const DEFAULT_MEMORY_ORGANIZER_PROMPT = `请把以下内容作为记忆�
 本规范是可编辑的整理建议，不代表任何具体角色剧情事实。某个 Story 的专属设定应保存在该 Story 的配置中，不应变成所有角色通用事实。`;
 
 export const MEMORY_ORGANIZER_PROMPT_MAX_CHARS = 30_000;
-
-/** Non-cryptographic revision fingerprint. It identifies the exact prompt text; it is not an integrity/security signature. */
-export interface MemoryOrganizerPromptRevision {
-    /** Fingerprint of the shared, saved rules text. */
-    fingerprint: string;
-    /** Fingerprint of the complete system prompt sent to the model for this task. */
-    systemPromptFingerprint?: string;
-    algorithm: 'fnv1a32';
-    capturedAt: number;
-    purpose: 'extraction' | 'event_compression' | 'external_import' | 'room_plate';
-}
 
 export interface MemoryOrganizerPromptSnapshot {
     prompt: string;
