@@ -182,15 +182,18 @@ function isValidAuthorizationVersioning(authorization: StoryEpistemicSourceAutho
     if (!isValidAuthorizationSnapshot(authorization.snapshot)) return false;
     if (authorization.history === undefined) return true;
     if (!Array.isArray(authorization.history) || authorization.snapshot === undefined) return false;
-    let previousRevision = 0;
+    if (authorization.history.length === 0) return true;
+    let previousRevision: number | undefined;
     const seen = new Set<string>();
     for (const item of authorization.history) {
-        if (!isValidAuthorizationSnapshot(item) || item.revision <= previousRevision
+        if (!isValidAuthorizationSnapshot(item)
+            || (previousRevision !== undefined && item.revision !== previousRevision + 1)
             || seen.has(item.snapshotId)) return false;
         previousRevision = item.revision;
         seen.add(item.snapshotId);
     }
-    return authorization.snapshot.revision > previousRevision
+    return previousRevision !== undefined
+        && authorization.snapshot.revision === previousRevision + 1
         && !seen.has(authorization.snapshot.snapshotId);
 }
 
