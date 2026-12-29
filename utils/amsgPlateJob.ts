@@ -324,7 +324,7 @@ export function parsePlateConsolidateResult(raw: unknown): PlateConsolidateResul
     const sourceMemoryIds = Array.isArray(item.sourceMemoryIds)
       && item.sourceMemoryIds.every(id => typeof id === 'string')
       ? [...new Set(item.sourceMemoryIds)] : undefined;
-    const revisionValue = (item as Record<string, unknown>).organizerPromptRevision;
+    const revisionValue = (item as unknown as Record<string, unknown>).organizerPromptRevision;
     const promptRevision = revisionValue && typeof revisionValue === 'object' && !Array.isArray(revisionValue)
       ? revisionValue as Record<string, unknown> : undefined;
     const validPromptRevision = promptRevision
