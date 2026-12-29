@@ -29,7 +29,10 @@ export function canGroupStoryScopedMemories(scopes: Array<MemoryStoryScope | und
 }
 
 export type MemoryNodeStoryScopeInput = Pick<MemoryNode, 'storyScope' | 'sourceRefs'> & {
+    content?: string;
     tags?: readonly string[];
+    legacyStoryScopeStatus?: MemoryNode['legacyStoryScopeStatus'];
+    legacyStoryScopeReviewFingerprint?: string;
 };
 
 export type MemoryNodeStoryScopeResolution =
@@ -69,12 +72,33 @@ export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | und
     });
 }
 
+export function buildLegacyStoryScopeReviewFingerprint(
+    node: Pick<MemoryNode, 'content' | 'tags' | 'sourceRefs'>,
+): string {
+    return JSON.stringify({
+        content: String(node.content || ''),
+        tags: [...(node.tags || [])].map(tag => String(tag || '').normalize('NFKC').trim()).sort(),
+        sourceRefs: node.sourceRefs || [],
+    });
+}
+
 export function resolveMemoryNodeStoryScopeForGrouping(
     node: MemoryNodeStoryScopeInput,
 ): MemoryNodeStoryScopeResolution {
     const declared = node.storyScope;
     const refs = Array.isArray(node.sourceRefs) ? node.sourceRefs : [];
     const refScopes: MemoryStoryScope[] = [];
+    if (!declared && refs.length === 0) {
+        if (node.legacyStoryScopeStatus === 'confirmed_general'
+            && node.legacyStoryScopeReviewFingerprint === buildLegacyStoryScopeReviewFingerprint(node)) {
+            return { status: 'unclassified' };
+        }
+        if (node.legacyStoryScopeStatus === 'confirmed_story'
+            || (node.legacyStoryScopeStatus === 'confirmed_general'
+                && node.legacyStoryScopeReviewFingerprint !== buildLegacyStoryScopeReviewFingerprint(node))) {
+            return { status: 'legacy_story_unresolved' };
+        }
+    }
 
     for (const ref of refs) {
         if (!ref || ref.kind !== 'story_theater'
