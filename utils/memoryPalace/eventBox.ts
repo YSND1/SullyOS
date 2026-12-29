@@ -272,8 +272,9 @@ export async function bindMemoriesIntoEventBox(
         const newNode = await MemoryNodeDB.getById(newId);
         if (!newNode) continue;
         const newNodeScopeResolution = resolveMemoryNodeStoryScopeForGrouping(newNode);
-        if (newNodeScopeResolution.status === 'invalid') {
-            console.warn(`📦 [EventBox] 节点来源范围不完整或冲突，拒绝自动关联：${newId}`);
+        if (newNodeScopeResolution.status === 'invalid'
+            || newNodeScopeResolution.status === 'legacy_story_unresolved') {
+            console.warn(`📦 [EventBox] 节点剧情范围未核或来源冲突，拒绝自动关联：${newId}`);
             continue;
         }
         const newNodeStoryScope = newNodeScopeResolution.status === 'resolved'
