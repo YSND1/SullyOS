@@ -142,7 +142,8 @@ export function buildStoryHolderSealedSummarySourceSnapshot(
 
 /** Exact membership/scope snapshot used to prevent a box move or re-compression racing summary generation. */
 export function buildStoryHolderSealedSummaryEventBoxSnapshot(box: EventBox): string | null {
-    if (!box || !nonEmpty(box.id) || !nonEmpty(box.charId)
+    if (!box || !nonEmpty(box.id) || !nonEmpty(box.charId) || !nonEmpty(box.name)
+        || !Array.isArray(box.tags)
         || !Array.isArray(box.liveMemoryIds) || !Array.isArray(box.archivedMemoryIds)) return null;
     const members = [...box.liveMemoryIds, ...box.archivedMemoryIds];
     if (members.some(id => !nonEmpty(id)) || new Set(members).size !== members.length) return null;
