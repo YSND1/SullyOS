@@ -219,7 +219,7 @@ describe('Story Epistemic access gate', () => {
         expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: { storyId: 's', generationId: 'g', branchId: 'b' } })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ sourceRefs: [{ kind: 'story_theater' }] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ epistemic: record() })).toBe(false);
-        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: {}, epistemic: record() }, requester())).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: {}, epistemic: record() }, { requester: requester(), identityLinks: [] })).toBe(true);
     });
 
     it('does not make pending or inferred records prompt-eligible', () => {
@@ -293,7 +293,11 @@ describe('Story Epistemic access gate', () => {
     it('checks original parent source floor when an inherited memory has been copied into the child scope', () => {
         const copiedToChild = record({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
-            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 11 },
+            source: {
+                ...record().source,
+                sourceBranchId: 'main', sourceFloor: 11,
+                authorization: { ...record().source.authorization, audience: 'public_story' },
+            },
         });
         const childRequester = requester({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'child' },
@@ -312,7 +316,11 @@ describe('Story Epistemic access gate', () => {
     it('allows only public facts from explicitly shared sibling branches while preserving ancestor fork floors', () => {
         const siblingPublic = record({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
-            source: { ...record().source, sourceBranchId: 'sibling', sourceFloor: 5 },
+            source: {
+                ...record().source,
+                sourceBranchId: 'sibling', sourceFloor: 5,
+                authorization: { ...record().source.authorization, audience: 'public_story' },
+            },
             audience: 'public_story',
         });
         const child = requester({
@@ -338,7 +346,11 @@ describe('Story Epistemic access gate', () => {
 
         const siblingAncestorFact = record({
             scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
-            source: { ...record().source, sourceBranchId: 'main', sourceFloor: 8 },
+            source: {
+                ...record().source,
+                sourceBranchId: 'main', sourceFloor: 8,
+                authorization: { ...record().source.authorization, audience: 'public_story' },
+            },
             audience: 'public_story',
         });
         const sharedWithSiblingHistory = requester({
