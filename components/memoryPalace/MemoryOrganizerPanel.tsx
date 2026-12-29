@@ -20,7 +20,7 @@ import {
     buildTraceOnlyMemorySourceRefFromReviewedCandidate,
     resolveLegacyMemorySourceReview,
 } from '../../utils/memoryPalace/storyProvenance';
-import type { LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
+import type { LegacyMemorySourceCandidate, LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
 
 interface Props {
     charId: string;
@@ -312,7 +312,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             const pointerMessages = pointerIds.length ? await DB.getMessagesByIds(pointerIds) : [];
             const generated = buildLegacyMemorySourceCandidates(node, mirrorRows, pointerMessages, 8);
             const manualRow = manualMessageId ? pointerMessages.find(message => message.id === manualMessageId) : undefined;
-            const manualCandidate = manualRow?.metadata?.source === 'story_theater'
+            const manualCandidate: LegacyMemorySourceCandidate[] = manualRow?.metadata?.source === 'story_theater'
                 ? [{ memoryNodeId: node.id, centralMessageId: manualRow.id, basis: 'manual_candidate' as const, score: 100 }]
                 : manualRow?.metadata?.source === 'story_theater_memory' && manualRow.charId === charId
                     ? [{ memoryNodeId: node.id, mirrorMessageId: manualRow.id, basis: 'manual_candidate' as const, score: 100 }]
@@ -320,7 +320,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             if (manualMessageId && manualCandidate.length === 0) {
                 throw new Error('这个消息 ID 不是可核验的剧情中央楼层或当前角色的剧情镜像。');
             }
-            const remembered = (node.sourceReviewHistory || [])
+            const remembered: LegacyMemorySourceCandidate[] = (node.sourceReviewHistory || [])
                 .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
                 .map(record => ({
                     memoryNodeId: node.id,
@@ -334,10 +334,10 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             const rejectedKeys = new Set((node.sourceReviewHistory || [])
                 .filter(record => record.decision === 'source_rejected')
                 .map(record => JSON.stringify([record.mirrorMessageId || null, record.centralMessageId || null])));
-            const activeGenerated = generated.filter(candidate =>
+            const activeGenerated: LegacyMemorySourceCandidate[] = generated.filter(candidate =>
                 !rejectedKeys.has(JSON.stringify([candidate.mirrorMessageId || null, candidate.centralMessageId || null])),
             );
-            const candidates = [...remembered, ...manualCandidate, ...activeGenerated].filter((candidate, index, all) =>
+            const candidates: LegacyMemorySourceCandidate[] = [...remembered, ...manualCandidate, ...activeGenerated].filter((candidate, index, all) =>
                 all.findIndex(item => item.mirrorMessageId === candidate.mirrorMessageId
                     && item.centralMessageId === candidate.centralMessageId) === index,
             );
@@ -1373,13 +1373,13 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                 </div>
                                             )}
                                         </div>
-                                        {node.sourceReviewHistory?.length > 0 && (
+                                        {(node.sourceReviewHistory || []).length > 0 && (
                                             <details style={{ marginTop: 8, borderTop: '1px solid #fef3c7', paddingTop: 7 }}>
                                                 <summary style={{ cursor: 'pointer', fontSize: 9, fontWeight: 700, color: '#92400e' }}>
-                                                    来源审核历史（{node.sourceReviewHistory.length}）
+                                                    来源审核历史（{(node.sourceReviewHistory || []).length}）
                                                 </summary>
                                                 <div style={{ marginTop: 6, display: 'grid', gap: 5 }}>
-                                                    {node.sourceReviewHistory.slice().reverse().map((review, index) => (
+                                                    {(node.sourceReviewHistory || []).slice().reverse().map((review, index) => (
                                                         <div key={index} style={{ fontSize: 9, color: '#64748b', lineHeight: 1.5 }}>
                                                             {formatDateTime(review.at)} · {review.decision === 'source_confirmed' ? '人工确认消息来源'
                                                                 : review.decision === 'scope_confirmed' ? '人工确认剧情范围'
