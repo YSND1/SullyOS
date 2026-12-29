@@ -486,13 +486,19 @@ export const MemoryNodeDB = {
      * edges are removed in the same transaction and BM25 is evicted afterwards.
      * Character daily archives are deliberately untouched.
      */
-    supersedeBySourceRefs: async (refs: MemorySourceRef[], supersededAt = Date.now()): Promise<string[]> => {
+    supersedeBySourceRefs: async (
+        refs: MemorySourceRef[],
+        supersededAt = Date.now(),
+        traversalRootIds: string[] = [],
+    ): Promise<string[]> => {
+        const rootIds = [...new Set(traversalRootIds.filter(id => typeof id === 'string' && id.trim()))];
+        const protectedRootIds = new Set(rootIds);
         const refsByKey = new Map<string, MemorySourceRef>();
         for (const ref of refs) {
             for (const key of memorySourceDependencyLookupKeys(ref)) refsByKey.set(key, ref);
         }
         const keys = [...new Set([...refsByKey.values()].flatMap(memorySourceDependencyLookupKeys))];
-        if (keys.length === 0) return [];
+        if (keys.length === 0 && rootIds.length === 0) return [];
         const db = await openDB();
         const changedCharacters = new Set<string>();
         let invalidatedIds: string[] = [];
@@ -515,7 +521,7 @@ export const MemoryNodeDB = {
                 const scheduled = new Set<string>();
                 const queue: Array<{ id: string; charId: string; scopes: MemoryStorySourceScope[] }> = [];
                 const linkIds = new Set<string>();
-                let directPending = keys.length;
+                let directPending = keys.length + rootIds.length;
                 let descendantPending = 0;
                 let linkPending = 0;
                 let traversalStarted = false;
@@ -528,8 +534,11 @@ export const MemoryNodeDB = {
                 const finalize = () => {
                     if (finalized || queue.length || descendantPending) return;
                     finalized = true;
-                    invalidatedIds = [...nodeMap.keys()];
+                    invalidatedIds = [...nodeMap.keys()].filter(id => !protectedRootIds.has(id));
                     for (const node of nodeMap.values()) {
+                        // A content revision keeps its root node active with the new text/vector;
+                        // only descendants derived from the old revision are invalidated.
+                        if (protectedRootIds.has(node.id)) continue;
                         if (!node.supersededAt) {
                             nodes.put({ ...node, supersededAt });
                             changedCharacters.add(node.charId);
@@ -607,6 +616,16 @@ export const MemoryNodeDB = {
                     };
                     request.onerror = () => fail(request);
                 }
+                for (const id of rootIds) {
+                    const request = nodes.get(id);
+                    request.onsuccess = () => {
+                        const root = request.result as MemoryNode | undefined;
+                        if (root && !nodeMap.has(root.id)) nodeMap.set(root.id, root);
+                        directPending -= 1;
+                        startTraversal();
+                    };
+                    request.onerror = () => fail(request);
+                }
             } catch (error) { reject(error); }
         });
         for (const id of invalidatedIds) bm25Index.onNodeDeleted(id);
@@ -620,6 +639,11 @@ export const MemoryNodeDB = {
                 .catch(error => console.warn('[MemoryPalace] remote superseded-vector cleanup failed', error));
         }
         return invalidatedIds;
+    },
+
+    /** Invalidate transitive derived descendants while leaving the edited source node active. */
+    supersedeDescendantsBySourceIds: async (sourceIds: string[], supersededAt = Date.now()): Promise<string[]> => {
+        return MemoryNodeDB.supersedeBySourceRefs([], supersededAt, sourceIds);
     },
 
     /** 批量保存 */
