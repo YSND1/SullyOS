@@ -390,8 +390,18 @@ export interface EventBoxRestoreAudit {
     postSourceName: string;
     postSourceTags: string[];
     postSourceStoryScope?: MemoryStoryScope;
+    postSourceSealed: boolean;
+    postSourceUpdatedAt: number;
     createdTargetBoxIds: string[];
-    postTargetGroups: Array<{ boxId: string; memberIds: string[] }>;
+    postTargetGroups: Array<{
+        boxId: string;
+        memberIds: string[];
+        name: string;
+        tags: string[];
+        storyScope?: MemoryStoryScope;
+        sealed: boolean;
+        updatedAt: number;
+    }>;
     undoneAt?: number;
     invalidatedDerivedMemoryIds?: string[];
 }
@@ -439,7 +449,7 @@ export interface EventBox {
     relationHistory?: MemoryRelationAudit[];
     /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
     membershipHistory?: MemoryMembershipAudit[];
-    /** Reversible full restoration of archived members before a semantic split. */
+    /** Reversible atomic restoration of summary-covered originals into semantic split groups. */
     restoreHistory?: EventBoxRestoreAudit[];
 }
 
