@@ -593,7 +593,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                         <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">{revision.text}</p>
                                                                         <p className="text-[10px] text-slate-500 mt-1">
                                                                             {new Date(revision.at).toLocaleString()}
-                                                                            {' · '}{provenanceLabel(revision.provenanceStatus)}
+                                                                            {' · '}{provenanceLabel(revision.provenanceStatus, revision.sourceAssociationBasis)}
                                                                             {' · '}{revision.sourceMemoryIds?.length || 0} 条历史来源
                                                                         </p>
                                                                         <p className="text-[10px] text-slate-500 mt-1 break-all">
