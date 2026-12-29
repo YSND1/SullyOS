@@ -371,17 +371,27 @@ export interface MemoryMembershipAudit {
 export interface EventBoxRestoreAudit {
     id: string;
     at: number;
-    action: 'restore_archived_members';
+    action: 'restore_and_split';
     previousSummaryNodeId: string | null;
     /** null means a legacy box had unknown summary coverage metadata. */
     previousSummaryCoveredMemoryIds: string[] | null;
     previousLiveMemoryIds: string[];
     previousArchivedMemoryIds: string[];
     previousSealed: boolean;
+    previousName: string;
+    previousTags: string[];
+    previousStoryScope?: MemoryStoryScope;
+    previousCompressionCount: number;
+    previousLastCompressedAt: number | null;
     previousSummaryNodeArchived?: boolean;
     previousSummaryNodeSupersededAt?: number;
-    restoredLiveMemoryIds: string[];
-    restoredArchivedMemoryIds: string[];
+    postSourceLiveMemoryIds: string[];
+    postSourceArchivedMemoryIds: string[];
+    postSourceName: string;
+    postSourceTags: string[];
+    postSourceStoryScope?: MemoryStoryScope;
+    createdTargetBoxIds: string[];
+    postTargetGroups: Array<{ boxId: string; memberIds: string[] }>;
     undoneAt?: number;
     invalidatedDerivedMemoryIds?: string[];
 }
