@@ -1734,6 +1734,9 @@ export const EventBoxDB = {
                         throw new MemoryCommitConflictError('原总结已被修改或删除，本次整合未保存');
                     }
                     const included = new Set(sources.map(source => source.id));
+                    if ([...uncoverIds].some(id => included.has(id))) {
+                        throw new MemoryCommitConflictError('恢复成员仍被包含在新摘要来源中，不能提交');
+                    }
                     // Live-pool ids the caller skipped (node missing or already archived): drop the missing ones and
                     // retire the archived ones, otherwise they pin the pool above the compression threshold forever.
                     // Re-read here so a node restored or re-added meanwhile stays live.
@@ -1751,22 +1754,24 @@ export const EventBoxDB = {
                     });
                     const archived = current.map(node => ({ ...node!, archived: true }));
                     const hasNewArchive = current.some(node => !node!.archived) || fresh.liveMemoryIds.some(id => included.has(id));
+                    const obsoleteSummaryIds = new Set([
+                        fresh.summaryNodeId,
+                        entry.node.id,
+                    ].filter((id): id is string => Boolean(id)));
                     const archivedMemoryIds = [...new Set([
-                        ...fresh.archivedMemoryIds.filter(id => !dropped.has(id)), ...included, ...retired,
+                        ...fresh.archivedMemoryIds.filter(id => !dropped.has(id) && !obsoleteSummaryIds.has(id)),
+                        ...included,
+                        ...retired.filter(id => !obsoleteSummaryIds.has(id)),
                     ])];
-                    // Keep previous summary coverage (including revived members), then add exactly
-                    // the sources used by this regeneration. Late arrivals are intentionally excluded.
-                    const previouslyCovered = fresh.summaryCoveredMemoryIds
-                        ?? (fresh.summaryNodeId ? fresh.archivedMemoryIds : []);
-                    const previouslySummarizedStale = fresh.summaryNodeId ? retired : [];
-                    const summaryCoveredMemoryIds = [...new Set([
-                        ...previouslyCovered.filter(id => !dropped.has(id) && !uncoverIds.has(id)),
-                        ...[...included].filter(id => !uncoverIds.has(id)), ...previouslySummarizedStale,
-                    ])];
+                    // The new summary was built from the exact source snapshot above.
+                    // Coverage must match that set; stale prior IDs are not part of this summary.
+                    const summaryCoveredMemoryIds = [...included].sort();
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
                         // Members added while the API was running were not summarized: leave them live.
-                        liveMemoryIds: fresh.liveMemoryIds.filter(id => !included.has(id) && !dropped.has(id)),
+                        liveMemoryIds: fresh.liveMemoryIds.filter(id =>
+                            !included.has(id) && !dropped.has(id) && !obsoleteSummaryIds.has(id),
+                        ),
                         archivedMemoryIds,
                         summaryCoveredMemoryIds,
                         compressionCount: fresh.compressionCount + (hasNewArchive ? 1 : 0),
