@@ -10,6 +10,7 @@ import type { EmbeddingConfig, MemoryNode, MemoryVector, RemoteVectorConfig } fr
 import { MemoryNodeDB, MemoryVectorDB, ensureFloat32 } from './db';
 import { cosineSimilarity } from './embedding';
 import { getMemoryEmbeddings } from './memoryEmbeddings';
+import { invalidateRoomPlateEntriesForMemoryIds } from './roomPlates';
 import { syncLatestLocalVectors as remoteSyncLatest } from './supabaseVector';
 
 const DEDUP_THRESHOLD = 0.9;
@@ -280,9 +281,32 @@ export async function updateStoredMemoryNode(
     if (!existing) throw new Error('这条记忆已经不存在了');
     if (existing.supersededAt) throw new Error('这条记忆的来源已失效，不能继续编辑；请先从有效来源重新构建');
 
-    const updated: MemoryNode = { ...existing, ...updates, id: existing.id, charId: existing.charId };
+    const contentChanged = (updates.content ?? existing.content) !== existing.content;
+    const revisionAt = contentChanged ? Date.now() : 0;
+    const nextUpdates: Partial<MemoryNode> = { ...updates };
+    if (contentChanged) {
+        const revision = {
+            at: revisionAt,
+            kind: 'user_content_edit' as const,
+            content: existing.content,
+            ...(existing.sourceRefs?.length ? { sourceRefs: existing.sourceRefs.map(ref => ({ ...ref })) } : {}),
+            ...(existing.storyScope ? { storyScope: { ...existing.storyScope } } : {}),
+            ...(existing.epistemic ? { epistemic: existing.epistemic } : {}),
+        };
+        nextUpdates.revisionHistory = [...(existing.revisionHistory || []), revision].slice(-20);
+        // A user-authored revision changes the meaning of the derived statement.
+        // Keep its audience boundary, but require an explicit human review before
+        // a Story memory with holder-scoped Epistemic metadata re-enters recall.
+        if (existing.epistemic && updates.epistemic === undefined) {
+            nextUpdates.epistemic = {
+                ...existing.epistemic,
+                reviewStatus: 'pending_review',
+                updatedAt: revisionAt,
+            };
+        }
+    }
+    const updated: MemoryNode = { ...existing, ...nextUpdates, id: existing.id, charId: existing.charId };
     if (!updated.content.trim()) throw new Error('记忆内容不能为空');
-    const contentChanged = updated.content !== existing.content;
 
     if (!contentChanged) {
         const safeUpdates: Partial<MemoryNode> = { ...updates };
@@ -321,9 +345,21 @@ export async function updateStoredMemoryNode(
             // 等向量期间后台整理可能写过别的字段（消化标记、归档），只盖用户这次改的；
             // 期间被删了就不写回来。用户这次的保存以它为准，所以不比对内容。
             commit: async entries => {
+                // Descendants and RoomPlate summaries based on the previous text are
+                // quarantined before the new content/vector pair becomes visible.
+                // The root remains active and keeps its exact source references; only
+                // its derived children are superseded.
+                const invalidatedDescendants = await MemoryNodeDB.supersedeDescendantsBySourceIds(
+                    [existing.id], revisionAt,
+                );
+                await invalidateRoomPlateEntriesForMemoryIds(
+                    existing.charId,
+                    [existing.id, ...invalidatedDescendants],
+                    revisionAt,
+                );
                 const { written } = await MemoryNodeDB.commitGuarded([{
                     snapshot: existing, check: 'exists', vector: entries[0].vector,
-                    patch: { ...updates, id: existing.id, charId: existing.charId, embedded: true },
+                    patch: { ...nextUpdates, id: existing.id, charId: existing.charId, embedded: true },
                 }]);
                 saved = written[0];
                 if (!saved) throw new Error('这条记忆已经不存在了');
