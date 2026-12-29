@@ -10,6 +10,7 @@ import { PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS
 import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate } from '../../utils/memoryPalace/db';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
 import { backfillRoomPlateEntrySources } from '../../utils/memoryPalace/roomPlates';
+import { revisePlateEntryText } from '../../utils/memoryPalace/roomPlateCore';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { FIELD_CLASS } from '../os/fieldStyles';
 
@@ -243,7 +244,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
             if (target.text === text) return null;
             return {
                 ...plate,
-                entries: plate.entries.map(e => e.id === entryId ? { ...e, text, updatedAt: Date.now() } : e),
+                entries: plate.entries.map(e => e.id === entryId ? revisePlateEntryText(e, text, Date.now()) : e),
                 updatedAt: Date.now(),
             };
         }).then(() => {
