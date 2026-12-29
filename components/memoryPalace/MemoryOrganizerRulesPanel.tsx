@@ -5,6 +5,7 @@ import {
     DEFAULT_MEMORY_ORGANIZER_PROMPT,
     MEMORY_ORGANIZER_PROMPT_MAX_CHARS,
     buildMemoryOrganizerPromptSnapshot,
+    readMemoryOrganizerPromptHistory,
 } from '../../utils/memoryPalace/organizerRules';
 
 interface Props {
@@ -30,6 +31,7 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
     const preview = useMemo(() => buildMemoryOrganizerPrompt(draft), [draft]);
     const currentSnapshot = useMemo(() => buildMemoryOrganizerPromptSnapshot(value), [value]);
     const draftSnapshot = useMemo(() => buildMemoryOrganizerPromptSnapshot(draft), [draft]);
+    const promptHistory = useMemo(() => readMemoryOrganizerPromptHistory(), [value, draft]);
 
     useEffect(() => {
         setDraft(value ?? DEFAULT_MEMORY_ORGANIZER_PROMPT);
@@ -75,6 +77,39 @@ export default function MemoryOrganizerRulesPanel({ value, onBack, onSave }: Pro
                 <div style={{ marginTop: 5, fontSize: 9, lineHeight: 1.6, color: '#475569' }}>
                     新生成的记忆与封存摘要会记录实际使用的规则指纹；历史记录没有指纹时保持“版本未知”，不会回填猜测。指纹用于追踪文本版本，不是安全签名。
                 </div>
+            </section>
+            <section style={{ border: '1px solid #e2e8f0', borderRadius: 14, background: '#fff', padding: 13, marginBottom: 14 }}>
+                <div style={{ fontSize: 11, fontWeight: 750, color: '#334155' }}>已使用的规则历史（最近 {promptHistory.length} 版）</div>
+                <div style={{ marginTop: 4, fontSize: 9, lineHeight: 1.55, color: '#64748b' }}>
+                    只有实际用于记忆提取、外部导入或事件整合的规则版本才会进入这里。历史保存在当前设备本地，最多保留 30 版；恢复只会修改待保存草稿，不会直接改写已有记忆。
+                </div>
+                {promptHistory.length === 0 ? (
+                    <div style={{ marginTop: 7, fontSize: 9, color: '#94a3b8' }}>当前没有已使用过的规则历史。</div>
+                ) : (
+                    <div style={{ marginTop: 8, display: 'grid', gap: 7, maxHeight: 260, overflowY: 'auto' }}>
+                        {promptHistory.map(entry => (
+                            <div key={entry.revision.fingerprint} style={{ border: '1px solid #e2e8f0', borderRadius: 9, padding: 8, background: entry.revision.fingerprint === currentSnapshot.revision.fingerprint ? '#f8fafc' : '#fff' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                                    <strong style={{ fontSize: 9, color: '#334155' }}>{entry.revision.fingerprint}</strong>
+                                    <span style={{ fontSize: 8, color: '#64748b' }}>{new Date(entry.revision.capturedAt).toLocaleString()}</span>
+                                </div>
+                                <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                    {entry.revision.fingerprint === currentSnapshot.revision.fingerprint ? '当前已保存版本' : '历史已使用版本'}
+                                    {entry.revision.systemPromptFingerprint ? ` · 完整提示词 ${entry.revision.systemPromptFingerprint}` : ''}
+                                </div>
+                                <div style={{ marginTop: 4, fontSize: 8, color: '#64748b', whiteSpace: 'pre-wrap', maxHeight: 64, overflow: 'hidden' }}>
+                                    {entry.prompt.slice(0, 260)}{entry.prompt.length > 260 ? '…' : ''}
+                                </div>
+                                <button type="button"
+                                    disabled={entry.organizerPromptValue === null || draftSnapshot.revision.fingerprint === entry.revision.fingerprint}
+                                    onClick={() => setDraft(entry.organizerPromptValue ?? '')}
+                                    style={{ marginTop: 6, border: '1px solid #cbd5e1', borderRadius: 7, padding: '5px 8px', background: '#fff', color: '#334155', fontSize: 9, fontWeight: 700 }}>
+                                    恢复到编辑草稿
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
             </section>
             <section style={{ border: '1px solid #c7d2fe', borderRadius: 14, background: '#eef2ff', padding: 13, marginBottom: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 750, color: '#3730a3', marginBottom: 5 }}>这份规范会影响什么？</div>
