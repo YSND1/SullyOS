@@ -126,7 +126,7 @@ export function violatesBedroomRule(text: string): boolean {
 export function revisePlateEntryText(entry: PlateEntry, text: string, now: number): PlateEntry {
     const previousSources = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
     const sourceHistory = [...(entry.sourceHistory || [])];
-    if (entry.text !== text && (previousSources.length > 0 || entry.provenanceStatus)) {
+    if (entry.text !== text && (previousSources.length > 0 || entry.provenanceStatus || entry.organizerPromptRevision)) {
         sourceHistory.push({
             at: now,
             text: entry.text,
@@ -148,7 +148,7 @@ export function revisePlateEntryText(entry: PlateEntry, text: string, now: numbe
 
 function appendPlateSourceRevision(base: PlateEntry, now: number): PlateEntry['sourceHistory'] {
     const sourceMemoryIds = [...new Set((base.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
-    if (sourceMemoryIds.length === 0 && !base.provenanceStatus) return base.sourceHistory;
+    if (sourceMemoryIds.length === 0 && !base.provenanceStatus && !base.organizerPromptRevision) return base.sourceHistory;
     return [...(base.sourceHistory || []), {
         at: now,
         text: base.text,
@@ -186,7 +186,7 @@ export function mergePlateEntries(
     ) => {
         const promptRevisionPatch = organizerPromptRevision
             ? { organizerPromptRevision: { ...organizerPromptRevision } }
-            : base?.organizerPromptRevision
+            : base?.text === itemText && base.organizerPromptRevision
                 ? { organizerPromptRevision: { ...base.organizerPromptRevision } }
                 : { organizerPromptRevision: undefined };
         const cited = [...new Set((itemSourceIds || []).filter(id => typeof id === 'string' && id.trim()))];
