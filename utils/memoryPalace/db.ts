@@ -1636,6 +1636,7 @@ export const EventBoxDB = {
         previousSummary?: MemoryNode,
         staleLiveIds: string[] = [],
         staleArchivedIds: string[] = [],
+        uncoverSources: MemoryNode[] = [],
     ): Promise<{ box: EventBox; archived: MemoryNode[] }> => {
         const db = await openDB();
         const committed = await new Promise<{ box: EventBox; archived: MemoryNode[] }>((resolve, reject) => {
@@ -1652,7 +1653,8 @@ export const EventBoxDB = {
             const summaryRequest = previousSummary ? nodes.get(previousSummary.id) : null;
             const staleMemberIds = [...new Set([...staleLiveIds, ...staleArchivedIds])];
             const staleReads = staleMemberIds.map(id => nodes.get(id));
-            let pending = reads.length + staleReads.length + 1 + (summaryRequest ? 1 : 0);
+            const uncoverReads = uncoverSources.map(source => nodes.get(source.id));
+            let pending = reads.length + staleReads.length + uncoverReads.length + 1 + (summaryRequest ? 1 : 0);
             const finish = () => {
                 if (--pending) return;
                 try {
@@ -1663,9 +1665,29 @@ export const EventBoxDB = {
                     }
                     const members = new Set([...fresh.archivedMemoryIds, ...fresh.liveMemoryIds]);
                     const current = reads.map(read => read.result as MemoryNode | undefined);
-                    if (!sources.length || current.some((node, i) => !node || node.supersededAt || node.isBoxSummary
-                        || !members.has(node.id) || memoryEditKey(node) !== memoryEditKey(sources[i]))) {
+                    const uniqueSourceIds = new Set(sources.map(source => source.id));
+                    const snapshotLiveIds = new Set(snapshot.liveMemoryIds);
+                    const snapshotArchivedIds = new Set(snapshot.archivedMemoryIds);
+                    if (!sources.length || uniqueSourceIds.size !== sources.length
+                        || current.some((node, i) => {
+                            if (!node || node.supersededAt || node.isBoxSummary || !members.has(node.id)
+                                || memoryEditKey(node) !== memoryEditKey(sources[i])) return true;
+                            return snapshotLiveIds.has(node.id) !== fresh.liveMemoryIds.includes(node.id)
+                                || snapshotArchivedIds.has(node.id) !== fresh.archivedMemoryIds.includes(node.id);
+                        })) {
                         throw new MemoryCommitConflictError('原始记忆已被修改、移出或删除，请重新整合；原总结已保留');
+                    }
+                    const uncoverIds = new Set(uncoverSources.map(source => source.id));
+                    const uncoverCurrent = uncoverReads.map(read => read.result as MemoryNode | undefined);
+                    if (uncoverIds.size !== uncoverSources.length || uncoverCurrent.some((node, i) => {
+                        const source = uncoverSources[i];
+                        return !node || node.supersededAt || node.isBoxSummary || !members.has(node.id)
+                            || !fresh.summaryCoveredMemoryIds?.includes(node.id)
+                            || memoryEditKey(node) !== memoryEditKey(source)
+                            || snapshotLiveIds.has(node.id) !== fresh.liveMemoryIds.includes(node.id)
+                            || snapshotArchivedIds.has(node.id) !== fresh.archivedMemoryIds.includes(node.id);
+                    })) {
+                        throw new MemoryCommitConflictError('待恢复的摘要成员已变化、移出或不再属于当前摘要覆盖范围，请重新整合');
                     }
                     const summaryNow = summaryRequest?.result as MemoryNode | undefined;
                     if (previousSummary && (!summaryNow || summaryNow.supersededAt || memoryEditKey(summaryNow) !== memoryEditKey(previousSummary))) {
@@ -1698,7 +1720,8 @@ export const EventBoxDB = {
                         ?? (fresh.summaryNodeId ? fresh.archivedMemoryIds : []);
                     const previouslySummarizedStale = fresh.summaryNodeId ? retired : [];
                     const summaryCoveredMemoryIds = [...new Set([
-                        ...previouslyCovered.filter(id => !dropped.has(id)), ...included, ...previouslySummarizedStale,
+                        ...previouslyCovered.filter(id => !dropped.has(id) && !uncoverIds.has(id)),
+                        ...included.filter(id => !uncoverIds.has(id)), ...previouslySummarizedStale,
                     ])];
                     const box: EventBox = {
                         ...fresh, name, tags: entry.node.tags, summaryNodeId: entry.node.id,
@@ -1719,7 +1742,7 @@ export const EventBoxDB = {
             };
             boxRequest.onsuccess = finish;
             if (summaryRequest) summaryRequest.onsuccess = finish;
-            for (const read of [...reads, ...staleReads]) read.onsuccess = finish;
+            for (const read of [...reads, ...staleReads, ...uncoverReads]) read.onsuccess = finish;
         });
         bm25Index.onNodesSaved([...committed.archived, entry.node]);
         for (const node of committed.archived) syncNodeMetadataToRemote(node);
