@@ -577,10 +577,15 @@ export function isStoryMemoryNodeEpistemicallyEligible(
         || Boolean(node.epistemic)
         || hasExplicitLegacyStoryScopeMarker(node.tags);
 
+    // In an ordinary (non-Story) recall, retain backward compatibility for old
+    // unscoped memories. Once the requester is inside a Story context, however,
+    // absence of provenance is not proof that a memory is global: old private or
+    // branch-local memories must not be smuggled in as "ordinary" context.
+    if (!hasStoryProvenance) return !context;
+
     // Legacy nodes with explicit story/worldline tags are known to be narrative
     // records, but do not have enough evidence to assign a safe generation/branch.
     // Quarantine them rather than treating missing provenance as ordinary memory.
-    if (!hasStoryProvenance) return true;
     if (!context || !node.epistemic) return false;
 
     // The node-level isolation key and its holder-scoped record must describe the
