@@ -141,6 +141,25 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     });
   }
 
+  // Only line-bound evidence IDs may authorize returned entry citations. Older
+  // queued jobs carry a room-wide source union but no evidence lines; keep them
+  // readable while quarantining that legacy provenance.
+  const evidenceByRoom = new Map(materials.map(material => [
+    material.room,
+    new Set((material.evidenceLines || []).map(line => line.sourceMemoryId)),
+  ]));
+  const validatedRooms = rooms.map(room => {
+    const evidenceIds = evidenceByRoom.get(room.room) || new Set<string>();
+    const sourceMemoryIds = [...evidenceIds];
+    const material = materials.find(item => item.room === room.room);
+    return {
+      ...room,
+      sourceMemoryIds,
+      provenanceStatus: material?.provenanceStatus === 'verified_general' && sourceMemoryIds.length > 0
+        ? 'verified_general' as const : 'legacy_unknown' as const,
+    };
+  });
+
   return {
     v: 1,
     charId: o.charId,
@@ -148,7 +167,7 @@ export function parsePlateJobInput(raw: unknown): PlateJobInput | null {
     userName: o.userName,
     identityContext: o.identityContext,
     ...(typeof o.organizerRules === 'string' ? { organizerRules: o.organizerRules } : {}),
-    rooms,
+    rooms: validatedRooms,
     materials,
     ...snapshotTimeFields(o.snapshotAt),
   };
