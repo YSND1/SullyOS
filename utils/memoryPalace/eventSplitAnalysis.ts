@@ -74,7 +74,7 @@ export function parseEventBoxSemanticSplitProposal(
     raw: string,
     expectedMemberIds: readonly string[],
 ): EventBoxSemanticSplitGroup[] {
-    const text = raw.trim().replace(/^\`{3}(?:json)?\\s*/i, '').replace(/\\s*\`{3}$/, '');
+    const text = raw.trim().replace(/^\`{3}(?:json)?\s*/i, '').replace(/\s*\`{3}$/, '');
     let parsed: unknown;
     try {
         parsed = JSON.parse(text);
