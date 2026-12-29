@@ -173,9 +173,13 @@ export function isStoryHolderSealedSummaryCurrent(
     recallContext: StoryEpistemicRecallContext | undefined,
 ): boolean {
     const metadata = summaryNode?.storyHolderSealedSummary;
+    const compositionAudit = currentBox?.compositionAudit;
     const currentBoxSnapshot = currentBox ? buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox) : null;
     if (!metadata || !currentBox || !currentBoxSnapshot || !metadata.eventBoxSnapshot
         || !Array.isArray(metadata.sourceMemoryIds) || !Array.isArray(metadata.lineageMemoryIds)
+        || !compositionAudit || compositionAudit.status === 'mixed'
+        || compositionAudit.reviewStatus !== 'user_confirmed'
+        || !isEventBoxCompositionAuditCurrent(currentBox, allNodes)
         || !recallContext
         || recallContext.requester?.perspective !== 'character'
         || recallContext.requester.personId !== metadata.holderPersonId
