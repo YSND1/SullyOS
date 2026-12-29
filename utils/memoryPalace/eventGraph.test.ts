@@ -887,7 +887,9 @@ describe('conservative mixed EventBox split suggestions', () => {
         box.liveMemoryIds = [first.id, second.id, third.id];
         await EventBoxDB.save(box);
         await MemoryNodeDB.saveMany([first, second, third]);
-        const snapshot = buildEventBoxSplitSnapshot(box, [first, second, third]);
+        const storedBox = (await EventBoxDB.getById(box.id))!;
+        const storedMembers = await Promise.all([first, second, third].map(node => MemoryNodeDB.getById(node.id)));
+        const snapshot = buildEventBoxSplitSnapshot(storedBox, storedMembers as MemoryNode[]);
 
         const split = await EventBoxDB.splitMembers(
             charId, box.id, [first.id], 'AI 候选组', undefined, snapshot,
@@ -905,8 +907,11 @@ describe('conservative mixed EventBox split suggestions', () => {
         box.liveMemoryIds = [first.id, second.id];
         await EventBoxDB.save(box);
         await MemoryNodeDB.saveMany([first, second]);
-        const snapshot = buildEventBoxSplitSnapshot(box, [first, second]);
-        await MemoryNodeDB.save({ ...second, content: '成员正文在分析后发生变化' });
+        const storedBox = (await EventBoxDB.getById(box.id))!;
+        const storedMembers = await Promise.all([first, second].map(node => MemoryNodeDB.getById(node.id)));
+        const snapshot = buildEventBoxSplitSnapshot(storedBox, storedMembers as MemoryNode[]);
+        const freshSecond = (await MemoryNodeDB.getById(second.id))!;
+        await MemoryNodeDB.save({ ...freshSecond, content: '成员正文在分析后发生变化' });
 
         await expect(EventBoxDB.splitMembers(
             charId, box.id, [first.id], '过期 AI 候选', undefined, snapshot,
