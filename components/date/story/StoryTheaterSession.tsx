@@ -1,6 +1,6 @@
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadStoryActorContext, replaceStoryTheaterReply, retryPendingStoryTheaterArchiveChoices, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
+import { invalidateStoryTheaterSource, loadStoryActorContext, replaceStoryTheaterReply, retryPendingStoryTheaterArchiveChoices, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import {
     buildDeleteActiveTailConfirmMessage,
     buildDeleteArchiveTailConfirmMessage,
@@ -624,7 +624,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         if (!editingMessage || !editDraft.trim() || mutatingMessage) return;
         await runExclusiveMutation(async () => {
             try {
-                await Promise.all(relatedMessageIds(editingMessage).map(id => DB.updateMessage(id, editDraft.trim())));
+                await replaceStoryTheaterReply(editingMessage, editDraft.trim(), {}, entry);
                 await loadMessages();
                 setEditingMessage(null);
                 setEditDraft('');
@@ -633,13 +633,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 addToast(`修改失败：${error?.message || error}`, 'error');
             }
         });
-    }, [addToast, editDraft, editingMessage, entry.writesToCharacterMemory, loadMessages, mutatingMessage, relatedMessageIds, runExclusiveMutation]);
+    }, [addToast, editDraft, editingMessage, entry, loadMessages, mutatingMessage, runExclusiveMutation]);
     const deleteStoryMessage = useCallback(async () => {
         if (!deletingMessage || mutatingMessage) return;
         const deletingLatest = deletingMessage.id === messages[messages.length - 1]?.id;
         await runExclusiveMutation(async () => {
             try {
                 await DB.deleteMessages(relatedMessageIds(deletingMessage));
+                await invalidateStoryTheaterSource(deletingMessage, entry);
                 if (deletingLatest) {
                     setContextTokens(0);
                     setContextTokensExact(false);
@@ -651,7 +652,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 addToast(`删除失败：${error?.message || error}`, 'error');
             }
         });
-    }, [addToast, deletingMessage, entry.writesToCharacterMemory, loadMessages, messages, mutatingMessage, relatedMessageIds, runExclusiveMutation]);
+    }, [addToast, deletingMessage, entry, loadMessages, messages, mutatingMessage, relatedMessageIds, runExclusiveMutation]);
     const confirmUnpackLatestBox = useCallback(async (archive: StoryTheaterArchive, boxNumber: number, restorableFloorCount: number) => {
         if (sessionBusy) return;
         const ok = await requestConfirm({
