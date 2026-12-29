@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildLegacyStoryScopeReviewFingerprint } from './memoryPalace/storyScope';
 import {
     canShareStoryEpistemicAcrossGenerations,
     evaluateStoryEpistemicAccess,
@@ -230,6 +231,20 @@ describe('Story Epistemic access gate', () => {
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['体验分支：2019光华大学时空支线'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线归属待核'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ content: '【剧情《大兰朝》】旧事件' })).toBe(false);
+        const reviewedGeneral = {
+            content: '【剧情《大兰朝》】用户已核验为普通内容',
+            tags: [],
+            sourceRefs: [],
+            legacyStoryScopeStatus: 'confirmed_general' as const,
+        };
+        expect(isStoryMemoryNodeEpistemicallyEligible({
+            ...reviewedGeneral,
+            legacyStoryScopeReviewFingerprint: buildLegacyStoryScopeReviewFingerprint(reviewedGeneral),
+        })).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({
+            ...reviewedGeneral,
+            legacyStoryScopeReviewFingerprint: 'stale-fingerprint',
+        })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: { storyId: 's', generationId: 'g', branchId: 'b' } })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ sourceRefs: [{ kind: 'story_theater' }] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ epistemic: record() })).toBe(false);
