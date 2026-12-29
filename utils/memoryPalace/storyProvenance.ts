@@ -245,7 +245,7 @@ export function buildLegacyMemorySourceReviewQueue(
             seen.add(key);
             return true;
         })
-        .map(candidate => {
+        .map((candidate): LegacyMemorySourceReviewItem => {
             const pairEvidence = pairs.get(candidate.mirrorMessageId);
             const rejection = rejections.get(candidate.mirrorMessageId);
             return {
