@@ -588,3 +588,53 @@ describe('Story Epistemic access gate', () => {
         expect(allowed.map(item => item.id)).toEqual(['visible']);
     });
 });
+
+describe('cross-branch source floor coordinate integrity', () => {
+    it('rejects a legacy floor without a coordinate basis even when the sibling branch is explicitly shared', () => {
+        const base = record({
+            audience: 'public_story',
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            source: {
+                ...record({ audience: 'public_story' }).source,
+                sourceBranchId: 'sibling',
+                sourceFloor: 10,
+                sourceFloorBasis: undefined,
+                authorization: {
+                    holderPersonId: 'person-a',
+                    audience: 'public_story',
+                    recipientPersonIds: [],
+                    acquisition: 'seen',
+                },
+            },
+        });
+        const result = evaluateStoryEpistemicAccess(base, requester({
+            sharedBranchIds: ['sibling'],
+            sharedBranchAncestorCutoffs: { sibling: {} },
+        }));
+        expect(result).toEqual({ allowed: false, reason: 'branch_cutoff_missing' });
+    });
+
+    it('allows a shared sibling source only when its floor is explicitly a branch ordinal', () => {
+        const base = record({
+            audience: 'public_story',
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'sibling' },
+            source: {
+                ...record({ audience: 'public_story' }).source,
+                sourceBranchId: 'sibling',
+                sourceFloor: 10,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: {
+                    holderPersonId: 'person-a',
+                    audience: 'public_story',
+                    recipientPersonIds: [],
+                    acquisition: 'seen',
+                },
+            },
+        });
+        const result = evaluateStoryEpistemicAccess(base, requester({
+            sharedBranchIds: ['sibling'],
+            sharedBranchAncestorCutoffs: { sibling: {} },
+        }));
+        expect(result).toEqual({ allowed: true, reason: 'allowed' });
+    });
+});
