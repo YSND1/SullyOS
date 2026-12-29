@@ -299,4 +299,31 @@ describe('holder-sealed summary source planning', () => {
         expect(buildStoryHolderSealedSummarySourceSnapshot([source], [source, { ...source }])).toBeNull();
     });
 
+    it('tracks organizer revision changes but ignores volatile access counters', () => {
+        const source = sourceNode();
+        const first = buildStoryHolderSealedSummarySourceSnapshot([source], [source]);
+        const touched = buildStoryHolderSealedSummarySourceSnapshot([{
+            ...source, lastAccessedAt: 999, accessCount: 100,
+        }], [{ ...source, lastAccessedAt: 999, accessCount: 100 }]);
+        const revised = buildStoryHolderSealedSummarySourceSnapshot([{
+            ...source,
+            organizerPromptRevision: {
+                fingerprint: 'fnv1a32:12345678',
+                algorithm: 'fnv1a32',
+                capturedAt: 2,
+                purpose: 'extraction',
+            },
+        }], [{
+            ...source,
+            organizerPromptRevision: {
+                fingerprint: 'fnv1a32:12345678',
+                algorithm: 'fnv1a32',
+                capturedAt: 2,
+                purpose: 'extraction',
+            },
+        }]);
+        expect(first?.snapshot).toBe(touched?.snapshot);
+        expect(first?.snapshot).not.toBe(revised?.snapshot);
+    });
+
 });
