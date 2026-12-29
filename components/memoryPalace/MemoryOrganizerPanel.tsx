@@ -331,7 +331,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             }
             const remembered: LegacyMemorySourceCandidate[] = (node.sourceReviewHistory || [])
                 .filter(record => ['source_confirmed', 'scope_confirmed'].includes(record.decision))
-                .map(record => ({
+                .map((record): LegacyMemorySourceCandidate => ({
                     memoryNodeId: node.id,
                     ...(record.mirrorMessageId
                         ? { mirrorMessageId: record.mirrorMessageId }
