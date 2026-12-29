@@ -3,6 +3,7 @@ import {
     mergePlateEntries,
     backfillRoomPlateEntrySources,
     buildRoomPlatesInjection,
+    confirmRoomPlateEntryForGeneralUse,
     confirmRoomPlateEntrySourceCandidate,
     invalidateRoomPlateEntriesForMemoryIds,
     violatesBedroomRule,
@@ -325,6 +326,24 @@ describe('formatRoomPlatesSection — 注入格式', () => {
     });
 
 
+
+    it('does not let general-use approval silently bless legacy guessed source IDs', () => {
+        const legacy = entry('legacy-general', '普通认知文本', {
+            sourceMemoryIds: ['guessed-source'],
+            provenanceStatus: 'verified_general',
+        });
+        const confirmed = confirmRoomPlateEntryForGeneralUse(legacy, NOW);
+        expect(confirmed.provenanceStatus).toBe('user_confirmed');
+        expect(confirmed.sourceAssociationBasis).toBe('user_confirmed');
+        expect(confirmed.sourceMemoryIds).toEqual([]);
+        expect(confirmed.sourceHistory?.[0]).toMatchObject({
+            sourceMemoryIds: ['guessed-source'],
+            provenanceStatus: 'verified_general',
+            text: legacy.text,
+            at: NOW,
+        });
+    });
+
     it('only attaches a suggested RoomPlate source after explicit user confirmation', () => {
         const source = {
             id: 'candidate-source', charId: 'c1', content: '同一条稳定事实',
@@ -523,6 +542,9 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(isRoomPlateEntrySafeForInjection({
             ...linked, sourceAssociationBasis: undefined,
         }, new Set(['memory-general']))).toBe(false);
+        expect(isRoomPlateEntrySafeForInjection({
+            ...linked, provenanceStatus: 'user_confirmed', sourceAssociationBasis: undefined,
+        }, new Set(['memory-general']))).toBe(false);
         expect(isRoomPlateEntrySafeForInjection(manuallyReviewed)).toBe(true);
         expect(isRoomPlateEntrySafeForInjection({
             ...linked, provenanceStatus: 'legacy_unknown',
@@ -574,6 +596,13 @@ describe('formatRoomPlatesSection — 注入格式', () => {
             })],
         };
         expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [legacyAutoBackfilled])).toEqual(new Set());
+        const legacyUserConfirmed = {
+            ...plate,
+            entries: [entry('old-user-confirmed', '旧人工确认条目', {
+                sourceMemoryIds: ['memory-general'], provenanceStatus: 'user_confirmed',
+            })],
+        };
+        expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [legacyUserConfirmed])).toEqual(new Set());
     });
 
     it('卧室段标注"没有名字也不需要名字"，空门牌跳过', () => {
