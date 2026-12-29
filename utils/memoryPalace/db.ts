@@ -2809,6 +2809,11 @@ export const EventBoxDB = {
         boxId: string,
         audit: EventBoxCompositionAudit,
     ): Promise<EventBox> => {
+        if (audit.version !== 1 || !audit.model?.trim() || !audit.promptRevisionFingerprint?.trim()
+            || !audit.eventBoxSnapshot || !audit.sourceSnapshot || !Number.isFinite(audit.createdAt) || audit.createdAt < 0) {
+            throw new Error('事件盒审计元数据不完整，未保存');
+        }
+        if (!Number.isFinite(now) || now < 0) throw new Error('确认时间无效');
         const db = await openDB();
         let saved: EventBox | undefined;
         const result = await new Promise<EventBox>((resolve, reject) => {
@@ -2842,7 +2847,7 @@ export const EventBoxDB = {
                     if (!clusters) throw new Error('模型返回的事件分组不完整或包含无效成员，未保存审计结果');
                     saved = {
                         ...box,
-                        updatedAt: audit.createdAt,
+                        updatedAt: Math.max(box.updatedAt || 0, audit.createdAt),
                         compositionAudit: {
                             ...audit,
                             clusters,
@@ -2928,11 +2933,14 @@ export const EventBoxDB = {
                         || JSON.stringify([...audit.memberIds].sort()) !== JSON.stringify([...snapshot.memberIds].sort())) {
                         throw new Error('事件盒或来源已变化，当前审计结果过期，请重新分析');
                     }
+                    if (!validateEventBoxCompositionClusters(audit.status, audit.confidence, audit.clusters, snapshot.memberIds)) {
+                        throw new Error('事件盒审计分组已损坏，不能确认');
+                    }
                     if (audit.status === 'mixed') throw new Error('该事件盒被判定为混合事件，必须先拆分，不能确认成单一事件');
                     if (audit.reviewStatus !== 'pending') throw new Error('该事件盒审计状态已变化，请刷新后重试');
                     saved = {
                         ...box,
-                        updatedAt: now,
+                        updatedAt: Math.max(box.updatedAt || 0, now),
                         compositionAudit: { ...audit, reviewStatus: 'user_confirmed', reviewedAt: now },
                     };
                     boxes.put(saved);
