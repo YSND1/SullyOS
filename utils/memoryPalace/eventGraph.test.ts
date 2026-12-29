@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
-import { buildMemoryEventGraphElements } from './eventGraph';
+import { buildMemoryEventGraphElements, suggestEventBoxSplitGroups } from './eventGraph';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
     id, charId: 'char', name: id, tags: [], summaryNodeId: `summary-${id}`,
@@ -790,4 +790,79 @@ describe('audited EventBox member moves', () => {
     });
 
 });
+});
+
+
+describe('conservative mixed EventBox split suggestions', () => {
+    const storyNode = (id: string, storyId: string, branchId: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
+        ...makeNode(id, id),
+        storyScope: { storyId, generationId: 'generation-1', branchId, confidence: 'user_confirmed' },
+        ...extra,
+    });
+
+    it('groups explicit story-scope conflicts as structural evidence without mutating members', () => {
+        const box = makeBox('mixed', { storyScope: { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' } });
+        const members = [
+            storyNode('a1', 'story-a', 'main'),
+            storyNode('a2', 'story-a', 'main'),
+            storyNode('b1', 'story-b', 'main'),
+            storyNode('b2', 'story-b', 'main'),
+        ];
+        const before = JSON.stringify({ box, members });
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toHaveLength(2);
+        expect(report.groups.every(group => group.kind === 'story_scope' && group.confidence === 'structural')).toBe(true);
+        expect(report.groups.flatMap(group => group.memoryNodeIds).sort()).toEqual(members.map(node => node.id).sort());
+        expect(JSON.stringify({ box, members })).toBe(before);
+    });
+
+    it('does not infer event boundaries from missing links or isolated memories', () => {
+        const box = makeBox('one-event');
+        const members = [
+            makeNode('a', 'scene one'),
+            makeNode('b', 'scene two'),
+            makeNode('c', 'scene three'),
+            makeNode('d', 'scene four'),
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toEqual([]);
+    });
+
+    it('offers disconnected link components only as review hints, never structural proof', () => {
+        const box = makeBox('weak-hint');
+        const members = [
+            makeNode('a1', 'A1'), makeNode('a2', 'A2'),
+            makeNode('b1', 'B1'), makeNode('b2', 'B2'),
+        ];
+        const links: MemoryLink[] = [
+            { id: 'a-link', sourceId: 'a1', targetId: 'a2', type: 'causal', strength: 0.8 },
+            { id: 'b-link', sourceId: 'b1', targetId: 'b2', type: 'causal', strength: 0.8 },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, links);
+        expect(report.groups).toHaveLength(2);
+        expect(report.groups.every(group => group.kind === 'disconnected_links'
+            && group.confidence === 'review_only' && group.canSplit)).toBe(true);
+    });
+
+    it('does not cluster a member whose own Story Theater references conflict', () => {
+        const box = makeBox('conflicting');
+        const conflicting = makeNode('conflict', 'ambiguous');
+        conflicting.sourceRefs = [
+            { kind: 'story_theater', storyId: 'story-a', generationId: 'generation-1', branchId: 'main', recordedAt: 1 },
+            { kind: 'story_theater', storyId: 'story-b', generationId: 'generation-1', branchId: 'main', recordedAt: 2 },
+        ];
+        const members = [
+            conflicting,
+            makeNode('a1', 'A1'), makeNode('a2', 'A2'),
+            makeNode('b1', 'B1'), makeNode('b2', 'B2'),
+        ];
+        const links: MemoryLink[] = [
+            { id: 'a-link', sourceId: 'a1', targetId: 'a2', type: 'causal', strength: 0.8 },
+            { id: 'b-link', sourceId: 'b1', targetId: 'b2', type: 'causal', strength: 0.8 },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, links);
+        expect(report.groups).toEqual([]);
+        expect(report.warnings).toHaveLength(1);
+        expect(report.warnings[0]).toContain('1 条成员');
+    });
 });
