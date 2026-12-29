@@ -5,6 +5,7 @@ import {
     buildRoomPlatesInjection,
     confirmRoomPlateEntryForGeneralUse,
     confirmRoomPlateEntrySourceCandidate,
+    findRoomPlateEntrySourceCandidates,
     invalidateRoomPlateEntriesForMemoryIds,
     violatesBedroomRule,
     formatRoomPlatesSection,
@@ -326,6 +327,22 @@ describe('formatRoomPlatesSection — 注入格式', () => {
     });
 
 
+
+    it('keeps a legacy guessed source ID visible as a candidate until it is explicitly confirmed', () => {
+        const source = {
+            id: 'guessed-source', charId: 'c1', content: '历史自动匹配文本',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const legacy = entry('legacy-source-link', '历史自动匹配文本', {
+            sourceMemoryIds: [source.id],
+            provenanceStatus: 'verified_general',
+        });
+        expect(findRoomPlateEntrySourceCandidates('c1', legacy, [source])).toEqual([source.id]);
+        const confirmed = confirmRoomPlateEntrySourceCandidate('c1', legacy, source.id, [source], NOW);
+        expect(confirmed.sourceMemoryIds).toEqual([source.id]);
+        expect(confirmed.sourceAssociationBasis).toBe('user_confirmed');
+    });
 
     it('does not let general-use approval silently bless legacy guessed source IDs', () => {
         const legacy = entry('legacy-general', '普通认知文本', {
