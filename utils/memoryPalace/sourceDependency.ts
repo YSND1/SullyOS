@@ -193,7 +193,17 @@ export function inheritMemorySourceLineage<T extends MemoryLineageShape>(
 ): T | null {
     const parentScopes = getMemoryNodeStoryScopes(parent);
     const childScopes = getMemoryNodeStoryScopes(child);
-    if (parentScopes.length && childScopes.length && !memoryNodeMatchesStoryScopes(child, parentScopes)) return null;
+    const sameExactScope = (left: MemoryStorySourceScope, right: MemoryStorySourceScope) =>
+        left.storyId === right.storyId
+        && left.generationId === right.generationId
+        && left.branchId === right.branchId;
+
+    // A derived MemoryNode has one storyScope. It cannot safely inherit a parent
+    // whose source refs span multiple generations/branches, nor may an unknown
+    // legacy generation be silently narrowed to a confirmed generation.
+    if (parentScopes.length > 1) return null;
+    if (parentScopes.length && childScopes.length
+        && !parentScopes.every(parentScope => childScopes.some(childScope => sameExactScope(parentScope, childScope)))) return null;
 
     // A child that already carries an independent authorization cannot be
     // merged with another parent by copying one side's permissions.
