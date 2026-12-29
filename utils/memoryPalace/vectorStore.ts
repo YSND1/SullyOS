@@ -192,7 +192,18 @@ export async function vectorizeAndStore(
                 await MemoryVectorDB.delete(oldId);
                 invalidatedIds = [...new Set([oldId, ...invalidatedIds, ...descendants])];
             }
-            await invalidateRoomPlateEntriesForMemoryIds(oldNode.charId, invalidatedIds, supersededAt);
+            const invalidatedNodes = await Promise.all(invalidatedIds.map(id => MemoryNodeDB.getById(id)));
+            const idsByCharacter = new Map<string, string[]>();
+            invalidatedIds.forEach((id, index) => {
+                const charId = invalidatedNodes[index]?.charId || (id === oldId ? oldNode.charId : undefined);
+                if (!charId) return;
+                const ids = idsByCharacter.get(charId) || [];
+                ids.push(id);
+                idsByCharacter.set(charId, ids);
+            });
+            for (const [charId, ids] of idsByCharacter) {
+                await invalidateRoomPlateEntriesForMemoryIds(charId, ids, supersededAt);
+            }
         }
     }
     if (activeNodes.length === 0) {
