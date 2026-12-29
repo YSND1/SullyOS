@@ -1380,7 +1380,7 @@ export const resolveStoryTheaterKnowledgeStamp = (
     };
 };
 
-/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User messages remain prompt instructions, not proof of in-world knowledge. */
+/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User instructions are filtered separately by their explicit instruction audience. */
 export const selectStoryTheaterMessagesVisibleToCharacter = (
     entry: StoryTheaterEntry,
     rows: Message[],
@@ -1405,7 +1405,7 @@ const isStoryInstructionVisibleTo = (
     storyInstructionParticipantIds(entry),
 ).allowed;
 
-/** The director sees public story history only; recipient-scoped and unknown assistant turns stay private. */
+/** Shared-scene retrieval sees only public assistant facts and all-participant user directives; director-only and selected directives stay out. */
 export const selectStoryTheaterPublicMessages = (
     entry: StoryTheaterEntry,
     rows: Message[],
@@ -1421,12 +1421,7 @@ export const buildStoryTheaterUserInstructionEnvelope = (content: string): strin
     '【知情边界】这段文字是本轮写作指令，不是剧中对白、目击证据或角色记忆，不自动使任何角色知情、亲历、听闻或相信其中内容。若指令明确要求建立某角色的既有知识，只对被明确指定的角色建立该设定；其他角色仍须通过正文中的亲历、观察或告知获得信息。',
 ].join('\n\n');
 
-/**
- * Assemble only the history projection appropriate for this completion.
- * User turns remain explicit prompt instructions; assistant facts require a valid
- * recipient/public knowledge stamp. Inherited floors are removed for sealed/custom
- * participants and from a shared director request whenever any participant is restricted.
- */
+/** Project a live user-authored instruction for one actor, the director, or shared-scene recall. */
 export const projectStoryTheaterUserInstruction = (
     entry: StoryTheaterEntry,
     content: string,
@@ -1439,8 +1434,9 @@ export const projectStoryTheaterUserInstruction = (
 /**
  * Assemble only the history projection appropriate for this completion.
  * User turns remain explicit prompt instructions; assistant facts require a valid
- * recipient/public knowledge stamp. Inherited floors are removed for sealed/custom
- * participants and from a shared director request whenever any participant is restricted.
+ * recipient/public knowledge stamp. The director may see director-only user directives,
+ * while shared-scene recall remains restricted to all-participant directives. Inherited
+ * floors are removed for sealed/custom participants and restricted director requests.
  */
 export const selectStoryTheaterPromptHistory = (
     entry: StoryTheaterEntry,
