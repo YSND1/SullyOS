@@ -260,12 +260,12 @@ export function isLegacyStoryScopeUnverified(
     const tags = (node.tags || []).map(tag => String(tag || '').normalize('NFKC').trim().toLocaleLowerCase());
     const markedTag = tags.some(tag => LEGACY_STORY_TAG_MARKERS.has(tag)
         || /^if(?:线|世界线|[-_])/i.test(tag));
-    const content = String(node.content || '').trimStart();
+    const content = String(node.content || '').normalize('NFKC').trimStart().toLocaleLowerCase();
     return markedTag
         || content.startsWith('【剧情《')
         || content.startsWith('【剧情事件盒')
-        || content.startsWith('【StoryTheater')
-        || content.startsWith('【Story Theater');
+        || content.startsWith('【storytheater')
+        || content.startsWith('【story theater');
 }
 
 /** Include transitive sourceId / multi-source descendants of an unverified legacy Story root. */
