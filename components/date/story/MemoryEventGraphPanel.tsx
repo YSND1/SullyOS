@@ -106,12 +106,13 @@ interface Props {
     onRemoveRelation: (sourceBoxId: string, targetBoxId: string, type: LinkType) => Promise<void>;
     onUndoRelation: (sourceBoxId: string, auditId: string) => Promise<void>;
     onMoveMemory: (sourceBoxId: string, memoryNodeId: string, targetBoxId: string | null) => Promise<void>;
+    onSplitMembers: (sourceBoxId: string, memoryNodeIds: string[], name?: string) => Promise<void>;
     onUndoMemoryMove: (sourceBoxId: string, auditId: string) => Promise<void>;
 }
 
 export default function MemoryEventGraphPanel({
     boxes, memories, links, onOpenSource, onAddRelation, onRemoveRelation, onUndoRelation,
-    onMoveMemory, onUndoMemoryMove,
+    onMoveMemory, onSplitMembers, onUndoMemoryMove,
 }: Props) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const cyRef = useRef<CytoscapeInstance | null>(null);
@@ -133,6 +134,9 @@ export default function MemoryEventGraphPanel({
     relationTypeRef.current = relationType;
     const [selectedMemoryId, setSelectedMemoryId] = useState('');
     const [memberTargetBoxId, setMemberTargetBoxId] = useState('');
+    const [splitSelectedIds, setSplitSelectedIds] = useState<string[]>([]);
+    const [splitName, setSplitName] = useState('');
+    const [pendingSplitIds, setPendingSplitIds] = useState<string[] | null>(null);
     const [pendingMemberChange, setPendingMemberChange] = useState<{
         kind: 'move' | 'detach';
         sourceBoxId: string;
@@ -157,6 +161,10 @@ export default function MemoryEventGraphPanel({
             && !summaryCoverageUnknown && !coveredBySummary;
     });
     const selectedMemory = movableMemories.find(node => node.id === selectedMemoryId);
+    const selectedSplitMemories = movableMemories.filter(node => splitSelectedIds.includes(node.id));
+    const pendingSplitMemories = pendingSplitIds
+        ? pendingSplitIds.map(id => memoryById.get(id)).filter((node): node is MemoryNode => Boolean(node))
+        : [];
     const sameStoryScope = (a: EventBox['storyScope'], b: EventBox['storyScope']) => {
         if (!a || !b) return !a && !b;
         return a.storyId === b.storyId && a.generationId === b.generationId && a.branchId === b.branchId;
@@ -187,6 +195,12 @@ export default function MemoryEventGraphPanel({
         if (!boxById.has(sourceBoxId)) setSourceBoxId(boxes[0]?.id || '');
         if (!boxById.has(targetBoxId)) setTargetBoxId(boxes.find(box => box.id !== sourceBoxId)?.id || '');
     }, [boxes, boxById, sourceBoxId, targetBoxId]);
+
+    useEffect(() => {
+        setSplitSelectedIds([]);
+        setSplitName('');
+        setPendingSplitIds(null);
+    }, [sourceBoxId]);
 
     useEffect(() => {
         if (!movableMemories.some(node => node.id === selectedMemoryId)) {
@@ -438,16 +452,34 @@ export default function MemoryEventGraphPanel({
 
         <div style={{ padding: 12, borderTop: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: 13, fontWeight: 750, color: '#1e293b' }}>{selectedBox?.name || '事件详情'}</div>
+            {selectedBox?.splitFromBoxId && (
+                <div style={{ marginTop: 3, fontSize: 9, color: '#64748b' }}>
+                    由「{boxById.get(selectedBox.splitFromBoxId)?.name || selectedBox.splitFromBoxId}」人工拆分而来
+                </div>
+            )}
             {selectedMemories.map(node => <article key={node.id} style={{ marginTop: 8, border: '1px solid #e2e8f0', borderRadius: 10, padding: 9 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                     <span style={{ flexShrink: 0, fontSize: 9, color: node.id === selectedBox?.summaryNodeId ? '#7c3aed' : node.archived ? '#b45309' : '#0f766e' }}>
                         {node.id === selectedBox?.summaryNodeId ? '事件摘要' : node.archived ? '已归档成员' : '活跃成员'}
                     </span>
                     {movableMemories.some(item => item.id === node.id)
-                        && <button type="button" onClick={() => setSelectedMemoryId(node.id)}
-                            style={{ marginLeft: 'auto', border: '1px solid #cbd5e1', borderRadius: 7, padding: '4px 7px', background: selectedMemoryId === node.id ? '#eef2ff' : '#fff', color: selectedMemoryId === node.id ? '#4338ca' : '#475569', fontSize: 9 }}>
-                            {selectedMemoryId === node.id ? '已选中整理' : '选择整理'}
-                        </button>}
+                        && <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <button type="button" onClick={() => setSelectedMemoryId(node.id)}
+                                style={{ border: '1px solid #cbd5e1', borderRadius: 7, padding: '4px 7px', background: selectedMemoryId === node.id ? '#eef2ff' : '#fff', color: selectedMemoryId === node.id ? '#4338ca' : '#475569', fontSize: 9 }}>
+                                {selectedMemoryId === node.id ? '已选中整理' : '选择整理'}
+                            </button>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 9, color: '#475569' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={splitSelectedIds.includes(node.id)}
+                                    disabled={Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                                    onChange={event => setSplitSelectedIds(current => event.target.checked
+                                        ? [...current, node.id]
+                                        : current.filter(id => id !== node.id))}
+                                />
+                                拆分
+                            </label>
+                        </div>}
                 </div>
                 <div style={{ marginTop: 5, whiteSpace: 'pre-wrap', fontSize: 11, lineHeight: 1.55 }}>{node.content}</div>
                 {(node.sourceRefs || []).map((source, index) => <button key={source.branchId + ':' + source.messageId + ':' + index}
@@ -490,6 +522,79 @@ export default function MemoryEventGraphPanel({
                         解绑预览
                     </button>
                 </div>}
+                <div style={{ marginTop: 11, paddingTop: 10, borderTop: '1px solid #dbeafe' }}>
+                    <div style={{ fontSize: 10, fontWeight: 750, color: '#1e3a8a' }}>把混合事件拆成独立事件</div>
+                    <div style={{ marginTop: 4, fontSize: 9, color: '#64748b', lineHeight: 1.55 }}>
+                        在上方成员卡片勾选需要拆出的内容。系统不会凭相似度替你判断事件归属；确认后会原子创建新事件盒，并为每条成员保存可逐条撤销的历史。
+                    </div>
+                    <input
+                        value={splitName}
+                        onChange={event => setSplitName(event.target.value)}
+                        disabled={Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                        placeholder={`新事件名称（默认：${selectedBox?.name || '当前事件'} · 拆分）`}
+                        aria-label="拆分后新事件名称"
+                        style={{ width: '100%', marginTop: 8, boxSizing: 'border-box', padding: 8, border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', fontSize: 10 }}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 7 }}>
+                        <span style={{ fontSize: 9, color: splitSelectedIds.length ? '#1d4ed8' : '#94a3b8' }}>
+                            已选择 {splitSelectedIds.length} / {movableMemories.length} 条
+                        </span>
+                        <button type="button"
+                            disabled={!selectedBox || splitSelectedIds.length === 0 || splitSelectedIds.length > EVENT_BOX_LIVE_HARD_CAP
+                                || Boolean(busyKey) || Boolean(pendingMemberChange) || Boolean(pendingSplitIds)}
+                            onClick={() => setPendingSplitIds([...splitSelectedIds])}
+                            style={{ border: '1px solid #93c5fd', borderRadius: 8, padding: '7px 10px', background: '#eff6ff', color: '#1d4ed8', fontSize: 10, fontWeight: 750, opacity: splitSelectedIds.length ? 1 : 0.5 }}>
+                            拆分预览
+                        </button>
+                    </div>
+                    {splitSelectedIds.length > EVENT_BOX_LIVE_HARD_CAP && (
+                        <div style={{ marginTop: 5, fontSize: 9, color: '#b45309' }}>
+                            单次最多拆分 {EVENT_BOX_LIVE_HARD_CAP} 条，请分批进行。
+                        </div>
+                    )}
+                    {pendingSplitIds && (
+                        <div style={{ marginTop: 10, padding: 10, border: '1px solid #bfdbfe', borderRadius: 10, background: '#fff' }}>
+                            <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>拆分写入预览</div>
+                            <div style={{ marginTop: 5, fontSize: 10, color: '#475569' }}>
+                                来源事件：{selectedBox?.name || '当前事件'}
+                                {' → '}
+                                新事件：{splitName.trim() || `${selectedBox?.name || '当前事件'} · 拆分`}
+                            </div>
+                            <div style={{ marginTop: 5, fontSize: 9, color: '#64748b' }}>
+                                将移动 {pendingSplitMemories.length} 条成员。原始正文、来源引用、剧情范围与现实记录时间均保持不变。
+                            </div>
+                            <div style={{ marginTop: 7, maxHeight: 150, overflowY: 'auto', display: 'grid', gap: 5 }}>
+                                {pendingSplitMemories.map(node => (
+                                    <div key={node.id} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 7, fontSize: 9, color: '#334155' }}>
+                                        <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{node.content.slice(0, 220)}</div>
+                                        <div style={{ marginTop: 3, color: '#94a3b8' }}>{node.archived ? '原为已归档成员' : '原为活跃成员'} · {node.sourceRefs?.length || 0} 条来源引用</div>
+                                    </div>
+                                ))}
+                            </div>
+                            <div style={{ marginTop: 8, fontSize: 9, lineHeight: 1.55, color: '#64748b' }}>
+                                写入时数据库会重新核验成员归属、摘要覆盖和故事/世代/分支范围；任何一项不符，整批操作都会回滚。成员历史可逐条按相反顺序撤销。
+                            </div>
+                            <div style={{ display: 'flex', gap: 7, marginTop: 8 }}>
+                                <button type="button"
+                                    disabled={Boolean(busyKey) || pendingSplitMemories.length !== pendingSplitIds.length || pendingSplitIds.length === 0}
+                                    onClick={() => void runAction('apply-event-split', async () => {
+                                        if (!selectedBox) throw new Error('来源事件盒已变化，请刷新后重试');
+                                        await onSplitMembers(selectedBox.id, pendingSplitIds, splitName.trim());
+                                        setPendingSplitIds(null);
+                                        setSplitSelectedIds([]);
+                                        setSplitName('');
+                                    }, '已创建独立事件盒，可在成员修改历史中逐条撤销')}
+                                    style={{ flex: 1, padding: 8, borderRadius: 8, background: '#2563eb', color: '#fff', fontSize: 10, fontWeight: 750, opacity: busyKey ? 0.6 : 1 }}>
+                                    {busyKey === 'apply-event-split' ? '拆分中…' : '确认拆分'}
+                                </button>
+                                <button type="button" disabled={Boolean(busyKey)} onClick={() => setPendingSplitIds(null)}
+                                    style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontSize: 10 }}>
+                                    返回修改
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
                 {pendingMemberChange && <div style={{ marginTop: 10, padding: 10, border: '1px solid #c4b5fd', borderRadius: 10, background: '#faf8ff' }}>
                     <div style={{ fontSize: 11, fontWeight: 750, color: '#4c1d95' }}>写入前预览</div>
                     {pendingMemory && <div style={{ marginTop: 6, padding: 8, borderRadius: 8, background: '#fff', fontSize: 10, lineHeight: 1.55, color: '#334155' }}>
@@ -534,7 +639,7 @@ export default function MemoryEventGraphPanel({
                     membershipAudits.map(({ audit, sourceName }) => <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid #f1f5f9' }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 10, color: '#334155' }}>
-                                {sourceName} · {audit.action === 'detach' ? '解除绑定' : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
+                                {sourceName} · {audit.action === 'detach' ? '解除绑定' : audit.action === 'split' ? `拆分至 ${boxById.get(audit.targetBoxId || '')?.name || '新事件'}` : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
                             </div>
                             <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
                                 {memoryById.get(audit.memoryNodeId)?.content?.slice(0, 72) || audit.memoryNodeId}
