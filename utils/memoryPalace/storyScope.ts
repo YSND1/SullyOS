@@ -80,7 +80,7 @@ export function hasExplicitLegacyStoryScopeMarker(
 }
 
 export function buildLegacyStoryScopeReviewFingerprint(
-    node: Pick<MemoryNode, 'content' | 'tags' | 'sourceRefs'>,
+    node: { content?: string; tags?: readonly unknown[]; sourceRefs?: readonly unknown[] },
 ): string {
     return JSON.stringify({
         content: String(node.content || ''),
