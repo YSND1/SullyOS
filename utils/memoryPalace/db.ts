@@ -1775,7 +1775,7 @@ export const EventBoxDB = {
                 if (finished || !sourceLoaded || pendingNodes !== 0) return;
                 finished = true;
                 try {
-                    if (!source || currentSource.charId !== charId) {
+                    if (!source || source.charId !== charId) {
                         throw new Error('来源事件盒不存在或不属于当前角色');
                     }
                     const currentSource = source;
