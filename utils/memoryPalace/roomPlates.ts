@@ -767,6 +767,7 @@ export async function invalidateRoomPlateEntriesForMemoryIds(
                     text: entry.text,
                     sourceMemoryIds: sources,
                     provenanceStatus: entry.provenanceStatus || 'legacy_unknown',
+                    ...(entry.sourceAssociationBasis ? { sourceAssociationBasis: entry.sourceAssociationBasis } : {}),
                     ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
                 };
                 return {
