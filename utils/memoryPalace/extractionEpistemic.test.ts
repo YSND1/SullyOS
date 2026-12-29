@@ -137,6 +137,17 @@ describe('Story Theater mirror Epistemic extraction', () => {
             createdBy: 'user',
         });
         expect(record?.sources?.[1]?.generationRevisionId).toBeUndefined();
+        expect(record?.sources?.[0]?.authorization.snapshot).toEqual({
+            snapshotId: 'story-theater:branch-parent:101:r2:authorization:2',
+            revision: 2,
+            capturedAt: assistantSource.timestamp,
+            sourceRevisionId: 'story-theater:branch-parent:101:r2',
+        });
+        expect(record?.sources?.[1]?.authorization.snapshot).toMatchObject({
+            revision: 1,
+            capturedAt: userSource.timestamp,
+            sourceRevisionId: 'story-theater:branch-child:202:r1',
+        });
     });
 
     it('fails closed when holder, teller, or stable source provenance is missing', () => {
