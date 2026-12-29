@@ -104,7 +104,7 @@ describe('Story-derived memory lineage recall gate', () => {
         }, [])).toBe(false);
     });
 
-    it('keeps an untraceable legacy non-Story EventBox summary available', () => {
+    it('keeps an untraceable legacy non-Story EventBox summary in ordinary recall but blocks it in Story recall', () => {
         const legacySummary = {
             id: 'legacy-event-box-summary',
             charId: 'character-1',
