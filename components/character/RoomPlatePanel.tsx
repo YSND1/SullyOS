@@ -322,7 +322,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
     };
 
     const provenanceLabel = (status: PlateEntry['provenanceStatus'], basis: PlateEntry['sourceAssociationBasis']) => (
-        status === 'user_confirmed' ? '人工确认可用于普通对话'
+        status === 'user_confirmed' ? '人工确认（注入仍逐条复核来源）'
             : status === 'verified_general' && basis === 'llm_cited' ? '模型引用来源（注入时逐条复核）'
                 : status === 'verified_general' ? '旧来源关联待人工确认（不会注入）'
                     : '旧记录或来源未核验'
@@ -441,7 +441,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                             {fmtDate(e.firstLearnedAt)} · 得知{e.sourceCount > 1 ? ` · 印证 ${e.sourceCount} 次` : ''}
                                                             {' · '}
                                                             {e.provenanceStatus === 'user_confirmed'
-                                                                ? '人工确认可用于普通对话'
+                                                                ? '人工确认（注入仍逐条复核来源）'
                                                                 : e.provenanceStatus === 'verified_general' && e.sourceAssociationBasis === 'llm_cited' && e.sourceMemoryIds?.length
                                                                     ? '模型引用来源（注入时逐条复核）'
                                                                     : '来源未核验 · 不会注入'}
