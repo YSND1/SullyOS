@@ -249,6 +249,27 @@ describe('Story Epistemic access gate', () => {
         expect(isMemoryNodeSourceLineageEligibleForRecall(legacyStorySummary, [legacyStorySummary])).toBe(false);
     });
 
+    it('keeps ordinary legacy memory available in an incomplete companion context but still quarantines explicit Story markers', () => {
+        const companionContext = {
+            requester: requester({
+                scope: { storyId: 'companion-entry', generationId: '', branchId: 'companion-entry' },
+            }),
+            identityLinks: [],
+        };
+        const ordinaryLegacyNode = { id: 'ordinary-legacy-node', tags: ['家庭', '工作'] };
+        const explicitStoryNode = { id: 'legacy-third-life-node', tags: ['世界线：第三世'] };
+        const ordinaryLegacySummary = {
+            id: 'ordinary-legacy-summary',
+            isBoxSummary: true,
+        };
+
+        expect(isStoryMemoryNodeEpistemicallyEligible(ordinaryLegacyNode, companionContext)).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible(explicitStoryNode, companionContext)).toBe(false);
+        expect(isMemoryNodeSourceLineageEligibleForRecall(
+            ordinaryLegacySummary, [ordinaryLegacySummary], companionContext,
+        )).toBe(true);
+    });
+
     it('does not make pending or inferred records prompt-eligible', () => {
         for (const reviewStatus of ['ai_inferred', 'pending_review', 'rejected'] as const) {
             expect(evaluateStoryEpistemicAccess(record({ reviewStatus }), requester())).toEqual({
