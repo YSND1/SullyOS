@@ -1,4 +1,5 @@
 import type { EventBox, MemoryNode, MemoryStoryScope } from './types';
+import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
 import {
     hasVersionedStoryEpistemicSourceAuthorization,
     isMemoryNodeSourceLineageEligibleForRecall,
@@ -188,7 +189,10 @@ export function isStoryHolderSealedSummarySnapshotCurrent(
         || JSON.stringify([...currentBox.liveMemoryIds, ...currentBox.archivedMemoryIds].sort())
             !== JSON.stringify([...metadata.sourceMemoryIds].sort())
         || metadata.eventBoxSnapshot !== buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox)
-        || summaryNode.epistemic?.holderPersonId !== metadata.holderPersonId
+        || !summaryNode.epistemic
+        || !hasVersionedStoryEpistemicSourceAuthorization(summaryNode.epistemic)
+        || !hasCompleteStoryEpistemicSourceLineage(summaryNode)
+        || summaryNode.epistemic.holderPersonId !== metadata.holderPersonId
         || summaryNode.epistemic.audience !== 'holder_only'
         || summaryNode.epistemic.status !== 'active'
         || summaryNode.storyScope?.storyId !== metadata.scope.storyId
