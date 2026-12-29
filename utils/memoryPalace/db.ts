@@ -1730,6 +1730,183 @@ export const EventBoxDB = {
      * Story/generation/branch scope is never widened by a manual edit.
      */
     /**
+     * Create a new EventBox from explicitly selected unboxed MemoryNodes.
+     * The entire selection is validated and committed in one IDB transaction.
+     * Every attachment receives an undo record; unclassified nodes are never
+     * assigned a Story scope merely because their content or tags look similar.
+     */
+    createFromUnboxedMembers: async (
+        charId: string,
+        memoryNodeIds: string[],
+        name?: string,
+        tags?: string[],
+    ): Promise<{ changed: boolean; targetBox?: EventBox; auditIds: string[] }> => {
+        const ids = [...new Set((memoryNodeIds || []).filter(id => typeof id === 'string' && id.trim()))];
+        if (!charId.trim() || ids.length === 0) throw new Error('请选择至少一条未归盒记忆');
+        if (ids.length > EVENT_BOX_LIVE_HARD_CAP) {
+            throw new Error(`一次最多整理 ${EVENT_BOX_LIVE_HARD_CAP} 条未归盒记忆，请分批处理`);
+        }
+        const db = await openDB();
+        let committedNodes: MemoryNode[] = [];
+        let targetBox: EventBox | undefined;
+        const auditIds: string[] = [];
+        const result = await new Promise<{ changed: boolean; targetBox?: EventBox; auditIds: string[] }>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES], 'readwrite');
+            const boxesStore = tx.objectStore(STORE_EVENT_BOXES);
+            const nodesStore = tx.objectStore(STORE_MEMORY_NODES);
+            const allBoxesRequest = boxesStore.getAll();
+            const nodeRequests = ids.map(id => nodesStore.get(id));
+            let allBoxes: EventBox[] = [];
+            let boxesLoaded = false;
+            const loadedNodes: Array<MemoryNode | undefined> = new Array(ids.length);
+            let pendingNodes = ids.length;
+            let finished = false;
+            let failure: unknown;
+            let value: { changed: boolean; targetBox?: EventBox; auditIds: string[] } = { changed: false, auditIds: [] };
+            tx.oncomplete = () => resolve(value);
+            tx.onerror = () => reject(failure || tx.error || new Error('未归盒整理事务失败'));
+            tx.onabort = () => reject(failure || tx.error || new Error('未归盒整理已回滚，原始记忆保持不变'));
+
+            const commit = () => {
+                if (finished || !boxesLoaded || pendingNodes !== 0) return;
+                finished = true;
+                try {
+                    const members = loadedNodes as MemoryNode[];
+                    if (members.some(node => !node || node.charId !== charId || node.supersededAt
+                        || node.archived || node.isBoxSummary || node.eventBoxId)) {
+                        throw new Error('所选记录中存在已失效、已归档、已归盒或不属于当前角色的记忆；未执行整理');
+                    }
+
+                    const membershipCounts = new Map<string, number>();
+                    for (const box of allBoxes) {
+                        for (const id of [
+                            ...box.liveMemoryIds,
+                            ...box.archivedMemoryIds,
+                            ...(box.summaryNodeId ? [box.summaryNodeId] : []),
+                        ]) membershipCounts.set(id, (membershipCounts.get(id) || 0) + 1);
+                    }
+                    if (members.some(node => (membershipCounts.get(node.id) || 0) !== 0)) {
+                        throw new Error('部分记忆已经出现在事件盒成员列表中，但节点指针缺失；请先核对成员索引，不能当作未归盒记录处理');
+                    }
+
+                    const scopeKey = (node: MemoryNode): string | undefined => {
+                        const scopes = getMemoryNodeStoryScopes(node);
+                        if (scopes.length > 1) return undefined;
+                        if (scopes.length === 1) {
+                            const scope = scopes[0];
+                            return JSON.stringify([scope.storyId, scope.generationId || '', scope.branchId]);
+                        }
+                        return 'unclassified';
+                    };
+                    const firstScopeKey = scopeKey(members[0]);
+                    if (!firstScopeKey || members.some(node => scopeKey(node) !== firstScopeKey)) {
+                        throw new Error('所选记忆包含相互冲突或不同的故事/世代/分支来源，请分组后分别整理');
+                    }
+                    const confirmedScope = members[0].storyScope;
+                    if (confirmedScope && members.some(node => !sameMemoryStoryScope(node.storyScope, confirmedScope))) {
+                        throw new Error('所选记忆的确认剧情范围不一致，未执行整理');
+                    }
+
+                    const now = Date.now();
+                    const id = `eb_${now}_${Math.random().toString(36).slice(2, 8)}`;
+                    const boxName = (name || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+                        || `整理后的事件（${members.length} 条）`;
+                    const boxTags = Array.isArray(tags)
+                        ? [...new Set(tags.filter(tag => typeof tag === 'string').map(tag => tag.trim()).filter(Boolean))].slice(0, 20)
+                        : [...new Set(members.flatMap(node => node.tags || []).filter(Boolean))].slice(0, 20);
+                    const created: EventBox = {
+                        id,
+                        charId,
+                        ...(confirmedScope ? { storyScope: { ...confirmedScope } } : {}),
+                        name: boxName,
+                        tags: boxTags,
+                        summaryNodeId: null,
+                        liveMemoryIds: [],
+                        archivedMemoryIds: [],
+                        compressionCount: 0,
+                        createdAt: now,
+                        updatedAt: now,
+                        lastCompressedAt: null,
+                        sealed: false,
+                        membershipHistory: [],
+                    };
+                    let at = Math.max(now, ...members.map(node => node.lastAccessedAt || 0));
+                    const groupId = `attach_${at}_${Math.random().toString(36).slice(2, 8)}`;
+                    committedNodes = [];
+
+                    for (let index = 0; index < members.length; index++) {
+                        const node = members[index];
+                        const targetWasSealed = Boolean(created.sealed);
+                        created.liveMemoryIds.push(node.id);
+                        created.sealed = created.liveMemoryIds.length >= EVENT_BOX_SEAL_THRESHOLD
+                            || created.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP;
+                        at = Math.max(Date.now(), at + 1);
+                        const audit: MemoryMembershipAudit = {
+                            id: `mma_${at}_${Math.random().toString(36).slice(2, 9)}`,
+                            at,
+                            action: 'attach',
+                            operationGroupId: groupId,
+                            sourceBoxId: id,
+                            targetBoxId: null,
+                            memoryNodeId: node.id,
+                            sourceCollection: 'unboxed',
+                            sourceIndex: index,
+                            previousArchived: node.archived,
+                            sourceWasSealed: false,
+                            sourceLiveMemoryIdsAfterMove: [],
+                            sourceArchivedMemoryIdsAfterMove: [],
+                            targetWasSealed,
+                            targetSealedAfterMove: Boolean(created.sealed),
+                            targetLiveMemoryIdsAfterMove: [...created.liveMemoryIds],
+                            targetArchivedMemoryIdsAfterMove: [],
+                        };
+                        created.membershipHistory.push(audit);
+                        auditIds.push(audit.id);
+                        committedNodes.push({ ...node, eventBoxId: id, archived: false });
+                    }
+
+                    created.updatedAt = at;
+                    boxesStore.add(created);
+                    for (const node of committedNodes) nodesStore.put(withMemorySourceDependencyKeys(node));
+                    targetBox = created;
+                    value = { changed: true, targetBox: created, auditIds: [...auditIds] };
+                } catch (error) {
+                    failure = error;
+                    tx.abort();
+                }
+            };
+
+            allBoxesRequest.onsuccess = () => {
+                allBoxes = allBoxesRequest.result as EventBox[];
+                boxesLoaded = true;
+                commit();
+            };
+            allBoxesRequest.onerror = () => {
+                failure = allBoxesRequest.error || new Error('读取事件盒索引失败');
+                tx.abort();
+            };
+            nodeRequests.forEach((request, index) => {
+                request.onsuccess = () => {
+                    loadedNodes[index] = request.result as MemoryNode | undefined;
+                    pendingNodes -= 1;
+                    commit();
+                };
+                request.onerror = () => {
+                    failure = request.error || new Error('读取待归盒记忆失败');
+                    tx.abort();
+                };
+            });
+        });
+
+        if (result.changed && targetBox) {
+            bm25Index.onNodesSaved(committedNodes);
+            for (const node of committedNodes) syncNodeMetadataToRemote(node);
+            notifyMemoryNodesChanged(charId);
+        }
+        return result;
+    },
+
+    /**
      * Split several uncovered members from one EventBox into a new EventBox.
      * Membership, node pointers and per-member undo snapshots commit in one
      * IndexedDB transaction. Summary-covered members are never split out.
