@@ -1,0 +1,169 @@
+import type { StoryEpistemicRecallContext } from '../storyEpistemic';
+import {
+    isMemoryNodeSourceLineageEligibleForRecall,
+    isStoryMemoryNodeEpistemicallyEligible,
+} from '../storyEpistemic';
+import { runMemoryTransaction, txRequest } from './db';
+import { bm25Index } from './bm25Index';
+import { notifyMemoryNodesChanged } from './nodeChanges';
+import { withMemorySourceDependencyKeys } from './sourceDependency';
+import type { MemoryNode, StoryHolderSealedSummaryMetadata } from './types';
+import {
+    buildStoryHolderSealedSummarySourceSnapshot,
+    type StoryHolderSealedSummaryPlan,
+} from './storyHolderSealedSummary';
+
+export type CommitStoryHolderSealedSummaryResult =
+    | { committed: true; supersededIds: string[]; node: MemoryNode }
+    | {
+        committed: false;
+        reason: 'invalid_input' | 'missing_source' | 'stale_snapshot'
+            | 'unauthorized_source' | 'invalid_summary' | 'revision_conflict';
+    };
+
+function sameScope(a: MemoryNode['storyScope'], b: StoryHolderSealedSummaryMetadata['scope']): boolean {
+    return !!a && a.storyId === b.storyId
+        && a.generationId === b.generationId && a.branchId === b.branchId;
+}
+
+function sameSummaryKey(
+    node: MemoryNode,
+    metadata: StoryHolderSealedSummaryMetadata,
+): boolean {
+    const current = node.storyHolderSealedSummary;
+    return !!current
+        && current.holderCharacterId === metadata.holderCharacterId
+        && current.holderPersonId === metadata.holderPersonId
+        && current.scope.storyId === metadata.scope.storyId
+        && current.scope.generationId === metadata.scope.generationId
+        && current.scope.branchId === metadata.scope.branchId;
+}
+
+/**
+ * Commit a generated holder-only summary with exact transitive-lineage CAS.
+ * All reads, current authorization checks, prior-revision supersession and the
+ * new write happen in one IndexedDB transaction. No network/LLM work occurs here.
+ */
+export async function commitStoryHolderSealedSummary(input: {
+    plan: StoryHolderSealedSummaryPlan;
+    node: MemoryNode;
+    recallContext: StoryEpistemicRecallContext;
+}): Promise<CommitStoryHolderSealedSummaryResult> {
+    const { plan, node, recallContext } = input || {};
+    if (!plan || plan.version !== 1 || !node || !recallContext
+        || !Array.isArray(plan.sourceMemoryIds) || !Array.isArray(plan.lineageMemoryIds)
+        || !plan.sourceMemoryIds.length || !plan.lineageMemoryIds.length
+        || !plan.sourceSnapshot || !plan.promptRevisionFingerprint
+        || node.charId !== plan.holderCharacterId
+        || node.storyScope?.storyId !== plan.scope.storyId
+        || node.storyScope?.generationId !== plan.scope.generationId
+        || node.storyScope?.branchId !== plan.scope.branchId
+        || !node.storyHolderSealedSummary
+        || !sameSummaryKey(node, {
+            version: 1,
+            holderCharacterId: plan.holderCharacterId,
+            holderPersonId: plan.holderPersonId,
+            scope: plan.scope,
+            sourceMemoryIds: plan.sourceMemoryIds,
+            lineageMemoryIds: plan.lineageMemoryIds,
+            sourceSnapshot: plan.sourceSnapshot,
+            sourceSnapshotFingerprint: plan.sourceSnapshotFingerprint,
+            promptRevisionFingerprint: plan.promptRevisionFingerprint,
+            summaryRevision: plan.summaryRevision,
+            createdAt: plan.capturedAt,
+        })) {
+        return { committed: false, reason: 'invalid_input' };
+    }
+
+    const metadata = node.storyHolderSealedSummary;
+    if (metadata.summaryRevision !== plan.summaryRevision
+        || metadata.sourceSnapshot !== plan.sourceSnapshot
+        || metadata.sourceSnapshotFingerprint !== plan.sourceSnapshotFingerprint
+        || metadata.promptRevisionFingerprint !== plan.promptRevisionFingerprint
+        || metadata.createdAt !== plan.capturedAt
+        || JSON.stringify(metadata.sourceMemoryIds) !== JSON.stringify(plan.sourceMemoryIds)
+        || JSON.stringify(metadata.lineageMemoryIds) !== JSON.stringify(plan.lineageMemoryIds)
+        || metadata.holderPersonId !== plan.holderPersonId
+        || metadata.holderCharacterId !== plan.holderCharacterId
+        || !node.epistemic || node.epistemic.holderPersonId !== plan.holderPersonId
+        || node.epistemic.audience !== 'holder_only'
+        || node.epistemic.status !== 'active'
+        || !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0
+        || !isStoryMemoryNodeEpistemicallyEligible(node, recallContext)) {
+        return { committed: false, reason: 'invalid_summary' };
+    }
+
+    const savedNode = withMemorySourceDependencyKeys({
+        ...node,
+        sourceId: null,
+        derivedFromMemoryIds: [...plan.sourceMemoryIds],
+        embedded: false,
+        storyHolderSealedSummary: metadata,
+    });
+    const superseded: MemoryNode[] = [];
+
+    await runMemoryTransaction(['memory_nodes'], async tx => {
+        const store = tx.objectStore('memory_nodes');
+        const sourceRows = await Promise.all(plan.sourceMemoryIds.map(id =>
+            txRequest<MemoryNode | undefined>(store.get(id)),
+        ));
+        const lineageRows = await Promise.all(plan.lineageMemoryIds.map(id =>
+            txRequest<MemoryNode | undefined>(store.get(id)),
+        ));
+        if (sourceRows.some(row => !row) || lineageRows.some(row => !row)) {
+            throw new Error('SEALED_SUMMARY_MISSING_SOURCE');
+        }
+        const sources = sourceRows as MemoryNode[];
+        const lineage = lineageRows as MemoryNode[];
+        const sourceById = new Map(sources.map(row => [row.id, row]));
+        if (sourceById.size !== plan.sourceMemoryIds.length
+            || sources.some(source => source.charId !== plan.holderCharacterId
+                || source.storyScope?.storyId !== plan.scope.storyId
+                || source.storyScope?.generationId !== plan.scope.generationId
+                || source.storyScope?.branchId !== plan.scope.branchId
+                || source.supersededAt
+                || !source.epistemic || source.epistemic.holderPersonId !== plan.holderPersonId
+                || !isStoryMemoryNodeEpistemicallyEligible(source, recallContext)
+                || !isMemoryNodeSourceLineageEligibleForRecall(source, lineage, recallContext))) {
+            throw new Error('SEALED_SUMMARY_UNAUTHORIZED_SOURCE');
+        }
+        const current = buildStoryHolderSealedSummarySourceSnapshot(sources, lineage);
+        if (!current || JSON.stringify(current.memoryIds) !== JSON.stringify(plan.lineageMemoryIds)
+            || current.snapshot !== plan.sourceSnapshot) {
+            throw new Error('SEALED_SUMMARY_STALE_SNAPSHOT');
+        }
+
+        const allForHolder = await txRequest<MemoryNode[]>(store.index('charId').getAll(plan.holderCharacterId));
+        const activePrevious = allForHolder.filter(candidate =>
+            candidate.id !== savedNode.id && sameSummaryKey(candidate, metadata) && !candidate.supersededAt,
+        );
+        const latestRevision = activePrevious.reduce((max, candidate) =>
+            Math.max(max, candidate.storyHolderSealedSummary?.summaryRevision || 0), 0);
+        if (plan.summaryRevision !== latestRevision + 1) {
+            throw new Error('SEALED_SUMMARY_REVISION_CONFLICT');
+        }
+        for (const previous of activePrevious) {
+            const next = withMemorySourceDependencyKeys({
+                ...previous,
+                supersededAt: plan.capturedAt,
+                epistemic: previous.epistemic
+                    ? { ...previous.epistemic, status: 'superseded', updatedAt: plan.capturedAt }
+                    : previous.epistemic,
+            });
+            store.put(next);
+            superseded.push(next);
+        }
+        store.put(savedNode);
+    }).catch(error => {
+        const message = error instanceof Error ? error.message : '';
+        if (message === 'SEALED_SUMMARY_MISSING_SOURCE') throw error;
+        if (message === 'SEALED_SUMMARY_UNAUTHORIZED_SOURCE') throw error;
+        if (message === 'SEALED_SUMMARY_STALE_SNAPSHOT') throw error;
+        if (message === 'SEALED_SUMMARY_REVISION_CONFLICT') throw error;
+        throw error;
+    });
+
+    bm25Index.onNodesSaved([...superseded, savedNode]);
+    notifyMemoryNodesChanged(savedNode.charId);
+    return { committed: true, supersededIds: superseded.map(row => row.id), node: savedNode };
+}
