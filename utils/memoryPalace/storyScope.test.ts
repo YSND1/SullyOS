@@ -106,7 +106,7 @@ describe('story memory isolation scope', () => {
         expect(canShareMemoryNodeStoryScope(mainlineNode, sameNode)).toBe(true);
         expect(canShareMemoryNodeStoryScope(mainlineNode, siblingNode)).toBe(false);
         expect(canShareMemoryStoryScopeWithNode(undefined, mainlineNode)).toBe(false);
-        expect(canShareMemoryStoryScopeWithNode(secondLife, mainlineNode)).toBe(false);
+        expect(canShareMemoryStoryScopeWithNode(firstLife, mainlineNode)).toBe(false);
         expect(canShareMemoryStoryScopeWithNode({ ...secondLife, branchId: 'mainline' }, mainlineNode)).toBe(true);
     });
 
