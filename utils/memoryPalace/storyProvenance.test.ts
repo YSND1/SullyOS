@@ -752,6 +752,7 @@ describe('legacy Story scope quarantine', () => {
         };
         expect(isLegacyStoryScopeUnverified(reviewed)).toBe(false);
         expect(isLegacyStoryScopeUnverified({ ...reviewed, content: '正文后来被修改' })).toBe(true);
+        expect(isLegacyStoryScopeUnverified({ ...reviewed, sourceRefs: [{ kind: 'story_theater' } as never] })).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('story', { legacyStoryScopeStatus: 'confirmed_story' }))).toBe(true);
         expect(isLegacyStoryScopeUnverified(base('scoped', {
             tags: ['剧情'],
