@@ -9,7 +9,7 @@ import type { MemoryNode, PlateEntry, PlateRoom, RoomPlate } from '../../utils/m
 import { PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from '../../utils/memoryPalace/types';
 import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate, mutatePlateWithMemoryNodes } from '../../utils/memoryPalace/db';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
-import { backfillRoomPlateEntrySources, confirmRoomPlateEntrySourceCandidate } from '../../utils/memoryPalace/roomPlates';
+import { backfillRoomPlateEntrySources, confirmRoomPlateEntryForGeneralUse, confirmRoomPlateEntrySourceCandidate } from '../../utils/memoryPalace/roomPlates';
 import { revisePlateEntryText } from '../../utils/memoryPalace/roomPlateCore';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { FIELD_CLASS } from '../os/fieldStyles';
@@ -212,7 +212,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                 <div className="space-y-2">
                     <p>这条记录缺少完整、可验证的来源链。确认前请检查它不包含剧情分支、IF 世界线或其他角色未获知的私人经历。</p>
                     <p className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-xl p-2.5 leading-relaxed">{entry.text}</p>
-                    <p className="text-xs text-amber-700">确认后会解除“未知来源”隔离；若仍有来源 ID，系统仍会逐条验证来源节点，剧情来源不会因此获准注入。</p>
+                    <p className="text-xs text-amber-700">确认只代表你允许这条内容作为普通认知使用。旧的自动匹配来源 ID 若没有来源证据 basis，会先从当前关联中移除并保留在历史里；需要你另外逐条确认来源候选。任何来源仍会逐条复核，剧情来源不会因此获准注入。</p>
                 </div>
             ),
             confirmText: '确认可作为通用认知',
@@ -223,7 +223,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
             return {
                 ...plate,
                 entries: plate.entries.map(item => item.id === entry.id
-                    ? { ...item, provenanceStatus: 'user_confirmed' as const, sourceAssociationBasis: 'user_confirmed' as const }
+                    ? confirmRoomPlateEntryForGeneralUse(item, Date.now())
                     : item),
                 updatedAt: Date.now(),
             };
