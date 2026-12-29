@@ -98,8 +98,19 @@ describe('Story-derived memory lineage recall gate', () => {
         };
         expect(isMemoryNodeSourceLineageEligibleForRecall(cyclic, [cyclic])).toBe(false);
         expect(isMemoryNodeSourceLineageEligibleForRecall({
-            id: 'untraceable-summary', isBoxSummary: true,
+            id: 'untraceable-summary',
+            charId: 'story-theater:entry-1',
+            isBoxSummary: true,
         }, [])).toBe(false);
+    });
+
+    it('keeps an untraceable legacy non-Story EventBox summary available', () => {
+        const legacySummary = {
+            id: 'legacy-event-box-summary',
+            charId: 'character-1',
+            isBoxSummary: true,
+        };
+        expect(isMemoryNodeSourceLineageEligibleForRecall(legacySummary, [legacySummary])).toBe(true);
     });
 
     it('keeps a fully traceable ordinary summary available', () => {
