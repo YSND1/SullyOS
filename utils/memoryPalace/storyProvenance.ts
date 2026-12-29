@@ -1,6 +1,8 @@
 import type { Message, StoryTheaterEntry } from '../../types';
 import type { MemoryNode, MemorySourceRef, MemoryStoryScope } from './types';
 import { buildStorySourceBatchId, getStoryFloorOrigin } from './storyLineage';
+import { buildLegacyStoryScopeReviewFingerprint } from './storyScope';
+export { buildLegacyStoryScopeReviewFingerprint } from './storyScope';
 
 /**
  * Read-only evidence for restoring legacy character-chat mirrors to their
@@ -245,15 +247,6 @@ const LEGACY_STORY_TAG_MARKERS = new Set([
  * deliberately not guessed; users can explicitly classify a detected record as
  * general or story-bound in the Memory Organizer.
  */
-export function buildLegacyStoryScopeReviewFingerprint(
-    node: Pick<MemoryNode, 'content' | 'tags' | 'sourceRefs'>,
-): string {
-    return JSON.stringify({
-        content: String(node.content || ''),
-        tags: [...(node.tags || [])].map(tag => String(tag || '').normalize('NFKC').trim()).sort(),
-        sourceRefs: node.sourceRefs || [],
-    });
-}
 
 export function isLegacyStoryScopeUnverified(
     node: Pick<MemoryNode, 'content' | 'tags' | 'storyScope' | 'sourceRefs' | 'epistemic'
