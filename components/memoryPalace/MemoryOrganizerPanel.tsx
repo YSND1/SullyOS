@@ -25,6 +25,8 @@ import {
     canAppendLegacySourceRefToScope,
     resolveLegacyMemorySourceReview,
     needsLegacyMemorySourceReview,
+    isLegacyStoryScopeUnverified,
+    buildLegacyStoryScopeReviewFingerprint,
 } from '../../utils/memoryPalace/storyProvenance';
 import type { LegacyMemorySourceCandidate, LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
 import type { MemoryOrganizerPromptRevision } from '../../utils/memoryPalace/organizerRules';
@@ -204,6 +206,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => a.createdAt - b.createdAt),
     [nodes, boxMembershipsByNode, query, branchFilter, generationFilter]);
+    const legacyStoryScopeReviewNodes = useMemo(
+        () => nodes.filter(isLegacyStoryScopeUnverified),
+        [nodes],
+    );
+    const boxedLegacyStoryScopeReviewNodes = useMemo(
+        () => legacyStoryScopeReviewNodes.filter(node => !unboxedAuditNodes.some(item => item.id === node.id)),
+        [legacyStoryScopeReviewNodes, unboxedAuditNodes],
+    );
     const unboxedSourceReviewCount = useMemo(
         () => unboxedAuditNodes.filter(needsLegacyMemorySourceReview).length,
         [unboxedAuditNodes],
@@ -542,6 +552,32 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             setError(reason instanceof Error ? reason.message : '保存剧情范围失败');
         } finally {
             setSavingReviewId(null);
+        }
+    };
+
+    const confirmLegacyStoryScopeAsGeneral = async (node: MemoryNode) => {
+        setError('');
+        try {
+            const fresh = await MemoryNodeDB.getById(node.id);
+            if (!fresh || !isLegacyStoryScopeUnverified(fresh)) {
+                throw new Error('这条记忆的旧剧情范围状态已经变化，请刷新后重新核验。');
+            }
+            const reviewedAt = Date.now();
+            const reviewFingerprint = buildLegacyStoryScopeReviewFingerprint(fresh);
+            const result = await MemoryNodeDB.commitGuarded([{
+                snapshot: fresh,
+                patch: {
+                    legacyStoryScopeStatus: 'confirmed_general',
+                    legacyStoryScopeReviewedAt: reviewedAt,
+                    legacyStoryScopeReviewFingerprint: reviewFingerprint,
+                },
+                check: 'edits',
+            }]);
+            const updated = result.written[0];
+            if (!updated) throw new Error('记忆内容或来源在核验期间发生变化，请刷新后重试。');
+            setNodes(previous => previous.map(item => item.id === updated.id ? updated : item));
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '旧剧情范围核验失败。');
         }
     };
 
@@ -905,8 +941,32 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                             这里只列出没有 eventBoxId、也没有出现在任何事件盒成员列表中的有效记忆。系统不会根据相似度自动归盒；选择同一事件的成员并明确确认后，才会创建新事件盒。已经存在成员索引冲突的记录会单独列出，不允许当作未归盒节点处理。
                         </div>
                         <div style={{ marginTop: 6, fontSize: 9, color: '#1e40af' }}>
-                            当前筛选：{unboxedAuditNodes.length} 条未归盒记忆 · {unboxedSourceReviewCount} 条仍需核验原始剧情来源 · {inconsistentMembershipNodes.length} 条成员索引冲突
+                            当前筛选：{unboxedAuditNodes.length} 条未归盒记忆 · {unboxedSourceReviewCount} 条仍需核验原始剧情来源 · {inconsistentMembershipNodes.length} 条成员索引冲突 · {legacyStoryScopeReviewNodes.length} 条旧剧情范围未核验并已从普通召回隔离
                         </div>
+                        {boxedLegacyStoryScopeReviewNodes.length > 0 && (
+                            <section style={{ marginTop: 10, padding: 10, border: '1px solid #fbbf24', borderRadius: 10, background: '#fffbeb' }}>
+                                <div style={{ fontSize: 10, fontWeight: 750, color: '#92400e' }}>已归盒但旧剧情范围未核验（普通召回已隔离）</div>
+                                <div style={{ marginTop: 4, fontSize: 9, color: '#92400e', lineHeight: 1.5 }}>
+                                    这些记录带有明确的旧剧情标记，但缺少可核验的 Story / Generation / Branch 来源。系统不会把它们当作普通记忆；请逐条核对来源，或明确确认它是普通记忆。
+                                </div>
+                                {boxedLegacyStoryScopeReviewNodes.map(node => (
+                                    <div key={node.id} style={{ marginTop: 7, padding: 8, border: '1px solid #fde68a', borderRadius: 8, background: '#fff' }}>
+                                        <div style={{ fontSize: 9, fontWeight: 700, color: '#334155' }}>{node.content.slice(0, 180)}</div>
+                                        <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>{node.tags.join(' · ') || '无标签'} · {node.eventBoxId || '成员索引待核'}</div>
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                                            <button type="button" onClick={() => { setTimelineMode('list'); void loadLegacySourceReview(node); }}
+                                                style={{ border: '1px solid #f59e0b', borderRadius: 6, padding: '4px 7px', fontSize: 8, color: '#92400e' }}>
+                                                核验剧情来源
+                                            </button>
+                                            <button type="button" onClick={() => void confirmLegacyStoryScopeAsGeneral(node)}
+                                                style={{ border: '1px solid #cbd5e1', borderRadius: 6, padding: '4px 7px', fontSize: 8, color: '#475569' }}>
+                                                确认这是普通记忆
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </section>
+                        )}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
                             {unboxedOriginCounts.map(([origin, count]) => (
                                 <span key={origin} style={{ border: '1px solid #bfdbfe', borderRadius: 7, padding: '4px 7px', background: '#fff', color: '#1e40af', fontSize: 9 }}>
