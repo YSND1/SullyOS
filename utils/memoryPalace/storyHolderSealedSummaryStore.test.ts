@@ -93,6 +93,7 @@ function makePlan(sources: MemoryNode[], lineage: MemoryNode[], previousSummaryR
     const result = prepareStoryHolderSealedSummary({
         holderCharacterId: charId,
         holderPersonId: personId,
+        eventBoxId: 'box-1',
         scope,
         sourceNodes: sources,
         lineageNodes: lineage,
@@ -117,6 +118,7 @@ function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], i
         version: 1,
         holderCharacterId: plan.holderCharacterId,
         holderPersonId: plan.holderPersonId,
+        eventBoxId: plan.eventBoxId,
         scope: plan.scope,
         sourceMemoryIds: plan.sourceMemoryIds,
         lineageMemoryIds: plan.lineageMemoryIds,
@@ -131,6 +133,8 @@ function makeSummary(plan: ReturnType<typeof makePlan>, sources: MemoryNode[], i
         sourceRefs: sources.flatMap(source => source.sourceRefs || []),
         epistemic,
         derivedFromMemoryIds: plan.sourceMemoryIds,
+        eventBoxId: plan.eventBoxId,
+        isBoxSummary: true,
         storyHolderSealedSummary: metadata,
     };
 }
