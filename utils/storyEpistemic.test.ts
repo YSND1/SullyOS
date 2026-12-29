@@ -111,6 +111,9 @@ describe('Story-derived memory lineage recall gate', () => {
             isBoxSummary: true,
         };
         expect(isMemoryNodeSourceLineageEligibleForRecall(legacySummary, [legacySummary])).toBe(true);
+        expect(isMemoryNodeSourceLineageEligibleForRecall(legacySummary, [legacySummary], {
+            requester: requester(), identityLinks: [],
+        })).toBe(false);
     });
 
     it('keeps a fully traceable ordinary summary available', () => {
@@ -215,8 +218,11 @@ describe('Story Epistemic access gate', () => {
     });
 
     it('keeps story-derived memory out of ordinary recall without a holder context', () => {
+        const storyContext = { requester: requester(), identityLinks: [] };
         expect(isStoryMemoryNodeEpistemicallyEligible({})).toBe(true);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['家庭', '工作'] })).toBe(true);
+        expect(isStoryMemoryNodeEpistemicallyEligible({}, storyContext)).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['家庭', '工作'] }, storyContext)).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线：第三世'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['体验分支：2019光华大学时空支线'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线归属待核'] })).toBe(false);
