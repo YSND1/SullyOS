@@ -12,7 +12,7 @@ import type { MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
-import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
 import type { MemoryOrganizerPromptRevision, MemoryOrganizerPromptSnapshot } from './organizerRules';
 
 export const EXTERNAL_MEMORY_MAX_CHARS = 50_000;
@@ -320,6 +320,7 @@ export async function extractExternalMemoryText(
     const systemPrompt = buildExternalMemoryPrompt(charName, userName, organizerPromptSnapshot);
     const organizerPromptRevision: MemoryOrganizerPromptRevision = {
         ...organizerPromptSnapshot.revision,
+        systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
         purpose: 'external_import',
     };
     const importedAt = Date.now();
