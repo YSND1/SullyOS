@@ -121,8 +121,6 @@ export function buildStoryHolderSealedSummarySourceSnapshot(
         arousal: node.arousal,
         createdAt: node.createdAt,
         relativeTimeAnchor: node.relativeTimeAnchor,
-        storyTimestamp: node.storyTimestamp,
-        storyTime: node.storyTime,
         origin: node.origin,
         organizerPromptRevision: node.organizerPromptRevision,
         sourceReviewHistory: node.sourceReviewHistory,
