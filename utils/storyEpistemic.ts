@@ -1,5 +1,5 @@
 import type { MemoryNode } from './memoryPalace/types';
-import { hasExplicitLegacyStoryScopeMarker } from './memoryPalace/storyScope';
+import { buildLegacyStoryScopeReviewFingerprint, hasExplicitLegacyStoryScopeMarker } from './memoryPalace/storyScope';
 
 export { hasExplicitLegacyStoryScopeMarker };
 
@@ -668,14 +668,20 @@ export function isStoryMemoryNodeEpistemicallyEligible(
         epistemic?: StoryEpistemicRecord;
         tags?: readonly string[];
         content?: string;
+        legacyStoryScopeStatus?: 'confirmed_story' | 'confirmed_general';
+        legacyStoryScopeReviewFingerprint?: string;
     } | undefined,
     context?: StoryEpistemicRecallContext,
 ): boolean {
     if (!node || typeof node !== 'object') return false;
+    const hasConfirmedGeneralOverride = !node.storyScope && !node.epistemic
+        && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+        && node.legacyStoryScopeStatus === 'confirmed_general'
+        && node.legacyStoryScopeReviewFingerprint === buildLegacyStoryScopeReviewFingerprint(node);
     const hasStoryProvenance = Boolean(node.storyScope)
         || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
         || Boolean(node.epistemic)
-        || hasExplicitLegacyStoryScopeMarker(node.tags, node.content);
+        || (!hasConfirmedGeneralOverride && hasExplicitLegacyStoryScopeMarker(node.tags, node.content));
 
     // A complete Story/generation/branch requester is a strict narrative recall:
     // without provenance, an old node cannot be presumed global. Story Theater's
