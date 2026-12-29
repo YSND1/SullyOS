@@ -268,7 +268,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
                                         {members.length} 个成员 · {box.storyScope ? `${box.storyScope.storyId} / ${box.storyScope.generationId} / ${box.storyScope.branchId}` : '未声明统一剧情范围'}
                                     </div>
                                 </div>
-                                <button type="button" onClick={() => analyzeBox(box, members)} disabled={isBusy || analyzingBoxId !== null}
+                                <button type="button" onClick={() => analyzeBox(box, members)} disabled={isBusy || analyzingBoxId !== null || busyMergeId !== null}
                                     style={{ border: 0, borderRadius: 8, padding: '7px 10px', background: '#4338ca', color: '#fff', fontSize: 10, fontWeight: 700 }}>
                                     {isBusy ? '分析中…' : auditCurrent ? '重新分析' : '分析混合事件'}
                                 </button>
@@ -333,7 +333,7 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
                             <div style={{ fontSize: 10, fontWeight: 750, color: '#334155' }}>{source.name} → {target.name}</div>
                             <div style={{ fontSize: 9, color: '#64748b' }}>相似度候选 {Math.round(candidate.score * 100)}% · {candidate.reasons.join('；')}</div>
                             {blocked && <div style={{ fontSize: 9, color: '#b45309' }}>当前合并保护条件未满足；请先处理摘要覆盖或目标盒封存状态。</div>}
-                            <button type="button" disabled={blocked || busyMergeId !== null}
+                            <button type="button" disabled={blocked || busyMergeId !== null || analyzingBoxId !== null}
                                 onClick={() => mergeBoxes(candidate.sourceBoxId, candidate.targetBoxId, key)}
                                 style={{ justifySelf: 'start', border: 0, borderRadius: 8, padding: '7px 10px', background: blocked ? '#cbd5e1' : '#334155', color: '#fff', fontSize: 10, fontWeight: 700 }}>
                                 {busyMergeId === key ? '合并中…' : '确认合并'}
