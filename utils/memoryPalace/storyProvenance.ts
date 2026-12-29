@@ -176,6 +176,171 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
     };
 }
 
+export type LegacyMemorySourceCandidateBasis =
+    | 'explicit_node_pointer'
+    | 'exact_content_match'
+    | 'fuzzy_similarity'
+    | 'timestamp_proximity'
+    | 'manual_candidate';
+
+export interface LegacyMemorySourceCandidate {
+    memoryNodeId: string;
+    mirrorMessageId: number;
+    basis: LegacyMemorySourceCandidateBasis;
+    score?: number;
+}
+
+export type LegacyMemorySourcePairStatus = 'exact_pair_verified' | 'pair_unverified';
+export type LegacyMemoryNodeLinkStatus = 'pending_review' | 'user_confirmed' | 'rejected';
+export type LegacyMemoryStoryScopeStatus = 'unresolved' | 'user_confirmed';
+
+export interface LegacyMemorySourceReviewItem {
+    memoryNodeId: string;
+    mirrorMessageId: number;
+    basis: LegacyMemorySourceCandidateBasis;
+    score?: number;
+    pairStatus: LegacyMemorySourcePairStatus;
+    pairEvidence?: LegacyStoryMirrorPairEvidence;
+    pairRejectionReason?: LegacyStoryMirrorPairRejection['reason'];
+    nodeLinkStatus: LegacyMemoryNodeLinkStatus;
+    storyScopeStatus: LegacyMemoryStoryScopeStatus;
+    /** Similarity, timestamps and exact message-pair evidence never auto-link a MemoryNode. */
+    autoPromotion: 'forbidden';
+    decision?: 'confirm_source' | 'reject_source' | 'defer';
+    reviewedBy?: 'user';
+    reviewedAt?: number;
+    scope?: MemoryStoryScope;
+}
+
+export interface LegacyMemorySourceResolutionEvidence {
+    originBranchId: string;
+    originMessageId: number;
+    sourceFloor: number;
+    sourceFloorBasis: 'branch_ordinal_v1';
+    sourceRevision: number;
+    recordedAt: number;
+}
+
+/**
+ * Keep old-node-to-message candidates in a review queue. An exact mirror↔central
+ * pair proves only that those two message rows belong together; it does not prove
+ * that the candidate MemoryNode came from them.
+ */
+export function buildLegacyMemorySourceReviewQueue(
+    candidates: readonly LegacyMemorySourceCandidate[],
+    pairAudit: LegacyStoryMirrorPairAudit,
+): LegacyMemorySourceReviewItem[] {
+    const pairs = new Map(pairAudit.matchedPairs.map(pair => [pair.mirrorMessageId, pair]));
+    const rejections = new Map(pairAudit.rejectedMirrors.map(item => [item.mirrorMessageId, item]));
+    const seen = new Set<string>();
+
+    return candidates
+        .filter(candidate => typeof candidate.memoryNodeId === 'string' && candidate.memoryNodeId.trim()
+            && Number.isSafeInteger(candidate.mirrorMessageId) && candidate.mirrorMessageId > 0)
+        .filter(candidate => candidate.score === undefined
+            || (Number.isFinite(candidate.score) && candidate.score >= 0 && candidate.score <= 100))
+        .filter(candidate => {
+            const key = JSON.stringify([candidate.memoryNodeId, candidate.mirrorMessageId]);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        })
+        .map(candidate => {
+            const pairEvidence = pairs.get(candidate.mirrorMessageId);
+            const rejection = rejections.get(candidate.mirrorMessageId);
+            return {
+                memoryNodeId: candidate.memoryNodeId,
+                mirrorMessageId: candidate.mirrorMessageId,
+                basis: candidate.basis,
+                ...(candidate.score !== undefined ? { score: candidate.score } : {}),
+                pairStatus: pairEvidence ? 'exact_pair_verified' : 'pair_unverified',
+                ...(pairEvidence ? { pairEvidence } : {}),
+                ...(rejection ? { pairRejectionReason: rejection.reason } : {}),
+                nodeLinkStatus: 'pending_review',
+                storyScopeStatus: 'unresolved',
+                autoPromotion: 'forbidden',
+            };
+        });
+}
+
+/**
+ * Apply an explicit human decision to the candidate link. Confirming a node link
+ * never confirms its Story / Generation / Branch: that is a separate user decision.
+ */
+export function resolveLegacyMemorySourceReview(
+    item: LegacyMemorySourceReviewItem,
+    decision: 'confirm_source' | 'reject_source' | 'defer',
+    reviewedBy: 'user',
+    reviewedAt: number,
+    scope?: MemoryStoryScope,
+): LegacyMemorySourceReviewItem {
+    if (!Number.isFinite(reviewedAt) || reviewedAt < 0) {
+        throw new Error('来源审核时间无效');
+    }
+    if (decision === 'confirm_source' && (!item.pairEvidence || item.pairStatus !== 'exact_pair_verified')) {
+        throw new Error('中央消息配对未通过核验，不能确认节点来源');
+    }
+    if (scope && (decision !== 'confirm_source'
+        || !scope.storyId?.trim() || !scope.generationId?.trim() || !scope.branchId?.trim()
+        || scope.confidence !== 'user_confirmed'
+        || scope.branchId !== item.pairEvidence?.theaterId)) {
+        throw new Error('剧情范围必须由用户独立确认，且分支必须对应已核验的剧场');
+    }
+
+    return {
+        ...item,
+        nodeLinkStatus: decision === 'confirm_source' ? 'user_confirmed'
+            : decision === 'reject_source' ? 'rejected' : 'pending_review',
+        storyScopeStatus: scope ? 'user_confirmed' : 'unresolved',
+        decision,
+        reviewedBy,
+        reviewedAt,
+        ...(scope ? { scope: { ...scope } } : { scope: undefined }),
+    };
+}
+
+/**
+ * Promote a manually confirmed review item to a MemorySourceRef only when the
+ * central revision and origin floor are independently stable and complete.
+ * This function does not mutate the MemoryNode; persistence remains a separate step.
+ */
+export function buildMemorySourceRefFromReviewedLegacyCandidate(
+    item: LegacyMemorySourceReviewItem,
+    evidence: LegacyMemorySourceResolutionEvidence,
+): MemorySourceRef | undefined {
+    const pair = item.pairEvidence;
+    const scope = item.scope;
+    if (item.nodeLinkStatus !== 'user_confirmed'
+        || item.storyScopeStatus !== 'user_confirmed'
+        || item.decision !== 'confirm_source'
+        || !pair || !scope
+        || pair.revisionStatus !== 'versioned'
+        || !Number.isSafeInteger(pair.centralRevision) || Number(pair.centralRevision) < 1
+        || evidence.sourceRevision !== pair.centralRevision
+        || scope.branchId !== pair.theaterId
+        || !evidence.originBranchId?.trim()
+        || !Number.isSafeInteger(evidence.originMessageId) || evidence.originMessageId <= 0
+        || !Number.isSafeInteger(evidence.sourceFloor) || evidence.sourceFloor <= 0
+        || evidence.sourceFloorBasis !== 'branch_ordinal_v1'
+        || !Number.isFinite(evidence.recordedAt)
+        || evidence.recordedAt !== pair.centralRecordedAt) return undefined;
+
+    return {
+        kind: 'story_theater',
+        storyId: scope.storyId,
+        generationId: scope.generationId,
+        branchId: scope.branchId,
+        messageId: pair.centralMessageId,
+        originMessageId: evidence.originMessageId,
+        originBranchId: evidence.originBranchId,
+        sourceFloor: evidence.sourceFloor,
+        sourceFloorBasis: evidence.sourceFloorBasis,
+        originConfidence: 'stable',
+        sourceRevision: evidence.sourceRevision,
+        recordedAt: evidence.recordedAt,
+    };
+}
+
 /** Snapshot of authoritative central Story Theater message revisions, keyed by message ID. */
 export type StorySourceRevisionSnapshot = Map<number, { revision: number; theaterId: string }>;
 
