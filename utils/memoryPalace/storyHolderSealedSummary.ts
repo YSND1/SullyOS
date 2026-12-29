@@ -162,6 +162,42 @@ export function buildStoryHolderSealedSummaryEventBoxSnapshot(box: EventBox): st
     }));
 }
 
+/**
+ * Read-time / review-time freshness gate. A sealed summary is usable only while
+ * both its full transitive MemoryNode lineage and its EventBox membership are
+ * byte-for-byte equivalent to the snapshots captured at generation time.
+ */
+export function isStoryHolderSealedSummarySnapshotCurrent(
+    summaryNode: MemoryNode,
+    allNodes: readonly MemoryNode[],
+    currentBox: EventBox | undefined,
+): boolean {
+    const metadata = summaryNode?.storyHolderSealedSummary;
+    if (!metadata || !currentBox || summaryNode.supersededAt
+        || summaryNode.charId !== metadata.holderCharacterId
+        || summaryNode.eventBoxId !== metadata.eventBoxId
+        || currentBox.id !== metadata.eventBoxId
+        || currentBox.charId !== metadata.holderCharacterId
+        || metadata.eventBoxSnapshot !== buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox)
+        || summaryNode.epistemic?.holderPersonId !== metadata.holderPersonId
+        || summaryNode.epistemic.audience !== 'holder_only'
+        || summaryNode.epistemic.status !== 'active'
+        || summaryNode.storyScope?.storyId !== metadata.scope.storyId
+        || summaryNode.storyScope?.generationId !== metadata.scope.generationId
+        || summaryNode.storyScope?.branchId !== metadata.scope.branchId
+        || JSON.stringify([...(summaryNode.derivedFromMemoryIds || [])].sort())
+            !== JSON.stringify([...metadata.sourceMemoryIds].sort())) return false;
+
+    const byId = new Map(allNodes.map(node => [node.id, node]));
+    const sources = metadata.sourceMemoryIds.map(id => byId.get(id));
+    const lineage = metadata.lineageMemoryIds.map(id => byId.get(id));
+    if (sources.some(node => !node) || lineage.some(node => !node)) return false;
+    const current = buildStoryHolderSealedSummarySourceSnapshot(sources as MemoryNode[], lineage as MemoryNode[]);
+    return !!current
+        && current.snapshot === metadata.sourceSnapshot
+        && JSON.stringify(current.memoryIds) === JSON.stringify([...metadata.lineageMemoryIds].sort());
+}
+
 /** Non-cryptographic change detector only. Authorization is always checked from source records. */
 function fnv1a32(value: string): string {
     let hash = 0x811c9dc5;
