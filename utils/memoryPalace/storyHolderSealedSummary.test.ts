@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryNode, MemoryStoryScope } from './types';
 import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
 import {
-    buildStoryHolderSealedSummaryEventBoxSnapshot,
     buildStoryHolderSealedSummarySourceSnapshot,
-    isStoryHolderSealedSummarySnapshotCurrent,
     isStoryHolderSealedSummarySnapshotCurrent as isSummaryFresh,
     prepareStoryHolderSealedSummary,
 } from './storyHolderSealedSummary';
