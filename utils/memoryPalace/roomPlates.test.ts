@@ -402,12 +402,16 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         const linked = entry('pe_linked', '可验证的普通事实', {
             sourceMemoryIds: ['memory-general'],
             provenanceStatus: 'verified_general',
+            sourceAssociationBasis: 'llm_cited',
         });
         const manuallyReviewed = entry('pe-reviewed', '用户明确审阅的通用事实', {
             provenanceStatus: 'user_confirmed',
         });
         expect(isRoomPlateEntrySafeForInjection(linked)).toBe(false);
         expect(isRoomPlateEntrySafeForInjection(linked, new Set(['memory-general']))).toBe(true);
+        expect(isRoomPlateEntrySafeForInjection({
+            ...linked, sourceAssociationBasis: undefined,
+        }, new Set(['memory-general']))).toBe(false);
         expect(isRoomPlateEntrySafeForInjection(manuallyReviewed)).toBe(true);
         expect(isRoomPlateEntrySafeForInjection({
             ...linked, provenanceStatus: 'legacy_unknown',
@@ -437,6 +441,7 @@ describe('formatRoomPlatesSection — 注入格式', () => {
             entries: [entry('e1', 'fact', {
                 sourceMemoryIds: nodes.map(n => n.id),
                 provenanceStatus: 'verified_general',
+                sourceAssociationBasis: 'llm_cited',
             })],
             updatedAt: NOW, version: 1,
         };
