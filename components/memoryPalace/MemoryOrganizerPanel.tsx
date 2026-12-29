@@ -941,11 +941,20 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                     原文来源未建立；归盒只记录事件归属，不会自动填充剧情消息 ID。
                                                 </div>
                                             )}
-                                            <div style={{ display: 'flex', gap: 7, marginTop: 6 }}>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 6 }}>
                                                 <button type="button" onClick={() => onEdit(node)}
                                                     style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#475569', fontSize: 8 }}>
                                                     打开记忆
                                                 </button>
+                                                {!node.sourceRefs?.length && (
+                                                    <button type="button" onClick={() => {
+                                                        setTimelineMode('list');
+                                                        void loadLegacySourceReview(node);
+                                                    }}
+                                                        style={{ border: '1px solid #fcd34d', borderRadius: 6, padding: '4px 7px', background: '#fffbeb', color: '#92400e', fontSize: 8 }}>
+                                                        核验原始剧情来源
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
