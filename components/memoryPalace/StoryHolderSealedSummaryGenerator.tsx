@@ -35,6 +35,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
     const [verifiedFingerprints, setVerifiedFingerprints] = useState<Record<string, string>>({});
+    const [consentedFingerprints, setConsentedFingerprints] = useState<Record<string, string>>({});
 
     const candidates = useMemo<Candidate[]>(() => eventBoxes
         .filter(box => box.charId === charId)
@@ -109,7 +110,10 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
         }), [charId, eventBoxes, nodes]);
 
     const handleGenerate = async (candidate: Candidate) => {
-        if (!candidate.eligible || !candidate.recallContext || !candidate.scope) return;
+        if (!candidate.eligible || !candidate.recallContext || !candidate.scope
+            || !candidate.fingerprint
+            || verifiedFingerprints[candidate.box.id] !== candidate.fingerprint
+            || consentedFingerprints[candidate.box.id] !== candidate.fingerprint) return;
         setGeneratingBoxId(candidate.box.id);
         setError('');
         setSuccess('');
@@ -201,6 +205,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                         const existing = nodes.some(node => node.storyHolderSealedSummary?.eventBoxId === candidate.box.id
                             && node.epistemic?.status === 'active' && !node.supersededAt);
                         const verified = Boolean(candidate.fingerprint && verifiedFingerprints[candidate.box.id] === candidate.fingerprint);
+                        const consented = Boolean(candidate.fingerprint && consentedFingerprints[candidate.box.id] === candidate.fingerprint);
                         return (
                             <div key={candidate.box.id} style={{ display: 'grid', gap: 7, padding: 8, borderRadius: 9, background: '#fff', border: '1px solid #e0e7ff' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -224,7 +229,18 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                                         <span>我已核对本盒只包含一个连贯事件，没有混入其他世次、分支或 IF 线。</span>
                                     </label>
                                 )}
-                                <button type="button" disabled={!candidate.eligible || !verified || generatingBoxId !== null}
+                                {candidate.eligible && candidate.fingerprint && (
+                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 8, lineHeight: 1.5, color: '#475569' }}>
+                                        <input type="checkbox" checked={consented} onChange={event => setConsentedFingerprints(previous => {
+                                            const next = { ...previous };
+                                            if (event.target.checked) next[candidate.box.id] = candidate.fingerprint!;
+                                            else delete next[candidate.box.id];
+                                            return next;
+                                        })} />
+                                        <span>我同意将本盒成员正文发送给当前配置的记忆整理模型。</span>
+                                    </label>
+                                )}
+                                <button type="button" disabled={!candidate.eligible || !verified || !consented || generatingBoxId !== null}
                                     onClick={() => void handleGenerate(candidate)}
                                     style={{ flexShrink: 0, border: '1px solid #a5b4fc', borderRadius: 7, padding: '6px 8px', background: candidate.eligible ? '#fff' : '#f8fafc', color: candidate.eligible ? '#3730a3' : '#94a3b8', fontSize: 9, fontWeight: 700 }}>
                                     {generatingBoxId === candidate.box.id ? '正在整理…' : verified ? '生成私有摘要' : '先核对事件范围'}
