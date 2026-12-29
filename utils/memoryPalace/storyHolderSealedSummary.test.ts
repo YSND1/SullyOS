@@ -99,6 +99,7 @@ function prepareFor(
     return prepareStoryHolderSealedSummary({
         holderCharacterId: 'character-a',
         holderPersonId: 'person-a',
+        eventBoxId: 'box-1',
         scope: activeScope,
         sourceNodes: nodes,
         lineageNodes,
