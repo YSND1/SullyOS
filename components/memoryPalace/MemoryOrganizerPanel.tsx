@@ -407,7 +407,6 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         const history = [...(fresh.sourceReviewHistory || []), record].slice(-50);
         const { written } = await MemoryNodeDB.commitGuarded([{
             snapshot: fresh,
-            check: 'content',
             patch: { ...additionalPatch, sourceReviewHistory: history },
             check,
         }]);
