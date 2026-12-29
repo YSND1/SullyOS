@@ -159,6 +159,118 @@ export function suggestEventBoxSplitGroups(
 }
 
 
+export interface EventBoxMergeCandidate {
+    id: string;
+    sourceBoxId: string;
+    targetBoxId: string;
+    confidence: 'review_only';
+    evidence: 'same_name' | 'shared_source' | 'same_name_and_shared_source';
+    sharedSourceCount: number;
+    reason: string;
+}
+
+function normalizeEventBoxName(value: string): string {
+    return value.normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+}
+
+function eventNodeScopeKey(node: MemoryNode): string | undefined {
+    const keys = new Set<string>();
+    if (node.storyScope) keys.add(JSON.stringify([
+        node.storyScope.storyId, node.storyScope.generationId, node.storyScope.branchId,
+    ]));
+    for (const ref of node.sourceRefs || []) {
+        if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
+        keys.add(JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId]));
+    }
+    return keys.size > 1 ? undefined : [...keys][0] || 'unclassified';
+}
+
+function eventBoxSourceKeys(nodes: MemoryNode[]): Set<string> {
+    const keys = new Set<string>();
+    for (const node of nodes) {
+        for (const ref of node.sourceRefs || []) {
+            if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId) continue;
+            keys.add(JSON.stringify([
+                ref.storyId, ref.generationId || '', ref.branchId,
+                ref.originBranchId || ref.branchId, ref.originMessageId, ref.sourceRevision || 1,
+            ]));
+        }
+    }
+    return keys;
+}
+
+/**
+ * Suggest possible duplicate EventBoxes from exact name normalization or
+ * shared Story Theater source floors. Suggestions are review-only: no merge
+ * is performed, and any scope/summary/member ambiguity suppresses the pair.
+ */
+export function suggestEventBoxMergeCandidates(
+    boxes: EventBox[],
+    memories: MemoryNode[],
+    maxResults = 12,
+): EventBoxMergeCandidate[] {
+    const byId = new Map(memories.map(node => [node.id, node]));
+    const candidates: EventBoxMergeCandidate[] = [];
+    for (let leftIndex = 0; leftIndex < boxes.length; leftIndex++) {
+        const left = boxes[leftIndex];
+        for (let rightIndex = leftIndex + 1; rightIndex < boxes.length; rightIndex++) {
+            const right = boxes[rightIndex];
+            if (left.charId !== right.charId || left.sealed || right.sealed
+                || left.summaryNodeId || right.summaryNodeId
+                || (left.summaryCoveredMemoryIds?.length || 0) > 0
+                || (right.summaryCoveredMemoryIds?.length || 0) > 0) continue;
+            const leftIds = [...left.liveMemoryIds, ...left.archivedMemoryIds];
+            const rightIds = [...right.liveMemoryIds, ...right.archivedMemoryIds];
+            if (!leftIds.length || !rightIds.length
+                || new Set(leftIds).size !== leftIds.length
+                || new Set(rightIds).size !== rightIds.length
+                || leftIds.some(id => rightIds.includes(id))
+                || left.liveMemoryIds.length + right.liveMemoryIds.length > EVENT_BOX_LIVE_HARD_CAP) continue;
+            const leftNodes = leftIds.map(id => byId.get(id));
+            const rightNodes = rightIds.map(id => byId.get(id));
+            if (leftNodes.some(node => !node || node.charId !== left.charId || node.supersededAt
+                    || node.eventBoxId !== left.id || node.isBoxSummary)
+                || rightNodes.some(node => !node || node.charId !== right.charId || node.supersededAt
+                    || node.eventBoxId !== right.id || node.isBoxSummary)) continue;
+            const allNodes = [...leftNodes, ...rightNodes] as MemoryNode[];
+            const scopeKeys = allNodes.map(eventNodeScopeKey);
+            if (scopeKeys.some(key => !key) || new Set(scopeKeys).size !== 1) continue;
+            const nodeScopeKey = scopeKeys[0];
+            const boxScopeKey = (box: EventBox) => box.storyScope
+                ? JSON.stringify([box.storyScope.storyId, box.storyScope.generationId, box.storyScope.branchId])
+                : nodeScopeKey;
+            if (boxScopeKey(left) !== nodeScopeKey || boxScopeKey(right) !== nodeScopeKey) continue;
+
+            const sameName = Boolean(normalizeEventBoxName(left.name))
+                && normalizeEventBoxName(left.name) === normalizeEventBoxName(right.name);
+            const leftSources = eventBoxSourceKeys(leftNodes as MemoryNode[]);
+            const rightSources = eventBoxSourceKeys(rightNodes as MemoryNode[]);
+            const sharedSourceCount = [...leftSources].filter(key => rightSources.has(key)).length;
+            if (!sameName && sharedSourceCount === 0) continue;
+            const evidence: EventBoxMergeCandidate['evidence'] = sameName && sharedSourceCount > 0
+                ? 'same_name_and_shared_source' : sameName ? 'same_name' : 'shared_source';
+            candidates.push({
+                id: [left.id, right.id].sort().join('::'),
+                sourceBoxId: left.id,
+                targetBoxId: right.id,
+                confidence: 'review_only',
+                evidence,
+                sharedSourceCount,
+                reason: evidence === 'same_name_and_shared_source'
+                    ? '名称规范化后相同，且成员引用了相同的 Story Theater 来源楼层。'
+                    : sameName
+                        ? '事件盒名称规范化后相同；名称相同只是候选线索，不代表内容必然相同。'
+                        : `两盒成员至少共享 ${sharedSourceCount} 个 Story Theater 来源楼层；同一楼层可能包含多个事实，仍需人工核对。`,
+            });
+        }
+    }
+    return candidates.sort((a, b) =>
+        b.sharedSourceCount - a.sharedSourceCount
+        || (a.evidence === 'same_name_and_shared_source' ? -1 : 0)
+        || a.id.localeCompare(b.id),
+    ).slice(0, Math.max(0, maxResults));
+}
+
 /**
  * Keep a source EventBox visible while its member is being reviewed/moved.
  * A box can be temporarily empty after the last member is detached, but the
