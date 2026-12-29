@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { EventBox, MemoryNode, MemoryStoryScope } from '../../utils/memoryPalace/types';
 import type { StoryEpistemicRecallContext } from '../../utils/storyEpistemic';
-import { EventBoxDB } from '../../utils/memoryPalace/db';
 import { prepareStoryHolderSealedSummary } from '../../utils/memoryPalace/storyHolderSealedSummary';
 import { createStoryHolderSealedSummary } from '../../utils/memoryPalace/storyHolderSealedSummaryWorkflow';
 import { readMemoryOrganizerPromptSnapshot, fingerprintMemoryOrganizerPrompt } from '../../utils/memoryPalace/organizerRules';
