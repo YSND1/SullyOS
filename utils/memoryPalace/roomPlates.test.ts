@@ -16,7 +16,7 @@ import {
     BOOTSTRAP_MAX_LINES_PER_ROOM,
 } from './roomPlates';
 import type { MemoryNode, PlateEntry, RoomPlate } from './types';
-import { MemoryNodeDB, RoomPlateDB } from './db';
+import { MemoryNodeDB, RoomPlateDB, mutatePlateWithMemoryNodes } from './db';
 import { PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from './types';
 
 const NOW = 1_700_000_000_000;
@@ -367,6 +367,61 @@ describe('formatRoomPlatesSection — 注入格式', () => {
         expect(after?.entries[0]).toEqual(legacyPlate.entries[0]);
         expect(after?.entries[0].sourceMemoryIds).toBeUndefined();
         expect(after?.entries[0].provenanceStatus).toBeUndefined();
+    });
+
+
+    it('confirms a RoomPlate source candidate against live MemoryNodes in one IndexedDB transaction', async () => {
+        const charId = `room-plate-confirm-${Date.now()}`;
+        const source = {
+            id: `${charId}-source`, charId, content: '可核验的门牌事实',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+        } as MemoryNode;
+        const original = entry('confirm-entry', '可核验的门牌事实');
+        const stored: RoomPlate = {
+            id: `${charId}:user_room`, charId, room: 'user_room',
+            entries: [original], updatedAt: NOW, version: 1,
+        };
+        await MemoryNodeDB.save(source);
+        await RoomPlateDB.save(stored);
+
+        const updated = await mutatePlateWithMemoryNodes(charId, 'user_room', (fresh, nodes) => ({
+            ...fresh,
+            entries: fresh.entries.map(item => item.id === original.id
+                ? confirmRoomPlateEntrySourceCandidate(charId, item, source.id, nodes, NOW)
+                : item),
+        }));
+        expect(updated?.entries[0]).toMatchObject({
+            sourceMemoryIds: [source.id],
+            provenanceStatus: 'user_confirmed',
+            sourceAssociationBasis: 'user_confirmed',
+        });
+    });
+
+    it('rolls back RoomPlate source confirmation if the candidate is story-private', async () => {
+        const charId = `room-plate-reject-${Date.now()}`;
+        const source = {
+            id: `${charId}-source`, charId, content: '剧情私人事实',
+            room: 'user_room', tags: [], importance: 3, mood: 'neutral',
+            createdAt: 1, lastAccessedAt: 1, accessCount: 0, embedded: true,
+            storyScope: { storyId: 'story', generationId: 'generation', branchId: 'main' },
+            sourceRefs: [{ kind: 'story_theater' }],
+        } as unknown as MemoryNode;
+        const original = entry('reject-entry', '剧情私人事实');
+        const stored: RoomPlate = {
+            id: `${charId}:user_room`, charId, room: 'user_room',
+            entries: [original], updatedAt: NOW, version: 1,
+        };
+        await MemoryNodeDB.save(source);
+        await RoomPlateDB.save(stored);
+
+        await expect(mutatePlateWithMemoryNodes(charId, 'user_room', (fresh, nodes) => ({
+            ...fresh,
+            entries: fresh.entries.map(item => item.id === original.id
+                ? confirmRoomPlateEntrySourceCandidate(charId, item, source.id, nodes, NOW)
+                : item),
+        }))).rejects.toThrow('来源候选已变化');
+        expect((await RoomPlateDB.get(charId, 'user_room'))?.entries[0]).toEqual(original);
     });
 
     it('多来源摘要必须验证每个 derivedFromMemoryId，缺失的旧摘要默认隔离', () => {
