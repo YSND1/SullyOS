@@ -312,11 +312,13 @@ export interface MemoryRelationAudit {
 export interface MemoryMembershipAudit {
     id: string;
     at: number;
-    action: 'move' | 'detach' | 'split' | 'attach';
+    action: 'move' | 'detach' | 'split' | 'attach' | 'merge';
     /** Correlates every member moved by one atomic EventBox split operation. */
     operationGroupId?: string;
     sourceBoxId: string;
     targetBoxId: string | null;
+    /** Destination member list for move/merge operations; defaults to live for legacy audits. */
+    targetCollection?: 'live' | 'archived';
     memoryNodeId: string;
     sourceCollection: 'live' | 'archived' | 'unboxed';
     sourceIndex: number;
