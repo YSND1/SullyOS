@@ -2561,6 +2561,9 @@ export const EventBoxDB = {
                     }
                     const target = targetBox;
                     const expectedTargetCollection = audit.targetCollection || 'live';
+                    if (expectedTargetCollection === 'live' && memory.archived) {
+                        throw new Error('这条记忆已被归档到目标事件盒的摘要，无法撤销原移动');
+                    }
                     if (memory.archived !== (expectedTargetCollection === 'archived')) {
                         throw new Error('这条记忆当前归档状态与合并/移动记录不一致，无法撤销');
                     }
