@@ -21,6 +21,7 @@ import {
     resolveLegacyMemorySourceReview,
 } from '../../utils/memoryPalace/storyProvenance';
 import type { LegacyMemorySourceCandidate, LegacyMemorySourceReviewItem } from '../../utils/memoryPalace/storyProvenance';
+import type { MemoryOrganizerPromptRevision } from '../../utils/memoryPalace/organizerRules';
 
 interface Props {
     charId: string;
@@ -50,6 +51,14 @@ const panelStyle: React.CSSProperties = {
 const formatDateTime = (value: number) => Number.isFinite(value)
     ? new Date(value).toLocaleString('zh-CN', { hour12: false })
     : '时间未知';
+const organizerPromptRevisionLabel = (revision?: MemoryOrganizerPromptRevision): string => {
+    if (!revision) return '整理规范版本未知（旧数据 / 未记录）';
+    const purpose = revision.purpose === 'extraction' ? '记忆提取'
+        : revision.purpose === 'external_import' ? '外部记忆整理' : '事件盒整合';
+    return `${purpose} · 规则 ${revision.fingerprint}`
+        + (revision.systemPromptFingerprint ? ` · 完整提示词 ${revision.systemPromptFingerprint}` : ' · 完整提示词指纹未记录')
+        + ` · ${formatDateTime(revision.capturedAt)}`;
+};
 const localDateKey = (value: number) => {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return '记录时间未知';
@@ -937,6 +946,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                 {' · '}衍生父节点 {node.sourceId || node.derivedFromMemoryIds?.join('、') || '无显式来源链'}
                                                 {' · '}人工来源审核 {(node.sourceReviewHistory || []).length} 条
                                             </div>
+                                            <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                                整理规范：{organizerPromptRevisionLabel(node.organizerPromptRevision)}
+                                            </div>
                                             {node.sourceRefs?.length ? (
                                                 <div style={{ marginTop: 4, fontSize: 8, color: '#92400e' }}>
                                                     已有来源引用但未归盒；不会因归盒操作而改写来源范围。
@@ -999,6 +1011,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                         仅持有人可召回 · holder {epistemic.holderPersonId}
                                         {' · '}{epistemic.acquisition}
                                         {' · '}{formatDateTime(node.createdAt)}
+                                    </div>
+                                    <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                        整理规范：{organizerPromptRevisionLabel(node.organizerPromptRevision)}
                                     </div>
                                     {node.storyScope && (
                                         <div style={{ marginTop: 4, fontSize: 9, color: '#6d28d9' }}>
@@ -1108,6 +1123,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                     </div>
                                 )}
                                 <div style={{ fontSize: 10, color: '#64748b', marginTop: 8 }}>角色记忆日期（用户指定）：{formatDateTime(node.createdAt)}</div>
+                                <div style={{ fontSize: 9, color: '#64748b', marginTop: 3 }}>
+                                    整理规范：{organizerPromptRevisionLabel(node.organizerPromptRevision)}
+                                </div>
                                 <div style={{ borderTop: '1px solid #f1f5f9', marginTop: 10, paddingTop: 9 }}>
                                     {(node.sourceRefs || []).map((source, index) => (
                                         <button key={source.branchId + ':' + source.messageId + ':' + index} type="button" onClick={() => onOpenSource(source)}
@@ -1166,6 +1184,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                     <div style={{ fontSize: 10, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap' }}>{revision.content}</div>
                                                     <div style={{ marginTop: 4, fontSize: 9, color: '#64748b' }}>
                                                         {formatDateTime(revision.at)} · 人工正文修订 · {revision.sourceRefs?.length || 0} 条旧来源
+                                                    </div>
+                                                    <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                                        修订前规范：{organizerPromptRevisionLabel(revision.organizerPromptRevision)}
                                                     </div>
                                                     {revision.storyScope && <div style={{ marginTop: 3, fontSize: 9, color: '#6d28d9' }}>
                                                         历史范围：{revision.storyScope.generationLabel || revision.storyScope.generationId} · {revision.storyScope.storyLabel || revision.storyScope.storyId} · {revision.storyScope.branchId}
@@ -1423,6 +1444,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                                                         <div key={index} style={{ padding: 8, border: '1px solid #f1f5f9', borderRadius: 8, background: '#fafafa' }}>
                                                             <div style={{ fontSize: 10, lineHeight: 1.6, color: '#334155', whiteSpace: 'pre-wrap' }}>{revision.content}</div>
                                                             <div style={{ marginTop: 3, fontSize: 9, color: '#64748b' }}>{formatDateTime(revision.at)} · {revision.sourceRefs?.length || 0} 条历史来源</div>
+                                                            <div style={{ marginTop: 3, fontSize: 8, color: '#64748b' }}>
+                                                                修订前规范：{organizerPromptRevisionLabel(revision.organizerPromptRevision)}
+                                                            </div>
                                                             {(revision.sourceRefs || []).map((source, sourceIndex) => (
                                                                 <button key={source.branchId + ':' + source.messageId + ':' + sourceIndex}
                                                                     type="button" onClick={() => onOpenSource(source)}
