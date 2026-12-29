@@ -274,12 +274,14 @@ describe('legacy Story Theater central / mirror pairing audit', () => {
 
     it('rejects theater mismatch and duplicate mirror pointers, leaving the central row unpaired', () => {
         const entry = makeEntry('legacy-theater');
-        const central = makeMessage(entry, 47);
+        const centralA = makeMessage(entry, 47);
+        const centralB = makeMessage(entry, 48);
         const audit = auditLegacyStoryMirrorPairs([
-            central,
+            centralA,
+            centralB,
             mirrorMessage(507, 47, 'different-theater'),
             mirrorMessage(508, 47, entry.id),
-            mirrorMessage(509, 47, entry.id),
+            mirrorMessage(509, 48, 'different-theater'),
         ]);
 
         expect(audit.matchedPairs).toEqual([]);
@@ -288,7 +290,7 @@ describe('legacy Story Theater central / mirror pairing audit', () => {
             'duplicate_mirror_reference',
             'theater_mismatch',
         ]);
-        expect(audit.unpairedCentralMessageIds).toEqual([47]);
+        expect(audit.unpairedCentralMessageIds).toEqual([47, 48]);
     });
 
     it('reports validly identified central floors with no mirror without treating them as lost', () => {
@@ -299,6 +301,20 @@ describe('legacy Story Theater central / mirror pairing audit', () => {
 
         expect(audit.matchedPairs.map(item => item.centralMessageId)).toEqual([48]);
         expect(audit.unpairedCentralMessageIds).toEqual([49]);
+    });
+
+    it('rejects a mirror pair when either original timestamp is invalid', () => {
+        const entry = makeEntry('legacy-theater');
+        const central = { ...makeMessage(entry, 51), timestamp: Number.NaN };
+        const mirror = mirrorMessage(512, 51, entry.id);
+        const audit = auditLegacyStoryMirrorPairs([central, mirror]);
+
+        expect(audit.matchedPairs).toEqual([]);
+        expect(audit.rejectedMirrors).toEqual([{
+            mirrorMessageId: 512,
+            centralMessageId: 51,
+            reason: 'invalid_recorded_at',
+        }]);
     });
 
     it('retains an explicit central revision when present but never upgrades unresolved Story scope', () => {
