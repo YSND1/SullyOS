@@ -125,6 +125,39 @@ describe('Story Theater prompt-level history isolation', () => {
         expect(director.map(row => row.id)).toEqual([2, 4]);
     });
 
+    it('filters saved user instructions by the actor recipient and the director audience', () => {
+        const selectedForA = {
+            id: 6, role: 'user', content: '只给 A 的幕后指令', timestamp: 6,
+            metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+                theaterInstructionPolicyVersion: 1,
+            },
+        } as Message;
+        const directorOnly = {
+            id: 7, role: 'user', content: '只给导演的幕后指令', timestamp: 7,
+            metadata: { theaterInstructionAudience: 'director_only', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const allParticipants = {
+            id: 8, role: 'user', content: '所有人可见的幕后指令', timestamp: 8,
+            metadata: { theaterInstructionAudience: 'all_participants', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const history = [...rows, selectedForA, directorOnly, allParticipants];
+        const actorA = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-a' });
+        const actorB = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-b' });
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+
+        expect(actorA.map(row => row.id)).toContain(6);
+        expect(actorA.map(row => row.id)).not.toContain(7);
+        expect(actorB.map(row => row.id)).not.toContain(6);
+        expect(actorB.map(row => row.id)).not.toContain(7);
+        expect(director.map(row => row.id)).not.toContain(6);
+        expect(director.map(row => row.id)).toContain(7);
+        expect(director.map(row => row.id)).toContain(8);
+        expect(actorA.map(row => row.id)).toContain(4);
+        expect(director.map(row => row.id)).toContain(4);
+    });
+
     it('allows public inherited floors for a fully retaining cast, never private or legacy assistant rows', () => {
         const director = selectStoryTheaterPromptHistory(entry, rows, {
             publicHistoryOnly: true,
