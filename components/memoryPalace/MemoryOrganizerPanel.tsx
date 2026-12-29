@@ -11,6 +11,7 @@ import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
 import { autoResolveStoredMemoryGenerations } from '../../utils/memoryPalace/generationRecognition';
 import { restrictLegacySharedRecallScope } from '../../utils/memoryPalace/storyScope';
+import { getMemoryNodeStoryScopes } from '../../utils/memoryPalace/sourceDependency';
 import { hasCompleteStoryEpistemicSourceAuthorization } from '../../utils/storyEpistemic';
 import {
     auditLegacyStoryMirrorPairs,
@@ -32,7 +33,7 @@ interface Props {
     onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
 }
 
-type TimelineMode = 'list' | 'sealed' | 'recorded' | 'story' | 'graph';
+type TimelineMode = 'list' | 'unboxed' | 'sealed' | 'recorded' | 'story' | 'graph';
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
 type LegacySourceReviewView = {
@@ -76,6 +77,9 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
     const [sourceReviewLoadingId, setSourceReviewLoadingId] = useState<string | null>(null);
     const [sourceReviewViews, setSourceReviewViews] = useState<Record<string, LegacySourceReviewView>>({});
     const [manualSourceMessageId, setManualSourceMessageId] = useState('');
+    const [selectedUnboxedIds, setSelectedUnboxedIds] = useState<string[]>([]);
+    const [unboxedBoxName, setUnboxedBoxName] = useState('');
+    const [creatingUnboxedBox, setCreatingUnboxedBox] = useState(false);
     const mirrorMessagesCacheRef = useRef<{ charId: string; rows: Message[] } | null>(null);
     const { requestConfirm, confirmDialog } = useConfirmDialog();
 
@@ -168,6 +172,41 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         .filter(node => matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
         .sort((a, b) => b.createdAt - a.createdAt),
     [nodesWithoutSource, query, branchFilter, generationFilter]);
+    const boxMembershipsByNode = useMemo(() => {
+        const memberships = new Map<string, string[]>();
+        for (const box of eventBoxes) {
+            for (const id of [...box.liveMemoryIds, ...box.archivedMemoryIds, ...(box.summaryNodeId ? [box.summaryNodeId] : [])]) {
+                const bucket = memberships.get(id) || [];
+                bucket.push(box.id);
+                memberships.set(id, bucket);
+            }
+        }
+        return memberships;
+    }, [eventBoxes]);
+    const unboxedAuditNodes = useMemo(() => nodes
+        .filter(node => !node.supersededAt && !node.archived && !node.isBoxSummary
+            && !node.eventBoxId && !(boxMembershipsByNode.get(node.id)?.length)
+            && matchesMemoryOrganizerFilters(node, { query, branchId: branchFilter, generationId: generationFilter }))
+        .sort((a, b) => a.createdAt - b.createdAt),
+    [nodes, boxMembershipsByNode, query, branchFilter, generationFilter]);
+    const inconsistentMembershipNodes = useMemo(() => nodes
+        .filter(node => {
+            if (node.supersededAt || node.isBoxSummary) return false;
+            const memberships = boxMembershipsByNode.get(node.id) || [];
+            if (memberships.length > 1) return true;
+            if (node.eventBoxId) return memberships.length !== 1 || memberships[0] !== node.eventBoxId;
+            return memberships.length > 0;
+        })
+        .sort((a, b) => a.createdAt - b.createdAt),
+    [nodes, boxMembershipsByNode]);
+    const unboxedOriginCounts = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const node of unboxedAuditNodes) {
+            const key = node.origin || 'legacy_unknown';
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    }, [unboxedAuditNodes]);
     const sealedSummaryNodes = useMemo(() => nodes
         .filter(node => node.isBoxSummary
             && !node.supersededAt
@@ -586,6 +625,26 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         await refreshGraphData();
     };
 
+    const createEventFromUnboxed = async () => {
+        if (selectedUnboxedIds.length === 0 || creatingUnboxedBox) return;
+        setCreatingUnboxedBox(true);
+        setError('');
+        try {
+            const result = await EventBoxDB.createFromUnboxedMembers(
+                charId, selectedUnboxedIds, unboxedBoxName.trim(),
+            );
+            if (!result.changed || !result.targetBox) throw new Error('未归盒整理没有写入，请刷新后重试');
+            await refreshGraphData();
+            setSelectedUnboxedIds([]);
+            setUnboxedBoxName('');
+            setTimelineMode('graph');
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '创建事件盒失败');
+        } finally {
+            setCreatingUnboxedBox(false);
+        }
+    };
+
     const timelineRows = useMemo<TimelineRow[]>(() => storyNodes.flatMap(node =>
         (node.sourceRefs || []).map(source => ({ node, source }))
     ), [storyNodes]);
@@ -720,6 +779,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
             <div style={{ display: 'flex', gap: 6, marginBottom: 12, padding: 4, borderRadius: 12, background: '#e2e8f0' }}>
                 {([
                     ['list', '记忆列表'],
+                    ['unboxed', `未归盒审计（${unboxedAuditNodes.length}）`],
                     ['sealed', '角色专属封存摘要'],
                     ['recorded', '现实时间轴'],
                     ['story', '剧情时间轴'],
@@ -758,6 +818,135 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                         />
                     </>
                 )
+            ) : timelineMode === 'unboxed' ? (
+                <section>
+                    <div style={{ padding: 11, border: '1px solid #dbeafe', borderRadius: 12, background: '#eff6ff', marginBottom: 10 }}>
+                        <div style={{ fontSize: 11, fontWeight: 750, color: '#1e3a8a' }}>未归盒记忆审计</div>
+                        <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.6, color: '#475569' }}>
+                            这里只列出没有 eventBoxId、也没有出现在任何事件盒成员列表中的有效记忆。系统不会根据相似度自动归盒；选择同一事件的成员并明确确认后，才会创建新事件盒。已经存在成员索引冲突的记录会单独列出，不允许当作未归盒节点处理。
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                            {unboxedOriginCounts.map(([origin, count]) => (
+                                <span key={origin} style={{ border: '1px solid #bfdbfe', borderRadius: 7, padding: '4px 7px', background: '#fff', color: '#1e40af', fontSize: 9 }}>
+                                    {origin} · {count}
+                                </span>
+                            ))}
+                        </div>
+                    </div>
+
+                    {inconsistentMembershipNodes.length > 0 && (
+                        <div style={{ marginBottom: 10, border: '1px solid #fcd34d', borderRadius: 10, background: '#fffbeb', padding: 10 }}>
+                            <div style={{ fontSize: 10, fontWeight: 750, color: '#92400e' }}>
+                                成员索引冲突（{inconsistentMembershipNodes.length}）
+                            </div>
+                            <div style={{ marginTop: 4, fontSize: 9, lineHeight: 1.55, color: '#92400e' }}>
+                                这些节点的 eventBoxId 与盒子成员列表不一致，或同时出现在多个事件盒中。它们不会进入下面的批量归盒操作，必须先按成员历史和盒子覆盖范围人工修复。
+                            </div>
+                            {inconsistentMembershipNodes.slice(0, 30).map(node => (
+                                <div key={node.id} style={{ marginTop: 6, borderTop: '1px solid #fde68a', paddingTop: 6 }}>
+                                    <div style={{ fontSize: 9, color: '#78350f' }}>{node.id} · {node.eventBoxId || '节点未记录盒子 ID'}</div>
+                                    <div style={{ marginTop: 2, fontSize: 9, color: '#57534e', whiteSpace: 'pre-wrap' }}>{node.content.slice(0, 180)}</div>
+                                    <button type="button" onClick={() => onEdit(node)}
+                                        style={{ marginTop: 4, border: '1px solid #fcd34d', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#92400e', fontSize: 8 }}>
+                                        查看/编辑节点
+                                    </button>
+                                </div>
+                            ))}
+                            {inconsistentMembershipNodes.length > 30 && (
+                                <div style={{ marginTop: 5, fontSize: 8, color: '#92400e' }}>仅显示前 30 条，请先按筛选条件缩小范围。</div>
+                            )}
+                        </div>
+                    )}
+
+                    <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff', padding: 10, marginBottom: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <strong style={{ fontSize: 10, color: '#334155' }}>人工选择一个新事件</strong>
+                            <span style={{ fontSize: 9, color: '#64748b' }}>{selectedUnboxedIds.length} 条已选</span>
+                        </div>
+                        <input value={unboxedBoxName} onChange={event => setUnboxedBoxName(event.target.value)}
+                            disabled={creatingUnboxedBox}
+                            placeholder="新事件名称（可留空，系统只使用中性默认名）"
+                            aria-label="新事件名称"
+                            style={{ width: '100%', boxSizing: 'border-box', marginTop: 7, border: '1px solid #e2e8f0', borderRadius: 7, padding: '7px 8px', fontSize: 9 }} />
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 7 }}>
+                            <button type="button" disabled={creatingUnboxedBox || selectedUnboxedIds.length === 0}
+                                onClick={() => void createEventFromUnboxed()}
+                                style={{ border: '1px solid #93c5fd', borderRadius: 7, padding: '7px 9px', background: '#eff6ff', color: '#1d4ed8', fontSize: 9, fontWeight: 750 }}>
+                                {creatingUnboxedBox ? '正在核验并创建…' : '确认创建事件盒'}
+                            </button>
+                            <button type="button" disabled={creatingUnboxedBox || selectedUnboxedIds.length === 0}
+                                onClick={() => setSelectedUnboxedIds([])}
+                                style={{ border: '1px solid #e2e8f0', borderRadius: 7, padding: '7px 9px', background: '#fff', color: '#64748b', fontSize: 9 }}>
+                                清空选择
+                            </button>
+                        </div>
+                        <div style={{ marginTop: 6, fontSize: 8, lineHeight: 1.5, color: '#64748b' }}>
+                            数据库会在事务中再次校验每条记忆仍未归盒、未归档、未失效，且选择范围一致。成功后每条成员都会有可逐条撤销的归盒记录；撤销时必须按相反顺序。
+                        </div>
+                    </div>
+
+                    {unboxedAuditNodes.length === 0 ? (
+                        <div style={{ padding: 24, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff', color: '#64748b', fontSize: 10 }}>
+                            当前筛选范围内没有真正未归盒的有效记忆。
+                        </div>
+                    ) : (
+                        <div style={{ display: 'grid', gap: 7 }}>
+                            {unboxedAuditNodes.map(node => (
+                                <article key={node.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', padding: 9 }}>
+                                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                        <input type="checkbox"
+                                            checked={selectedUnboxedIds.includes(node.id)}
+                                            disabled={creatingUnboxedBox || (selectedUnboxedIds.length > 0
+                                                && (() => {
+                                                    const first = nodes.find(item => item.id === selectedUnboxedIds[0]);
+                                                    if (!first) return false;
+                                                    const key = (item: MemoryNode) => {
+                                                        const scopes = getMemoryNodeStoryScopes(item);
+                                                        if (scopes.length > 1) return '';
+                                                        return scopes.length ? JSON.stringify([
+                                                            scopes[0].storyId, scopes[0].generationId || '', scopes[0].branchId,
+                                                        ]) : 'unclassified';
+                                                    };
+                                                    return key(node) !== key(first);
+                                                })())}
+                                            onChange={event => setSelectedUnboxedIds(current => event.target.checked
+                                                ? [...current, node.id]
+                                                : current.filter(id => id !== node.id))}
+                                            aria-label={`选择记忆 ${node.id}`}
+                                        />
+                                        <div style={{ minWidth: 0, flex: 1 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                                <strong style={{ fontSize: 9, color: '#334155' }}>{node.origin || '旧来源未标记'} · {node.room}</strong>
+                                                <span style={{ fontSize: 8, color: '#64748b' }}>{formatDateTime(node.createdAt)}</span>
+                                            </div>
+                                            <div style={{ marginTop: 4, fontSize: 10, lineHeight: 1.55, color: '#334155', whiteSpace: 'pre-wrap' }}>{node.content}</div>
+                                            <div style={{ marginTop: 4, fontSize: 8, color: '#64748b' }}>
+                                                {node.id} · {node.tags?.join('、') || '无标签'}
+                                                {' · '}衍生父节点 {node.sourceId || node.derivedFromMemoryIds?.join('、') || '无显式来源链'}
+                                                {' · '}人工来源审核 {(node.sourceReviewHistory || []).length} 条
+                                            </div>
+                                            {node.sourceRefs?.length ? (
+                                                <div style={{ marginTop: 4, fontSize: 8, color: '#92400e' }}>
+                                                    已有来源引用但未归盒；不会因归盒操作而改写来源范围。
+                                                </div>
+                                            ) : (
+                                                <div style={{ marginTop: 4, fontSize: 8, color: '#92400e' }}>
+                                                    原文来源未建立；归盒只记录事件归属，不会自动填充剧情消息 ID。
+                                                </div>
+                                            )}
+                                            <div style={{ display: 'flex', gap: 7, marginTop: 6 }}>
+                                                <button type="button" onClick={() => onEdit(node)}
+                                                    style={{ border: '1px solid #e2e8f0', borderRadius: 6, padding: '4px 7px', background: '#fff', color: '#475569', fontSize: 8 }}>
+                                                    打开记忆
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </section>
             ) : timelineMode === 'sealed' ? (
                 sealedSummaryNodes.length === 0 ? (
                     <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
