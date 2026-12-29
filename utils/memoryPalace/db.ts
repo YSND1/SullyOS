@@ -195,7 +195,6 @@ export function memorySourceSnapshotKey(node: MemoryNode): string {
         summaryDateRange: node.summaryDateRange ?? null,
         isBoxSummary: node.isBoxSummary ?? false,
         origin: node.origin ?? null,
-        archived: node.archived ?? false,
     });
 }
 
