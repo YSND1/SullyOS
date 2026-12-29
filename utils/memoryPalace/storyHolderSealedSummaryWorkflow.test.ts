@@ -146,6 +146,7 @@ describe('holder-sealed summary workflow', () => {
             epistemic: { audience: 'holder_only', reviewStatus: 'ai_inferred', status: 'active' },
             storyHolderSealedSummary: {
                 eventBoxId: box.id,
+                eventBoxSnapshot: expect.any(String),
                 holderPersonId,
                 summaryRevision: 1,
                 promptRevisionFingerprint: 'fnv1a32:system-v1',
