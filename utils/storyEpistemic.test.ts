@@ -229,6 +229,7 @@ describe('Story Epistemic access gate', () => {
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线：第三世'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['体验分支：2019光华大学时空支线'] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ tags: ['世界线归属待核'] })).toBe(false);
+        expect(isStoryMemoryNodeEpistemicallyEligible({ content: '【剧情《大兰朝》】旧事件' })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ storyScope: { storyId: 's', generationId: 'g', branchId: 'b' } })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ sourceRefs: [{ kind: 'story_theater' }] })).toBe(false);
         expect(isStoryMemoryNodeEpistemicallyEligible({ epistemic: record() })).toBe(false);
