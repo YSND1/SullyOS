@@ -368,6 +368,24 @@ export interface MemoryMembershipAudit {
 
 // ─── 事件盒 (EventBox) ─────────────────────────────────
 
+export interface EventBoxRestoreAudit {
+    id: string;
+    at: number;
+    action: 'restore_archived_members';
+    previousSummaryNodeId: string | null;
+    /** null means a legacy box had unknown summary coverage metadata. */
+    previousSummaryCoveredMemoryIds: string[] | null;
+    previousLiveMemoryIds: string[];
+    previousArchivedMemoryIds: string[];
+    previousSealed: boolean;
+    previousSummaryNodeArchived?: boolean;
+    previousSummaryNodeSupersededAt?: number;
+    restoredLiveMemoryIds: string[];
+    restoredArchivedMemoryIds: string[];
+    undoneAt?: number;
+    invalidatedDerivedMemoryIds?: string[];
+}
+
 /**
  * EventBox —— 把同一件事的多条记忆绑在一起。
  *
@@ -411,6 +429,8 @@ export interface EventBox {
     relationHistory?: MemoryRelationAudit[];
     /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
     membershipHistory?: MemoryMembershipAudit[];
+    /** Reversible full restoration of archived members before a semantic split. */
+    restoreHistory?: EventBoxRestoreAudit[];
 }
 
 /** 活节点达到此条数时触发压缩 */
