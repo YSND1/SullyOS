@@ -61,7 +61,13 @@ const LEGACY_STORY_SCOPE_EXACT_TAGS = new Set([
     '原始来源摘录', '《养父》来源已标记', 'ai连续剧情正文',
 ]);
 
-export function hasExplicitLegacyStoryScopeMarker(tags: readonly unknown[] | undefined): boolean {
+export function hasExplicitLegacyStoryScopeMarker(
+    tags: readonly unknown[] | undefined,
+    content?: string,
+): boolean {
+    const contentText = String(content || '').trimStart();
+    if (contentText.startsWith('【剧情《') || contentText.startsWith('【剧情事件盒')
+        || contentText.startsWith('【StoryTheater') || contentText.startsWith('【Story Theater')) return true;
     if (!Array.isArray(tags)) return false;
     return tags.some(tag => {
         if (typeof tag !== 'string') return false;
@@ -125,7 +131,7 @@ export function resolveMemoryNodeStoryScopeForGrouping(
     }
 
     if (!refScopes.length) {
-        return hasExplicitLegacyStoryScopeMarker(node.tags)
+        return hasExplicitLegacyStoryScopeMarker(node.tags, node.content)
             ? { status: 'legacy_story_unresolved' }
             : { status: 'unclassified' };
     }
