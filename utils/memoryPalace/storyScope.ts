@@ -33,6 +33,7 @@ export type MemoryNodeStoryScopeInput = Pick<MemoryNode, 'storyScope' | 'sourceR
     tags?: readonly string[];
     legacyStoryScopeStatus?: MemoryNode['legacyStoryScopeStatus'];
     legacyStoryScopeReviewFingerprint?: string;
+    epistemic?: MemoryNode['epistemic'];
 };
 
 export type MemoryNodeStoryScopeResolution =
@@ -88,6 +89,9 @@ export function resolveMemoryNodeStoryScopeForGrouping(
     const declared = node.storyScope;
     const refs = Array.isArray(node.sourceRefs) ? node.sourceRefs : [];
     const refScopes: MemoryStoryScope[] = [];
+    if (node.epistemic && !declared && refs.length === 0) {
+        return { status: 'legacy_story_unresolved' };
+    }
     if (!declared && refs.length === 0) {
         if (node.legacyStoryScopeStatus === 'confirmed_general'
             && node.legacyStoryScopeReviewFingerprint === buildLegacyStoryScopeReviewFingerprint(node)) {
