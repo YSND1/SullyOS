@@ -295,6 +295,34 @@ describe('regenerateEventBoxSummary', () => {
         }, requester)).toEqual({ allowed: true, reason: 'allowed' });
     });
 
+    it('refuses to summarize legacy Story-tagged members before provenance and scope review', async () => {
+        await EventBoxDB.save({
+            ...box(),
+            storyScope: undefined,
+            liveMemoryIds: ['live-1', 'live-2', 'live-3', 'live-4'],
+            archivedMemoryIds: ['archived-1'],
+        });
+        await MemoryNodeDB.save(memory('archived-1', '旧第二世剧情事实', {
+            archived: true,
+            tags: ['第二世', '剧情'],
+            legacyStoryScopeStatus: 'confirmed_story',
+        }));
+        for (let i = 1; i <= 4; i += 1) {
+            await MemoryNodeDB.save(memory(`live-${i}`, `旧剧情分支记忆 ${i}`, {
+                archived: false,
+                tags: ['IF线'],
+            }));
+        }
+
+        const automatic = await maybeCompressEventBoxes(['box-1'], llmConfig, embeddingConfig, '角色甲');
+        expect(automatic).toEqual({ compressed: 0, skipped: 1 });
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色甲'))
+            .rejects.toThrow('来源缺少完整且同一持有人的授权');
+        expect(mocks.safeFetchJson).not.toHaveBeenCalled();
+        expect((await EventBoxDB.getById('box-1'))?.liveMemoryIds).toEqual(['live-1', 'live-2', 'live-3', 'live-4']);
+        expect((await MemoryNodeDB.getById('live-1'))?.archived).toBe(false);
+    });
+
     it('refuses mixed-holder EventBox sources before either summary model path is called', async () => {
         const storyScope = {
             storyId: 'story-1', generationId: 'life-2', branchId: 'main',
