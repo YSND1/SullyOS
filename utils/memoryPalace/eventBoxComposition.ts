@@ -243,8 +243,7 @@ export function suggestEventBoxMergeCandidates(
             else if (leftFeatures.count < rightFeatures.count) { source = left; target = right; }
             else { source = right; target = left; }
             const blockedBySummary = [left, right].some(box =>
-                Boolean(box.summaryNodeId) || (box.summaryCoveredMemoryIds?.length || 0) > 0
-                || box.archivedMemoryIds.length > 0);
+                Boolean(box.summaryNodeId) || (box.summaryCoveredMemoryIds?.length || 0) > 0);
             const blockedBySealedTarget = Boolean(target.sealed);
             const reasons = [
                 ...(entityOverlap >= 0.2 ? [`实体重合 ${Math.round(entityOverlap * 100)}%`] : []),
