@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+import type { MemoryNode, MemoryStoryScope } from './types';
+import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
+import {
+    isStoryHolderSealedSummarySnapshotCurrent,
+    prepareStoryHolderSealedSummary,
+} from './storyHolderSealedSummary';
+
+const scope: MemoryStoryScope = {
+    storyId: 'story-1',
+    generationId: 'life-1',
+    branchId: 'main',
+    confidence: 'user_confirmed',
+};
+
+function sourceNode(overrides: Partial<MemoryNode> = {}): MemoryNode {
+    const epistemic: StoryEpistemicRecord = {
+        id: 'epistemic-1',
+        kind: 'knowledge',
+        holderPersonId: 'person-a',
+        scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+        acquisition: 'seen',
+        audience: 'holder_only',
+        recipientPersonIds: [],
+        source: {
+            kind: 'story_message',
+            sourceId: 'message-1',
+            sourceBranchId: 'main',
+            sourceFloor: 1,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            authorization: {
+                holderPersonId: 'person-a',
+                audience: 'holder_only',
+                recipientPersonIds: [],
+                acquisition: 'seen',
+            },
+            generationRevisionId: 'generation-revision-1',
+            createdBy: 'assistant',
+            evidenceHash: 'source-window-1',
+        },
+        reviewStatus: 'source_verified',
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+    };
+    return {
+        id: 'memory-1',
+        charId: 'character-a',
+        content: '苏予亲眼看见谢寻将信件放回桌上。',
+        room: 'living_room',
+        tags: ['信件'],
+        importance: 7,
+        mood: 'calm',
+        embedded: false,
+        createdAt: 1,
+        lastAccessedAt: 1,
+        accessCount: 0,
+        sourceRefs: [{
+            kind: 'story_theater',
+            storyId: 'story-1',
+            generationId: 'life-1',
+            branchId: 'main',
+            messageId: 1,
+            originMessageId: 1,
+            originBranchId: 'main',
+            sourceFloor: 1,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            originConfidence: 'stable',
+            sourceRevision: 1,
+            recordedAt: 1,
+        }],
+        storyScope: scope,
+        epistemic,
+        origin: 'extraction',
+        ...overrides,
+    } as MemoryNode;
+}
+
+function recallContext(overrides: Partial<StoryEpistemicRecallContext['requester']> = {}): StoryEpistemicRecallContext {
+    return {
+        requester: {
+            perspective: 'character',
+            personId: 'person-a',
+            scope: { storyId: 'story-1', generationId: 'life-1', branchId: 'main' },
+            ...overrides,
+        },
+        identityLinks: [],
+    };
+}
+
+function prepare(nodes: MemoryNode[] = [sourceNode()], context = recallContext()) {
+    return prepareStoryHolderSealedSummary({
+        holderCharacterId: 'character-a',
+        holderPersonId: 'person-a',
+        scope,
+        sourceNodes: nodes,
+        lineageNodes: nodes,
+        recallContext: context,
+        promptRevisionFingerprint: 'fnv1a32:prompt-v1',
+        previousSummaryRevision: 3,
+        capturedAt: 100,
+    });
+}
+
+describe('holder-sealed summary source planning', () => {
+    it('creates a holder-local plan only from fully authorized source nodes', () => {
+        const result = prepare();
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.plan.holderCharacterId).toBe('character-a');
+        expect(result.plan.holderPersonId).toBe('person-a');
+        expect(result.plan.summaryRevision).toBe(4);
+        expect(result.plan.sourceMemoryIds).toEqual(['memory-1']);
+        expect(result.plan.sourceSnapshotFingerprint).toMatch(/^[0-9a-f]{8}$/);
+    });
+
+    it('rejects a requester whose stable person ID is not the summary holder', () => {
+        expect(prepare([sourceNode()], recallContext({ personId: 'person-b' }))).toEqual({
+            ok: false, reason: 'requester_mismatch',
+        });
+    });
+
+    it('rejects a source from another character even when its story scope matches', () => {
+        expect(prepare([sourceNode({ charId: 'character-b' })])).toEqual({
+            ok: false, reason: 'holder_mismatch',
+        });
+    });
+
+    it('rejects a source from another generation or branch', () => {
+        expect(prepare([sourceNode({
+            storyScope: { ...scope, generationId: 'life-2' },
+        })])).toEqual({ ok: false, reason: 'scope_mismatch' });
+    });
+
+    it('rejects superseded sources', () => {
+        expect(prepare([sourceNode({ supersededAt: 99 })])).toEqual({
+            ok: false, reason: 'inactive_source',
+        });
+    });
+
+    it('rejects sources without source references', () => {
+        expect(prepare([sourceNode({ sourceRefs: [] })])).toEqual({
+            ok: false, reason: 'missing_provenance',
+        });
+    });
+
+    it('rejects revoked epistemic evidence', () => {
+        const node = sourceNode();
+        node.epistemic = { ...node.epistemic!, status: 'revoked' };
+        expect(prepare([node])).toEqual({ ok: false, reason: 'inactive_source' });
+    });
+
+    it('rejects duplicate source IDs rather than silently collapsing them', () => {
+        expect(prepare([sourceNode(), sourceNode()])).toEqual({
+            ok: false, reason: 'duplicate_source',
+        });
+    });
+
+    it('produces the same snapshot independent of source input order', () => {
+        const a = sourceNode();
+        const b = sourceNode({ id: 'memory-2', content: '另一条已授权的原始记忆。' });
+        const first = prepare([a, b]);
+        const second = prepare([b, a]);
+        expect(first.ok && second.ok ? first.plan.sourceSnapshot : null)
+            .toBe(first.ok && second.ok ? second.plan.sourceSnapshot : undefined);
+    });
+
+    it('uses exact snapshot comparison; the short fingerprint is not the CAS token', () => {
+        const result = prepare();
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(isStoryHolderSealedSummarySnapshotCurrent(result.plan, result.plan.sourceSnapshot)).toBe(true);
+        expect(isStoryHolderSealedSummarySnapshotCurrent(result.plan, result.plan.sourceSnapshot + ' ')).toBe(false);
+    });
+});
