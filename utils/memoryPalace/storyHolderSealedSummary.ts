@@ -178,7 +178,10 @@ export function isStoryHolderSealedSummaryCurrent(
     recallContext: StoryEpistemicRecallContext | undefined,
 ): boolean {
     const metadata = summaryNode?.storyHolderSealedSummary;
-    if (!metadata || !currentBox || !recallContext
+    const currentBoxSnapshot = currentBox ? buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox) : null;
+    if (!metadata || !currentBox || !currentBoxSnapshot || !metadata.eventBoxSnapshot
+        || !Array.isArray(metadata.sourceMemoryIds) || !Array.isArray(metadata.lineageMemoryIds)
+        || !recallContext
         || recallContext.requester?.perspective !== 'character'
         || recallContext.requester.personId !== metadata.holderPersonId
         || recallContext.requester.scope?.storyId !== metadata.scope.storyId
@@ -191,7 +194,7 @@ export function isStoryHolderSealedSummaryCurrent(
         || currentBox.charId !== metadata.holderCharacterId
         || JSON.stringify([...currentBox.liveMemoryIds, ...currentBox.archivedMemoryIds].sort())
             !== JSON.stringify([...metadata.sourceMemoryIds].sort())
-        || metadata.eventBoxSnapshot !== buildStoryHolderSealedSummaryEventBoxSnapshot(currentBox)
+        || metadata.eventBoxSnapshot !== currentBoxSnapshot
         || !summaryNode.epistemic
         || !hasVersionedStoryEpistemicSourceAuthorization(summaryNode.epistemic)
         || !hasCompleteStoryEpistemicSourceLineage(summaryNode)
