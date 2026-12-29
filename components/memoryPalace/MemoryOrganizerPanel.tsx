@@ -5,6 +5,9 @@ import type { Message, StoryTheaterEntry } from '../../types';
 import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemorySourceReviewRecord, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
+import { readStoredMainApi, readStoredMemoryLightLlm } from '../../utils/apiSlots';
+import { regenerateEventBoxSummaryExcludingMembers } from '../../utils/memoryPalace/eventBoxCompression';
+import { getEmbeddingConfig, getRemoteVectorConfig, hasRunnableMemoryPalaceLlm, resolveMemoryPalaceLlm } from '../../utils/memoryPalace/pipeline';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 import StoryHolderSealedSummaryGenerator from './StoryHolderSealedSummaryGenerator';
 import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
@@ -791,6 +794,51 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
         await refreshGraphData();
     };
 
+    const restoreSummaryCoveredMembers = async (
+        boxId: string,
+        memoryNodeIds: string[],
+    ): Promise<boolean> => {
+        const box = eventBoxes.find(item => item.id === boxId && item.charId === charId);
+        if (!box || !box.summaryNodeId || box.summaryCoveredMemoryIds === undefined
+            || memoryNodeIds.length === 0
+            || memoryNodeIds.some(id => !box.summaryCoveredMemoryIds!.includes(id))) {
+            setError('事件盒摘要覆盖范围已变化或无法核验；请刷新后重新选择。');
+            return false;
+        }
+        const selectedNames = memoryNodeIds.map(id => nodes.find(node => node.id === id)?.content || id);
+        const confirmed = await requestConfirm({
+            title: '从旧摘要中恢复原始记忆',
+            message: `将先重新生成“${box.name}”的摘要，所选 ${memoryNodeIds.length} 条原文不会发送给摘要模型，其余有效成员会发送给当前配置的记忆整理模型。只有摘要成功提交后，所选原文才会解除摘要覆盖并允许拆分。\n\n所选内容：\n${selectedNames.map((value, index) => `${index + 1}. ${value.slice(0, 100)}`).join('\n')}`,
+            confirmText: '重建摘要并恢复',
+            cancelText: '取消',
+            variant: 'warning',
+        });
+        if (!confirmed) return false;
+        try {
+            const llm = resolveMemoryPalaceLlm(readStoredMemoryLightLlm(), readStoredMainApi());
+            if (!hasRunnableMemoryPalaceLlm(llm)) {
+                throw new Error('请先配置可用的记忆整理模型。');
+            }
+            const embedding = getEmbeddingConfig();
+            if (!embedding) throw new Error('请先配置可用的记忆向量模型，才能安全重建摘要。');
+            await regenerateEventBoxSummaryExcludingMembers(
+                boxId,
+                memoryNodeIds,
+                llm,
+                embedding,
+                charName,
+                undefined,
+                getRemoteVectorConfig(),
+            );
+            await refreshGraphData();
+            setError('');
+            return true;
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : '重建摘要失败；原摘要与原始成员均已保留。');
+            return false;
+        }
+    };
+
     const splitEventBoxMembers = async (
         sourceBoxId: string, memoryNodeIds: string[], name?: string, expectedSnapshot?: EventBoxSplitSnapshot,
     ) => {
@@ -996,6 +1044,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                             onSplitMembers={splitEventBoxMembers}
                             onMergeBoxes={mergeEventBoxes}
                             onUndoMemoryMove={undoEventMemoryMove}
+                            onRestoreCoveredMembers={restoreSummaryCoveredMembers}
                         />
                     </>
                 )
