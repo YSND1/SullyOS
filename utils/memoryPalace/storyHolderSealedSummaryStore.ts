@@ -177,6 +177,7 @@ export async function commitStoryHolderSealedSummary(input: {
             holderCharacterId: plan.holderCharacterId,
             holderPersonId: plan.holderPersonId,
             eventBoxId: plan.eventBoxId,
+            eventBoxSnapshot: plan.eventBoxSnapshot,
             scope: plan.scope,
             sourceMemoryIds: plan.sourceMemoryIds,
             lineageMemoryIds: plan.lineageMemoryIds,
@@ -268,7 +269,8 @@ export async function commitStoryHolderSealedSummary(input: {
 
         const allForHolder = await txRequest<MemoryNode[]>(store.index('charId').getAll(plan.holderCharacterId));
         const activePrevious = allForHolder.filter(candidate =>
-            candidate.id !== savedNode.id && sameSummaryKey(candidate, metadata) && !candidate.supersededAt,
+            candidate.id !== savedNode.id && sameSummaryKey(candidate, metadata)
+                && !candidate.supersededAt && candidate.epistemic?.status === 'active',
         );
         const latestRevision = allForHolder.filter(candidate => sameSummaryKey(candidate, metadata)).reduce((max, candidate) =>
             Math.max(max, candidate.storyHolderSealedSummary?.summaryRevision || 0), 0);
