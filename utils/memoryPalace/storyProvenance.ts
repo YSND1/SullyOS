@@ -440,6 +440,10 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
     storyTimestamp?: number;
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
+    originMessageId?: number;
+    originBranchId?: string;
+    sourceFloor?: number;
+    originConfidence?: 'stable' | 'legacy_fallback';
 } | undefined {
     if (item.pairStatus === 'exact_pair_verified' && item.pairEvidence) {
         return {
