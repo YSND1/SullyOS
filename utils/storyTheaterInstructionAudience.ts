@@ -51,10 +51,17 @@ export function resolveStoryInstructionAudience(
     participantCharacterIds: readonly string[],
 ): StoryInstructionAudienceDecision {
     const rawAudience = metadata?.theaterInstructionAudience;
+    const rawPolicyVersion = metadata?.theaterInstructionPolicyVersion;
+    if (rawPolicyVersion !== undefined && rawPolicyVersion !== 1) {
+        return { allowed: false, audience: 'invalid', reason: 'invalid_audience' };
+    }
 
     // Existing user turns had no audience selector and were shown as meta-level
     // instructions to all participants. Preserve that behavior explicitly as legacy.
     if (rawAudience === undefined) {
+        if (rawPolicyVersion !== undefined) {
+            return { allowed: false, audience: 'invalid', reason: 'invalid_audience' };
+        }
         return target.kind === 'actor' && nonEmpty(target.characterId)
             && participantCharacterIds.includes(target.characterId)
             ? { allowed: true, audience: 'legacy_all', reason: 'legacy_compatibility' }
@@ -88,7 +95,8 @@ export function resolveStoryInstructionAudience(
     if (!Array.isArray(rawRecipients) || rawRecipients.length === 0) {
         return { allowed: false, audience: rawAudience, reason: 'missing_recipients' };
     }
-    if (rawRecipients.some(id => !nonEmpty(id) || !participantCharacterIds.includes(id))) {
+    if (rawRecipients.some(id => !nonEmpty(id) || !participantCharacterIds.includes(id))
+        || new Set(rawRecipients).size !== rawRecipients.length) {
         return { allowed: false, audience: rawAudience, reason: 'invalid_recipients' };
     }
     const recipients = new Set(rawRecipients as string[]);
