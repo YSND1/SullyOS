@@ -192,8 +192,11 @@ function eventBoxSourceKeys(nodes: MemoryNode[]): Set<string> {
         for (const ref of node.sourceRefs || []) {
             if (ref.kind !== 'story_theater' || !ref.storyId || !ref.branchId
                 || ref.originConfidence !== 'stable'
-                || !Number.isInteger(ref.originMessageId)
-                || !Number.isInteger(ref.sourceRevision)) continue;
+                || ref.sourceFloorBasis !== 'branch_ordinal_v1'
+                || !Number.isSafeInteger(ref.sourceFloor) || Number(ref.sourceFloor) <= 0
+                || !Number.isSafeInteger(ref.originMessageId) || Number(ref.originMessageId) <= 0
+                || !ref.originBranchId?.trim()
+                || !Number.isSafeInteger(ref.sourceRevision) || Number(ref.sourceRevision) <= 0) continue;
             keys.add(JSON.stringify([
                 ref.storyId, ref.generationId || '', ref.branchId,
                 ref.originBranchId || ref.branchId, ref.originMessageId,
