@@ -3,7 +3,7 @@ import type { MemoryNode, MemoryStoryScope } from './types';
 import type { StoryEpistemicRecord, StoryEpistemicRecallContext } from '../storyEpistemic';
 import {
     buildStoryHolderSealedSummarySourceSnapshot,
-    isStoryHolderSealedSummarySnapshotCurrent as isSummaryFresh,
+    isStoryHolderSealedSummaryCurrent as isSummaryFresh,
     prepareStoryHolderSealedSummary,
 } from './storyHolderSealedSummary';
 
