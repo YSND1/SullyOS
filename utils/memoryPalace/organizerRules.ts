@@ -26,7 +26,7 @@ export interface MemoryOrganizerPromptRevision {
     fingerprint: string;
     algorithm: 'fnv1a32';
     capturedAt: number;
-    purpose: 'extraction' | 'event_compression';
+    purpose: 'extraction' | 'event_compression' | 'external_import';
 }
 
 export interface MemoryOrganizerPromptSnapshot {
