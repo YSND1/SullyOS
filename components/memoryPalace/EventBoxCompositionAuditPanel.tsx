@@ -184,11 +184,12 @@ export default function EventBoxCompositionAuditPanel({ charId, charName, boxes,
                             response_format: { type: 'json_object' },
                         }),
                     },
+                    2,
                     120000,
-                    'event-box-composition-audit',
-                    charName,
+                    { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '事件盒完整性审计' },
                 );
-                if (response.finish_reason === 'length' || response.finish_reason === 'content_filter') {
+                const finishReason = response?.choices?.[0]?.finish_reason;
+                if (finishReason === 'length' || finishReason === 'content_filter') {
                     throw new Error('事件审计模型未能完整返回结果，请缩小事件盒或更换模型。');
                 }
                 audit = parseModelAudit(extractContent(response), snapshot.memberIds, {
