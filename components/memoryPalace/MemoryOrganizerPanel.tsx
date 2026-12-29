@@ -7,6 +7,7 @@ import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, Memor
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
 import StoryHolderSealedSummaryGenerator from './StoryHolderSealedSummaryGenerator';
+import EventBoxCompositionAuditPanel from './EventBoxCompositionAuditPanel';
 import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
@@ -38,7 +39,7 @@ interface Props {
     onSaveRecallScope: (scope?: MemoryStoryRecallScope) => Promise<void> | void;
 }
 
-type TimelineMode = 'list' | 'unboxed' | 'sealed' | 'recorded' | 'story' | 'graph';
+type TimelineMode = 'list' | 'unboxed' | 'sealed' | 'recorded' | 'story' | 'graph' | 'composition';
 type TimelineRow = { node: MemoryNode; source: MemorySourceRef };
 type TimelineGroup = { key: string; label: string; subLabel: string; rows: TimelineRow[] };
 type LegacySourceReviewView = {
@@ -850,6 +851,7 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 {([
                     ['list', '记忆列表'],
                     ['unboxed', `未归盒审计（${unboxedAuditNodes.length}）`],
+                    ['composition', '事件盒完整性审计'],
                     ['sealed', '角色专属封存摘要'],
                     ['recorded', '现实时间轴'],
                     ['story', '剧情时间轴'],
@@ -866,6 +868,14 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 <div role="status" style={{ padding: 28, textAlign: 'center', color: '#64748b', fontSize: 12 }}>正在读取记忆宫殿记忆与剧情来源…</div>
             ) : (memoryReloadError || error) ? (
                 <div role="alert" style={{ padding: 18, borderRadius: 12, background: '#fff1f2', color: '#be123c', fontSize: 12 }}>{memoryReloadError || error}</div>
+            ) : timelineMode === 'composition' ? (
+                <EventBoxCompositionAuditPanel
+                    charId={charId}
+                    charName={charName}
+                    boxes={visibleEventBoxes}
+                    nodes={graphNodes}
+                    onOpenGraph={() => { setTimelineMode('graph'); setSelectedTimelineGroup(null); }}
+                />
             ) : timelineMode === 'graph' ? (
                 visibleEventBoxes.length === 0 ? (
                     <div style={{ padding: 28, textAlign: 'center', border: '1px solid #e2e8f0', borderRadius: 13, background: '#fff', color: '#64748b', fontSize: 12 }}>
