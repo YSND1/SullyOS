@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 
-import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels, revisePlateEntryText } from './roomPlateCore';
+import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, parsePlateLlmReply, remapBasedOnLabels, revisePlateEntryText } from './roomPlateCore';
 import { PLATE_ENTRY_CAPS } from './types';
 import type { PlateEntry } from './types';
 
@@ -62,6 +62,16 @@ describe('RoomPlate 来源溯源', () => {
     });
     expect(merged.map(item => item.sourceMemoryIds)).toEqual([['memory-home'], ['memory-work']]);
     expect(merged.every(item => item.provenanceStatus === 'verified_general')).toBe(true);
+  });
+
+  it('LLM 回复只保留字符串来源 ID，畸形字段不能形成引用', () => {
+    const parsed = parsePlateLlmReply(JSON.stringify([
+      { room: 'user_room', text: '可验证事实', sourceMemoryIds: ['memory-a', 'memory-a', 7] },
+      { room: 'study', text: '来源字段畸形', sourceMemoryIds: 'memory-b' },
+    ]));
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].sourceMemoryIds).toBeUndefined();
+    expect(parsed[1].sourceMemoryIds).toBeUndefined();
   });
 
   it('模型引用未提交的来源 ID 时拒绝验证，不让伪造引用洗白条目', () => {
