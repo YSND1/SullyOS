@@ -19,6 +19,10 @@ export interface LegacyStoryMirrorPairEvidence {
     scopeResolution: 'unresolved';
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
+    originMessageId?: number;
+    originBranchId?: string;
+    sourceFloor?: number;
+    originConfidence?: 'stable' | 'legacy_fallback';
 }
 
 export interface LegacyStoryCentralMessageEvidence {
@@ -28,6 +32,10 @@ export interface LegacyStoryCentralMessageEvidence {
     storyTimestamp?: number;
     revisionStatus: 'unversioned' | 'versioned';
     centralRevision?: number;
+    originMessageId?: number;
+    originBranchId?: string;
+    sourceFloor?: number;
+    originConfidence?: 'stable' | 'legacy_fallback';
 }
 
 export interface LegacyStoryMirrorPairRejection {
@@ -175,6 +183,14 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
             scopeResolution: 'unresolved',
             revisionStatus: hasVersionedRevision ? 'versioned' : 'unversioned',
             ...(hasVersionedRevision ? { centralRevision: Number(centralRevision) } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginMessageId) && Number(central.metadata.theaterOriginMessageId) > 0
+                ? { originMessageId: Number(central.metadata.theaterOriginMessageId) } : {}),
+            ...(typeof central.metadata?.theaterOriginBranchId === 'string' && central.metadata.theaterOriginBranchId.trim()
+                ? { originBranchId: central.metadata.theaterOriginBranchId } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginFloor) && Number(central.metadata.theaterOriginFloor) > 0
+                ? { sourceFloor: Number(central.metadata.theaterOriginFloor) } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'stable' || central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { originConfidence: central.metadata.theaterOriginConfidence } : {}),
         });
         successfullyPairedCentralIds.add(central.id);
     }
@@ -194,6 +210,14 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
                 ? { storyTimestamp: Number(message.metadata.theaterTimelineTimestamp) } : {}),
             revisionStatus: versioned ? 'versioned' as const : 'unversioned' as const,
             ...(versioned ? { centralRevision: Number(revision) } : {}),
+            ...(Number.isSafeInteger(message.metadata?.theaterOriginMessageId) && Number(message.metadata.theaterOriginMessageId) > 0
+                ? { originMessageId: Number(message.metadata.theaterOriginMessageId) } : {}),
+            ...(typeof message.metadata?.theaterOriginBranchId === 'string' && message.metadata.theaterOriginBranchId.trim()
+                ? { originBranchId: message.metadata.theaterOriginBranchId } : {}),
+            ...(Number.isSafeInteger(message.metadata?.theaterOriginFloor) && Number(message.metadata.theaterOriginFloor) > 0
+                ? { sourceFloor: Number(message.metadata.theaterOriginFloor) } : {}),
+            ...(message.metadata?.theaterOriginConfidence === 'stable' || message.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { originConfidence: message.metadata.theaterOriginConfidence } : {}),
         }];
     }).sort((a, b) => a.centralMessageId - b.centralMessageId);
 
@@ -223,6 +247,95 @@ export interface LegacyMemorySourceCandidate {
     centralMessageId?: number;
     basis: LegacyMemorySourceCandidateBasis;
     score?: number;
+}
+
+/**
+ * Build ranked, review-only candidates from an old MemoryNode and original
+ * character mirror rows. Text similarity and timestamp proximity are ranking
+ * hints only; callers must still obtain exact central-pair evidence and a user
+ * decision before linking a node.
+ */
+export function buildLegacyMemorySourceCandidates(
+    node: MemoryNode,
+    mirrorMessages: Message[],
+    directMessagePointers: Message[] = [],
+    limit = 8,
+): LegacyMemorySourceCandidate[] {
+    const normalize = (value: string) => value.normalize('NFKC')
+        .toLocaleLowerCase('zh-CN')
+        .replace(/[\s\p{P}\p{S}]+/gu, '');
+    const grams = (value: string) => {
+        const chars = [...value];
+        if (chars.length < 2) return new Set(chars);
+        const out = new Set<string>();
+        for (let i = 0; i < chars.length - 1; i++) out.add(chars[i] + chars[i + 1]);
+        return out;
+    };
+    const similarity = (left: string, right: string) => {
+        const a = grams(left), b = grams(right);
+        if (!a.size || !b.size) return 0;
+        let intersection = 0;
+        for (const item of a) if (b.has(item)) intersection++;
+        return intersection / (a.size + b.size - intersection);
+    };
+    const pointerIds = new Set<number>([
+        ...(Number.isSafeInteger(node.relativeTimeAnchor?.messageId) ? [Number(node.relativeTimeAnchor?.messageId)] : []),
+        ...(node.legacyCsy?.sourceMessageIds || []).filter(id => Number.isSafeInteger(id) && id > 0),
+    ]);
+    const nodeText = normalize(node.content || '');
+    const candidates = new Map<string, LegacyMemorySourceCandidate>();
+
+    for (const message of directMessagePointers) {
+        if (message.groupId || message.metadata?.source !== 'story_theater'
+            || !Number.isSafeInteger(message.id) || message.id <= 0) continue;
+        candidates.set(`central:${message.id}`, {
+            memoryNodeId: node.id,
+            centralMessageId: message.id,
+            basis: 'explicit_node_pointer',
+            score: 100,
+        });
+    }
+
+    const timeLimit = 14 * 24 * 60 * 60 * 1000;
+    for (const message of mirrorMessages) {
+        if (message.groupId || message.role !== 'assistant'
+            || message.metadata?.source !== 'story_theater_memory'
+            || !Number.isSafeInteger(message.id) || message.id <= 0
+            || !Number.isFinite(message.timestamp)) continue;
+        const centralId = message.metadata?.theaterCentralId;
+        if (!Number.isSafeInteger(centralId) || Number(centralId) <= 0) continue;
+
+        const isExplicitPointer = pointerIds.has(message.id) || pointerIds.has(Number(centralId));
+        const mirrorText = normalize(message.content || '');
+        const textScore = nodeText && mirrorText
+            ? (nodeText === mirrorText ? 1 : similarity(nodeText, mirrorText))
+            : 0;
+        const distance = Math.abs(message.timestamp - node.createdAt);
+        const timeScore = Number.isFinite(distance)
+            ? Math.max(0, 1 - distance / timeLimit) : 0;
+        if (!isExplicitPointer && textScore < 0.12 && timeScore <= 0) continue;
+
+        const basis: LegacyMemorySourceCandidateBasis = isExplicitPointer
+            ? 'explicit_node_pointer'
+            : textScore === 1 ? 'exact_content_match'
+                : textScore >= 0.12 ? 'fuzzy_similarity' : 'timestamp_proximity';
+        const score = isExplicitPointer ? 100
+            : Math.round(Math.min(99, textScore * 75 + timeScore * 25));
+        const key = `mirror:${message.id}`;
+        const existing = candidates.get(key);
+        if (!existing || score > (existing.score || 0)) {
+            candidates.set(key, {
+                memoryNodeId: node.id,
+                mirrorMessageId: message.id,
+                basis,
+                score,
+            });
+        }
+    }
+
+    return [...candidates.values()]
+        .sort((a, b) => (b.score || 0) - (a.score || 0))
+        .slice(0, Math.max(1, Math.min(20, limit)));
 }
 
 export type LegacyMemorySourcePairStatus = 'exact_pair_verified' | 'central_message_verified' | 'pair_unverified';
@@ -337,6 +450,10 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
                 ? { storyTimestamp: item.pairEvidence.storyTimestamp } : {}),
             revisionStatus: item.pairEvidence.revisionStatus,
             ...(item.pairEvidence.centralRevision ? { centralRevision: item.pairEvidence.centralRevision } : {}),
+            ...(item.pairEvidence.originMessageId ? { originMessageId: item.pairEvidence.originMessageId } : {}),
+            ...(item.pairEvidence.originBranchId ? { originBranchId: item.pairEvidence.originBranchId } : {}),
+            ...(item.pairEvidence.sourceFloor ? { sourceFloor: item.pairEvidence.sourceFloor } : {}),
+            ...(item.pairEvidence.originConfidence ? { originConfidence: item.pairEvidence.originConfidence } : {}),
         };
     }
     if (item.pairStatus === 'central_message_verified' && item.centralMessageEvidence) {
@@ -349,6 +466,10 @@ function getVerifiedLegacyCandidateMessageEvidence(item: LegacyMemorySourceRevie
             revisionStatus: item.centralMessageEvidence.revisionStatus,
             ...(item.centralMessageEvidence.centralRevision
                 ? { centralRevision: item.centralMessageEvidence.centralRevision } : {}),
+            ...(item.centralMessageEvidence.originMessageId ? { originMessageId: item.centralMessageEvidence.originMessageId } : {}),
+            ...(item.centralMessageEvidence.originBranchId ? { originBranchId: item.centralMessageEvidence.originBranchId } : {}),
+            ...(item.centralMessageEvidence.sourceFloor ? { sourceFloor: item.centralMessageEvidence.sourceFloor } : {}),
+            ...(item.centralMessageEvidence.originConfidence ? { originConfidence: item.centralMessageEvidence.originConfidence } : {}),
         };
     }
     return undefined;
@@ -439,6 +560,51 @@ export function buildMemorySourceRefFromReviewedLegacyCandidate(
         recordedAt: evidence.recordedAt,
         ...(sourceMessage?.storyTimestamp !== undefined
             ? { storyTimestamp: sourceMessage.storyTimestamp } : {}),
+    };
+}
+
+/**
+ * Create a trace-only source reference after the user confirms both the
+ * MemoryNode↔message link and its complete Story scope. Legacy rows without a
+ * stable floor or revision remain originConfidence=legacy_fallback; such refs
+ * are visible for audit but cannot pass current recall/revision gates.
+ */
+export function buildTraceOnlyMemorySourceRefFromReviewedCandidate(
+    item: LegacyMemorySourceReviewItem,
+): MemorySourceRef | undefined {
+    const source = getVerifiedLegacyCandidateMessageEvidence(item);
+    const scope = item.scope;
+    if (item.nodeLinkStatus !== 'user_confirmed'
+        || item.storyScopeStatus !== 'user_confirmed'
+        || item.decision !== 'confirm_source'
+        || item.autoPromotion !== 'forbidden'
+        || !source || !scope
+        || scope.branchId !== source.theaterId) return undefined;
+
+    const originMessageId = source.originMessageId || source.centralMessageId;
+    const originBranchId = source.originBranchId || source.theaterId;
+    const hasStableOrigin = source.originConfidence === 'stable'
+        && Number.isSafeInteger(source.sourceFloor) && Number(source.sourceFloor) > 0
+        && source.revisionStatus === 'versioned'
+        && Number.isSafeInteger(source.centralRevision) && Number(source.centralRevision) > 0;
+
+    return {
+        kind: 'story_theater',
+        storyId: scope.storyId,
+        generationId: scope.generationId,
+        branchId: scope.branchId,
+        messageId: source.centralMessageId,
+        originMessageId,
+        originBranchId,
+        ...(hasStableOrigin ? {
+            sourceFloor: Number(source.sourceFloor),
+            sourceFloorBasis: 'branch_ordinal_v1' as const,
+        } : {}),
+        originConfidence: hasStableOrigin ? 'stable' : 'legacy_fallback',
+        ...(source.revisionStatus === 'versioned' && source.centralRevision
+            ? { sourceRevision: source.centralRevision } : {}),
+        recordedAt: source.recordedAt,
+        ...(source.storyTimestamp !== undefined ? { storyTimestamp: source.storyTimestamp } : {}),
     };
 }
 
