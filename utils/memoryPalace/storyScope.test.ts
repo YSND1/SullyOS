@@ -67,11 +67,13 @@ describe('story memory isolation scope', () => {
         const lifeOneNode = { id: 'legacy-life-one', tags: ['世界线：第一世', '现代阶段分支：现代共同生活'] };
         const branchNode = { id: 'legacy-2019', tags: ['第一世', '体验分支：2019光华大学时空支线'] };
         const contentMarkedNode = { id: 'legacy-content', content: '【剧情《大兰朝》】旧事件', tags: [] };
+        const lowercaseContentMarker = { id: 'legacy-lowercase', content: '【story theater】old scene', tags: [] };
         const ordinaryNode = { id: 'ordinary', tags: ['家庭', '工作'] };
 
         expect(resolveMemoryNodeStoryScopeForGrouping(lifeOneNode).status).toBe('legacy_story_unresolved');
         expect(resolveMemoryNodeStoryScopeForGrouping(branchNode).status).toBe('legacy_story_unresolved');
         expect(resolveMemoryNodeStoryScopeForGrouping(contentMarkedNode).status).toBe('legacy_story_unresolved');
+        expect(resolveMemoryNodeStoryScopeForGrouping(lowercaseContentMarker).status).toBe('legacy_story_unresolved');
         expect(resolveMemoryNodeStoryScopeForGrouping(ordinaryNode).status).toBe('unclassified');
         expect(canShareMemoryNodeStoryScope(lifeOneNode, branchNode)).toBe(false);
         expect(canShareMemoryStoryScopeWithNode(undefined, lifeOneNode)).toBe(false);
