@@ -234,6 +234,57 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
     };
 }
 
+const LEGACY_STORY_TAG_MARKERS = new Set([
+    '剧情', '剧情记忆', '剧情模式', 'story', 'storytheater', 'story_theater', 'story-theater',
+    'if', 'if线', 'if世界线', '主线', '支线', '世界线', '梦境线', '梦线',
+    '第一世', '第二世', '第三世', '世次',
+]);
+
+/**
+ * Identify only high-confidence legacy Story Theater markers. Ambiguous tags are
+ * deliberately not guessed; users can explicitly classify a detected record as
+ * general or story-bound in the Memory Organizer.
+ */
+export function isLegacyStoryScopeUnverified(
+    node: Pick<MemoryNode, 'content' | 'tags' | 'storyScope' | 'sourceRefs' | 'epistemic' | 'legacyStoryScopeStatus'>,
+): boolean {
+    if (node.storyScope || (node.sourceRefs?.length || 0) > 0 || node.epistemic
+        || node.legacyStoryScopeStatus === 'confirmed_general') return false;
+    if (node.legacyStoryScopeStatus === 'confirmed_story') return true;
+    const tags = (node.tags || []).map(tag => String(tag || '').normalize('NFKC').trim().toLocaleLowerCase());
+    const markedTag = tags.some(tag => LEGACY_STORY_TAG_MARKERS.has(tag)
+        || /^if(?:线|世界线|[-_])/i.test(tag));
+    const content = String(node.content || '').trimStart();
+    return markedTag
+        || content.startsWith('【剧情《')
+        || content.startsWith('【剧情事件盒')
+        || content.startsWith('【StoryTheater')
+        || content.startsWith('【Story Theater');
+}
+
+/** Include transitive sourceId / multi-source descendants of an unverified legacy Story root. */
+export function getLegacyStoryScopeQuarantinedMemoryIds(
+    nodes: readonly MemoryNode[],
+): Set<string> {
+    const blocked = new Set(nodes.filter(isLegacyStoryScopeUnverified).map(node => node.id));
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (const node of nodes) {
+            if (blocked.has(node.id)) continue;
+            const parents = [
+                ...(node.sourceId ? [node.sourceId] : []),
+                ...(node.derivedFromMemoryIds || []),
+            ];
+            if (parents.some(id => blocked.has(id))) {
+                blocked.add(node.id);
+                changed = true;
+            }
+        }
+    }
+    return blocked;
+}
+
 /**
  * A node still needs legacy-source review if it has no source refs, no
  * independently confirmed story scope, or any ref lacks stable floor/revision
