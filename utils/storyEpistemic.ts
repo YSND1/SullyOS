@@ -71,6 +71,8 @@ export interface StoryEpistemicSourceAuthorization {
     tellerPersonId?: string;
     /** Optional only for legacy rows; every new Story message adapter writes a snapshot. */
     snapshot?: StoryEpistemicAuthorizationSnapshot;
+    /** Prior immutable authorization revisions, oldest first. */
+    history?: StoryEpistemicAuthorizationSnapshot[];
 }
 
 export interface StoryEpistemicSource {
@@ -176,6 +178,22 @@ function isValidAuthorizationSnapshot(snapshot: StoryEpistemicAuthorizationSnaps
         && nonEmpty(snapshot.revokedByPersonId) && nonEmpty(snapshot.revocationReason);
 }
 
+function isValidAuthorizationVersioning(authorization: StoryEpistemicSourceAuthorization): boolean {
+    if (!isValidAuthorizationSnapshot(authorization.snapshot)) return false;
+    if (authorization.history === undefined) return authorization.snapshot === undefined;
+    if (!Array.isArray(authorization.history) || authorization.snapshot === undefined) return false;
+    let previousRevision = 0;
+    const seen = new Set<string>();
+    for (const item of authorization.history) {
+        if (!isValidAuthorizationSnapshot(item) || item.revision <= previousRevision
+            || seen.has(item.snapshotId)) return false;
+        previousRevision = item.revision;
+        seen.add(item.snapshotId);
+    }
+    return authorization.snapshot.revision > previousRevision
+        && !seen.has(authorization.snapshot.snapshotId);
+}
+
 /** Deterministic source-local authorization version; revocation creates a later snapshot. */
 export function createStoryEpistemicAuthorizationSnapshot(
     sourceId: string,
@@ -218,6 +236,7 @@ export function revokeStoryEpistemicSourceAuthorization(
         ...source,
         authorization: {
             ...source.authorization,
+            history: [...(source.authorization.history || []), previous],
             snapshot: {
                 snapshotId: `${source.sourceId}:authorization:${revision}`,
                 revision,
@@ -349,7 +368,7 @@ export function hasCompleteStoryEpistemicSourceAuthorization(record: StoryEpiste
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
-            && isValidAuthorizationSnapshot(authorization.snapshot)
+            && isValidAuthorizationVersioning(authorization)
             && (authorization.snapshot === undefined || authorization.snapshot.sourceRevisionId === source.sourceId)
             && storyEpistemicSourceAuthorizationCoversRecord(source, record);
     });
@@ -403,7 +422,7 @@ export function evaluateStoryEpistemicAccess(
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
-            && isValidAuthorizationSnapshot(authorization.snapshot)
+            && isValidAuthorizationVersioning(authorization)
             && (authorization.snapshot === undefined || authorization.snapshot.sourceRevisionId === source.sourceId);
     };
     if (!validSource(record.source)
