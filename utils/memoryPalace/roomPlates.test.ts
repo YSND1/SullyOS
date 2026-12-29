@@ -158,9 +158,13 @@ describe('pickMaterialLines — 门牌原料挑选（recency 窗口 + 锚点）'
 
     it('盒子 summary 优先，其次窗口内新节点按时近降序', () => {
         const nodes = [
+            node('summary-source', { archived: true }),
             node('old_fresh', { createdAt: SINCE + 1000 }),
             node('new_fresh', { createdAt: SINCE + 9000 }),
-            node('summary', { isBoxSummary: true, createdAt: SINCE - 5000 }),
+            node('summary', {
+                isBoxSummary: true, createdAt: SINCE - 5000,
+                derivedFromMemoryIds: ['summary-source'],
+            }),
         ];
         const lines = pickMaterialLines(nodes, 'bedroom', SINCE);
         expect(lines).toEqual(['内容-summary', '内容-new_fresh', '内容-old_fresh']);
