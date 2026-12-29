@@ -441,6 +441,14 @@ describe('formatRoomPlatesSection — 注入格式', () => {
             updatedAt: NOW, version: 1,
         };
         expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [plate])).toEqual(new Set(['memory-general']));
+        const quarantined = {
+            ...plate,
+            entries: [entry('legacy-linked', '旧条目', {
+                sourceMemoryIds: ['memory-general'],
+                provenanceStatus: 'legacy_unknown',
+            })],
+        };
+        expect(collectVerifiedRoomPlateSourceMemoryIds('c1', nodes, [quarantined])).toEqual(new Set());
     });
 
     it('卧室段标注"没有名字也不需要名字"，空门牌跳过', () => {
