@@ -1150,7 +1150,7 @@ describe('review-only EventBox merge candidates', () => {
         const left = box('left-legacy', '同名事件', 'left-legacy-node');
         const right = box('right-general', '同名事件', 'right-general-node');
         const nodes = [
-            member('left-legacy-node', left.id, { tags: ['第三世'] }),
+            member('left-legacy-node', left.id, { storyScope: undefined, tags: ['第三世'] }),
             member('right-general-node', right.id),
         ];
         expect(suggestEventBoxMergeCandidates([left, right], nodes)).toEqual([]);
