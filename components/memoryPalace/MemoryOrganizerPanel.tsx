@@ -6,6 +6,7 @@ import { DB } from '../../utils/db';
 import type { EventBox, LinkType, MemoryLink, MemoryNode, MemorySourceRef, MemorySourceReviewRecord, MemoryStoryRecallScope } from '../../utils/memoryPalace/types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from '../../utils/memoryPalace/db';
 import MemoryEventGraphPanel from '../date/story/MemoryEventGraphPanel';
+import StoryHolderSealedSummaryGenerator from './StoryHolderSealedSummaryGenerator';
 import { filterMemoryEventBoxesToVisibleNodes, selectVisibleMemoryEventBoxes } from '../../utils/memoryPalace/eventGraph';
 import { MEMORY_NODES_CHANGED } from '../../utils/memoryPalace/nodeChanges';
 import { filterMemoryOrganizerNodes, matchesMemoryOrganizerFilters, splitMemoryOrganizerNodes } from '../../utils/memoryPalace/organizer';
@@ -981,14 +982,18 @@ export default function MemoryOrganizerPanel({ charId, charName, onBack, onOpenR
                 </section>
             ) : timelineMode === 'sealed' ? (
                 sealedSummaryNodes.length === 0 ? (
+                    <>
+                    <StoryHolderSealedSummaryGenerator charId={charId} charName={charName} nodes={nodes} eventBoxes={eventBoxes} />
                     <div style={{ padding: 28, borderRadius: 14, background: '#fff', border: '1px solid #e2e8f0', textAlign: 'center' }}>
                         <div style={{ fontSize: 13, fontWeight: 700, color: '#334155' }}>当前没有角色专属封存摘要</div>
                         <div style={{ marginTop: 6, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
                             当一个剧情事件盒的所有原始成员都具有完整且属于同一持有人的知情授权时，系统才会生成角色专属摘要。生成后默认等待人工核对，不会直接公开给其他角色或全局记忆。
                         </div>
                     </div>
+                    </>
                 ) : (
                     <section>
+                        <StoryHolderSealedSummaryGenerator charId={charId} charName={charName} nodes={nodes} eventBoxes={eventBoxes} />
                         <div style={{ marginBottom: 9, fontSize: 10, lineHeight: 1.6, color: '#64748b' }}>
                             这里只显示已封存在持有人私有范围内的摘要。正文修订、来源楼层变更或派生父节点失效时，摘要会退出召回；原始成员仍保留在事件盒中。
                         </div>
