@@ -795,6 +795,18 @@ describe('audited EventBox member moves', () => {
 
 
 describe('conservative mixed EventBox split suggestions', () => {
+    const owner = () => `semantic_split_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const scope = (storyId: string, branchId = 'main') => ({
+        storyId, generationId: 'generation-1', branchId, confidence: 'user_confirmed' as const,
+    });
+    const eventBox = (id: string, charId: string, storyScope?: EventBox['storyScope']): EventBox => ({
+        id, charId, name: id, tags: [], summaryNodeId: null,
+        liveMemoryIds: [], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope,
+    });
+    const member = (id: string, charId: string, boxId: string, storyScope?: MemoryNode['storyScope']): MemoryNode => ({
+        ...makeNode(id, id), charId, eventBoxId: boxId, storyScope, archived: false,
+    });
     const storyNode = (id: string, storyId: string, branchId: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
         ...makeNode(id, id),
         storyScope: { storyId, generationId: 'generation-1', branchId, confidence: 'user_confirmed' },
