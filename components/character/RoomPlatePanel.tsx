@@ -7,9 +7,9 @@ import {
 } from '@phosphor-icons/react';
 import type { MemoryNode, PlateEntry, PlateRoom, RoomPlate } from '../../utils/memoryPalace/types';
 import { PLATE_ROOMS, PLATE_TITLES, PLATE_ENTRY_CAPS, PLATE_ENTRY_HARD_MAX_CHARS } from '../../utils/memoryPalace/types';
-import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate } from '../../utils/memoryPalace/db';
+import { ROOM_PLATES_UPDATED_EVENT, RoomPlateDB, mutatePlate, mutatePlateWithMemoryNodes } from '../../utils/memoryPalace/db';
 import { MemoryNodeDB } from '../../utils/memoryPalace/db';
-import { backfillRoomPlateEntrySources } from '../../utils/memoryPalace/roomPlates';
+import { backfillRoomPlateEntrySources, confirmRoomPlateEntrySourceCandidate } from '../../utils/memoryPalace/roomPlates';
 import { revisePlateEntryText } from '../../utils/memoryPalace/roomPlateCore';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { FIELD_CLASS } from '../os/fieldStyles';
@@ -83,6 +83,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
     const [notice, setNotice] = useState<string | null>(null);
     const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
     const [sourceNodesByEntry, setSourceNodesByEntry] = useState<Record<string, MemoryNode[]>>({});
+    const [sourceCandidatesByEntry, setSourceCandidatesByEntry] = useState<Record<string, string[]>>({});
     const [loadingTraceId, setLoadingTraceId] = useState<string | null>(null);
 
     // 改到一半时云端整理的结果落库，重读会把 plates 整个换掉，而 editing 里记的还是
@@ -112,15 +113,10 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                     RoomPlateDB.getByCharId(charId),
                     MemoryNodeDB.getByCharId(charId),
                 ]);
-                for (const plate of loaded) {
-                    await mutatePlate(charId, plate.room, fresh => {
-                        const backfilled = backfillRoomPlateEntrySources([fresh], nodes);
-                        return backfilled.changedPlateIds.length ? backfilled.plates[0] : null;
-                    });
-                }
-                const currentPlates = await RoomPlateDB.getByCharId(charId);
+                const candidates = backfillRoomPlateEntrySources(loaded, nodes).candidatesByEntryId;
                 if (!cancelled) {
-                    setPlates(new Map(currentPlates.map(p => [p.room, p])));
+                    setPlates(new Map(loaded.map(p => [p.room, p])));
+                    setSourceCandidatesByEntry(Object.fromEntries(candidates.entries()));
                 }
             } catch (e) {
                 console.warn('[RoomPlatePanel] 加载门牌失败', e);
@@ -226,6 +222,38 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         });
     };
 
+    const confirmSourceCandidate = async (room: PlateRoom, entry: PlateEntry, candidateId: string) => {
+        setNotice(null);
+        try {
+            const saved = await mutatePlateWithMemoryNodes(charId, room, (plate, nodes) => {
+                const target = plate.entries.find(item => item.id === entry.id);
+                if (!target || target.text !== entry.text) {
+                    throw new Error('门牌内容已变化，请重新打开来源审查后再确认。');
+                }
+                const updated = confirmRoomPlateEntrySourceCandidate(
+                    charId, target, candidateId, nodes, Date.now(),
+                );
+                return {
+                    ...plate,
+                    entries: plate.entries.map(item => item.id === entry.id ? updated : item),
+                    updatedAt: Date.now(),
+                };
+            });
+            if (!saved) return;
+            setPlates(previous => new Map(previous).set(saved.room, saved));
+            const [freshNodes, freshPlates] = await Promise.all([
+                MemoryNodeDB.getByCharId(charId),
+                RoomPlateDB.getByCharId(charId),
+            ]);
+            const candidates = backfillRoomPlateEntrySources(freshPlates, freshNodes).candidatesByEntryId;
+            setSourceCandidatesByEntry(Object.fromEntries(candidates.entries()));
+            setSourceNodesByEntry({});
+            setNotice('已人工确认这条来源。后续注入仍会逐轮检查来源节点及其完整祖先链。');
+        } catch (error) {
+            setNotice(error instanceof Error ? error.message : '来源确认失败，请重新打开来源审查。');
+        }
+    };
+
     const commitEdit = () => {
         if (!editing) return;
         const { room, entryId } = editing;
@@ -264,6 +292,7 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
         if (Object.prototype.hasOwnProperty.call(sourceNodesByEntry, entry.id)) return;
         const ids = [...new Set([
             ...(entry.sourceMemoryIds || []),
+            ...(sourceCandidatesByEntry[entry.id] || []),
             ...(entry.sourceHistory || []).flatMap(revision => revision.sourceMemoryIds || []),
         ].filter(id => typeof id === 'string' && id.trim()))];
         if (ids.length === 0) {
@@ -513,6 +542,30 @@ const RoomPlatePanel: React.FC<RoomPlatePanelProps> = ({ charId, userName }) => 
                                                                                 ))}
                                                                             </>
                                                                         )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    )}
+                                                    {(sourceCandidatesByEntry[e.id] || []).length > 0 && (
+                                                        <div className="border-t border-slate-200 pt-2 space-y-2">
+                                                            <div className="text-xs font-bold text-slate-700">可能来源候选（仅精确文本匹配）</div>
+                                                            <p className="text-[10px] leading-relaxed text-amber-700">
+                                                                这些节点正文与门牌条目规范化后完全相同，但这不证明它们就是历史来源。只有你逐条确认后，才会建立来源关联；确认过程会在同一数据库事务中复核节点和祖先链。
+                                                            </p>
+                                                            {(sourceCandidatesByEntry[e.id] || []).map(id => {
+                                                                const node = sourceNodesByEntry[e.id]?.find(item => item.id === id);
+                                                                return (
+                                                                    <div key={id} className="rounded-xl border border-amber-200 bg-white p-2.5">
+                                                                        <div className="flex items-center justify-between gap-2">
+                                                                            <span className="text-[10px] font-mono text-slate-500">{id}</span>
+                                                                            <button type="button" disabled={!node}
+                                                                                onClick={() => void confirmSourceCandidate(room, e, id)}
+                                                                                className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 disabled:opacity-40">
+                                                                                确认这条来源
+                                                                            </button>
+                                                                        </div>
+                                                                        {node && <p className="mt-1.5 text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">{node.content}</p>}
                                                                     </div>
                                                                 );
                                                             })}
