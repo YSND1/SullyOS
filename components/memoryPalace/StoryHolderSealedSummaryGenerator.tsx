@@ -22,6 +22,7 @@ interface Candidate {
     recallContext?: StoryEpistemicRecallContext;
     holderPersonId?: string;
     scope?: MemoryStoryScope;
+    fingerprint?: string;
 }
 
 function sameScope(a: MemoryStoryScope | undefined, b: MemoryStoryScope): boolean {
@@ -33,6 +34,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
     const [generatingBoxId, setGeneratingBoxId] = useState<string | null>(null);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [verifiedFingerprints, setVerifiedFingerprints] = useState<Record<string, string>>({});
 
     const candidates = useMemo<Candidate[]>(() => eventBoxes
         .filter(box => box.charId === charId)
@@ -100,7 +102,10 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                 };
                 return { box, eligible: false, reason: labels[preflight.reason] || '来源核验未通过。' };
             }
-            return { box, eligible: true, recallContext, holderPersonId, scope };
+            return {
+                box, eligible: true, recallContext, holderPersonId, scope,
+                fingerprint: `${preflight.plan.eventBoxSnapshot}:${preflight.plan.sourceSnapshotFingerprint}`,
+            };
         }), [charId, eventBoxes, nodes]);
 
     const handleGenerate = async (candidate: Candidate) => {
@@ -186,7 +191,7 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
         <section style={{ marginBottom: 12, padding: 12, border: '1px solid #c7d2fe', borderRadius: 12, background: '#eef2ff' }}>
             <div style={{ fontSize: 11, fontWeight: 750, color: '#312e81' }}>角色专属封存摘要生成</div>
             <div style={{ marginTop: 4, fontSize: 9, lineHeight: 1.6, color: '#4338ca' }}>
-                只处理同一持有人、同一 Story / Generation / Branch 且所有来源授权均已版本化核验的事件盒。生成时会把成员原文发送给当前配置的记忆整理模型。摘要先以 AI 推断状态保存，不会自动进入角色召回。
+                只处理同一持有人、同一 Story / Generation / Branch 且所有来源授权均已版本化核验的事件盒。生成前还需人工确认该盒是单一连贯事件；混合事件应先拆分。生成时会把成员原文发送给当前配置的记忆整理模型。摘要先以 AI 推断状态保存，不会自动进入角色召回。
             </div>
             {candidates.length === 0 ? (
                 <div style={{ marginTop: 8, fontSize: 9, color: '#64748b' }}>当前角色没有事件盒。</div>
@@ -195,9 +200,10 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                     {candidates.map(candidate => {
                         const existing = nodes.some(node => node.storyHolderSealedSummary?.eventBoxId === candidate.box.id
                             && !node.supersededAt);
+                        const verified = Boolean(candidate.fingerprint && verifiedFingerprints[candidate.box.id] === candidate.fingerprint);
                         return (
-                            <div key={candidate.box.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, borderRadius: 9, background: '#fff', border: '1px solid #e0e7ff' }}>
-                                <div style={{ flex: 1, minWidth: 0 }}>
+                            <div key={candidate.box.id} style={{ display: 'grid', gap: 7, padding: 8, borderRadius: 9, background: '#fff', border: '1px solid #e0e7ff' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>\n                                    <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ fontSize: 10, fontWeight: 700, color: '#1e293b' }}>{candidate.box.name}</div>
                                     <div style={{ marginTop: 2, fontSize: 8, color: candidate.eligible ? '#64748b' : '#92400e' }}>
                                         {candidate.eligible
@@ -205,10 +211,21 @@ export default function StoryHolderSealedSummaryGenerator({ charId, charName, no
                                             : candidate.reason}
                                     </div>
                                 </div>
-                                <button type="button" disabled={!candidate.eligible || generatingBoxId !== null}
+                                {candidate.eligible && candidate.fingerprint && (
+                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 8, lineHeight: 1.5, color: '#475569' }}>
+                                        <input type="checkbox" checked={verified} onChange={event => setVerifiedFingerprints(previous => {
+                                            const next = { ...previous };
+                                            if (event.target.checked) next[candidate.box.id] = candidate.fingerprint!;
+                                            else delete next[candidate.box.id];
+                                            return next;
+                                        })} />
+                                        <span>我已核对本盒只包含一个连贯事件，没有混入其他世次、分支或 IF 线。</span>
+                                    </label>
+                                )}
+                                <button type="button" disabled={!candidate.eligible || !verified || generatingBoxId !== null}
                                     onClick={() => void handleGenerate(candidate)}
                                     style={{ flexShrink: 0, border: '1px solid #a5b4fc', borderRadius: 7, padding: '6px 8px', background: candidate.eligible ? '#fff' : '#f8fafc', color: candidate.eligible ? '#3730a3' : '#94a3b8', fontSize: 9, fontWeight: 700 }}>
-                                    {generatingBoxId === candidate.box.id ? '正在整理…' : '生成私有摘要'}
+                                    {generatingBoxId === candidate.box.id ? '正在整理…' : verified ? '生成私有摘要' : '先核对事件范围'}
                                 </button>
                             </div>
                         );
