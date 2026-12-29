@@ -50,12 +50,29 @@ export interface StoryEpistemicScope {
     branchId: string;
 }
 
+export interface StoryEpistemicAuthorizationSnapshot {
+    /** Stable identity of the authorization decision captured for this source. */
+    snapshotId: string;
+    /** Monotonic revision within the source authorization stream. */
+    revision: number;
+    /** Wall-clock time when this authorization snapshot was captured. */
+    capturedAt: number;
+    /** Source content revision to which the authorization applies. */
+    sourceRevisionId?: string;
+    /** Revocation is source-local; derived records must re-evaluate all source snapshots. */
+    revokedAt?: number;
+    revokedByPersonId?: string;
+    revocationReason?: string;
+}
+
 export interface StoryEpistemicSourceAuthorization {
     holderPersonId: string;
     audience: StoryEpistemicAudience;
     recipientPersonIds: string[];
     acquisition: StoryEpistemicAcquisition;
     tellerPersonId?: string;
+    /** Optional for legacy records; required by new source-write adapters. */
+    snapshot?: StoryEpistemicAuthorizationSnapshot;
 }
 
 export interface StoryEpistemicSource {
@@ -137,7 +154,8 @@ export type StoryEpistemicDenialReason =
     | 'cross_generation_unconfirmed'
     | 'audience_denied'
     | 'report_without_teller'
-    | 'source_authorization_mismatch';
+    | 'source_authorization_mismatch'
+    | 'source_revoked';
 
 export type StoryEpistemicAccess =
     | { allowed: true; reason: 'allowed' }
@@ -145,6 +163,21 @@ export type StoryEpistemicAccess =
 
 const nonEmpty = (value: unknown): value is string =>
     typeof value === 'string' && value.trim().length > 0;
+
+function isValidAuthorizationSnapshot(snapshot: StoryEpistemicAuthorizationSnapshot | undefined): boolean {
+    if (snapshot === undefined) return true; // Legacy records retain their existing compatibility path.
+    if (!snapshot || !nonEmpty(snapshot.snapshotId)
+        || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1
+        || !Number.isFinite(snapshot.capturedAt) || snapshot.capturedAt < 0
+        || (snapshot.sourceRevisionId !== undefined && !nonEmpty(snapshot.sourceRevisionId))) return false;
+    const hasRevocation = snapshot.revokedAt !== undefined
+        || snapshot.revokedByPersonId !== undefined
+        || snapshot.revocationReason !== undefined;
+    if (!hasRevocation) return true;
+    return Number.isFinite(snapshot.revokedAt) && (snapshot.revokedAt as number) >= snapshot.capturedAt
+        && nonEmpty(snapshot.revokedByPersonId)
+        && nonEmpty(snapshot.revocationReason);
+}
 
 const EPISTEMIC_KINDS: StoryEpistemicKind[] = ['fact', 'observation', 'awareness', 'knowledge', 'belief', 'narrative_memory'];
 const ACQUISITIONS: StoryEpistemicAcquisition[] = ['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'];
@@ -230,6 +263,7 @@ export function hasCompleteStoryEpistemicSourceAuthorization(record: StoryEpiste
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
             && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
+            && isValidAuthorizationSnapshot(authorization.snapshot)
             && storyEpistemicSourceAuthorizationCoversRecord(source, record);
     });
 }
@@ -281,7 +315,8 @@ export function evaluateStoryEpistemicAccess(
             && Array.isArray(authorization.recipientPersonIds)
             && authorization.recipientPersonIds.every(nonEmpty)
             && (authorization.tellerPersonId === undefined || nonEmpty(authorization.tellerPersonId))
-            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId));
+            && (authorization.acquisition !== 'reported' || nonEmpty(authorization.tellerPersonId))
+            && isValidAuthorizationSnapshot(authorization.snapshot);
     };
     if (!validSource(record.source)
         || (record.sources !== undefined && (!Array.isArray(record.sources)
@@ -289,6 +324,9 @@ export function evaluateStoryEpistemicAccess(
         return { allowed: false, reason: 'missing_source' };
     }
     const sourceEvidence = record.sources ? [record.source, ...record.sources] : [record.source];
+    if (sourceEvidence.some(source => source.authorization.snapshot?.revokedAt !== undefined)) {
+        return { allowed: false, reason: 'source_revoked' };
+    }
     if (sourceEvidence.some(source => !storyEpistemicSourceAuthorizationCoversRecord(source, record))) {
         return { allowed: false, reason: 'source_authorization_mismatch' };
     }
