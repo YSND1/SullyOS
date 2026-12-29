@@ -83,6 +83,20 @@ describe('story memory isolation scope', () => {
         expect(canContinueEventBoxScopeOperation(undefined, audit)).toBe(false);
     });
 
+    it('does not treat Epistemic-only legacy records as ordinary unclassified memories', () => {
+        const epistemicOnly = {
+            id: 'epistemic-without-source',
+            epistemic: {
+                scope: { storyId: 'story', generationId: 'life', branchId: 'main' },
+                holderPersonId: 'person-a',
+                status: 'active',
+            },
+            tags: [],
+            sourceRefs: [],
+        };
+        expect(resolveMemoryNodeStoryScopeForGrouping(epistemicOnly).status).toBe('legacy_story_unresolved');
+    });
+
     it('honors a fingerprinted user confirmation that a legacy Story-marked node is general', () => {
         const confirmedGeneral = {
             id: 'legacy-confirmed-general',
