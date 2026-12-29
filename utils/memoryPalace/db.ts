@@ -176,6 +176,10 @@ export function memorySourceSnapshotKey(node: MemoryNode): string {
     return JSON.stringify({
         edit: memoryEditKey(node),
         entities: node.entities ?? [],
+        valence: node.valence ?? null,
+        arousal: node.arousal ?? null,
+        archived: node.archived ?? null,
+        supersededAt: node.supersededAt ?? null,
         relativeTimeAnchor: node.relativeTimeAnchor ?? null,
         storyScope: node.storyScope ?? null,
         sourceRefs: node.sourceRefs ?? [],
@@ -1687,8 +1691,12 @@ export const EventBoxDB = {
                 try {
                     const fresh = boxRequest.result as EventBox | undefined;
                     if (!fresh || fresh.charId !== snapshot.charId) throw new MemoryCommitConflictError('事件盒已删除，整合未保存');
-                    if (fresh.summaryNodeId !== snapshot.summaryNodeId || fresh.lastCompressedAt !== snapshot.lastCompressedAt) {
-                        throw new MemoryCommitConflictError('事件盒已被其他整合更新，请重新整合');
+                    if (fresh.summaryNodeId !== snapshot.summaryNodeId || fresh.lastCompressedAt !== snapshot.lastCompressedAt
+                        || fresh.name !== snapshot.name
+                        || JSON.stringify(fresh.tags || []) !== JSON.stringify(snapshot.tags || [])
+                        || JSON.stringify(fresh.storyScope || null) !== JSON.stringify(snapshot.storyScope || null)
+                        || JSON.stringify(fresh.summaryCoveredMemoryIds ?? null) !== JSON.stringify(snapshot.summaryCoveredMemoryIds ?? null)) {
+                        throw new MemoryCommitConflictError('事件盒名称、剧情范围、摘要覆盖或摘要版本已变化，请重新整合');
                     }
                     const members = new Set([...fresh.archivedMemoryIds, ...fresh.liveMemoryIds]);
                     const current = reads.map(read => read.result as MemoryNode | undefined);
