@@ -113,7 +113,7 @@ export function suggestEventBoxSplitGroups(
 
     // Link-connected components are only a weak hint: no semantic similarity or
     // missing link is treated as proof that two scenes are separate events.
-    if (!hasScopeMismatch && movableMembers.length >= 4) {
+    if (!hasScopeMismatch && conflicts.length === 0 && movableMembers.length >= 4) {
         const ids = new Set(movableMembers.map(node => node.id));
         const parent = new Map<string, string>(movableMembers.map(node => [node.id, node.id]));
         const find = (id: string): string => {
