@@ -682,13 +682,16 @@ export default function MemoryEventGraphPanel({
                     membershipAudits.map(({ audit, sourceName }) => <div key={audit.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid #f1f5f9' }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 10, color: '#334155' }}>
-                                {sourceName} · {audit.action === 'detach' ? '解除绑定' : audit.action === 'split' ? `拆分至 ${boxById.get(audit.targetBoxId || '')?.name || '新事件'}` : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
+                                {sourceName} · {audit.action === 'attach' ? '从未归盒列表加入'
+                                    : audit.action === 'detach' ? '解除绑定'
+                                        : audit.action === 'split' ? `拆分至 ${boxById.get(audit.targetBoxId || '')?.name || '新事件'}`
+                                            : `移动至 ${boxById.get(audit.targetBoxId || '')?.name || '目标事件'}`}
                             </div>
                             <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
                                 {memoryById.get(audit.memoryNodeId)?.content?.slice(0, 72) || audit.memoryNodeId}
                             </div>
                             <div style={{ marginTop: 3, fontSize: 9, color: '#94a3b8' }}>
-                                {new Date(audit.at).toLocaleString('zh-CN')} · {audit.sourceCollection === 'archived' ? '原为已归档成员' : '原为活跃成员'}
+                                {new Date(audit.at).toLocaleString('zh-CN')} · {audit.sourceCollection === 'unboxed' ? '原为未归盒成员' : audit.sourceCollection === 'archived' ? '原为已归档成员' : '原为活跃成员'}
                                 {audit.undoneAt ? ' · 已撤销' : ''}
                             </div>
                         </div>
