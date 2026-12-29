@@ -49,6 +49,7 @@ export type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import { isPlateRoom, mergePlateEntries } from './roomPlateCore';
 import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import { isLegacyStoryScopeUnverified } from './storyProvenance';
 
 // ─── LLM 蒸馏调用 ─────────────────────────────────────
 
@@ -714,6 +715,7 @@ function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
             && !node.supersededAt
             && !node.storyScope
             && !node.epistemic
+            && !isLegacyStoryScopeUnverified(node)
             && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
             && (!node.isBoxSummary || parentIds.length > 0)
             && parentIds.every(verifyId));
@@ -723,6 +725,7 @@ function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
     };
     const verifyNode = (node: MemoryNode): boolean => {
         if (node.charId !== charId || node.supersededAt || node.storyScope || node.epistemic
+            || isLegacyStoryScopeUnverified(node)
             || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)) return false;
         const parentIds = [...(node.derivedFromMemoryIds || []), ...(node.sourceId ? [node.sourceId] : [])];
         if (node.isBoxSummary && parentIds.length === 0) return false;
