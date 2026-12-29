@@ -29,6 +29,7 @@ export interface LegacyStoryMirrorPairRejection {
         | 'central_message_not_story_theater'
         | 'missing_theater_id'
         | 'theater_mismatch'
+        | 'invalid_recorded_at'
         | 'duplicate_mirror_reference';
 }
 
@@ -135,6 +136,14 @@ export function auditLegacyStoryMirrorPairs(messages: Message[]): LegacyStoryMir
                 mirrorMessageId: mirror.id,
                 centralMessageId: centralId,
                 reason: 'theater_mismatch',
+            });
+            continue;
+        }
+        if (!Number.isFinite(mirror.timestamp) || !Number.isFinite(central.timestamp)) {
+            rejectedMirrors.push({
+                mirrorMessageId: mirror.id,
+                centralMessageId: centralId,
+                reason: 'invalid_recorded_at',
             });
             continue;
         }
