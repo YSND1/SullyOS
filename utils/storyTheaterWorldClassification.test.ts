@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesWorldPrimaryCategory, resolveWorldPrimaryCategoryId } from './storyWorldClassification';
+import { isRemovedWorldPrimaryCategory, matchesWorldPrimaryCategory, resolveWorldPrimaryCategoryId } from './storyWorldClassification';
 
 const categories = [{ id: 'fantasy', label: '奇幻' }, { id: 'modern', label: '现代' }];
 
@@ -18,6 +18,15 @@ describe('world primary category is independent from behavior kind', () => {
         const world = { kind: 'compass', categoryId: undefined };
         expect(matchesWorldPrimaryCategory(world, 'compass', categories)).toBe(false);
         expect(matchesWorldPrimaryCategory(world, 'unclassified', categories)).toBe(true);
+    });
+    it('does not treat a missing legacy category as a removed category during catalog edits', () => {
+        expect(isRemovedWorldPrimaryCategory(undefined, categories)).toBe(false);
+        expect(isRemovedWorldPrimaryCategory(null, categories)).toBe(false);
+        expect(isRemovedWorldPrimaryCategory('unclassified', categories)).toBe(false);
+    });
+    it('reassigns only an explicitly removed user category to unclassified', () => {
+        expect(isRemovedWorldPrimaryCategory('deleted-category', categories)).toBe(true);
+        expect(isRemovedWorldPrimaryCategory('fantasy', categories)).toBe(false);
     });
     it('keeps all inclusive and filters only by explicit categoryId', () => {
         expect(matchesWorldPrimaryCategory({ categoryId: undefined }, 'all', categories)).toBe(true);
