@@ -38,6 +38,7 @@ import StoryCanonPanel from './StoryCanonPanel';
 import StoryPlotSearchPanel from './StoryPlotSearchPanel';
 import CompassWizard from './CompassWizard';
 import { createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, normalizeBranchWorldTagIds, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { isRemovedWorldPrimaryCategory } from '../../../utils/storyWorldClassification';
 
 interface Props {
     onSwitchCompanion: () => void;
@@ -165,18 +166,16 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         const affected = latestEntries.filter(item => {
             const world = item.branch?.world;
             if (item.branch?.rootId !== root.id || !world) return false;
-            const effectiveCategoryId = world.categoryId || world.kind;
-            const categoryRemoved = effectiveCategoryId !== 'unclassified' && !validIds.has(effectiveCategoryId);
+            const categoryRemoved = isRemovedWorldPrimaryCategory(world.categoryId, normalized.categories || []);
             const tagRemoved = (world.tagIds || []).some(id => !validTagIds.has(id));
             return categoryRemoved || tagRemoved;
         });
         const reassigned: StoryTheaterEntry[] = [];
         for (const item of affected) {
             const world = item.branch!.world!;
-            const effectiveCategoryId = world.categoryId || world.kind;
-            const categoryValid = effectiveCategoryId === 'unclassified' || validIds.has(effectiveCategoryId);
+            const categoryRemoved = isRemovedWorldPrimaryCategory(world.categoryId, normalized.categories || []);
             const next = await patchStoryTheaterBranchWorld(item.id, {
-                ...(!categoryValid ? { categoryId: 'unclassified' } : {}),
+                ...(categoryRemoved ? { categoryId: 'unclassified' } : {}),
                 tagIds: normalizeBranchWorldTagIds(world.tagIds, normalized.tags || []),
             });
             reassigned.push(next);
