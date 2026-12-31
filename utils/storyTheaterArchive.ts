@@ -1055,6 +1055,96 @@ export async function saveStoryPersonGraphAtomic(
     });
 }
 
+/**
+ * Returns a branch world and records its explicitly confirmed summary in the root
+ * in one IndexedDB transaction. A failed root write must never leave the branch
+ * marked returned (or vice versa).
+ */
+export async function returnStoryTheaterBranchAtomic(
+    branchId: string,
+    summary: string,
+): Promise<{ branch: StoryTheaterEntry; root: StoryTheaterEntry }> {
+    const db = await openDB();
+    const confirmedSummary = summary.trim().slice(0, 4000);
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const branchRead = store.get(branchId);
+        let updatedBranch: StoryTheaterEntry | undefined;
+        let updatedRoot: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => updatedBranch && updatedRoot
+            ? resolve({ branch: updatedBranch, root: updatedRoot })
+            : reject(new Error('分支返回事务未完整写入'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('分支返回失败，主线与分支均未更改'));
+        branchRead.onsuccess = () => {
+            try {
+                const currentBranch = branchRead.result as StoryTheaterEntry | undefined;
+                if (!currentBranch?.branch?.world) throw new Error('这个分支没有可返回的世界记录');
+                if (currentBranch.branch.world.status !== 'active') throw new Error('这个分支世界已结束或不可返回');
+                const rootRead = store.get(currentBranch.branch.rootId);
+                rootRead.onsuccess = () => {
+                    try {
+                        const currentRoot = rootRead.result as StoryTheaterEntry | undefined;
+                        if (!currentRoot || currentRoot.branch || currentRoot.id !== currentBranch.branch!.rootId) {
+                            throw new Error('找不到世界所属的主线，未执行返回操作');
+                        }
+                        const now = Date.now();
+                        const worldName = currentBranch.branch!.world!.worldName || currentBranch.branch!.name;
+                        updatedBranch = {
+                            ...currentBranch,
+                            branch: {
+                                ...currentBranch.branch!,
+                                world: {
+                                    ...currentBranch.branch!.world!,
+                                    status: 'returned',
+                                    returnedAt: now,
+                                    returnSummary: confirmedSummary,
+                                },
+                            },
+                            updatedAt: now,
+                        };
+                        updatedRoot = confirmedSummary
+                            ? {
+                                ...currentRoot,
+                                branchWorldReturnNotes: [
+                                    ...(currentRoot.branchWorldReturnNotes || []),
+                                    {
+                                        id: `branch-return-${currentBranch.id}-${now}`,
+                                        sourceBranchId: currentBranch.id,
+                                        worldName,
+                                        summary: confirmedSummary,
+                                        createdAt: now,
+                                    },
+                                ].slice(-30),
+                                updatedAt: now,
+                            }
+                            : currentRoot;
+                        store.put(updatedBranch);
+                        if (confirmedSummary) store.put(updatedRoot);
+                    } catch (error) {
+                        failure = error;
+                        try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                    }
+                };
+                rootRead.onerror = () => {
+                    failure = rootRead.error || new Error('读取主线失败，未执行返回操作');
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                };
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+        branchRead.onerror = () => {
+            failure = branchRead.error || new Error('读取分支失败，未执行返回操作');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+    });
+}
+
+
 export async function patchStoryTheaterBranchWorld(
     entryId: string,
     patch: Partial<StoryBranchWorldConfig>,
