@@ -19,6 +19,7 @@ import {
     saveStoryPersonGraphAtomic,
     patchStoryTheaterRootTriggerConfig,
     patchStoryTheaterBranchWorld,
+    returnStoryTheaterBranchAtomic,
     truncateStoryTheaterFrom,
     unpackLatestStoryArchive,
 } from './storyTheaterArchive';
@@ -691,5 +692,71 @@ describe('root world trigger config field patch', () => {
             ...base,
             keywords: [{ id: 'this-tab', phrase: 'this tab', kind: 'compass' as const }],
         })).rejects.toThrow('主线世界分类或标签目录已在其他页面更新');
+    });
+});
+
+
+describe('atomic branch-world return', () => {
+    async function seedReturnBranch() {
+        const branchId = `return-branch-${serial}`;
+        const world = {
+            version: 1, kind: 'compass', worldName: '白塔', worldNameAuthor: 'user',
+            creator: 'user', settingAuthor: 'user', setting: '', eraAuthor: 'user',
+            era: '', sceneAuthor: 'user', scene: '', rulesAuthor: 'user', rules: '',
+            participants: [], allowMidCourseChanges: true,
+            allowedChanges: { cognition: false, hypnosis: false, appearance: false, personality: false, gender: false, compulsions: false, worldRules: false },
+            worldEditor: 'user', endControl: 'user', exitCarryover: 'review',
+            entryRequest: '', entryRequestSent: true, status: 'active', createdAt: 10,
+        } as any;
+        const branch: StoryTheaterEntry = {
+            ...entry,
+            id: branchId,
+            branch: { rootId: entry.id, parentId: entry.id, name: '白塔分支', forkFloor: 0, world },
+        };
+        await DB.saveStoryTheater(branch);
+        return branch;
+    }
+
+    it('writes the returned branch and confirmed root note together', async () => {
+        const branch = await seedReturnBranch();
+        const result = await returnStoryTheaterBranchAtomic(branch.id, '她把信留在白塔。');
+        expect(result.branch.branch?.world).toMatchObject({
+            status: 'returned',
+            returnSummary: '她把信留在白塔。',
+        });
+        expect(result.root.branchWorldReturnNotes).toEqual([expect.objectContaining({
+            sourceBranchId: branch.id,
+            worldName: '白塔',
+            summary: '她把信留在白塔。',
+        })]);
+        const stored = await DB.getStoryTheaters();
+        expect(stored.find(item => item.id === branch.id)?.branch?.world?.status).toBe('returned');
+        expect(stored.find(item => item.id === entry.id)?.branchWorldReturnNotes).toHaveLength(1);
+    });
+
+    it('does not partially return a branch when the root write fails', async () => {
+        const branch = await seedReturnBranch();
+        const originalPut = IDBObjectStore.prototype.put;
+        const failRootWrite = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: any[]) {
+            const value = args[0] as { id?: string };
+            if (this.name === 'story_theaters' && value?.id === entry.id) throw new Error('simulated root write failure');
+            return originalPut.apply(this, args as [any, IDBValidKey?]);
+        });
+        try {
+            await expect(returnStoryTheaterBranchAtomic(branch.id, '不应留下半次返回')).rejects.toThrow('simulated root write failure');
+        } finally {
+            failRootWrite.mockRestore();
+        }
+        const stored = await DB.getStoryTheaters();
+        expect(stored.find(item => item.id === branch.id)?.branch?.world?.status).toBe('active');
+        expect(stored.find(item => item.id === entry.id)?.branchWorldReturnNotes).toBeUndefined();
+    });
+
+    it('rejects duplicate return attempts without adding a second root note', async () => {
+        const branch = await seedReturnBranch();
+        await returnStoryTheaterBranchAtomic(branch.id, '只记录一次。');
+        await expect(returnStoryTheaterBranchAtomic(branch.id, '重复记录。')).rejects.toThrow('已结束或不可返回');
+        const root = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
+        expect(root.branchWorldReturnNotes).toHaveLength(1);
     });
 });
