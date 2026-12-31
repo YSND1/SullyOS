@@ -82,16 +82,22 @@ export function planBranchCarryover(
       blocked.push({ itemId: item.id, reason: invalid });
       continue;
     }
+
+    // Decisions that are not eligible for this return are reported independently.
+    // They must not reserve an idempotency key or make a later rejected/proposed
+    // record look like a duplicate merely because both were supplied in one batch.
+    if (item.decision !== 'approved') {
+      blocked.push({ itemId: item.id, reason: item.decision === 'applied' ? 'already_applied' : 'not_approved' });
+      continue;
+    }
+
     if (seenIds.has(item.id) || seenKeys.has(item.idempotencyKey)) {
       blocked.push({ itemId: item.id, reason: 'duplicate_in_batch' });
       continue;
     }
     seenIds.add(item.id);
     seenKeys.add(item.idempotencyKey);
-    if (item.decision !== 'approved') {
-      blocked.push({ itemId: item.id, reason: item.decision === 'applied' ? 'already_applied' : 'not_approved' });
-      continue;
-    }
+
     if (item.timing === 'after_return_review' && !context.now) {
       blocked.push({ itemId: item.id, reason: 'review_time_required' });
       continue;
