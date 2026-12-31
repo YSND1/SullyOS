@@ -20,7 +20,7 @@ import {
 } from '../../../utils/storyTheater';
 import StoryMaskBox from './StoryMaskBox';
 import StoryPresetMaker from './StoryPresetMaker';
-import { archiveStoryManually, patchStoryTheaterBranchWorld, patchStoryTheaterRootTriggerConfig, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
+import { archiveStoryManually, patchStoryTheaterBranchWorld, patchStoryTheaterRootTriggerConfig, returnStoryTheaterBranchAtomic, saveStoryCanonArchiveAtomic, saveStoryPersonGraphAtomic, saveStoryTheaterPreservingArchives } from '../../../utils/storyTheaterArchive';
 import StoryTheaterEditor from './StoryTheaterEditor';
 import StoryTheaterSession from './StoryTheaterSession';
 import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
@@ -238,30 +238,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     }, [addToast, entries, saveRootWorldTriggers]);
 
     const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
-        const all = (await DB.getStoryTheaters()).map(normalizeStoryTheater);
-        const freshBranch = all.find(item => item.id === branch.id);
-        if (!freshBranch?.branch?.world) throw new Error('这个分支没有可返回的世界记录');
-        const rootId = freshBranch.branch.rootId;
-        const root = all.find(item => item.id === rootId);
-        if (!root) throw new Error('找不到世界所属的主线，未执行返回操作');
-        const now = Date.now();
-        const worldName = freshBranch.branch.world.worldName || freshBranch.branch.name;
-        const updatedBranch = await patchStoryTheaterBranchWorld(freshBranch.id, {
-            status: 'returned',
-            returnedAt: now,
-            returnSummary: summary.trim(),
-        });
-        const updatedRoot = summary.trim()
-            ? await saveStoryTheaterPreservingArchives({
-                ...root,
-                branchWorldReturnNotes: [
-                    ...(root.branchWorldReturnNotes || []),
-                    { id: `branch-return-${freshBranch.id}-${now}`, sourceBranchId: freshBranch.id, worldName, summary: summary.trim().slice(0, 4000), createdAt: now },
-                ].slice(-30),
-                updatedAt: now,
-            })
-            : root;
-        setEntries(current => [updatedBranch, ...(updatedRoot.id === updatedBranch.id ? [] : [updatedRoot]), ...current.filter(item => item.id !== updatedBranch.id && item.id !== updatedRoot.id)].sort((a,b) => b.updatedAt-a.updatedAt));
+        const { branch: updatedBranch, root: updatedRoot } = await returnStoryTheaterBranchAtomic(branch.id, summary);
+        setEntries(current => [updatedBranch, updatedRoot, ...current.filter(item => item.id !== updatedBranch.id && item.id !== updatedRoot.id)].sort((a,b) => b.updatedAt-a.updatedAt));
         setActiveEntry(updatedRoot);
         setView('session');
         addToast(summary.trim() ? '已返回主线，确认的经历已记录在主线中' : '已返回主线，分支经历仍独立保存在世界索引', 'success');
