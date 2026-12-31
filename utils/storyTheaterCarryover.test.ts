@@ -21,7 +21,10 @@ describe('structured branch carryover', () => {
     expect(planBranchCarryover([item()], context).accepted).toHaveLength(1);
   });
   it('keeps proposed and rejected items out', () => {
-    const result = planBranchCarryover([item({ decision: 'proposed' }), item({ id: 'x', decision: 'rejected' })], context);
+    const result = planBranchCarryover([
+      item({ decision: 'proposed' }),
+      item({ id: 'x', idempotencyKey: 'branch-a:x', decision: 'rejected' }),
+    ], context);
     expect(result.accepted).toHaveLength(0);
     expect(result.blocked.map(x => x.reason)).toEqual(['not_approved', 'not_approved']);
   });
