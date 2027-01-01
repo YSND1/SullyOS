@@ -1,4 +1,5 @@
 import type { APIConfig, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import { planBranchCarryover, type BranchCarryoverItem } from './storyTheaterCarryover';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -1054,6 +1055,127 @@ export async function saveStoryPersonGraphAtomic(
         };
     });
 }
+
+/**
+ * Returns a branch world and records its explicitly confirmed summary in the root
+ * in one IndexedDB transaction. A failed root write must never leave the branch
+ * marked returned (or vice versa).
+ */
+export async function returnStoryTheaterBranchAtomic(
+    branchId: string,
+    summary: string,
+    carryoverItems: BranchCarryoverItem[] = [],
+): Promise<{ branch: StoryTheaterEntry; root: StoryTheaterEntry }> {
+    const db = await openDB();
+    const confirmedSummary = summary.trim().slice(0, 4000);
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const branchRead = store.get(branchId);
+        let updatedBranch: StoryTheaterEntry | undefined;
+        let updatedRoot: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => updatedBranch && updatedRoot
+            ? resolve({ branch: updatedBranch, root: updatedRoot })
+            : reject(new Error('分支返回事务未完整写入'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('分支返回失败，主线与分支均未更改'));
+        branchRead.onsuccess = () => {
+            try {
+                const currentBranch = branchRead.result as StoryTheaterEntry | undefined;
+                if (!currentBranch?.branch?.world) throw new Error('这个分支没有可返回的世界记录');
+                if (currentBranch.branch.world.status !== 'active') throw new Error('这个分支世界已结束或不可返回');
+                const rootRead = store.get(currentBranch.branch.rootId);
+                rootRead.onsuccess = () => {
+                    try {
+                        const currentRoot = rootRead.result as StoryTheaterEntry | undefined;
+                        if (!currentRoot || currentRoot.branch || currentRoot.id !== currentBranch.branch!.rootId) {
+                            throw new Error('找不到世界所属的主线，未执行返回操作');
+                        }
+                        const now = Date.now();
+                        if (carryoverItems.length > 0 && currentBranch.branch!.world!.exitCarryover !== 'review') {
+                            throw new Error('当前分支未启用结构化记忆带回审核，已拒绝写入。');
+                        }
+                        const carryoverPlan = planBranchCarryover(carryoverItems, {
+                            sourceBranchId: currentBranch.id,
+                            sourceRootId: currentBranch.branch!.rootId,
+                            destinationBranchId: currentBranch.branch!.rootId,
+                            allowedHolderIds: currentBranch.characterIds.filter(Boolean),
+                            now,
+                        });
+                        if (carryoverPlan.blocked.length > 0) {
+                            throw new Error(`结构化记忆带回审核未通过：${carryoverPlan.blocked.map(item => item.reason).join('、')}`);
+                        }
+                        const existingRecords = currentRoot.branchWorldCarryoverRecords || [];
+                        const existingKeys = new Set(existingRecords.map(item => item.idempotencyKey));
+                        const existingIds = new Set(existingRecords.map(item => item.id));
+                        if (carryoverPlan.accepted.some(item => existingKeys.has(item.idempotencyKey) || existingIds.has(item.id))) {
+                            throw new Error('这批结构化记忆带回记录已处理，拒绝重复写入。');
+                        }
+                        const persistedCarryover = carryoverPlan.accepted.map(item => ({
+                            ...item,
+                            sourceMessageIds: [...item.sourceMessageIds],
+                            decision: item.timing === 'on_return' ? 'applied' as const : 'approved' as const,
+                            ...(item.timing === 'on_return' ? { appliedAt: now } : {}),
+                        }));
+                        const worldName = currentBranch.branch!.world!.worldName || currentBranch.branch!.name;
+                        updatedBranch = {
+                            ...currentBranch,
+                            branch: {
+                                ...currentBranch.branch!,
+                                world: {
+                                    ...currentBranch.branch!.world!,
+                                    status: 'returned',
+                                    returnedAt: now,
+                                    returnSummary: confirmedSummary,
+                                },
+                            },
+                            updatedAt: now,
+                        };
+                        updatedRoot = confirmedSummary || persistedCarryover.length > 0
+                            ? {
+                                ...currentRoot,
+                                ...(persistedCarryover.length > 0 ? {
+                                    branchWorldCarryoverRecords: [...existingRecords, ...persistedCarryover],
+                                } : {}),
+                                ...(confirmedSummary ? {
+                                    branchWorldReturnNotes: [
+                                        ...(currentRoot.branchWorldReturnNotes || []),
+                                        {
+                                            id: `branch-return-${currentBranch.id}-${now}`,
+                                            sourceBranchId: currentBranch.id,
+                                            worldName,
+                                            summary: confirmedSummary,
+                                            createdAt: now,
+                                        },
+                                    ].slice(-30),
+                                } : {}),
+                                updatedAt: now,
+                            }
+                            : currentRoot;
+                        store.put(updatedBranch);
+                        if (confirmedSummary) store.put(updatedRoot);
+                    } catch (error) {
+                        failure = error;
+                        try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                    }
+                };
+                rootRead.onerror = () => {
+                    failure = rootRead.error || new Error('读取主线失败，未执行返回操作');
+                    try { tx.abort(); } catch { /* transaction may already be aborting */ }
+                };
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+        branchRead.onerror = () => {
+            failure = branchRead.error || new Error('读取分支失败，未执行返回操作');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+    });
+}
+
 
 export async function patchStoryTheaterBranchWorld(
     entryId: string,

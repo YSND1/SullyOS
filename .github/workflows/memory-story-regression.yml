@@ -10,6 +10,7 @@ on:
       - 'utils/amsgPlateJob*.ts'
       - 'components/character/RoomPlatePanel.tsx'
       - 'utils/storyTheater*.ts'
+      - 'utils/storyBranchCarryover*.ts'
       - 'utils/storySummaryBoxes.ts'
       - 'components/date/story/**'
       - 'package.json'
@@ -68,3 +69,4 @@ jobs:
           utils/storyTheaterReply.test.ts
           utils/storyTheaterArchive.test.ts
           utils/storyTheaterBranches.test.ts
+          utils/storyTheaterCarryover.test.ts
