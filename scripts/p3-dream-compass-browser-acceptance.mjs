@@ -95,30 +95,39 @@ async function passUnofficialSourceGate(page) {
 }
 
 async function clickAppEntry(page) {
-  const lockScreenEntry = page.getByText(/TAP\\s+TO\\s+UNLOCK/i);
-  const bodyText = await page.locator('body').innerText().catch(() => '');
-  if (/TAP\\s+TO\\s+UNLOCK/i.test(bodyText)) {
-    await capture(page, '03-lock-screen-before-unlock.png');
-    const box = await lockScreenEntry.first().boundingBox().catch(() => null);
-    if (box) {
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    } else {
-      const viewport = page.viewportSize() || { width: 430, height: 900 };
-      await page.mouse.click(viewport.width / 2, viewport.height * 0.965);
-    }
-    await page.waitForFunction(() => !/TAP\\s+TO\\s+UNLOCK/i.test(document.body?.innerText || ''), null, { timeout: 12000 });
-    await page.waitForTimeout(1200);
-    await capture(page, '04-launcher-home.png');
-    recordStep('已点击锁屏底部解锁区域，且 TAP TO UNLOCK 文案消失');
-  }
-
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
     await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
     await page.waitForTimeout(1200);
     recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
   }
+
   await passUnofficialSourceGate(page);
+  await page.waitForTimeout(700);
+
+  let currentBodyText = await page.locator('body').innerText().catch(() => '');
+  if (currentBodyText.toLowerCase().includes('tap to unlock')) {
+    await capture(page, '03-lock-screen-before-unlock.png');
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    const matchingRoots = await lockScreenRoot.count();
+    recordStep('检测到锁屏，定位其真实点击容器', { matchingRoots });
+    if (matchingRoots === 0) {
+      throw new Error('页面显示 Tap to Unlock，但没有找到源码定义的 cursor-pointer 锁屏点击容器。');
+    }
+    await clickVisible(lockScreenRoot, '点击真实锁屏容器触发 unlock()');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await page.waitForTimeout(900);
+    await capture(page, '04-launcher-home.png');
+    recordStep('真实锁屏容器已触发解锁，Tap to Unlock 文案消失');
+  } else {
+    recordStep('启动提醒处理后没有锁屏遮挡', { bodyText: currentBodyText.slice(0, 500) });
+  }
 
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
@@ -135,7 +144,7 @@ async function clickAppEntry(page) {
     }
   }
   const visibleText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('解锁后首页没有找到“见面”应用入口。当前页面文本：\\n' + visibleText.slice(0, 4000));
+  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
 }
 
 async function openStorySurface(page) {
