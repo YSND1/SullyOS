@@ -16,6 +16,7 @@ import {
     buildStoryCharacterTagsContext,
     buildBareTheaterActorContext,
     buildStoryArchiveMemoryEnvelope,
+    buildTheaterPersona,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
     buildStoryIdentityGuard,
@@ -52,13 +53,176 @@ import {
     selectStoryTheaterMessagesVisibleToCharacter,
     selectStoryTheaterWorldbooksForPrompt,
     selectSharedStoryTheaterWorldbooks,
+    shouldIncludeStoryTheaterMaskMemory,
+    shouldIncludeStoryTheaterArchiveSummaries,
     selectStoryTheaterPublicMessages,
+    selectStoryTheaterPromptHistory,
+    selectStoryTheaterPublicMessages,
+    projectStoryTheaterUserInstruction,
+    shouldMirrorStoryTheaterMessage,
+    buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
     formatActorRecentMessages,
     formatStoryTheaterExport,
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater archive summary visibility', () => {
+    it('keeps unprojected archive summaries out of every character prompt', () => {
+        expect(shouldIncludeStoryTheaterArchiveSummaries(2, 'user')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(1, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'user')).toBe(true);
+    });
+});
+
+describe('Story Theater prompt-level history isolation', () => {
+    const entry = {
+        id: 'branch-a',
+        characterIds: ['actor-a', 'actor-b'],
+        branch: { world: { participants: [] } },
+    } as unknown as import('../types').StoryTheaterEntry;
+    const publicFloor = {
+        id: 1, role: 'assistant', content: 'inherited public', timestamp: 1,
+        metadata: {
+            theaterInheritedFloor: true,
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: 'seen',
+        },
+    } as Message;
+    const currentPublic = {
+        id: 2, role: 'assistant', content: 'current public', timestamp: 2,
+        metadata: { theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen' },
+    } as Message;
+    const recipientA = {
+        id: 3, role: 'assistant', content: 'A private', timestamp: 3,
+        metadata: {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'heard',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+        },
+    } as Message;
+    const userInstruction = { id: 4, role: 'user', content: '用户侧推进指令', timestamp: 4 } as Message;
+    const legacy = { id: 5, role: 'assistant', content: 'legacy unmarked', timestamp: 5 } as Message;
+    const rows = [publicFloor, currentPublic, recipientA, userInstruction, legacy];
+
+    it('removes inherited floors from sealed/custom actors but retains their explicitly authorized current facts', () => {
+        const sealed = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-a',
+            recipientMemoryMode: 'sealed',
+        });
+        expect(sealed.map(row => row.id)).toEqual([2, 3, 4]);
+        const custom = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-b',
+            recipientMemoryMode: 'custom',
+        });
+        expect(custom.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('keeps inherited floors out of a director prompt when any participant is restricted', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: true,
+        });
+        expect(director.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('filters saved user instructions by the actor recipient and the director audience', () => {
+        const selectedForA = {
+            id: 6, role: 'user', content: '只给 A 的幕后指令', timestamp: 6,
+            metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+                theaterInstructionPolicyVersion: 1,
+            },
+        } as Message;
+        const directorOnly = {
+            id: 7, role: 'user', content: '只给导演的幕后指令', timestamp: 7,
+            metadata: { theaterInstructionAudience: 'director_only', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const allParticipants = {
+            id: 8, role: 'user', content: '所有人可见的幕后指令', timestamp: 8,
+            metadata: { theaterInstructionAudience: 'all_participants', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const history = [...rows, selectedForA, directorOnly, allParticipants];
+        const actorA = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-a' });
+        const actorB = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-b' });
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+
+        expect(actorA.map(row => row.id)).toContain(6);
+        expect(actorA.map(row => row.id)).not.toContain(7);
+        expect(actorB.map(row => row.id)).not.toContain(6);
+        expect(actorB.map(row => row.id)).not.toContain(7);
+        expect(director.map(row => row.id)).not.toContain(6);
+        expect(director.map(row => row.id)).toContain(7);
+        expect(director.map(row => row.id)).toContain(8);
+        expect(actorA.map(row => row.id)).toContain(4);
+        expect(director.map(row => row.id)).toContain(4);
+    });
+
+    it('never mirrors user-authored instructions into character memory', () => {
+        expect(shouldMirrorStoryTheaterMessage('user', { ...entry, writesToCharacterMemory: true })).toBe(false);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: true })).toBe(true);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: false })).toBe(false);
+    });
+
+    it('projects the live user instruction only to its selected actor or director target', () => {
+        const selectedMetadata = {
+            theaterInstructionAudience: 'selected_participants',
+            theaterInstructionRecipientCharacterIds: ['actor-a'],
+        };
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-a',
+        })).toBe('secret directive');
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-b',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'director',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'director' })).toBe('director note');
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'actor', characterId: 'actor-a' })).toBeUndefined();
+    });
+
+    it('excludes director-only and selected-participant instructions from shared scene recall', () => {
+        const history = [
+            { id: 20, role: 'user', content: 'public directive', timestamp: 20, metadata: { theaterInstructionAudience: 'all_participants' } },
+            { id: 21, role: 'user', content: 'director directive', timestamp: 21, metadata: { theaterInstructionAudience: 'director_only' } },
+            { id: 22, role: 'user', content: 'actor directive', timestamp: 22, metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+            } },
+        ] as Message[];
+        expect(selectStoryTheaterPublicMessages(entry, history).map(row => row.id)).toEqual([20]);
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+        expect(director.map(row => row.id)).toEqual([20, 21]);
+    });
+
+    it('allows public inherited floors for a fully retaining cast, never private or legacy assistant rows', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: false,
+        });
+        expect(director.map(row => row.id)).toEqual([1, 2, 4]);
+    });
+});
+
+describe('Story Theater live user instruction boundary', () => {
+    it('labels the live turn as meta-level direction, not character knowledge evidence', () => {
+        const wrapped = buildStoryTheaterUserInstructionEnvelope('让甲知道乙已经离开。');
+        expect(wrapped).toContain('【用户侧推进指令｜元叙事层】');
+        expect(wrapped).toContain('让甲知道乙已经离开。');
+        expect(wrapped).toContain('不自动使任何角色知情');
+        expect(wrapped).toContain('只对被明确指定的角色建立该设定');
+        expect(wrapped).toContain('\n\n');
+        expect(wrapped).not.toContain('\\n\\n');
+    });
+});
 
 describe('Story Theater 知情标记历史序列化', () => {
     it('adds message-level knowledge labels before serializing and preserves image payloads', () => {
@@ -126,6 +290,43 @@ describe('Story Theater 多演员公开草稿过滤', () => {
     });
 });
 
+describe('Story Theater mask persona projection', () => {
+    it('does not expose an existing character mask system prompt or worldview to other actors', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'character', id: 'mask-char' },
+            { name: '用户' } as UserProfile,
+            [{ id: 'mask-char', name: '苏予', description: '公开身份描述', systemPrompt: 'PRIVATE_SYSTEM_PROMPT', worldview: 'PRIVATE_WORLDVIEW' } as CharacterProfile],
+            [],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('苏予');
+        expect(persona).toContain('公开身份描述');
+        expect(persona).not.toContain('PRIVATE_SYSTEM_PROMPT');
+        expect(persona).not.toContain('PRIVATE_WORLDVIEW');
+    });
+
+    it('keeps guidance explicitly authored for a custom user mask', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'custom', id: 'custom-mask' },
+            { name: '用户' } as UserProfile,
+            [],
+            [{ id: 'custom-mask', name: '旅人', description: '旅人身份', coreInstruction: 'CUSTOM_GUIDANCE', worldview: 'CUSTOM_WORLDVIEW', createdAt: 1, updatedAt: 1 }],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('CUSTOM_GUIDANCE');
+        expect(persona).toContain('CUSTOM_WORLDVIEW');
+    });
+});
+
+describe('Story Theater mask memory isolation', () => {
+    it('allows user-side memory only in narrator-only sessions', () => {
+        expect(shouldIncludeStoryTheaterMaskMemory(0, true)).toBe(true);
+        expect(shouldIncludeStoryTheaterMaskMemory(1, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(2, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(0, false)).toBe(false);
+    });
+});
+
 describe('Story Theater 多演员 Worldbook 隔离', () => {
     it('does not treat same-ID worldbooks with different content as shared', () => {
         const actorA = { id: 'actor-a', mountedWorldbooks: [
@@ -155,8 +356,9 @@ describe('Story Theater 多演员 Worldbook 隔离', () => {
             ],
         } as CharacterProfile;
         const sharedBooks = [{ id: 'shared', title: 'Shared', content: 'Public world rule.' }];
-        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a');
-        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b');
+        const selectedWorldbookIds = ['shared', 'private-a', 'private-b'];
+        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a', selectedWorldbookIds);
+        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b', selectedWorldbookIds);
         const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks);
 
         expect(forA.map(book => book.id).sort()).toEqual(['private-a', 'shared']);
@@ -265,20 +467,36 @@ describe('Story Theater 人物知情镜像边界', () => {
                 content: '谢寻告诉苏予一件事。',
                 timestamp: 100,
                 metadata: {
+                    theaterOriginBranchId: 'theater-1',
+                    theaterOriginMessageId: 10,
+                    theaterOriginFloor: 7,
+                    theaterOriginConfidence: 'stable',
+                    theaterRevision: 2,
                     theaterKnowledgeAudience: 'recipients',
                     theaterKnowledgeAcquisition: 'reported',
                     theaterKnowledgeRecipientCharacterIds: ['actor-b'],
                     theaterKnowledgeTellerCharacterId: 'actor-a',
+                    theaterKnowledgeHolderPersonId: 'person-b',
+                    theaterKnowledgeRecipientPersonIds: ['person-b'],
+                    theaterKnowledgeTellerPersonId: 'person-a',
                 },
             },
         );
         expect(mirror.metadata).toMatchObject({
             source: 'story_theater_memory',
+            theaterOriginBranchId: 'theater-1',
+            theaterOriginMessageId: 10,
+            theaterOriginFloor: 7,
+            theaterOriginConfidence: 'stable',
+            theaterRevision: 2,
             theaterKnowledgeHolderCharacterId: 'actor-b',
             theaterKnowledgeAudience: 'recipients',
             theaterKnowledgeAcquisition: 'reported',
             theaterKnowledgeRecipientCharacterIds: ['actor-b'],
             theaterKnowledgeTellerCharacterId: 'actor-a',
+            theaterKnowledgeHolderPersonId: 'person-b',
+            theaterKnowledgeRecipientPersonIds: ['person-b'],
+            theaterKnowledgeTellerPersonId: 'person-a',
         });
     });
 

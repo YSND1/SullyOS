@@ -11,6 +11,8 @@ const staleAncestorId = 'formatter-stale-ancestor';
 const staleDescendantId = 'formatter-stale-descendant';
 const supersededAncestorId = 'formatter-superseded-ancestor';
 const supersededDescendantId = 'formatter-superseded-descendant';
+const derivedAncestorId = 'formatter-derived-ancestor';
+const derivedDescendantId = 'formatter-derived-descendant';
 const siblingBranchAncestorId = 'formatter-sibling-branch-ancestor';
 const siblingBranchDescendantId = 'formatter-sibling-branch-descendant';
 let centralMessageId = 0;
@@ -57,6 +59,8 @@ afterEach(async () => {
     await MemoryNodeDB.delete(staleDescendantId);
     await MemoryNodeDB.delete(supersededAncestorId);
     await MemoryNodeDB.delete(supersededDescendantId);
+    await MemoryNodeDB.delete(derivedAncestorId);
+    await MemoryNodeDB.delete(derivedDescendantId);
     await MemoryNodeDB.delete(siblingBranchAncestorId);
     await MemoryNodeDB.delete(siblingBranchDescendantId);
     if (centralMessageId) await DB.deleteMessages([centralMessageId]);
@@ -161,6 +165,41 @@ describe('final prompt formatter source revision gate', () => {
         }], charId);
         expect(formatted).toBe('');
         expect(formatted).not.toContain('后代');
+    });
+
+    it('blocks a multi-source summary when any derivedFromMemoryIds Story ancestor is stale', async () => {
+        centralMessageId = await DB.saveMessage({
+            charId: 'story-theater:branch-a',
+            role: 'assistant',
+            type: 'text',
+            content: '当前版本的剧情正文。',
+            metadata: { source: 'story_theater', theaterId: 'branch-a', theaterRevision: 2 },
+        });
+        const ancestor = {
+            ...makeNode(centralMessageId),
+            id: derivedAncestorId,
+            content: '旧版本剧情的来源记忆。',
+        };
+        const summary: MemoryNode = {
+            ...makeNode(centralMessageId),
+            id: derivedDescendantId,
+            content: '由多个来源合并的旧剧情摘要。',
+            storyScope: undefined,
+            sourceRefs: [],
+            sourceId: undefined,
+            isBoxSummary: true,
+            derivedFromMemoryIds: [derivedAncestorId],
+        };
+        await MemoryNodeDB.saveMany([ancestor, summary]);
+        const formatted = await expandAndFormat([{
+            node: summary,
+            finalScore: 1,
+            similarity: 1,
+            bm25Score: 0,
+            roomScore: 1,
+        }], charId);
+        expect(formatted).toBe('');
+        expect(formatted).not.toContain('旧剧情摘要');
     });
 
     it('does not let a superseded ancestor in another branch block an independent branch snapshot', async () => {

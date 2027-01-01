@@ -23,10 +23,12 @@ import { loadCharacterContextMessages } from '../chatContextRange';
  *   帮主模型理解当下话语的承接方式，不额外调用 LLM，也不改变旧召回排序
  */
 
-import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message } from '../../types';
+import type { APIConfig, CharacterAccommodationPolicy, DialogueApiConfig, MemoryPalaceWaterlineConfig, Message, StoryTheaterEntry } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, MemorySourceRef, MemoryStoryRecallScope, MemoryStoryScope, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
-import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
-import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope, canShareMemoryStoryScope } from './storyScope';
+import { isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isRoomPlateSourceNodeSafe } from './roomPlates';
+import { isGeneralMemoryAnticipation } from './anticipation';
 import { readStoredMainApi, resolveAuxiliaryApi } from '../apiSlots';
 import type { LlmApiType } from '../llmEndpoint';
 import {
@@ -72,7 +74,7 @@ function getRerankConfig(): { baseUrl: string; apiKey: string; model: string; to
         };
     } catch { return undefined; }
 }
-import { extractMemoriesFromBuffer } from './extraction';
+import { buildStoryEpistemicRecordFromMirrorBatch, extractMemoriesFromBuffer, groupMessagesByStoryEpistemicScope, hasStoryScopedExtractionSource } from './extraction';
 import type { RelatedMemoryRef, PinnedMemoryRef } from './extraction';
 import { fetchRelatedMemoriesForExtraction, sampleSnippetsFromMessages, splitMessagesToSpikes } from './relatedMemories';
 import { getReceiptIdsInRange } from './recallReceipts';
@@ -86,9 +88,12 @@ import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
 import {
-    buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    buildStoryMemorySourceRefs, buildStoryMirrorMemorySourceRefs, buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent,
+    getLegacyStoryScopeQuarantinedMemoryIds,
 } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
+import { hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
+import { isStoryHolderSealedSummaryCurrent } from './storyHolderSealedSummary';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 自动认知消化由对话入口按轮次触发，与这里按消息条数触发的记忆整理独立。
@@ -516,12 +521,12 @@ export async function retrieveMemories(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
-    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => !recallOptions?.epistemicAccess
-        || Boolean(node.epistemic && evaluateStoryEpistemicAccess(
-            node.epistemic,
-            recallOptions.epistemicAccess.requester,
-            recallOptions.epistemicAccess.identityLinks || [],
-        ).allowed);
+    let sealedSummaryValidity = new Map<string, boolean>();
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean => {
+        if (!isStoryMemoryNodeEpistemicallyEligible(node, recallOptions?.epistemicAccess)) return false;
+        if (node.storyHolderSealedSummary) return sealedSummaryValidity.get(node.id) === true;
+        return true;
+    }
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -771,15 +776,24 @@ export async function retrieveMemories(
                 useRemoteVector
                     ? Promise.resolve(undefined)
                     : tRetrieve('MemoryVectorDB.getAllByCharId', 'IDB', MemoryVectorDB.getAllByCharId(charId)),
-                !recallOptions?.epistemicAccess && (recallOptions?.explicitEntityAnalysis?.hasSignals || eventBoxRouterSpikes.length > 0)
-                    ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId))
+                (Boolean(recallOptions?.epistemicAccess) || Boolean(recallOptions?.explicitEntityAnalysis?.hasSignals) || eventBoxRouterSpikes.length > 0)
+                    ? tRetrieve('EventBoxDB.getByCharId(recall)', 'IDB', EventBoxDB.getByCharId(charId)).catch(error => {
+                        console.warn('[MemoryPalace] EventBox snapshot unavailable; sealed summaries fail closed', error);
+                        return undefined;
+                    })
                     : Promise.resolve(undefined),
             ]);
             // Validate story-derived memories against the authoritative central message rows.
             // If the source row is missing, unversioned, or has been rerolled, the node fails closed.
             let sourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
-            let allNodes = rawNodes.filter(node => !node.supersededAt);
+            const legacyStoryQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(rawNodes);
+            let allNodes = rawNodes.filter(node => !node.supersededAt && !legacyStoryQuarantinedIds.has(node.id));
             let allVectors = rawVectors;
+            if (legacyStoryQuarantinedIds.size > 0) {
+                if (allVectors) allVectors = allVectors.filter(vector => !legacyStoryQuarantinedIds.has(vector.memoryId));
+                console.warn('[MemoryPalace] quarantined legacy Story-tagged memories until source scope is reviewed',
+                    legacyStoryQuarantinedIds.size);
+            }
             if (allNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                 try {
                     const sourceIds = allNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
@@ -823,24 +837,35 @@ export async function retrieveMemories(
 
             // Scope filtering happens before vector/BM25 ranking and explicit entity routing.
             // Unclassified legacy nodes are not silently mixed into a confirmed story generation.
-            const storyScopedNodes = recallOptions?.storyScope
-                ? allNodes.filter(node => canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope, node.sourceRefs))
-                : allNodes;
+            const storyScopedNodes = allNodes.filter(node =>
+                canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs));
+            sealedSummaryValidity = new Map(allNodes
+                .filter(node => Boolean(node.storyHolderSealedSummary))
+                .map(node => {
+                    const marker = node.storyHolderSealedSummary!;
+                    const currentBox = allEventBoxes?.find(box => box.id === marker.eventBoxId);
+                    return [node.id, isStoryHolderSealedSummaryCurrent(node, allNodes, currentBox, recallOptions?.epistemicAccess)] as const;
+                }));
             const scopedNodes = storyScopedNodes.filter(isEpistemicallyEligibleNode);
-            // EventBox summaries do not yet carry holder-level epistemic provenance.
-            // They are intentionally omitted whenever a holder gate is active.
+            // EventBoxes have no holder-level source authorization. Exclude story-scoped
+            // boxes and legacy unscoped boxes containing story-derived members.
+            const storyDerivedNodeIds = new Set([
+                ...legacyStoryQuarantinedIds,
+                ...allNodes.filter(node => node.storyScope || node.sourceRefs?.length || node.epistemic).map(node => node.id),
+            ]);
             const scopedEventBoxes = recallOptions?.epistemicAccess
                 ? []
-                : recallOptions?.storyScope
-                    ? (allEventBoxes || []).filter(box => canRecallMemoryStoryContainerScope(recallOptions.storyScope, box.storyScope))
-                    : allEventBoxes;
+                : (allEventBoxes || []).filter(box =>
+                    canRecallMemoryStoryContainerScope(undefined, box.storyScope)
+                    && ![...(box.liveMemoryIds || []), ...(box.archivedMemoryIds || []), ...(box.summaryNodeId ? [box.summaryNodeId] : [])]
+                        .some(id => storyDerivedNodeIds.has(id)));
             explicitNodesSnapshot = scopedNodes;
             explicitEventBoxesSnapshot = scopedEventBoxes;
 
             const pathPromises = searchPaths.map((path, i) =>
                 hybridSearch(path.text, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[i],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
@@ -852,7 +877,7 @@ export async function retrieveMemories(
             const contextPromise = contextQueryTrimmed
                 ? hybridSearch(contextQuery, charId, embeddingConfig, PER_QUERY_TOP_K, remoteVectorConfig, {
                     queryVector: queryVectors[searchPaths.length],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
@@ -874,7 +899,7 @@ export async function retrieveMemories(
             const rerankPoolPromise: Promise<ScoredMemory[]> = doRerank
                 ? hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
                     queryVector: queryVectors[queriesToEmbed.length - 1],
-                    allNodes,
+                    allNodes: scopedNodes,
                     allVectors,
                     storyScope: recallOptions?.storyScope,
                     epistemicAccess: recallOptions?.epistemicAccess,
@@ -1005,10 +1030,22 @@ export async function retrieveMemories(
                 ? false
                 : await canSearchRemote(remoteVectorConfig, charId);
             let fallbackSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+            let fallbackNodes: MemoryNode[] = [];
+            let fallbackEventBoxes: Awaited<ReturnType<typeof EventBoxDB.getByCharId>> | undefined;
             try {
-                const fallbackNodes = (await tRetrieve(
+                const fallbackRawNodes = await tRetrieve(
                     'MemoryNodeDB.getByCharId(fallback provenance)', 'IDB', MemoryNodeDB.getByCharId(charId),
-                )).filter(node => !node.supersededAt);
+                );
+                const fallbackLegacyQuarantinedIds = getLegacyStoryScopeQuarantinedMemoryIds(fallbackRawNodes);
+                fallbackNodes = fallbackRawNodes.filter(node => !node.supersededAt
+                    && !fallbackLegacyQuarantinedIds.has(node.id));
+                fallbackEventBoxes = recallOptions?.epistemicAccess
+                    ? await tRetrieve('EventBoxDB.getByCharId(fallback sealed-summary gate)', 'IDB',
+                        EventBoxDB.getByCharId(charId)).catch(error => {
+                            console.warn('[MemoryPalace] fallback EventBox snapshot unavailable; sealed summaries fail closed', error);
+                            return undefined;
+                        })
+                    : undefined;
                 if (fallbackNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
                     const sourceIds = fallbackNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
                     const centralMessages = await tRetrieve(
@@ -1022,9 +1059,31 @@ export async function retrieveMemories(
                 fallbackSourceRevisionSnapshot = new Map();
                 useRemoteVector = false;
             }
+            const fallbackStaleRoots = fallbackSourceRevisionSnapshot
+                ? fallbackNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+                    && !isMemoryNodeSourceRevisionCurrent(node, fallbackSourceRevisionSnapshot!)).map(node => node.id)
+                : [];
+            const fallbackInvalidDescendants = fallbackStaleRoots.length
+                ? await tRetrieve('MemoryNodeDB.getDescendantsBySourceIds(fallback stale lineage)', 'IDB',
+                    MemoryNodeDB.getDescendantsBySourceIds(fallbackStaleRoots, charId))
+                : [];
+            const fallbackBlockedIds = new Set([...fallbackStaleRoots, ...fallbackInvalidDescendants.map(node => node.id)]);
+            fallbackNodes = fallbackNodes.filter(node => !fallbackBlockedIds.has(node.id)
+                && (!fallbackSourceRevisionSnapshot || isMemoryNodeSourceRevisionCurrent(node, fallbackSourceRevisionSnapshot)));
+            sealedSummaryValidity = new Map(fallbackNodes
+                .filter(node => Boolean(node.storyHolderSealedSummary))
+                .map(node => {
+                    const marker = node.storyHolderSealedSummary!;
+                    const currentBox = fallbackEventBoxes?.find(box => box.id === marker.eventBoxId);
+                    return [node.id, isStoryHolderSealedSummaryCurrent(node, fallbackNodes, currentBox, recallOptions?.epistemicAccess)] as const;
+                }));
+            const fallbackEligibleNodes = fallbackNodes.filter(node =>
+                canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs)
+                && isEpistemicallyEligibleNode(node));
             recallOptions.sourceRevisionSnapshot = fallbackSourceRevisionSnapshot;
             // 先 fire fallback 主搜 + rerank pipeline，两个独立管线并行
             const fallbackSearchPromise = hybridSearch(fallbackQuery, charId, embeddingConfig, FINAL_TOP_K, remoteVectorConfig, {
+                allNodes: fallbackEligibleNodes,
                 storyScope: recallOptions?.storyScope,
                 epistemicAccess: recallOptions?.epistemicAccess,
                 sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
@@ -1034,6 +1093,7 @@ export async function retrieveMemories(
                     const rrT0 = performance.now();
                     try {
                         const pool = await hybridSearch(joinedUserQuery, charId, embeddingConfig, RERANK_POOL_SIZE, remoteVectorConfig, {
+                            allNodes: fallbackEligibleNodes,
                             storyScope: recallOptions?.storyScope,
                             epistemicAccess: recallOptions?.epistemicAccess,
                             sourceRevisionSnapshot: fallbackSourceRevisionSnapshot,
@@ -1171,8 +1231,7 @@ export async function retrieveMemories(
             if (ranges.length > 0) {
                 console.log(`📅 [Retrieve] 检测到日期引用 ${ranges.length} 个：${ranges.map(r => `${r.label}→[${new Date(r.start).toLocaleDateString('zh-CN')}..${new Date(r.end - 1).toLocaleDateString('zh-CN')}]`).join('、')}`);
                 const dateHits = await loadMemoriesByDateRanges(charId, ranges, node =>
-                    (!recallOptions?.storyScope
-                        || canRecallMemoryStoryScope(recallOptions.storyScope, node.storyScope, node.sourceRefs))
+                    canRecallMemoryStoryScope(recallOptions?.storyScope, node.storyScope, node.sourceRefs)
                     && isEpistemicallyEligibleNode(node)
                     && (!recallOptions?.sourceRevisionSnapshot
                         || isMemoryNodeSourceRevisionCurrent(node, recallOptions.sourceRevisionSnapshot)),
@@ -1207,12 +1266,8 @@ export async function retrieveMemories(
         }
         retrieveTimings.push({ label: 'dateResolver', kind: 'IDB', ms: Math.round(performance.now() - dateT0) });
 
-        if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
-        }
-        if (recallOptions?.epistemicAccess) {
-            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
-        }
+        results = results.filter(result => canRecallMemoryStoryScope(recallOptions?.storyScope, result.node.storyScope, result.node.sourceRefs));
+        results = results.filter(result => isEpistemicallyEligibleNode(result.node));
 
         if (results.length === 0) {
             console.log(`🏰 [Retrieve] 混合搜索 + 日期路径均无结果，跳过记忆注入`);
@@ -1228,12 +1283,8 @@ export async function retrieveMemories(
         // 3. 扩散激活
         const beforeActivation = results.length;
         results = await tRetrieve('spreadActivation', 'IDB', spreadActivation(results, charId, personalityStyle, 3, recallOptions?.storyScope));
-        if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
-        }
-        if (recallOptions?.epistemicAccess) {
-            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
-        }
+        results = results.filter(result => canRecallMemoryStoryScope(recallOptions?.storyScope, result.node.storyScope, result.node.sourceRefs));
+        results = results.filter(result => isEpistemicallyEligibleNode(result.node));
         if (results.length !== beforeActivation) {
             console.log(`🏰 [Retrieve] 扩散激活后：${beforeActivation} → ${results.length} 条`);
         }
@@ -1264,7 +1315,7 @@ export async function retrieveMemories(
         // 5. 反刍
         const ruminatedNode = await tRetrieve('checkRumination', 'IDB', checkRumination(charId, ruminationTendency));
         if (ruminatedNode
-            && (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, ruminatedNode.storyScope, ruminatedNode.sourceRefs))
+            && canRecallMemoryStoryScope(recallOptions?.storyScope, ruminatedNode.storyScope, ruminatedNode.sourceRefs)
             && isEpistemicallyEligibleNode(ruminatedNode)
             && (!ruminatedNode.storyScope && !ruminatedNode.sourceRefs?.length
                 || Boolean(recallOptions?.sourceRevisionSnapshot
@@ -1340,7 +1391,7 @@ export async function retrieveMemories(
                 // 排序自然落位；但通过 formatterCap 保证它们不被切掉。
                 if (rerankPicks.length > 0) {
                     const safeRerankPicks = rerankPicks.filter(p =>
-                        (!recallOptions?.storyScope || canRecallMemoryStoryScope(recallOptions.storyScope, p.sm.node.storyScope, p.sm.node.sourceRefs))
+                        canRecallMemoryStoryScope(recallOptions?.storyScope, p.sm.node.storyScope, p.sm.node.sourceRefs)
                         && isEpistemicallyEligibleNode(p.sm.node)
                     );
                     results = [...results, ...safeRerankPicks.map(p => p.sm)];
@@ -1353,17 +1404,14 @@ export async function retrieveMemories(
 
         // Final hard boundary: every search path (main, fallback, date, entity and rerank)
         // must remain within the selected story generation.
-        if (recallOptions?.storyScope) {
-            results = results.filter(result => canRecallMemoryStoryScope(recallOptions.storyScope, result.node.storyScope, result.node.sourceRefs));
-        }
-        if (recallOptions?.epistemicAccess) {
-            results = results.filter(result => isEpistemicallyEligibleNode(result.node));
-        }
+        results = results.filter(result => canRecallMemoryStoryScope(recallOptions?.storyScope, result.node.storyScope, result.node.sourceRefs));
+        results = results.filter(result => isEpistemicallyEligibleNode(result.node));
 
-        // 9. 获取期盼。Anticipation 尚无 holder-level provenance；启用 Epistemic gate 时 fail closed。
+        // 9. 获取期盼。只有明确标记为 general 的期盼可进入普通召回；旧数据和 story 期盼 fail closed。
         const anticipations = recallOptions?.epistemicAccess
             ? []
-            : await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
+            : (await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId)))
+                .filter(isGeneralMemoryAnticipation);
 
         // 10. 格式化
         const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates, onRecallReceipt: recallOptions?.onRecallReceipt, epistemicAccess: recallOptions?.epistemicAccess, storyScope: recallOptions?.storyScope, sourceRevisionSnapshot: recallOptions?.sourceRevisionSnapshot }));
@@ -1408,6 +1456,51 @@ export async function retrieveMemories(
  * @param queryHint 可选，App 自定义检索词（如场景描述、游戏叙事）。
  *                  传了就直接用这个检索，不走 getLastTurnMessages。
  */
+/**
+ * Resolve an explicitly selected Story scope to the current branch graph.
+ * Without a matching user-selected scope, story-derived nodes stay unavailable.
+ */
+async function buildCharacterStoryRecallContext(
+    charId: string,
+    requestedScope?: MemoryStoryRecallScope,
+): Promise<{ storyScope: MemoryStoryRecallScope; epistemicAccess: StoryEpistemicRecallContext } | undefined> {
+    if (!requestedScope) return undefined;
+    const stories = await DB.getStoryTheaters();
+    const entry = stories.find(item => item.id === requestedScope.branchId
+        && item.memoryIdentity?.storyId === requestedScope.storyId
+        && item.memoryIdentity?.generationId === requestedScope.generationId);
+    if (!entry?.memoryIdentity) return undefined;
+    if (entry.branch?.world) {
+        const { resolveBranchParticipantMemoryMode } = await import('../storyBranchWorld');
+        if (resolveBranchParticipantMemoryMode(entry.branch.world, charId) !== 'retain') return undefined;
+    }
+    const { storyTheaterThreadId } = await import('../storyTheater');
+    const activeMessages = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
+    const storyScope = buildStoryTheaterRecallScope(entry, stories, activeMessages, true);
+    if (!storyScope) return undefined;
+    const rootId = entry.branch?.rootId || entry.id;
+    const rootEntry = stories.find(item => item.id === rootId) || entry;
+    const personScope = {
+        storyId: rootId,
+        generationId: entry.memoryIdentity.generationId,
+        branchId: entry.id,
+    };
+    const { buildStoryEpistemicRecallContextForCharacter } = await import('../storyPersonGraph');
+    const epistemicAccess = buildStoryEpistemicRecallContextForCharacter(
+        rootEntry.personGraph,
+        charId,
+        personScope,
+        storyScope.allowedBranchIds || [],
+        storyScope.ancestorOriginKeys || [],
+        storyScope.storyId || rootEntry.memoryIdentity?.storyId || personScope.storyId,
+        entry.branch?.personGraphSnapshot,
+        buildStoryTheaterAncestorCutoffs(entry, stories),
+        storyScope.sharedBranchIds || [],
+        storyScope.sharedBranchAncestorCutoffs || {},
+    );
+    return { storyScope, epistemicAccess };
+}
+
 export async function injectMemoryPalace(
     char: { memoryPalaceEnabled?: boolean; memoryPalaceRecallScope?: MemoryStoryRecallScope; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
     recentMessages?: Message[],
@@ -1428,7 +1521,19 @@ export async function injectMemoryPalace(
 ): Promise<RecallTrace> {
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
     const hadPreviousRoomPlates = Boolean(char.roomPlatesInjection);
-    const activeStoryScope = traceContext?.storyScope || char.memoryPalaceRecallScope;
+    const requestedStoryScope = traceContext?.storyScope || char.memoryPalaceRecallScope;
+    let resolvedStoryRecallContext: Awaited<ReturnType<typeof buildCharacterStoryRecallContext>> = undefined;
+    if (!traceContext?.epistemicAccess && requestedStoryScope) {
+        try {
+            resolvedStoryRecallContext = await buildCharacterStoryRecallContext(char.id, requestedStoryScope);
+        } catch (error) {
+            console.warn('[MemoryPalace] story holder context unavailable; story-derived memories fail closed', error);
+        }
+    }
+    const activeStoryScope = traceContext?.epistemicAccess
+        ? requestedStoryScope
+        : resolvedStoryRecallContext?.storyScope;
+    const activeEpistemicAccess = traceContext?.epistemicAccess || resolvedStoryRecallContext?.epistemicAccess;
     const trace = createRecallTrace({
         charId: char.id,
         entryPoint: traceContext?.entryPoint,
@@ -1717,7 +1822,7 @@ export async function injectMemoryPalace(
                 getRemoteVectorConfig(),
                 char.name,
                 telemetry => { retrievalTelemetry = telemetry; },
-                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope, epistemicAccess: traceContext?.epistemicAccess },
+                { explicitEntityAnalysis, onRecallReceipt: traceContext?.onRecallReceipt, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, storyScope: activeStoryScope, epistemicAccess: activeEpistemicAccess },
             );
             if (context || !legacyCompatibilityMode) {
                 char.memoryPalaceInjection = context || '';
@@ -2037,6 +2142,11 @@ function makeSkipResult(reason: 'lock' | 'hot_zone' | 'threshold' | 'manual'): P
 }
 
 /** extractAndStoreMemories 的产出：供 caller 决定是否更新水位线 / 跑副作用 */
+interface StoryArchiveExtractionContext {
+    scope: MemoryStoryScope;
+    sourceRefs: MemorySourceRef[];
+}
+
 interface ExtractCoreResult {
     /** 向量化真正存库的条数 */
     stored: number;
@@ -2071,11 +2181,19 @@ async function extractAndStoreMemories(
     requireAllBatches: boolean = false,
     fictionalDates?: ReadonlyMap<number, string>,
     storyCommit?: VectorBatchCommit,
+    storyContext?: StoryArchiveExtractionContext,
 ): Promise<ExtractCoreResult> {
         // 5. 构建精简上下文：角色档案 + 用户档案 + 相关已有记忆
         let charContext = '';
         let relatedMemoryRefs: RelatedMemoryRef[] = [];
-        try {
+        // Any known Story provenance in this character's memory store means that
+        // unscoped legacy nodes cannot safely be assumed ordinary. Until a
+        // holder-aware requester exists, isolate the whole extraction context.
+        const storySourceBatch = hasStoryScopedExtractionSource(toProcess);
+        const allCharNodes = storyCommit || storySourceBatch ? [] : await MemoryNodeDB.getByCharId(charId);
+        const hasStoryHistory = allCharNodes.some(node => !node.supersededAt
+            && (!isStoryMemoryNodeEpistemicallyEligible(node) || !isRoomPlateSourceNodeSafe(node, allCharNodes)));
+        if (!storyCommit && !storySourceBatch && !hasStoryHistory) try {
             const charProfile = await DB.getCharacter(charId);
             const userProfile = await DB.getUserProfile();
 
@@ -2141,6 +2259,7 @@ async function extractAndStoreMemories(
                                 content: (node.content || '').slice(0, 100),
                                 ...(node.storyScope ? { storyScope: { ...node.storyScope } } : {}),
                                 ...(Array.isArray(node.sourceRefs) ? { sourceRefs: node.sourceRefs.map(ref => ({ ...ref })) } : {}),
+                                ...(node.epistemic ? { epistemic: node.epistemic } : {}),
                             });
                         }
                         if (receiptRefs.length > 0) {
@@ -2159,14 +2278,14 @@ async function extractAndStoreMemories(
 
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
-        const allCharNodes = await MemoryNodeDB.getByCharId(charId);
-        const pinnedRefs: PinnedMemoryRef[] = allCharNodes
+        const pinnedRefs: PinnedMemoryRef[] = (hasStoryHistory ? [] : allCharNodes)
             .filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({
                 id: n.id,
                 content: n.content.slice(0, 80),
                 ...(n.storyScope ? { storyScope: { ...n.storyScope } } : {}),
                 ...(Array.isArray(n.sourceRefs) ? { sourceRefs: n.sourceRefs.map(ref => ({ ...ref })) } : {}),
+                ...(n.epistemic ? { epistemic: n.epistemic } : {}),
             }));
 
         // 7. LLM 提取记忆 — 大缓冲区分批处理（每批 ~250 条消息）
@@ -2195,6 +2314,16 @@ async function extractAndStoreMemories(
                 const extractionResult = await extractMemoriesFromBuffer(
                     chunk, charId, charName, llmConfig, charContext, userName, relatedMemoryRefs, pinnedRefs, fictionalDates,
                 );
+                if (storyCommit) {
+                    if (!storyContext) throw new Error('剧情向量归档缺少 Story scope / sourceRefs，拒绝写入未分类记忆');
+                    for (const memory of extractionResult.memories) {
+                        memory.storyScope = { ...storyContext.scope };
+                        memory.sourceRefs = storyContext.sourceRefs.map(source => ({ ...source }));
+                        // Central archive text has no per-holder mirror stamp. Keep it quarantined
+                        // from character recall until a holder-specific Epistemic projection exists.
+                        delete memory.epistemic;
+                    }
+                }
                 allMemories.push(...extractionResult.memories);
                 allCrossTimeLinks.push(...extractionResult.crossTimeLinks);
                 allEventBoxHints.push(...extractionResult.eventBoxHints);
@@ -2280,6 +2409,7 @@ async function extractAndStoreMemories(
         let committingStory = false;
         const vectorResult = await vectorizeAndStore(memories, embeddingConfig, getRemoteVectorConfig(), {
             skipDedup,
+            dedupBySourceRefs: hasStoryScopedExtractionSource(toProcess) || Boolean(storyCommit),
             commit: storyCommit && (async entries => {
                 committingStory = true;
                 onProgress?.('正在将独立向量和剧情楼层一起写入本机…');
@@ -2925,9 +3055,450 @@ export async function processMessageRange(
 }
 
 /** Fictional floors are the idempotency boundary. Similar scenes in separate batches can both matter. */
+const STORY_HOLDER_PROJECTION_POLICY_VERSION = 2;
+
+function buildStoryMirrorAuthorizationFingerprint(
+    message: Message,
+    scope: MemoryStoryScope,
+): string | undefined {
+    const metadata = message.metadata || {};
+    const centralId = Number(metadata.theaterCentralId);
+    const holderPersonId = metadata.theaterKnowledgeHolderPersonId;
+    if (!Number.isSafeInteger(centralId) || centralId <= 0
+        || typeof holderPersonId !== 'string' || !holderPersonId.trim()) return undefined;
+    const ref = buildStoryMirrorMemorySourceRefs([message], scope)[0];
+    const recipientPersonIds = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+        ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
+        : [];
+    const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+        ? metadata.theaterKnowledgeTellerPersonId : null;
+    return JSON.stringify([
+        STORY_HOLDER_PROJECTION_POLICY_VERSION,
+        centralId,
+        scope.storyId,
+        scope.generationId,
+        scope.branchId,
+        ref?.storyId || scope.storyId,
+        ref?.generationId || scope.generationId,
+        ref?.branchId || scope.branchId,
+        ref?.originBranchId || scope.branchId,
+        ref?.originMessageId || centralId,
+        ref?.sourceRevision || null,
+        ref?.sourceFloor || null,
+        ref?.sourceFloorBasis || null,
+        ref?.originConfidence || null,
+        holderPersonId,
+        metadata.theaterKnowledgeAudience || null,
+        metadata.theaterKnowledgeAcquisition || null,
+        recipientPersonIds,
+        tellerPersonId,
+    ]);
+}
+
+function getMemoryNodeMirrorAuthorizationFingerprint(
+    node: MemoryNode,
+    currentRef: ReturnType<typeof buildStoryMirrorMemorySourceRefs>[number] | undefined,
+): string | undefined {
+    if (!currentRef || !node.epistemic || !hasCompleteStoryEpistemicSourceLineage(node)) return undefined;
+    const nodeRef = node.sourceRefs?.find(ref =>
+        ref.kind === 'story_theater'
+        && ref.storyId === currentRef.storyId
+        && ref.generationId === currentRef.generationId
+        && ref.branchId === currentRef.branchId
+        && ref.messageId === currentRef.messageId
+        && ref.originMessageId === currentRef.originMessageId
+        && ref.originBranchId === currentRef.originBranchId
+        && ref.sourceRevision === currentRef.sourceRevision
+        && ref.sourceFloor === currentRef.sourceFloor
+        && ref.sourceFloorBasis === currentRef.sourceFloorBasis,
+    );
+    if (!nodeRef) return undefined;
+    return JSON.stringify([
+        STORY_HOLDER_PROJECTION_POLICY_VERSION,
+        nodeRef.messageId,
+        node.storyScope?.storyId || null,
+        node.storyScope?.generationId || null,
+        node.storyScope?.branchId || null,
+        nodeRef.storyId,
+        nodeRef.generationId,
+        nodeRef.branchId,
+        nodeRef.originBranchId || nodeRef.branchId,
+        nodeRef.originMessageId || nodeRef.messageId,
+        nodeRef.sourceRevision || null,
+        nodeRef.sourceFloor || null,
+        nodeRef.sourceFloorBasis || null,
+        nodeRef.originConfidence || null,
+        node.epistemic.holderPersonId,
+        node.epistemic.audience,
+        node.epistemic.acquisition,
+        [...(node.epistemic.recipientPersonIds || [])].sort(),
+        node.epistemic.tellerPersonId || null,
+    ]);
+}
+
+/** Revoke old holder projections before any newly authorized extraction can replace them. */
+async function invalidateObsoleteStoryHolderProjectionNodes(
+    mirror: Message,
+    holderCharacterId: string,
+    scope: MemoryStoryScope,
+    expectedFingerprint: string | undefined,
+    allHolderNodes: MemoryNode[],
+): Promise<void> {
+    const metadata = mirror.metadata || {};
+    const centralId = Number(metadata.theaterCentralId);
+    if (!Number.isSafeInteger(centralId) || centralId <= 0) return;
+    const currentRef = buildStoryMirrorMemorySourceRefs([mirror], scope)[0];
+    const lookupRef = currentRef || {
+        kind: 'story_theater' as const,
+        storyId: scope.storyId,
+        generationId: scope.generationId,
+        branchId: scope.branchId,
+        messageId: centralId,
+    };
+    const indexed = await MemoryNodeDB.getBySourceRef(lookupRef);
+    const legacy = allHolderNodes.filter(node => {
+        if (node.supersededAt) return false;
+        const hasUnlinkedStoryScope = node.storyScope?.storyId === scope.storyId
+            && node.storyScope?.generationId === scope.generationId
+            && node.storyScope?.branchId === scope.branchId
+            && (!Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0);
+        const hasMatchingSourceRef = Array.isArray(node.sourceRefs) && node.sourceRefs.some(ref =>
+            ref.kind === 'story_theater'
+            && ref.storyId === lookupRef.storyId
+            && ref.generationId === lookupRef.generationId
+            && ref.branchId === lookupRef.branchId
+            && ref.messageId === lookupRef.messageId,
+        );
+        return hasUnlinkedStoryScope || hasMatchingSourceRef;
+    });
+    const existing = [...new Map([...indexed, ...legacy].map(node => [node.id, node] as const)).values()];
+    const supersededAt = Date.now();
+    for (const node of existing) {
+        if (node.charId !== holderCharacterId || node.supersededAt) continue;
+        const nodeFingerprint = getMemoryNodeMirrorAuthorizationFingerprint(node, currentRef);
+        if (expectedFingerprint && nodeFingerprint === expectedFingerprint) continue;
+        await MemoryNodeDB.save({ ...node, supersededAt });
+        await MemoryVectorDB.delete(node.id);
+    }
+}
+
+async function markStoryHolderMirrorProcessed(
+    centralId: number,
+    holderCharacterId: string,
+    mirrorId: number,
+    authorizationFingerprint: string,
+    authorized: boolean,
+): Promise<void> {
+    await DB.updateMessageMetadata(centralId, previous => ({
+        ...previous,
+        theaterHolderArchiveProcessed: {
+            ...((previous?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined) || {}),
+            [holderCharacterId]: { mirrorId, authorizationFingerprint, authorized },
+        },
+    }));
+}
+
+/**
+ * Project central Story floors into each character's own authorized memory stream.
+ * The central archive may contain mixed audiences, so only explicit per-character
+ * mirror rows are eligible for projection.
+ */
+async function storeStoryHolderMemoryProjections(
+    rows: Message[],
+    storyScope: MemoryStoryScope,
+    embedding: EmbeddingConfig,
+    llm: LightLLMConfig,
+    userName: string,
+    onProgress?: (stage: string) => void,
+    holderPersonIdsByScope: Readonly<Record<string, string>>
+        | ((scope: MemoryStoryScope) => Readonly<Record<string, string>>) = {},
+): Promise<void> {
+    const holderPersonIds = typeof holderPersonIdsByScope === 'function'
+        ? holderPersonIdsByScope(storyScope)
+        : holderPersonIdsByScope;
+    const expectedMirrors = new Map<number, { holderCharacterId: string; centralId: number; processedValue?: unknown }>();
+    for (const central of rows) {
+        const mapping = central.metadata?.theaterMirrorIds;
+        if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) continue;
+        for (const [holderCharacterId, rawMirrorId] of Object.entries(mapping as Record<string, unknown>)) {
+            if (!holderCharacterId.trim() || typeof rawMirrorId !== 'number'
+                || !Number.isSafeInteger(rawMirrorId) || rawMirrorId <= 0) {
+                throw new Error('剧情角色镜像索引无效，拒绝构建人物知情归档');
+            }
+            const previous = expectedMirrors.get(rawMirrorId);
+            if (previous && (previous.holderCharacterId !== holderCharacterId || previous.centralId !== central.id)) {
+                throw new Error('同一剧情镜像 ID 指向多个来源，拒绝构建人物知情归档');
+            }
+            const processed = central.metadata?.theaterHolderArchiveProcessed as Record<string, unknown> | undefined;
+            const processedValue = processed?.[holderCharacterId];
+            expectedMirrors.set(rawMirrorId, {
+                holderCharacterId, centralId: central.id,
+                ...(processedValue !== undefined ? { processedValue } : {}),
+            });
+        }
+    }
+    if (expectedMirrors.size === 0) {
+        console.log('[StoryTheater] 本批没有待补齐的人物知情镜像；中央剧情归档保持隔离');
+        return;
+    }
+
+    const mirrors = await DB.getMessagesByIds([...expectedMirrors.keys()]);
+    const mirrorById = new Map<number, Message>(mirrors.map(message => [message.id, message] as const));
+    if (mirrorById.size !== expectedMirrors.size) {
+        throw new Error('剧情角色镜像记录缺失，拒绝提交中央归档水位');
+    }
+    const pointersByHolder = new Map<string, Array<{ mirrorId: number; centralId: number; processedValue?: unknown }>>();
+    for (const [mirrorId, pointer] of expectedMirrors) {
+        const bucket = pointersByHolder.get(pointer.holderCharacterId) || [];
+        bucket.push({
+            mirrorId, centralId: pointer.centralId,
+            ...(pointer.processedValue !== undefined ? { processedValue: pointer.processedValue } : {}),
+        });
+        pointersByHolder.set(pointer.holderCharacterId, bucket);
+    }
+
+    for (const [holderCharacterId, pointers] of pointersByHolder) {
+        const character = await DB.getCharacter(holderCharacterId);
+        if (!character || !character.memoryPalaceEnabled) continue;
+        if (processingLocks.has(holderCharacterId)) {
+            throw new Error('角色记忆正在被其他任务整理，暂不提交人物知情归档');
+        }
+        processingLocks.add(holderCharacterId);
+        try {
+            const holderExistingNodes = await MemoryNodeDB.getByCharId(holderCharacterId);
+            const holderMessages: Message[] = [];
+            const fingerprintByMirrorId = new Map<number, string>();
+
+            for (const pointer of pointers) {
+                const mirror = mirrorById.get(pointer.mirrorId);
+                const metadata = mirror?.metadata || {};
+                const mirrorScope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+                if (!mirror
+                    || mirror.charId !== holderCharacterId
+                    || metadata.source !== 'story_theater_memory'
+                    || (typeof metadata.theaterKnowledgeHolderCharacterId === 'string'
+                        && metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId)
+                    || (metadata.theaterCentralId !== undefined
+                        && Number(metadata.theaterCentralId) !== pointer.centralId)
+                    || (mirrorScope && (mirrorScope.storyId !== storyScope.storyId
+                        || mirrorScope.generationId !== storyScope.generationId
+                        || mirrorScope.branchId !== storyScope.branchId))) {
+                    throw new Error('剧情角色镜像与中央来源不匹配，拒绝构建人物知情归档');
+                }
+                const mirrorWithPointer = {
+                    ...mirror,
+                    metadata: {
+                        ...metadata,
+                        theaterKnowledgeHolderCharacterId: holderCharacterId,
+                        theaterCentralId: pointer.centralId,
+                        memoryStoryScope: mirrorScope || storyScope,
+                    },
+                };
+                const resolvedMetadata = mirrorWithPointer.metadata;
+
+                const holderPersonId = holderPersonIds[holderCharacterId] || '';
+                if (!holderPersonId?.trim()) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(mirrorWithPointer, holderCharacterId, storyScope, undefined, holderExistingNodes);
+                    console.warn('[StoryTheater] 角色镜像缺少已确认的人物身份映射，保持隔离不生成可召回记忆', {
+                        holderCharacterId, mirrorId: pointer.mirrorId,
+                    });
+                    continue;
+                }
+
+                const recipientCharacterIds: string[] = Array.isArray(resolvedMetadata.theaterKnowledgeRecipientCharacterIds)
+                    ? resolvedMetadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+                    : [];
+                const mappedRecipientPersonIds: string[] = recipientCharacterIds
+                    .map((id: string) => holderPersonIds[id])
+                    .filter((id: string | undefined): id is string => Boolean(id?.trim()));
+                const recipientPersonIds = [...new Set(mappedRecipientPersonIds)];
+                const tellerCharacterId = typeof resolvedMetadata.theaterKnowledgeTellerCharacterId === 'string'
+                    ? resolvedMetadata.theaterKnowledgeTellerCharacterId : '';
+                const tellerPersonId = tellerCharacterId ? holderPersonIds[tellerCharacterId] : undefined;
+                const nextMetadata = {
+                    ...resolvedMetadata,
+                    theaterKnowledgeHolderCharacterId: holderCharacterId,
+                    theaterCentralId: pointer.centralId,
+                    memoryStoryScope: mirrorScope || storyScope,
+                    theaterKnowledgeHolderPersonId: holderPersonId,
+                    theaterKnowledgeRecipientPersonIds: recipientPersonIds,
+                    theaterKnowledgeTellerPersonId: tellerPersonId || '',
+                };
+                const projectedMirror = { ...mirrorWithPointer, metadata: nextMetadata };
+                const authorizationFingerprint = buildStoryMirrorAuthorizationFingerprint(projectedMirror, storyScope);
+                if (!authorizationFingerprint) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
+                    continue;
+                }
+
+                const processed = pointer.processedValue as { mirrorId?: unknown; authorizationFingerprint?: unknown } | undefined;
+                if (processed && typeof processed === 'object'
+                    && processed.mirrorId === pointer.mirrorId
+                    && processed.authorizationFingerprint === authorizationFingerprint) continue;
+
+                if (nextMetadata.theaterKnowledgeAudience === 'recipients'
+                    && !recipientPersonIds.includes(holderPersonId)) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
+                    await markStoryHolderMirrorProcessed(
+                        pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
+                    );
+                    console.warn('[StoryTheater] 角色镜像持有人不在当前 recipients 授权列表，旧投影已撤销', {
+                        holderCharacterId, mirrorId: pointer.mirrorId,
+                    });
+                    continue;
+                }
+                if (!isMessageSemanticallyRelevant(projectedMirror)) {
+                    await invalidateObsoleteStoryHolderProjectionNodes(projectedMirror, holderCharacterId, storyScope, undefined, holderExistingNodes);
+                    await markStoryHolderMirrorProcessed(
+                        pointer.centralId, holderCharacterId, pointer.mirrorId, authorizationFingerprint, false,
+                    );
+                    continue;
+                }
+
+                if (nextMetadata.theaterKnowledgeHolderPersonId !== metadata.theaterKnowledgeHolderPersonId
+                    || metadata.theaterKnowledgeHolderCharacterId !== holderCharacterId
+                    || Number(metadata.theaterCentralId) !== pointer.centralId
+                    || !mirrorScope
+                    || JSON.stringify(nextMetadata.theaterKnowledgeRecipientPersonIds || []) !== JSON.stringify(metadata.theaterKnowledgeRecipientPersonIds || [])
+                    || nextMetadata.theaterKnowledgeTellerPersonId !== metadata.theaterKnowledgeTellerPersonId) {
+                    await DB.updateMessageMetadata(pointer.mirrorId, previous => ({
+                        ...previous,
+                        theaterKnowledgeHolderCharacterId: holderCharacterId,
+                        theaterCentralId: pointer.centralId,
+                        memoryStoryScope: mirrorScope || storyScope,
+                        theaterKnowledgeHolderPersonId: holderPersonId,
+                        theaterKnowledgeRecipientPersonIds: recipientPersonIds,
+                        theaterKnowledgeTellerPersonId: tellerPersonId || '',
+                    }));
+                }
+                holderMessages.push(projectedMirror);
+                fingerprintByMirrorId.set(pointer.mirrorId, authorizationFingerprint);
+            }
+
+            const epistemicGroups = groupMessagesByStoryEpistemicScope(holderMessages);
+            const authorizedGroups: Message[][] = [];
+            let rejectedGroups = 0;
+            for (const group of epistemicGroups) {
+                if (buildStoryEpistemicRecordFromMirrorBatch(group)) {
+                    authorizedGroups.push(group);
+                    for (const message of group) {
+                        const fingerprint = fingerprintByMirrorId.get(message.id);
+                        if (fingerprint) {
+                            await invalidateObsoleteStoryHolderProjectionNodes(
+                                message, holderCharacterId, storyScope, fingerprint, holderExistingNodes,
+                            );
+                        }
+                    }
+                } else {
+                    rejectedGroups += 1;
+                    for (const message of group) {
+                        await invalidateObsoleteStoryHolderProjectionNodes(message, holderCharacterId, storyScope, undefined, holderExistingNodes);
+                        const fingerprint = fingerprintByMirrorId.get(message.id);
+                        const centralId = Number(message.metadata?.theaterCentralId);
+                        if (fingerprint && Number.isSafeInteger(centralId) && centralId > 0) {
+                            await markStoryHolderMirrorProcessed(
+                                centralId, holderCharacterId, message.id, fingerprint, false,
+                            );
+                        }
+                    }
+                }
+            }
+            if (rejectedGroups > 0) {
+                console.warn('[StoryTheater] 部分角色镜像缺少完整 Epistemic 授权，旧投影已撤销并在提取前隔离', {
+                    holderCharacterId, rejectedGroups,
+                });
+            }
+            const authorizedMessages = authorizedGroups.flat();
+            if (!authorizedMessages.length) continue;
+
+            onProgress?.(`正在为角色「${character.name}」建立人物知情归档…`);
+            const extracted = await extractMemoriesFromBuffer(
+                authorizedMessages, holderCharacterId, character.name, llm,
+                undefined, userName, [], [],
+            );
+            const invalidNodes = extracted.memories.filter(node =>
+                node.charId !== holderCharacterId
+                || !node.epistemic
+                || !hasCompleteStoryEpistemicSourceLineage(node)
+            );
+            if (invalidNodes.length > 0) {
+                throw new Error('角色镜像提取结果缺少逐来源 Epistemic 授权，拒绝向量化');
+            }
+            // Do not bind cross-holder EventBoxes or links here. Raw per-holder
+            // memories are safe to retrieve; derived side effects need their own
+            // holder-aware grouping and remain fail-closed for now.
+            const stored = extracted.memories.length
+                ? await vectorizeAndStore(
+                    extracted.memories, embedding, getRemoteVectorConfig(),
+                    { skipDedup: true, dedupBySourceRefs: true },
+                )
+                : { stored: 0, skipped: 0 };
+            for (const message of authorizedMessages) {
+                const fingerprint = fingerprintByMirrorId.get(message.id);
+                const centralId = Number(message.metadata?.theaterCentralId);
+                if (fingerprint && Number.isSafeInteger(centralId) && centralId > 0) {
+                    await markStoryHolderMirrorProcessed(
+                        centralId, holderCharacterId, message.id, fingerprint, true,
+                    );
+                }
+            }
+            console.log('[StoryTheater] 人物知情归档完成', {
+                holderCharacterId, extracted: extracted.memories.length,
+                stored: stored.stored, skipped: stored.skipped,
+                processedCentralIds: new Set(authorizedMessages.map(message => Number(message.metadata?.theaterCentralId))).size,
+            });
+        } finally {
+            processingLocks.delete(holderCharacterId);
+        }
+    }
+}
+
+/**
+ * One-time/retryable backfill for already archived central Story floors.
+ * Central rows carry per-character mirror pointers; per-holder processed markers
+ * prevent re-running extraction on every session open.
+ */
+export async function backfillStoryHolderMemoryProjectionsForEntry(
+    entry: StoryTheaterEntry,
+    embedding: EmbeddingConfig,
+    llm: LightLLMConfig,
+    userName: string,
+    onProgress?: (stage: string) => void,
+    holderPersonIdsByScope: Readonly<Record<string, string>>
+        | ((scope: MemoryStoryScope) => Readonly<Record<string, string>>) = {},
+): Promise<void> {
+    if (entry.writesToCharacterMemory || entry.archiveStrategy !== 'vector') return;
+    const charId = `story-theater:${entry.id}`;
+    const rows = (await DB.getMessagesByCharId(charId, true))
+        .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
+            && row.metadata?.theaterArchived === true);
+    const rowsByScope = new Map<string, { scope: MemoryStoryScope; rows: Message[] }>();
+    for (const row of rows) {
+        const rawScope = row.metadata?.memoryStoryScope as MemoryStoryScope | undefined;
+        if (!rawScope?.storyId || !rawScope.generationId || !rawScope.branchId) continue;
+        const key = JSON.stringify([rawScope.storyId, rawScope.generationId, rawScope.branchId]);
+        const bucket = rowsByScope.get(key) || { scope: rawScope, rows: [] };
+        bucket.rows.push(row);
+        rowsByScope.set(key, bucket);
+    }
+    for (const { scope, rows: scopedRows } of rowsByScope.values()) {
+        const scopedHolderPersonIds = typeof holderPersonIdsByScope === 'function'
+            ? holderPersonIdsByScope(scope)
+            : (scope.storyId === entry.memoryIdentity?.storyId
+                && scope.generationId === entry.memoryIdentity?.generationId
+                && scope.branchId === entry.id)
+                ? holderPersonIdsByScope
+                : {};
+        await storeStoryHolderMemoryProjections(
+            scopedRows, scope, embedding, llm, userName, onProgress, scopedHolderPersonIds,
+        );
+    }
+}
+
 export async function storeStoryVectorArchive(
     batch: Message[], title: string, embedding: EmbeddingConfig, llm: LightLLMConfig, userName: string,
     onProgress: ((stage: string) => void) | undefined, dates: ReadonlyMap<number, string>, commit: VectorBatchCommit,
+    storyEntry: StoryTheaterEntry,
 ): Promise<void> {
     const charId = batch[0]?.charId;
     if (!charId?.startsWith('story-theater:') || batch.some(row => row.charId !== charId || row.groupId || row.metadata?.source !== 'story_theater')) {
@@ -2935,11 +3506,51 @@ export async function storeStoryVectorArchive(
     }
     const rows = batch.filter(isMessageSemanticallyRelevant);
     if (!rows.length) throw new Error('这一批没有可提取的剧情正文');
+    if (!storyEntry.memoryIdentity?.storyId || !storyEntry.memoryIdentity.generationId) {
+        throw new Error('剧情尚未确认 Story / Generation 身份，拒绝写入未分类向量记忆');
+    }
+    const storyScope: MemoryStoryScope = {
+        storyId: storyEntry.memoryIdentity.storyId,
+        ...(storyEntry.memoryIdentity.storyLabel ? { storyLabel: storyEntry.memoryIdentity.storyLabel } : {}),
+        generationId: storyEntry.memoryIdentity.generationId,
+        ...(storyEntry.memoryIdentity.generationLabel ? { generationLabel: storyEntry.memoryIdentity.generationLabel } : {}),
+        branchId: storyEntry.id,
+        confidence: 'user_confirmed',
+    };
+    const storySourceRefs = buildStoryMemorySourceRefs(storyEntry, rows, dates);
+    if (storySourceRefs.length !== rows.length || storySourceRefs.some(source =>
+        source.originConfidence !== 'stable'
+        || !Number.isSafeInteger(source.sourceFloor)
+        || source.sourceFloor === undefined
+        || !Number.isSafeInteger(source.sourceRevision)
+    )) {
+        throw new Error('剧情原文缺少稳定的来源分支楼层或修订标记，拒绝写入未分类向量记忆');
+    }
     if (processingLocks.has(charId)) throw new Error('这个分支已有记忆整理任务，请稍后重试');
     processingLocks.add(charId);
     try {
-        const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit);
-        if (!core.stored) throw new Error('提取模型没有给出可保存的剧情事件，原文仍未归档');
+        // The central archive transaction first commits the exact floor flags. Only then
+        // may its authorized mirror rows be projected into character memory streams.
+        const core = await extractAndStoreMemories(rows, charId, title, embedding, llm, userName, onProgress, true, true, dates, commit, {
+            scope: storyScope,
+            sourceRefs: storySourceRefs,
+        });
+        if (!core.stored) {
+            if (core.skipped > 0 || core.memories.length === 0) {
+                // Exact retry duplicates and valid no-fact batches both need an atomic floor
+                // commit; otherwise the same already-processed source is replayed forever.
+                await commit([], { allowEmpty: true });
+            } else {
+                throw new Error('剧情记忆向量化没有产生可提交结果，原文仍未归档');
+            }
+        }
+        const allCentralRows = (await DB.getMessagesByCharId(charId, true))
+            .filter(row => !row.groupId && row.metadata?.source === 'story_theater'
+                && row.metadata?.theaterArchived === true
+                && row.metadata?.memoryStoryScope?.storyId === storyScope.storyId
+                && row.metadata?.memoryStoryScope?.generationId === storyScope.generationId
+                && row.metadata?.memoryStoryScope?.branchId === storyScope.branchId);
+        await storeStoryHolderMemoryProjections(allCentralRows, storyScope, embedding, llm, userName, onProgress);
         await applyMemorySideEffects(charId, title, core.memories, core.crossTimeLinks, core.eventBoxHints, core.corrections, embedding, llm, userName);
     } finally {
         processingLocks.delete(charId);

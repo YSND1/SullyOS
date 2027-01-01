@@ -1,4 +1,4 @@
-import type { APIConfig, Message, StoryCanonArchive, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import type { APIConfig, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -14,6 +14,8 @@ import { hasSummaryReasoningLeak } from './summaryReasoning';
 import { storyArchiveRecipientIds, storySummaryBoxes } from './storySummaryBoxes';
 import { storyArchiveTimeContext } from './storyChronology';
 import { normalizeStoryCanonArchive } from './storyCanon';
+import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from './storyBranchWorld';
+import { normalizeStoryPersonGraph } from './storyPersonGraph';
 
 /** Summaries must come from the final channel, never a reasoning-only fallback. */
 export function parseStoryArchiveSummary(data: any): string {
@@ -492,6 +494,7 @@ async function runCommitArchiveBatchTx(options: {
     batch: Message[];
     summary?: string;
     requireAutoMode?: boolean;
+    allowEmptyVectors?: boolean;
 }): Promise<StoryTheaterEntry> {
     const { entryId, strategy, batch, summary, requireAutoMode = false } = options;
     const threadId = storyTheaterThreadId(entryId);
@@ -549,7 +552,7 @@ async function runCommitArchiveBatchTx(options: {
                     throw new Error('归档期间出现新的待归档楼层，请重新归档');
                 }
                 if (options.vectors) {
-                    if (!options.vectors.length) throw new Error('本批没有可保存的独立向量');
+                    if (!options.vectors.length && !options.allowEmptyVectors) throw new Error('本批没有可保存的独立向量');
                     const eligible = selectStoryArchiveBatch(allStoryRows.filter(row => !row.metadata?.theaterArchived),
                         fresh.archiveAfter, fresh.archiveKeepRecent ?? 5);
                     if (eligible.length < freshBatch.length) throw new Error('待归档层数已变更，已保留最近楼层');
@@ -647,9 +650,12 @@ export async function runStoryAutoArchive(
         if (produced.strategy === 'summary') return await runCommitArchiveBatchTx({ ...options, summary: produced.summary });
         let committed: StoryTheaterEntry | undefined;
         try {
-            await produced.storeVectors(async vectors => {
-                committed = await runCommitArchiveBatchTx({ ...options, vectors, memoryNodeIds: vectors.map(({ node }) => node.id) });
-                notifyStoryVectorsSaved(threadId, vectors.map(({ node }) => node));
+            await produced.storeVectors(async (vectors, commitOptions) => {
+                committed = await runCommitArchiveBatchTx({
+                    ...options, vectors, memoryNodeIds: vectors.map(({ node }) => node.id),
+                    allowEmptyVectors: commitOptions?.allowEmpty === true,
+                });
+                if (vectors.length) notifyStoryVectorsSaved(threadId, vectors.map(({ node }) => node));
             });
         } catch (error) {
             if (!committed) throw error;
@@ -948,4 +954,141 @@ export async function regenerateStoryArchiveSummary(entryId: string, archiveId: 
             rowsRead.onsuccess = finish;
         });
     } finally { release(); }
+}
+
+
+// Selectively ported from PR #3: atomic branch-world and person-graph updates.
+// Kept separate from archive / memory-core transactions to preserve PR #2 Core.
+
+export async function patchStoryTheaterRootTriggerConfig(
+    rootId: string,
+    baseConfig: StoryBranchTriggerConfig,
+    nextConfig: StoryBranchTriggerConfig,
+): Promise<StoryTheaterEntry> {
+    const base = normalizeBranchWorldTriggerConfig(baseConfig);
+    const next = normalizeBranchWorldTriggerConfig(nextConfig);
+    const keys = ['enabled', 'keywords', 'allowNestedWorlds', 'categories', 'tags'] as const;
+    const changedKeys = keys.filter(key => JSON.stringify(base[key]) !== JSON.stringify(next[key]));
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => saved ? resolve(saved) : reject(new Error('主线世界索引设置没有保存结果'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('主线世界索引设置保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到世界索引所属的故事主线。');
+                }
+                const current = normalizeBranchWorldTriggerConfig(
+                    existing.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig(),
+                );
+                const merged = { ...current };
+                for (const key of changedKeys) {
+                    const currentValue = JSON.stringify(current[key]);
+                    const baseValue = JSON.stringify(base[key]);
+                    const nextValue = JSON.stringify(next[key]);
+                    if (currentValue !== baseValue && currentValue !== nextValue) {
+                        throw new Error('主线世界分类或标签目录已在其他页面更新。请重新打开世界索引后再保存，避免覆盖新设置。');
+                    }
+                    (merged as any)[key] = next[key];
+                }
+                saved = { ...existing, branchWorldTriggerConfig: merged, updatedAt: Date.now() };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
+export async function saveStoryPersonGraphAtomic(
+    rootId: string,
+    graph: StoryPersonGraph,
+    expectedUpdatedAt: number | null,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(rootId);
+        let saved: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => saved ? resolve(saved) : reject(new Error('人物关系网没有保存结果'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('人物关系网保存失败'));
+        readReq.onerror = () => {
+            failure = readReq.error || new Error('读取故事主线失败');
+            try { tx.abort(); } catch { /* transaction may already be aborting */ }
+        };
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing || existing.branch || existing.id !== rootId) {
+                    throw new Error('找不到人物关系网所属的故事主线。');
+                }
+                const currentVersion = existing.personGraph?.updatedAt ?? null;
+                if (currentVersion !== expectedUpdatedAt) {
+                    throw new Error('人物关系网已在其他页面更新。请重新打开关系图后再保存，避免覆盖新人物或关系。');
+                }
+                if (graph.schema !== 'sullyos.story-person-graph' || graph.storyId !== rootId) {
+                    throw new Error('人物关系网与当前故事主线不匹配，已拒绝保存。');
+                }
+                const nextGraph = normalizeStoryPersonGraph(graph, rootId, Date.now());
+                saved = { ...existing, personGraph: nextGraph, updatedAt: Date.now() };
+                store.put(saved);
+            } catch (error) {
+                failure = error;
+                try { tx.abort(); } catch { /* transaction may already be aborting */ }
+            }
+        };
+    });
+}
+
+export async function patchStoryTheaterBranchWorld(
+    entryId: string,
+    patch: Partial<StoryBranchWorldConfig>,
+    createWorld?: StoryBranchWorldConfig,
+): Promise<StoryTheaterEntry> {
+    const db = await openDB();
+    return new Promise<StoryTheaterEntry>((resolve, reject) => {
+        const tx = db.transaction('story_theaters', 'readwrite');
+        const store = tx.objectStore('story_theaters');
+        const readReq = store.get(entryId);
+        let updated: StoryTheaterEntry | undefined;
+        let failure: unknown;
+        tx.oncomplete = () => updated ? resolve(updated) : reject(new Error('分支世界更新未写入'));
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('分支世界更新失败'));
+        readReq.onsuccess = () => {
+            try {
+                const existing = readReq.result as StoryTheaterEntry | undefined;
+                if (!existing?.branch) throw new Error('找不到分支世界，未执行更新');
+                const currentWorld = existing.branch.world || createWorld;
+                if (!currentWorld) throw new Error('这个分支尚无世界资料，无法应用局部更新');
+                updated = {
+                    ...existing,
+                    branch: {
+                        ...existing.branch,
+                        world: { ...currentWorld, ...patch },
+                    },
+                    updatedAt: Date.now(),
+                };
+                store.put(updated);
+            } catch (error) {
+                failure = error;
+                tx.abort();
+            }
+        };
+    });
 }

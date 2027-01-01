@@ -29,8 +29,10 @@ import { PLATE_TITLES } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { MemoryNodeDB, AnticipationDB, DigestReportDB, type GuardedMemoryEdit, type GuardedDerivedNode } from './db';
 import { inheritMemorySourceLineage } from './sourceDependency';
+import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
+import { isRoomPlateSourceNodeSafe } from './roomPlates';
 import { PLATE_ROOMS } from './types';
-import { fulfillAnticipation, disappointAnticipation, createAnticipation } from './anticipation';
+import { fulfillAnticipation, disappointAnticipation, createAnticipation, isGeneralMemoryAnticipation } from './anticipation';
 import { vectorizeAndStore } from './vectorStore';
 import { safeFetchJson } from '../safeApi';
 import { describeOutputLimit } from '../outputLimit';
@@ -181,6 +183,10 @@ async function gatherDigestMaterial(charId: string): Promise<{
     recentEpisodes: MemoryNode[];
 }> {
     const allNodes = (await MemoryNodeDB.getByCharId(charId)).filter(node => !node.supersededAt);
+    // This digestion path has no holder/requester context. Story-derived material
+    // must not produce unscoped insights or anticipations.
+    const generalNodes = allNodes.filter(node => isStoryMemoryNodeEpistemicallyEligible(node)
+        && isRoomPlateSourceNodeSafe(node, allNodes));
 
     // 已经被消化过一次的源节点不再进入候选池，否则同一源会被反复
     // synthesize/insight 出近似条目。两代标记并用：
@@ -201,36 +207,36 @@ async function gatherDigestMaterial(charId: string): Promise<{
 
     // 阁楼：未化解的困惑反复参与，直到 resolve/fade。按重要性优先取 cap 条，
     // 防长期用户的困惑积压撑爆 prompt（落选的还在阁楼，等下轮）
-    const atticNodes = allNodes
+    const atticNodes = generalNodes
         .filter(n => n.room === 'attic')
         .sort((a, b) => b.importance - a.importance || b.createdAt - a.createdAt)
         .slice(0, ATTIC_CANDIDATE_CAP);
 
     // 窗台期盼：active 和 anchor 的
     const allAnts = await AnticipationDB.getByCharId(charId);
-    const anticipations = allAnts.filter(a => a.status === 'active' || a.status === 'anchor');
+    const anticipations = allAnts.filter(a => isGeneralMemoryAnticipation(a) && (a.status === 'active' || a.status === 'anchor'));
 
     // 书房：高访问次数的知识（accessCount >= 3 说明被反复提及），且未被内化过
     const studyNodes = capByRecency(
-        allNodes.filter(n => n.room === 'study' && n.accessCount >= 3 && isFreshCandidate(n)),
+        generalNodes.filter(n => n.room === 'study' && n.accessCount >= 3 && isFreshCandidate(n)),
         FRESH_CANDIDATE_CAP,
     );
 
     // 用户房间：未消化过的用户信息，按时近取 cap 条——长期用户的整库积压不进 prompt
     const userRoomNodes = capByRecency(
-        allNodes.filter(n => n.room === 'user_room' && isFreshCandidate(n)),
+        generalNodes.filter(n => n.room === 'user_room' && isFreshCandidate(n)),
         FRESH_CANDIDATE_CAP,
     );
 
     // 自我房间：未反刍过的自我认知，同上
     const selfRoomNodes = capByRecency(
-        allNodes.filter(n => n.room === 'self_room' && isFreshCandidate(n)),
+        generalNodes.filter(n => n.room === 'self_room' && isFreshCandidate(n)),
         FRESH_CANDIDATE_CAP,
     );
 
     // 最近的卧室/客厅记忆作为"最近发生了什么"的上下文
-    const bedroom = allNodes.filter(n => n.room === 'bedroom');
-    const living = allNodes.filter(n => n.room === 'living_room');
+    const bedroom = generalNodes.filter(n => n.room === 'bedroom');
+    const living = generalNodes.filter(n => n.room === 'living_room');
     const recentContext = [...bedroom, ...living]
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, 10);
@@ -239,7 +245,7 @@ async function gatherDigestMaterial(charId: string): Promise<{
     // 窗口左边界 = 上次消化时间（mp_lastDigest_），50 轮消化一次时自然对应
     // "这段时间我们经历了什么"。cap 防爆（首次消化 sinceTs=0 会圈住全部历史）。
     const sinceTs = getLastDigestTs(charId);
-    const recentEpisodes = allNodes
+    const recentEpisodes = generalNodes
         .filter(n => (n.room === 'living_room' || n.room === 'bedroom') && !n.archived && n.createdAt > sinceTs)
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, REFLECT_EPISODE_CAP)
@@ -1044,7 +1050,11 @@ export async function detectPersonalityStyle(
 ): Promise<{ style: PersonalityStyle; ruminationTendency: number; reasoning: string }> {
     // 收集已有记忆作为参考（最多20条，按重要性排序）
     const allNodes = await MemoryNodeDB.getByCharId(charId);
+    // Personality inference is a global character-level model call, not a Story
+    // holder view. Never let Story-derived memories bias the global personality sample.
     const sampleNodes = allNodes
+        .filter(node => !node.supersededAt && isStoryMemoryNodeEpistemicallyEligible(node)
+            && isRoomPlateSourceNodeSafe(node, allNodes))
         .sort((a, b) => b.importance - a.importance)
         .slice(0, 20);
 

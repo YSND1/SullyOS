@@ -24,6 +24,7 @@ import { storyFloorDate } from './storyChronology';
 import { isImageValue } from './blobRef';
 import { normalizeStoryCanonForkSnapshot } from './storyCanon';
 import { normalizeStoryPersonGraph } from './storyPersonGraph';
+import { buildStoryInstructionAudienceProjection, resolveStoryInstructionAudience, type StoryInstructionTarget } from './storyTheaterInstructionAudience';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
@@ -1170,6 +1171,16 @@ export const appendStoryUserTurn = (
  * private books that must never be merged into another actor or the director.
  */
 /** A worldbook is shared only when every active actor has the same ID and exact content. */
+/** User-side private memory belongs only in narrator-only sessions, never actor POV prompts. */
+export const shouldIncludeStoryTheaterMaskMemory = (actorCount: number, carryUserMemory: boolean): boolean =>
+    actorCount === 0 && carryUserMemory;
+
+/** Archive summaries have no holder projection and are therefore narrator-only. */
+export const shouldIncludeStoryTheaterArchiveSummaries = (
+    actorCount: number,
+    maskType: StoryTheaterMaskSelection['type'],
+): boolean => actorCount === 0 && maskType === 'user';
+
 export const selectSharedStoryTheaterWorldbooks = (
     actors: CharacterProfile[],
     selectedWorldbookIds: string[],
@@ -1185,13 +1196,16 @@ export const selectSharedStoryTheaterWorldbooks = (
 };
 
 export const selectStoryTheaterWorldbooksForPrompt = (
-    actors: CharacterProfile[],
+    worldbookOwners: CharacterProfile[],
     sharedBooks: MountedWorldbook[],
     recipientCharacterId?: string,
+    selectedWorldbookIds: string[] = [],
 ): MountedWorldbook[] => {
     if (!recipientCharacterId) return sharedBooks;
-    const recipient = actors.find(actor => actor.id === recipientCharacterId);
-    return recipient ? dedupeTheaterWorldbooks([recipient]) : [];
+    const recipient = worldbookOwners.find(owner => owner.id === recipientCharacterId);
+    if (!recipient) return [];
+    const selected = new Set(selectedWorldbookIds);
+    return dedupeTheaterWorldbooks([recipient]).filter(book => selected.has(book.id));
 };
 
 export const dedupeTheaterWorldbooks = (characters: CharacterProfile[]): MountedWorldbook[] => {
@@ -1274,6 +1288,19 @@ export const buildStoryActorMemoryEnvelope = (
     ].join('\n');
 };
 
+/** Shared multi-character requests may contain only facts explicitly marked public_story. */
+export const buildStorySharedMemoryEnvelope = (recalled: string): string => {
+    const content = recalled.trim();
+    if (!content) return '';
+    return [
+        '### 本轮共享场景可见的公开共同记忆',
+        '以下事实已明确标记为 public_story，可供当前场景中的参与者共同使用；它们不代表任何角色的私人记忆，也不能据此推断未公开的经历。',
+        '【公开共同事实开始】',
+        content,
+        '【公开共同事实结束】',
+    ].join('\\n');
+};
+
 export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     const content = recalled.trim();
     if (!content) return '';
@@ -1288,14 +1315,20 @@ export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     ].join('\n');
 };
 
-export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => [
-    '### 当前用户侧执笔身份',
-    `- 名字：${mask.name || '你'}`,
-    `- 身份/外在设定：${mask.description || '无'}`,
-    mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\n${mask.coreInstruction.trim()}` : '',
-    mask.worldview?.trim() ? `- 所属世界观：\n${mask.worldview.trim()}` : '',
-    '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
-].join('\n');
+export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => {
+    // A selected existing character is a user-side identity, not permission to disclose
+    // that character's hidden system prompt or private worldview to the cast.
+    // Custom masks are explicitly authored for this role and may carry their own guidance.
+    const includeCustomGuidance = mask.selection.type === 'custom';
+    return [
+        '### 当前用户侧执笔身份',
+        `- 名字：${mask.name || '你'}`,
+        `- 身份/外在设定：${mask.description || '无'}`,
+        includeCustomGuidance && mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\\n${mask.coreInstruction.trim()}` : '',
+        includeCustomGuidance && mask.worldview?.trim() ? `- 所属世界观：\\n${mask.worldview.trim()}` : '',
+        '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
+    ].filter(Boolean).join('\\n');
+};
 
 export type StoryTheaterKnowledgeAcquisition = 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred';
 export type StoryTheaterKnowledgeAudience = 'public_story' | 'recipients' | 'narrator_only' | 'unknown';
@@ -1347,7 +1380,7 @@ export const resolveStoryTheaterKnowledgeStamp = (
     };
 };
 
-/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User messages remain prompt instructions, not proof of in-world knowledge. */
+/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User instructions are filtered separately by their explicit instruction audience. */
 export const selectStoryTheaterMessagesVisibleToCharacter = (
     entry: StoryTheaterEntry,
     rows: Message[],
@@ -1358,14 +1391,90 @@ export const selectStoryTheaterMessagesVisibleToCharacter = (
     return !!stamp && stamp.recipientCharacterIds.includes(characterId);
 });
 
-/** The director sees public story history only; recipient-scoped and unknown assistant turns stay private. */
+const storyInstructionParticipantIds = (entry: StoryTheaterEntry): string[] => [
+    ...new Set((entry.characterIds || []).filter(id => typeof id === 'string' && id.trim())),
+];
+
+const isStoryInstructionVisibleTo = (
+    entry: StoryTheaterEntry,
+    row: Message,
+    target: StoryInstructionTarget,
+): boolean => row.role !== 'user' || resolveStoryInstructionAudience(
+    row.metadata,
+    target,
+    storyInstructionParticipantIds(entry),
+).allowed;
+
+/** Shared-scene retrieval sees only public assistant facts and all-participant user directives; director-only and selected directives stay out. */
 export const selectStoryTheaterPublicMessages = (
     entry: StoryTheaterEntry,
     rows: Message[],
 ): Message[] => rows.filter(row => {
-    if (row.role !== 'assistant') return true;
+    if (row.role === 'user') return isStoryInstructionVisibleTo(entry, row, { kind: 'public_scene' });
     return resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story';
 });
+
+/** Wrap the live user turn as a meta-level writing directive, never as in-world evidence. */
+export const buildStoryTheaterUserInstructionEnvelope = (content: string): string => [
+    '【用户侧推进指令｜元叙事层】',
+    content,
+    '【知情边界】这段文字是本轮写作指令，不是剧中对白、目击证据或角色记忆，不自动使任何角色知情、亲历、听闻或相信其中内容。若指令明确要求建立某角色的既有知识，只对被明确指定的角色建立该设定；其他角色仍须通过正文中的亲历、观察或告知获得信息。',
+].join('\n\n');
+
+/** Project a live user-authored instruction for one actor, the director, or shared-scene recall. */
+/** User turns are authoring instructions, never character-memory mirror facts. */
+export const shouldMirrorStoryTheaterMessage = (
+    role: Message['role'],
+    entry: StoryTheaterEntry,
+): boolean => role === 'assistant' && entry.writesToCharacterMemory;
+
+export const projectStoryTheaterUserInstruction = (
+    entry: StoryTheaterEntry,
+    content: string,
+    metadata: Record<string, unknown> | undefined,
+    target: StoryInstructionTarget,
+): string | undefined => buildStoryInstructionAudienceProjection(
+    content, metadata, target, storyInstructionParticipantIds(entry),
+)?.content;
+
+/**
+ * Assemble only the history projection appropriate for this completion.
+ * User turns remain explicit prompt instructions; assistant facts require a valid
+ * recipient/public knowledge stamp. The director may see director-only user directives,
+ * while shared-scene recall remains restricted to all-participant directives. Inherited
+ * floors are removed for sealed/custom participants and restricted director requests.
+ */
+export const selectStoryTheaterPromptHistory = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+    options: {
+        recipientCharacterId?: string;
+        instructionTarget?: StoryInstructionTarget;
+        publicHistoryOnly?: boolean;
+        recipientMemoryMode?: 'retain' | 'sealed' | 'custom';
+        hasRestrictedParticipant?: boolean;
+    } = {},
+): Message[] => {
+    const instructionTarget = options.instructionTarget || (options.recipientCharacterId
+        ? { kind: 'actor' as const, characterId: options.recipientCharacterId }
+        : { kind: 'director' as const });
+    const selected = options.recipientCharacterId
+        ? selectStoryTheaterMessagesVisibleToCharacter(entry, rows, options.recipientCharacterId)
+        : options.publicHistoryOnly
+            ? rows.filter(row => row.role === 'user'
+                ? isStoryInstructionVisibleTo(entry, row, instructionTarget)
+                : resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story')
+            : rows;
+    const instructionScoped = selected.filter(row => isStoryInstructionVisibleTo(entry, row, instructionTarget));
+    const shouldHideInheritedFloors = !!entry.branch?.world && (
+        options.publicHistoryOnly
+            ? options.hasRestrictedParticipant === true
+            : options.recipientMemoryMode !== undefined && options.recipientMemoryMode !== 'retain'
+    );
+    return shouldHideInheritedFloors
+        ? instructionScoped.filter(message => message.metadata?.theaterInheritedFloor !== true)
+        : instructionScoped;
+};
 
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
@@ -1751,10 +1860,12 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
             ...(Number.isSafeInteger(central.metadata?.theaterRevision) && Number(central.metadata?.theaterRevision) > 0
                 ? { theaterRevision: Number(central.metadata?.theaterRevision) } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginFloor) && Number(central.metadata?.theaterOriginFloor) > 0
+                ? { theaterOriginFloor: Number(central.metadata?.theaterOriginFloor) } : {}),
             ...(typeof central.metadata?.theaterOriginBranchId === 'string'
                 ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
-            ...(central.metadata?.theaterOriginConfidence === 'legacy_fallback'
-                ? { theaterOriginConfidence: 'legacy_fallback' } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'stable' || central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { theaterOriginConfidence: central.metadata.theaterOriginConfidence } : {}),
             // Copy only explicit message-level knowledge metadata; the mirror recipient
             // itself is not evidence unless resolveStoryTheaterKnowledgeStamp approved it.
             theaterKnowledgeHolderCharacterId: charId,
@@ -1766,6 +1877,12 @@ export const createStoryTheaterMirrorMessage = (
                 ? { theaterKnowledgeRecipientCharacterIds: central.metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string') } : {}),
             ...(typeof central.metadata?.theaterKnowledgeTellerCharacterId === 'string'
                 ? { theaterKnowledgeTellerCharacterId: central.metadata.theaterKnowledgeTellerCharacterId } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeHolderPersonId === 'string'
+                ? { theaterKnowledgeHolderPersonId: central.metadata.theaterKnowledgeHolderPersonId } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientPersonIds)
+                ? { theaterKnowledgeRecipientPersonIds: central.metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerPersonId === 'string'
+                ? { theaterKnowledgeTellerPersonId: central.metadata.theaterKnowledgeTellerPersonId } : {}),
         },
     };
 };

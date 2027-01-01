@@ -5,7 +5,7 @@ import {DB} from './db';
 import {MemoryNodeDB,MemoryVectorDB} from './memoryPalace/db';
 import {extractMemoriesFromBuffer} from './memoryPalace/extraction';
 import {getEmbeddings} from './memoryPalace/embedding';
-import {convertStoryArchiveToMemory,storyArchiveExtractionMessages,storyMemoryDate} from './storyTheaterMemoryConversion';
+import {buildStoryArchiveEpistemicRecord,convertStoryArchiveToMemory,storyArchiveExtractionMessages,storyMemoryDate} from './storyTheaterMemoryConversion';
 import {storySummaryBoxes,storyArchiveRecipientIds} from './storySummaryBoxes';
 import {getLocalDateKey} from './localDate';
 import {storyTheaterThreadId} from './storyTheater';
@@ -25,6 +25,45 @@ beforeEach(async()=>{
  vi.mocked(getEmbeddings).mockResolvedValue([new Float32Array([1,0])]);
 });
 describe('story box → character memory',()=>{
+ it('creates a private inferred Epistemic record only when every source was visible to the target',()=>{
+  const identityEntry={...entry,memoryIdentity:{
+   storyId:'story-main',storyLabel:'主线',generationId:'life-1',generationLabel:'第一世',confirmedBy:'user',updatedAt:1,
+  }};
+  const publicSource={
+   id:10,charId:storyTheaterThreadId(entry.id),role:'assistant',type:'text',content:'公开事件。',timestamp:100,
+   metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:2,theaterOriginMessageId:10,theaterOriginFloor:1,
+    theaterOriginBranchId:entry.id,theaterOriginConfidence:'stable',theaterKnowledgeAudience:'public_story',
+    theaterKnowledgeAcquisition:'participant'},
+  } as any;
+  const recipientSource={
+   id:11,charId:storyTheaterThreadId(entry.id),role:'user',type:'text',content:'告知阿泽。',timestamp:200,
+   metadata:{source:'story_theater',theaterId:entry.id,theaterRevision:1,theaterOriginMessageId:11,theaterOriginFloor:2,
+    theaterOriginBranchId:entry.id,theaterOriginConfidence:'stable',theaterKnowledgeAudience:'recipients',
+    theaterKnowledgeRecipientCharacterIds:[char.id],theaterKnowledgeAcquisition:'reported',theaterKnowledgeTellerCharacterId:'teller-1',
+    theaterKnowledgeTellerPersonId:'person-azhe'},
+  } as any;
+  const record=buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[publicSource,recipientSource],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500);
+  expect(record).toMatchObject({
+   holderPersonId:'person-azhe',
+   scope:{storyId:'story-main',generationId:'life-1',branchId:entry.id},
+   kind:'narrative_memory',acquisition:'inferred',audience:'holder_only',
+   recipientPersonIds:[],reviewStatus:'ai_inferred',status:'active',
+  });
+  expect(record?.sources).toHaveLength(2);
+  expect(record?.sources?.[0]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'public_story',recipientPersonIds:[],acquisition:'participant'},sourceBranchId:entry.id,sourceFloor:1,sourceFloorBasis:'branch_ordinal_v1',createdBy:'assistant',generationRevisionId:`story-theater:${entry.id}:10:r2`});
+  expect(record?.sources?.[1]).toMatchObject({authorization:{holderPersonId:'person-azhe',audience:'recipients',recipientPersonIds:['person-azhe'],acquisition:'reported',tellerPersonId:'person-teller',snapshot:{revision:1,capturedAt:200,sourceRevisionId:`story-theater:${entry.id}:11:r1`}},sourceBranchId:entry.id,sourceFloor:2,sourceFloorBasis:'branch_ordinal_v1',createdBy:'user'});
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
+   {...recipientSource,metadata:{...recipientSource.metadata,theaterKnowledgeRecipientCharacterIds:['another-character']}},
+  ],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500)).toBeUndefined();
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[
+   {...publicSource,metadata:{...publicSource.metadata,theaterOriginConfidence:'legacy_fallback'}},
+  ],(profileId)=>profileId===char.id?'person-azhe':profileId==='teller-1'?'person-teller':'',[],500)).toBeUndefined();
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[],500)).toBeUndefined();
+  expect(buildStoryArchiveEpistemicRecord(identityEntry,char.id,'person-azhe',[recipientSource],()=> 'source-person',[
+   {fromPersonId:'person-azhe',toPersonId:'source-person',type:'reincarnation_of',reviewStatus:'user_confirmed'},
+  ],500)).toBeDefined();
+ });
+
  it('转化只取选中的校对事件，回执不占用同批另一盒',async()=>{
   char.memoryPalaceEnabled=false;
   await DB.saveCharacter(char);

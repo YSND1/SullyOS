@@ -90,6 +90,43 @@ describe('buildLinks · 决策模型判深层关联', () => {
     const setup = () => { track = vi.spyOn(analyticsMod, 'trackEvent').mockImplementation(() => {}); };
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+    it('fails closed before linking or prompting with Story-derived memories', async () => {
+        setup();
+        respond({ N0_O0_person: 1 });
+        const storyScope = {
+            storyId: 'story-link-test',
+            generationId: 'life-1',
+            branchId: 'main',
+            confidence: 'user_confirmed' as const,
+        };
+        const storyNode = (id: string, holderPersonId: string, createdAt: number) => makeNode(id, createdAt, {
+            storyScope,
+            sourceRefs: [{
+                kind: 'story_theater', storyId: storyScope.storyId, generationId: storyScope.generationId,
+                branchId: storyScope.branchId, messageId: createdAt, originMessageId: createdAt,
+                originBranchId: 'main', originConfidence: 'stable', sourceRevision: 1, recordedAt: createdAt,
+            }] as any,
+            epistemic: { holderPersonId } as any,
+        });
+        const legacyUnscopedOld = makeNode('legacy-unscoped-private-old', oldTime);
+        legacyUnscopedOld.content = '可能来自旧剧情分支的未标记私密事实';
+        const links = await buildLinks(
+            [storyNode('story-new', 'person-a', oldTime + 400 * day)],
+            [legacyUnscopedOld],
+            null,
+            api,
+        );
+        expect(links).toEqual([]);
+        expect(calls).toHaveLength(0);
+
+        respond({ N0_O0_person: 1 });
+        const ordinaryNew = makeNode('ordinary-new', oldTime + 401 * day);
+        const storyExisting = storyNode('story-old', 'person-b', oldTime);
+        const legacyLinks = await buildLinks([ordinaryNew], [storyExisting, legacyUnscopedOld], null, api);
+        expect(legacyLinks).toEqual([]);
+        expect(calls).toHaveLength(0);
+    });
+
     it('概率 ≥ 0.8 才建关联，一对可以同时有几种，强度线性换算到 0.3–0.8', async () => {
         setup();
         respond({ N0_O0_causal: 0.9, N0_O0_person: 1, N0_O0_metaphor: 0.79 });

@@ -10,11 +10,122 @@ import type { EmbeddingConfig, MemoryNode, MemoryVector, RemoteVectorConfig } fr
 import { MemoryNodeDB, MemoryVectorDB, ensureFloat32 } from './db';
 import { cosineSimilarity } from './embedding';
 import { getMemoryEmbeddings } from './memoryEmbeddings';
+import { invalidateRoomPlateEntriesForMemoryIds } from './roomPlates';
 import { syncLatestLocalVectors as remoteSyncLatest } from './supabaseVector';
 
 const DEDUP_THRESHOLD = 0.9;
 
-export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[]) => Promise<void>;
+/** Stable retry key: exact Story source set + normalized extracted fact. */
+export function storySourceContentBaseKey(node: MemoryNode): string | undefined {
+    const refs = node.sourceRefs;
+    if (!Array.isArray(refs) || refs.length === 0) return undefined;
+    const first = refs[0];
+    const storyId = node.storyScope?.storyId || first?.storyId;
+    const generationId = node.storyScope?.generationId || first?.generationId;
+    const branchId = node.storyScope?.branchId || first?.branchId;
+    if (!storyId || !generationId || !branchId) return undefined;
+    const keys: string[] = [];
+    for (const ref of refs) {
+        const originBranchId = ref?.originBranchId || ref?.branchId;
+        const originMessageId = ref?.originMessageId || ref?.messageId;
+        if (!ref || ref.kind !== 'story_theater'
+            || ref.storyId !== storyId
+            || ref.generationId !== generationId
+            || ref.branchId !== branchId
+            || ref.originConfidence !== 'stable'
+            || !originBranchId
+            || typeof originMessageId !== 'number' || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || typeof ref.sourceRevision !== 'number' || !Number.isSafeInteger(ref.sourceRevision) || ref.sourceRevision <= 0
+            || typeof ref.sourceFloor !== 'number' || !Number.isSafeInteger(ref.sourceFloor) || ref.sourceFloor <= 0
+            || ref.sourceFloorBasis !== 'branch_ordinal_v1') return undefined;
+        keys.push(JSON.stringify([
+            ref.storyId, ref.generationId, ref.branchId, originBranchId,
+            originMessageId, ref.sourceRevision, ref.sourceFloor, ref.sourceFloorBasis,
+        ]));
+    }
+    if (node.storyScope && (node.storyScope.storyId !== storyId
+        || node.storyScope.generationId !== generationId || node.storyScope.branchId !== branchId)) return undefined;
+    keys.sort();
+    const content = (node.content || '').replace(/\s+/g, ' ').trim();
+    if (!content) return undefined;
+    return JSON.stringify([storyId, generationId, branchId, keys, content]);
+}
+
+export function storySourceContentDedupKey(node: MemoryNode): string | undefined {
+    const baseKey = storySourceContentBaseKey(node);
+    if (!baseKey) return undefined;
+    const epistemicKey = node.epistemic ? {
+        holderPersonId: node.epistemic.holderPersonId,
+        audience: node.epistemic.audience,
+        acquisition: node.epistemic.acquisition,
+        recipientPersonIds: [...(node.epistemic.recipientPersonIds || [])].sort(),
+        tellerPersonId: node.epistemic.tellerPersonId || null,
+    } : null;
+    return JSON.stringify([baseKey, epistemicKey]);
+}
+
+/** Exact source/content retry dedup; changed authorization supersedes the old projection. */
+export function filterDuplicateStorySourceNodes(
+    nodes: MemoryNode[],
+    existingNodes: MemoryNode[],
+): { nodes: MemoryNode[]; skippedIds: string[]; supersededIds: string[] } {
+    const existingByBase = new Map<string, MemoryNode[]>();
+    for (const existing of existingNodes.filter(node => !node.supersededAt)) {
+        const base = storySourceContentBaseKey(existing);
+        if (!base) continue;
+        const bucket = existingByBase.get(base) || [];
+        bucket.push(existing);
+        existingByBase.set(base, bucket);
+    }
+
+    const kept: MemoryNode[] = [];
+    const skippedIds: string[] = [];
+    const supersededIds = new Set<string>();
+    const pendingByBase = new Map<string, MemoryNode>();
+
+    for (const node of nodes) {
+        const base = storySourceContentBaseKey(node);
+        const full = base ? storySourceContentDedupKey(node) : undefined;
+        if (!base || !full) {
+            kept.push(node);
+            continue;
+        }
+
+        const existing = existingByBase.get(base) || [];
+        const exactExisting = existing.some(item => storySourceContentDedupKey(item) === full);
+        for (const item of existing) {
+            if (storySourceContentDedupKey(item) !== full) supersededIds.add(item.id);
+        }
+
+        const pending = pendingByBase.get(base);
+        if (exactExisting) {
+            if (pending && storySourceContentDedupKey(pending) !== full) {
+                const pendingIndex = kept.findIndex(item => item.id === pending.id);
+                if (pendingIndex >= 0) kept.splice(pendingIndex, 1);
+                skippedIds.push(pending.id);
+                pendingByBase.delete(base);
+            }
+            skippedIds.push(node.id);
+            continue;
+        }
+
+        if (pending) {
+            if (storySourceContentDedupKey(pending) === full) {
+                skippedIds.push(node.id);
+                continue;
+            }
+            const pendingIndex = kept.findIndex(item => item.id === pending.id);
+            if (pendingIndex >= 0) kept.splice(pendingIndex, 1);
+            skippedIds.push(pending.id);
+        }
+        pendingByBase.set(base, node);
+        kept.push(node);
+    }
+
+    return { nodes: kept, skippedIds, supersededIds: [...supersededIds] };
+}
+
+export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[], options?: { allowEmpty?: boolean }) => Promise<void>;
 
 export interface VectorizeAndStoreResult {
     stored: number;
@@ -44,6 +155,8 @@ export async function vectorizeAndStore(
     remoteVectorConfig?: RemoteVectorConfig,
     options: {
         skipDedup?: boolean;
+        /** Retry-safe exact dedup by Story source refs + extracted content, even when cosine dedup is skipped. */
+        dedupBySourceRefs?: boolean;
         /** Commit related state in the same local transaction; remote publish still follows success only. */
         commit?: VectorBatchCommit;
         /**
@@ -54,9 +167,38 @@ export async function vectorizeAndStore(
         existingOnly?: boolean;
     } = {},
 ): Promise<VectorizeAndStoreResult> {
-    const activeNodes = nodes.filter(node => !node.supersededAt);
+    let activeNodes = nodes.filter(node => !node.supersededAt);
     const supersededIds = nodes.filter(node => node.supersededAt).map(node => node.id);
-    if (activeNodes.length === 0) return { stored: 0, skipped: supersededIds.length, storedIds: [], skippedIds: supersededIds };
+    let sourceSkippedIds: string[] = [];
+    if (options.dedupBySourceRefs && activeNodes.length > 0) {
+        const existingNodes = await MemoryNodeDB.getByCharId(activeNodes[0].charId);
+        const filtered = filterDuplicateStorySourceNodes(activeNodes, existingNodes);
+        activeNodes = filtered.nodes;
+        sourceSkippedIds = filtered.skippedIds;
+        const supersededAt = Date.now();
+        for (const oldId of filtered.supersededIds) {
+            const oldNode = existingNodes.find(node => node.id === oldId);
+            if (!oldNode || oldNode.supersededAt) continue;
+
+            // Authorization changes invalidate this holder's old projection and
+            // its derived descendants. Do not invalidate every node sharing the
+            // same story floor: another holder may already have a valid projection.
+            const invalidatedDescendants = await MemoryNodeDB.supersedeDescendantsBySourceIds(
+                [oldId], supersededAt,
+            );
+            await MemoryNodeDB.save({ ...oldNode, supersededAt });
+            await MemoryVectorDB.delete(oldId);
+            await invalidateRoomPlateEntriesForMemoryIds(
+                oldNode.charId,
+                [oldId, ...invalidatedDescendants],
+                supersededAt,
+            );
+        }
+    }
+    if (activeNodes.length === 0) {
+        const skippedIds = [...supersededIds, ...sourceSkippedIds];
+        return { stored: 0, skipped: skippedIds.length, storedIds: [], skippedIds };
+    }
     nodes = activeNodes;
 
     // 1. 批量向量化
@@ -69,7 +211,7 @@ export async function vectorizeAndStore(
     const charId = nodes[0].charId;
     const existingVectors = options.skipDedup ? [] : await MemoryVectorDB.getAllByCharId(charId);
 
-    const skippedIds: string[] = [];
+    const skippedIds: string[] = [...sourceSkippedIds];
     const entries: { node: MemoryNode; vector: MemoryVector }[] = [];
 
     for (let i = 0; i < nodes.length; i++) {
@@ -151,9 +293,34 @@ export async function updateStoredMemoryNode(
     if (!existing) throw new Error('这条记忆已经不存在了');
     if (existing.supersededAt) throw new Error('这条记忆的来源已失效，不能继续编辑；请先从有效来源重新构建');
 
-    const updated: MemoryNode = { ...existing, ...updates, id: existing.id, charId: existing.charId };
+    const contentChanged = (updates.content ?? existing.content) !== existing.content;
+    const revisionAt = contentChanged ? Date.now() : 0;
+    const nextUpdates: Partial<MemoryNode> = { ...updates };
+    if (contentChanged) {
+        const revision = {
+            at: revisionAt,
+            kind: 'user_content_edit' as const,
+            content: existing.content,
+            ...(existing.sourceRefs?.length ? { sourceRefs: existing.sourceRefs.map(ref => ({ ...ref })) } : {}),
+            ...(existing.storyScope ? { storyScope: { ...existing.storyScope } } : {}),
+            ...(existing.epistemic ? { epistemic: existing.epistemic } : {}),
+            ...(existing.organizerPromptRevision
+                ? { organizerPromptRevision: { ...existing.organizerPromptRevision } } : {}),
+        };
+        nextUpdates.revisionHistory = [...(existing.revisionHistory || []), revision].slice(-20);
+        // A user-authored revision changes the meaning of the derived statement.
+        // Keep its audience boundary, but require an explicit human review before
+        // a Story memory with holder-scoped Epistemic metadata re-enters recall.
+        if (existing.epistemic && updates.epistemic === undefined) {
+            nextUpdates.epistemic = {
+                ...existing.epistemic,
+                reviewStatus: 'pending_review',
+                updatedAt: revisionAt,
+            };
+        }
+    }
+    const updated: MemoryNode = { ...existing, ...nextUpdates, id: existing.id, charId: existing.charId };
     if (!updated.content.trim()) throw new Error('记忆内容不能为空');
-    const contentChanged = updated.content !== existing.content;
 
     if (!contentChanged) {
         const safeUpdates: Partial<MemoryNode> = { ...updates };
@@ -192,9 +359,21 @@ export async function updateStoredMemoryNode(
             // 等向量期间后台整理可能写过别的字段（消化标记、归档），只盖用户这次改的；
             // 期间被删了就不写回来。用户这次的保存以它为准，所以不比对内容。
             commit: async entries => {
+                // Descendants and RoomPlate summaries based on the previous text are
+                // quarantined before the new content/vector pair becomes visible.
+                // The root remains active and keeps its exact source references; only
+                // its derived children are superseded.
+                const invalidatedDescendants = await MemoryNodeDB.supersedeDescendantsBySourceIds(
+                    [existing.id], revisionAt,
+                );
+                await invalidateRoomPlateEntriesForMemoryIds(
+                    existing.charId,
+                    [existing.id, ...invalidatedDescendants],
+                    revisionAt,
+                );
                 const { written } = await MemoryNodeDB.commitGuarded([{
                     snapshot: existing, check: 'exists', vector: entries[0].vector,
-                    patch: { ...updates, id: existing.id, charId: existing.charId, embedded: true },
+                    patch: { ...nextUpdates, id: existing.id, charId: existing.charId, embedded: true },
                 }]);
                 saved = written[0];
                 if (!saved) throw new Error('这条记忆已经不存在了');

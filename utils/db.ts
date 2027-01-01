@@ -116,7 +116,8 @@ const DB_NAME = spaceDatabaseName('AetherOS_Data');
 // v84：memory_nodes 增加 sourceId 索引，支持消化派生记忆的后代闭包查询。
 // v85：sourceDependencyKeys 纳入 generationId，避免不同世次复用 branchId 时发生碰撞。
 // v86：为 sourceDependencyKeys 增加 generation-agnostic alias，兼容缺少 generationId 的来源请求。
-const DB_VERSION = 86;
+// v87：memory_nodes 增加 derivedFromMemoryIds multiEntry 索引，覆盖多来源摘要的完整派生闭包。
+const DB_VERSION = 87;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -682,6 +683,7 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           mnStore.createIndex('eventBoxId', 'eventBoxId', { unique: false });
           mnStore.createIndex('sourceDependencyKeys', 'sourceDependencyKeys', { unique: false, multiEntry: true });
           mnStore.createIndex('sourceId', 'sourceId', { unique: false });
+          mnStore.createIndex('derivedFromMemoryIds', 'derivedFromMemoryIds', { unique: false, multiEntry: true });
       } else {
           // Migration: 为已有 memory_nodes 表补建 eventBoxId 索引（v47 新增）
           const mnStore = (event.target as IDBOpenDBRequest).transaction?.objectStore('memory_nodes');
@@ -694,6 +696,9 @@ function makeSpaceOpener(DB_NAME: string, watchLoss: boolean) {
           }
           if (mnStore && !mnStore.indexNames.contains('sourceId')) {
               mnStore.createIndex('sourceId', 'sourceId', { unique: false });
+          }
+          if (mnStore && !mnStore.indexNames.contains('derivedFromMemoryIds')) {
+              mnStore.createIndex('derivedFromMemoryIds', 'derivedFromMemoryIds', { unique: false, multiEntry: true });
           }
           // v83 backfill is bounded to the one-time schema upgrade. Cursor updates remain
           // inside the versionchange transaction; no per-character scan runs on startup.

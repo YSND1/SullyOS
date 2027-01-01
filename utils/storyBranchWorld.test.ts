@@ -8,6 +8,7 @@ import {
     createDefaultBranchWorldTriggerConfig,
     normalizeBranchWorldTriggerConfig,
     normalizeBranchWorldTagIds,
+    resolveBranchParticipantMemoryMode,
     extractBranchStateUpdates,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
@@ -192,4 +193,23 @@ describe('branch world creation and status protocol', () => {
         expect(next[0].active).toBe(true);
         expect(next[1]).toMatchObject({ label: '身份封印', source: 'ai', active: true });
     });
+
+    it('fails closed for missing participant memory configuration and keeps custom/sealed modes distinct', () => {
+        const config = world();
+        expect(resolveBranchParticipantMemoryMode(config, 'char-1')).toBe('sealed');
+        expect(resolveBranchParticipantMemoryMode(config, 'user')).toBe('retain');
+        expect(resolveBranchParticipantMemoryMode(config, 'missing-character')).toBe('sealed');
+        expect(resolveBranchParticipantMemoryMode(undefined, 'legacy-character')).toBe('retain');
+        const custom = {
+            ...config,
+            participants: config.participants.map(person => person.participantId === 'char-1'
+                ? { ...person, memoryMode: 'custom' as const, memoryText: '只记得白塔的钟声' }
+                : person),
+        };
+        expect(resolveBranchParticipantMemoryMode(custom, 'char-1')).toBe('custom');
+        const prompt = buildBranchWorldPrompt(custom);
+        expect(prompt).toContain('私有自定义记忆在独立角色上下文实现前不会注入共享请求');
+        expect(prompt).not.toContain('只记得白塔的钟声');
+    });
+
 });

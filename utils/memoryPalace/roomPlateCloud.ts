@@ -40,7 +40,7 @@ import {
   remapBasedOnLabels,
 } from './roomPlateCore';
 import type { PlateRoom, RoomPlate } from './types';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { readMemoryOrganizerPromptSnapshot } from './organizerRules';
 
 const HEADER = '🚪 [RoomPlate:云端]';
 
@@ -288,19 +288,27 @@ export const submitPlateConsolidation = async (args: {
   const credRow = buildPlateCredRow(args.charId, args.lightLLM);
   if (!credRow) throw new Error('记忆宫殿副 API 没配齐，门牌整理交不了云端');
 
-  const rooms: PlateJobRoom[] = args.plates.map((p) => ({
-    room: p.room,
-    entries: p.entries.map((e) => e.text),
-    entryIds: p.entries.map((e) => e.id),
-  }));
+  const materialByRoom = new Map<PlateRoom, PlateMaterial>(args.materials.map(material => [material.room, material] as const));
+  const rooms: PlateJobRoom[] = args.plates.map((p) => {
+    const material = materialByRoom.get(p.room);
+    return {
+      room: p.room,
+      entries: p.entries.map((e) => e.text),
+      entryIds: p.entries.map((e) => e.id),
+      ...(material?.sourceMemoryIds ? { sourceMemoryIds: material.sourceMemoryIds } : {}),
+      ...(material?.provenanceStatus ? { provenanceStatus: material.provenanceStatus } : {}),
+    };
+  });
 
   const jobId = crypto.randomUUID();
+  const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
   const jobInput = buildPlateJobInput({
     charId: args.charId,
     charName: args.charName,
     userName: args.userName,
     identityContext: args.identityContext,
-    organizerRules: readMemoryOrganizerPrompt(),
+    organizerRules: organizerPromptSnapshot.prompt,
+    organizerPromptRevision: { ...organizerPromptSnapshot.revision },
     rooms,
     materials: args.materials,
     snapshotAt: args.snapshotAt,
@@ -515,7 +523,7 @@ export const applyPlateConsolidateResult = async (
   // 逐块串行：并发跑会同时开好几个 IDB 事务，连接一挤爆，推送收件那边就会跟着超时。
   // 走 mutatePlate 而不是自己「读一份 → 改 → 存回去」：同一块门牌上还有别的路在写
   // （门牌面板的手改、本地整理、送达保证兜底），各写各的就是互相整块盖掉。
-  for (const { room, entryIds } of result.rooms) {
+  for (const { room, entryIds, sourceMemoryIds, provenanceStatus } of result.rooms) {
     const roomItems = items.filter((i) => i.room === room);
     // 一个条目都没提到的房间跳过保存——区分「LLM 决定清空」和「LLM 忘了这个房间 /
     // 输出被截断」，宁可保守不动，等下轮消化再整理。与本地那条路同一个规矩。
@@ -534,7 +542,7 @@ export const applyPlateConsolidateResult = async (
       }
       return {
         ...plate,
-        entries: mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt),
+        entries: mergeCloudPlateEntries(room, plate.entries, aligned, entryIds, now, snapshotAt, { sourceMemoryIds, provenanceStatus }),
         updatedAt: now,
         version: plate.version + 1,
       };

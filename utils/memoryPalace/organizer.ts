@@ -18,7 +18,6 @@ export function splitMemoryOrganizerNodes(nodes: MemoryNode[]): {
     return { sourced, unlinked };
 }
 
-/** Match an imported / legacy memory against only metadata already present on the node. */
 export function matchesMemoryOrganizerFilters(
     node: MemoryNode,
     options: { query?: string; branchId?: string; generationId?: string },
@@ -43,4 +42,13 @@ export function matchesMemoryOrganizerFilters(
             || source.branchId.toLocaleLowerCase().includes(query)
             || (source.storyTime?.label || '').toLocaleLowerCase().includes(query)
         );
+}
+
+
+/** Apply the Organizer's active filters before projecting memories into graph mode. */
+export function filterMemoryOrganizerNodes(
+    nodes: MemoryNode[],
+    filters: { query?: string; branchId?: string; generationId?: string },
+): MemoryNode[] {
+    return nodes.filter(node => matchesMemoryOrganizerFilters(node, filters));
 }

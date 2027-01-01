@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 
-import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, remapBasedOnLabels } from './roomPlateCore';
+import { buildPlateConsolidationPrompt, mergeCloudPlateEntries, mergePlateEntries, parsePlateLlmReply, remapBasedOnLabels, revisePlateEntryText } from './roomPlateCore';
 import { PLATE_ENTRY_CAPS } from './types';
 import type { PlateEntry } from './types';
 
@@ -19,6 +19,157 @@ const entry = (id: string, text: string, extra: Partial<PlateEntry> = {}): Plate
   ...extra,
 });
 
+describe('RoomPlate 来源溯源', () => {
+  it('只把带完整普通来源 ID 的新条目标记为 verified_general', () => {
+    const merged = mergePlateEntries('user_room', [], [{
+      text: '普通长期事实', sourceMemoryIds: ['memory-a'],
+    }], 20_000, {
+      sourceMemoryIds: ['memory-a', 'memory-b'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged[0].sourceMemoryIds).toEqual(['memory-a']);
+    expect(merged[0].provenanceStatus).toBe('verified_general');
+  });
+
+  it('legacy unknown 条目不会因为本轮出现普通来源就被自动洗白', () => {
+    const legacy = entry('pe_legacy', '来源不明的旧门牌');
+    const merged = mergePlateEntries('user_room', [legacy], [
+      { text: '来源不明的旧门牌，补充一条新细节', basedOn: 'U0' },
+    ], 20_000, {
+      sourceMemoryIds: ['memory-new'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged[0].provenanceStatus).toBe('legacy_unknown');
+    expect(merged[0].sourceMemoryIds).toBeUndefined();
+    expect(merged[0].sourceHistory).toEqual([{
+      at: 20_000, text: '来源不明的旧门牌',
+    }]);
+  });
+
+  it('自由文本候选的来源不明时保持隔离', () => {
+    const merged = mergePlateEntries('user_room', [], [{ text: '自由文本蒸馏候选' }], 20_000, {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'legacy_unknown',
+    });
+    expect(merged[0].provenanceStatus).toBe('legacy_unknown');
+    expect(merged[0].sourceMemoryIds).toBeUndefined();
+  });
+
+  it('不同门牌条目只绑定各自被引用的来源，不复制整间房的来源集合', () => {
+    const merged = mergePlateEntries('user_room', [], [
+      { text: '关于住处的事实', sourceMemoryIds: ['memory-home'] },
+      { text: '关于工作的事实', sourceMemoryIds: ['memory-work'] },
+    ], 20_000, {
+      sourceMemoryIds: ['memory-home', 'memory-work', 'memory-unrelated'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged.map(item => item.sourceMemoryIds)).toEqual([['memory-home'], ['memory-work']]);
+    expect(merged.every(item => item.provenanceStatus === 'verified_general')).toBe(true);
+  });
+
+  it('LLM 回复只保留字符串来源 ID，畸形字段不能形成引用', () => {
+    const parsed = parsePlateLlmReply(JSON.stringify([
+      { room: 'user_room', text: '可验证事实', sourceMemoryIds: ['memory-a', 'memory-a', 7] },
+      { room: 'study', text: '来源字段畸形', sourceMemoryIds: 'memory-b' },
+    ]));
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].sourceMemoryIds).toBeUndefined();
+    expect(parsed[1].sourceMemoryIds).toBeUndefined();
+  });
+
+  it('模型引用未提交的来源 ID 时拒绝验证，不让伪造引用洗白条目', () => {
+    const merged = mergePlateEntries('user_room', [], [
+      { text: '来源 ID 不在材料中', sourceMemoryIds: ['invented-memory'] },
+    ], 20_000, {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+    });
+    expect(merged[0].provenanceStatus).toBe('legacy_unknown');
+    expect(merged[0].sourceMemoryIds).toBeUndefined();
+  });
+
+  it('改写已有认知时归档旧来源，并要求新文本重新提供证据', () => {
+    const original = entry('pe-source', '旧事实', {
+      sourceMemoryIds: ['memory-old'],
+      provenanceStatus: 'verified_general',
+    });
+    const revised = mergePlateEntries('user_room', [original], [
+      { text: '新事实', basedOn: 'U0' },
+    ], 20_000, {
+      sourceMemoryIds: ['memory-new'],
+      provenanceStatus: 'verified_general',
+    })[0];
+    expect(revised.provenanceStatus).toBe('legacy_unknown');
+    expect(revised.sourceMemoryIds).toBeUndefined();
+    expect(revised.sourceHistory).toEqual([{
+      at: 20_000, text: '旧事实', sourceMemoryIds: ['memory-old'], provenanceStatus: 'verified_general',
+    }]);
+  });
+
+  it('即使正文和来源不变，只更换整理规范也会保留旧规范版本', () => {
+    const oldRevision = {
+      fingerprint: 'fnv1a32:11111111',
+      systemPromptFingerprint: 'fnv1a32:aaaaaaaa',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 10_000,
+      purpose: 'room_plate' as const,
+    };
+    const newRevision = {
+      fingerprint: 'fnv1a32:22222222',
+      systemPromptFingerprint: 'fnv1a32:bbbbbbbb',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 20_000,
+      purpose: 'room_plate' as const,
+    };
+    const original = entry('pe-prompt-revision', '同一条认知', {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+      organizerPromptRevision: oldRevision,
+    });
+    const revised = mergePlateEntries('user_room', [original], [{
+      text: '同一条认知',
+      basedOn: 'U0',
+      sourceMemoryIds: ['memory-a'],
+      organizerPromptRevision: newRevision,
+    }], 20_000, {
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+    })[0];
+    expect(revised.organizerPromptRevision).toEqual(newRevision);
+    expect(revised.sourceHistory).toEqual([{
+      at: 20_000,
+      text: '同一条认知',
+      sourceMemoryIds: ['memory-a'],
+      provenanceStatus: 'verified_general',
+      organizerPromptRevision: oldRevision,
+    }]);
+  });
+
+  it('人工编辑会保存旧来源历史，并立即隔离修改后的文本', () => {
+    const organizerPromptRevision = {
+      fingerprint: 'fnv1a32:1234abcd',
+      systemPromptFingerprint: 'fnv1a32:abcdef12',
+      algorithm: 'fnv1a32' as const,
+      capturedAt: 25_000,
+      purpose: 'room_plate' as const,
+    };
+    const original = entry('pe-edit', '原事实', {
+      sourceMemoryIds: ['memory-original'],
+      provenanceStatus: 'verified_general',
+      organizerPromptRevision,
+    });
+    const revised = revisePlateEntryText(original, '人工改写的新事实', 30_000);
+    expect(revised.text).toBe('人工改写的新事实');
+    expect(revised.sourceMemoryIds).toBeUndefined();
+    expect(revised.provenanceStatus).toBe('legacy_unknown');
+    expect(revised.organizerPromptRevision).toBeUndefined();
+    expect(revised.sourceHistory).toEqual([{
+      at: 30_000, text: '原事实', sourceMemoryIds: ['memory-original'], provenanceStatus: 'verified_general',
+      organizerPromptRevision,
+    }]);
+  });
+});
+
 describe('Memory Organizer 规则接入门牌整理', () => {
   it('将用户设置的整理规范加入本地门牌 system prompt', () => {
     const prompt = buildPlateConsolidationPrompt({
@@ -26,11 +177,18 @@ describe('Memory Organizer 规则接入门牌整理', () => {
       userName: '小明',
       identityContext: '',
       plates: [{ room: 'user_room', entries: [] }],
-      materials: [{ room: 'user_room', lines: ['新的经历'] }],
+      materials: [{
+        room: 'user_room', lines: ['新的经历'],
+        evidenceLines: [{ sourceMemoryId: 'memory-evidence', text: '新的经历' }],
+        unattributedLines: ['来源不明的额外材料'],
+      }],
       organizerRules: '世代不明确时保持待确认。',
     });
     expect(prompt).toContain('世代不明确时保持待确认。');
     expect(prompt).toContain('门牌「小明的事」');
+    expect(prompt).toContain('[来源ID: memory-evidence] 新的经历');
+    expect(prompt).toContain('[来源未核验] 来源不明的额外材料');
+    expect(prompt).toContain('不得把同一房间的全部来源一股脑复制给每条');
   });
 });
 

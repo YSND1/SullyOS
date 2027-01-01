@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EventBox, MemoryLink, MemoryNode } from './types';
 import { EventBoxDB, MemoryLinkDB, MemoryNodeDB } from './db';
 import { manuallyBindMemories, removeMemoryFromBox } from './eventBox';
-import { buildMemoryEventGraphElements } from './eventGraph';
+import { buildMemoryEventGraphElements, suggestEventBoxMergeCandidates, suggestEventBoxSplitGroups } from './eventGraph';
+import { buildEventBoxSplitSnapshot } from './eventSplitAnalysis';
 
 const makeBox = (id: string, extra: Partial<EventBox> = {}): EventBox => ({
     id, charId: 'char', name: id, tags: [], summaryNodeId: `summary-${id}`,
@@ -789,5 +790,384 @@ describe('audited EventBox member moves', () => {
         expect(await MemoryNodeDB.getById(movedId)).toMatchObject({ eventBoxId: target.id });
     });
 
+
+    it('merges same-scope EventBoxes atomically and preserves per-member undo history', async () => {
+        const charId = owner();
+        const sharedScope = scope();
+        const source = box(`${charId}-merge-source`, charId, sharedScope);
+        const target = box(`${charId}-merge-target`, charId, sharedScope);
+        const sourceNode = node(`${charId}-merge-member`, charId);
+        const targetNode = node(`${charId}-target-member`, charId);
+        sourceNode.eventBoxId = source.id;
+        targetNode.eventBoxId = target.id;
+        sourceNode.storyScope = sharedScope;
+        targetNode.storyScope = sharedScope;
+        source.liveMemoryIds = [sourceNode.id];
+        target.liveMemoryIds = [targetNode.id];
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([sourceNode, targetNode]);
+
+        const merged = await EventBoxDB.mergeBoxes(charId, source.id, target.id);
+        expect(merged.changed).toBe(true);
+        expect(merged.movedMemoryIds).toEqual([sourceNode.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([targetNode.id, sourceNode.id]);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([]);
+        expect((await MemoryNodeDB.getById(sourceNode.id))?.eventBoxId).toBe(target.id);
+
+        const undone = await EventBoxDB.undoMemoryMove(charId, source.id, merged.auditIds[0]);
+        expect(undone.undone).toBe(true);
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([sourceNode.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([targetNode.id]);
+        expect((await MemoryNodeDB.getById(sourceNode.id))?.eventBoxId).toBe(source.id);
+    });
+
 });
+});
+
+
+describe('conservative mixed EventBox split suggestions', () => {
+    const owner = () => `semantic_split_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const scope = (storyId: string, branchId = 'main') => ({
+        storyId, generationId: 'generation-1', branchId, confidence: 'user_confirmed' as const,
+    });
+    const eventBox = (id: string, charId: string, storyScope?: EventBox['storyScope']): EventBox => ({
+        id, charId, name: id, tags: [], summaryNodeId: null,
+        liveMemoryIds: [], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope,
+    });
+    const member = (id: string, charId: string, boxId: string, storyScope?: MemoryNode['storyScope']): MemoryNode => ({
+        ...makeNode(id, id), charId, eventBoxId: boxId, storyScope, archived: false,
+    });
+    const storyNode = (id: string, storyId: string, branchId: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
+        ...makeNode(id, id),
+        storyScope: { storyId, generationId: 'generation-1', branchId, confidence: 'user_confirmed' },
+        ...extra,
+    });
+
+    it('groups explicit story-scope conflicts as structural evidence without mutating members', () => {
+        const box = makeBox('mixed', { storyScope: { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' } });
+        const members = [
+            storyNode('a1', 'story-a', 'main'),
+            storyNode('a2', 'story-a', 'main'),
+            storyNode('b1', 'story-b', 'main'),
+            storyNode('b2', 'story-b', 'main'),
+        ];
+        const before = JSON.stringify({ box, members });
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toHaveLength(2);
+        expect(report.groups.every(group => group.kind === 'story_scope' && group.confidence === 'structural')).toBe(true);
+        expect(report.groups.flatMap(group => group.memoryNodeIds).sort()).toEqual(members.map(node => node.id).sort());
+        expect(JSON.stringify({ box, members })).toBe(before);
+    });
+
+    it('does not infer event boundaries from missing links or isolated memories', () => {
+        const box = makeBox('one-event');
+        const members = [
+            makeNode('a', 'scene one'),
+            makeNode('b', 'scene two'),
+            makeNode('c', 'scene three'),
+            makeNode('d', 'scene four'),
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toEqual([]);
+    });
+
+    it('offers disconnected link components only as review hints, never structural proof', () => {
+        const box = makeBox('weak-hint');
+        const members = [
+            makeNode('a1', 'A1'), makeNode('a2', 'A2'),
+            makeNode('b1', 'B1'), makeNode('b2', 'B2'),
+        ];
+        const links: MemoryLink[] = [
+            { id: 'a-link', sourceId: 'a1', targetId: 'a2', type: 'causal', strength: 0.8 },
+            { id: 'b-link', sourceId: 'b1', targetId: 'b2', type: 'causal', strength: 0.8 },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, links);
+        expect(report.groups).toHaveLength(2);
+        expect(report.groups.every(group => group.kind === 'disconnected_links'
+            && group.confidence === 'review_only' && group.canSplit)).toBe(true);
+    });
+
+    it('keeps unresolved legacy Story markers out of structural split groups', () => {
+        const box = makeBox('legacy-marked', { summaryNodeId: null });
+        const members = [
+            { ...makeNode('legacy-a', '旧剧情一'), tags: ['第二世'] },
+            { ...makeNode('legacy-b', '旧剧情二'), tags: ['IF线'] },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, []);
+        expect(report.groups).toEqual([]);
+        expect(report.warnings.join(' ')).toContain('旧剧情标记');
+    });
+
+    it('does not cluster a member whose own Story Theater references conflict', () => {
+        const box = makeBox('conflicting');
+        const conflicting = makeNode('conflict', 'ambiguous');
+        conflicting.sourceRefs = [
+            { kind: 'story_theater', storyId: 'story-a', generationId: 'generation-1', branchId: 'main', messageId: 1, originMessageId: 1, originConfidence: 'stable', recordedAt: 1 },
+            { kind: 'story_theater', storyId: 'story-b', generationId: 'generation-1', branchId: 'main', messageId: 2, originMessageId: 2, originConfidence: 'stable', recordedAt: 2 },
+        ];
+        const members = [
+            conflicting,
+            makeNode('a1', 'A1'), makeNode('a2', 'A2'),
+            makeNode('b1', 'B1'), makeNode('b2', 'B2'),
+        ];
+        const links: MemoryLink[] = [
+            { id: 'a-link', sourceId: 'a1', targetId: 'a2', type: 'causal', strength: 0.8 },
+            { id: 'b-link', sourceId: 'b1', targetId: 'b2', type: 'causal', strength: 0.8 },
+        ];
+        const report = suggestEventBoxSplitGroups(box, members, links);
+        expect(report.groups).toEqual([]);
+        expect(report.warnings).toHaveLength(1);
+        expect(report.warnings[0]).toContain('1 条成员');
+    });
+    it('commits one selected AI-proposed group only while the full analyzed snapshot is current', async () => {
+        const charId = owner();
+        const box = eventBox(`${charId}-ai-snapshot`, charId, scope('story-a'));
+        const first = member(`${charId}-ai-first`, charId, box.id, box.storyScope);
+        const second = member(`${charId}-ai-second`, charId, box.id, box.storyScope);
+        const third = member(`${charId}-ai-third`, charId, box.id, box.storyScope);
+        box.liveMemoryIds = [first.id, second.id, third.id];
+        await EventBoxDB.save(box);
+        await MemoryNodeDB.saveMany([first, second, third]);
+        const storedBox = (await EventBoxDB.getById(box.id))!;
+        const storedMembers = await Promise.all([first, second, third].map(node => MemoryNodeDB.getById(node.id)));
+        const snapshot = buildEventBoxSplitSnapshot(storedBox, storedMembers as MemoryNode[]);
+
+        const split = await EventBoxDB.splitMembers(
+            charId, box.id, [first.id], 'AI 候选组', undefined, snapshot,
+        );
+        expect(split.changed).toBe(true);
+        expect(split.targetBox?.liveMemoryIds).toEqual([first.id]);
+        expect((await EventBoxDB.getById(box.id))?.liveMemoryIds).toEqual([second.id, third.id]);
+    });
+
+    it('rejects an AI split proposal when any analyzed member changed after analysis', async () => {
+        const charId = owner();
+        const box = eventBox(`${charId}-stale-ai-snapshot`, charId, scope('story-a'));
+        const first = member(`${charId}-stale-first`, charId, box.id, box.storyScope);
+        const second = member(`${charId}-stale-second`, charId, box.id, box.storyScope);
+        box.liveMemoryIds = [first.id, second.id];
+        await EventBoxDB.save(box);
+        await MemoryNodeDB.saveMany([first, second]);
+        const storedBox = (await EventBoxDB.getById(box.id))!;
+        const storedMembers = await Promise.all([first, second].map(node => MemoryNodeDB.getById(node.id)));
+        const snapshot = buildEventBoxSplitSnapshot(storedBox, storedMembers as MemoryNode[]);
+        const freshSecond = (await MemoryNodeDB.getById(second.id))!;
+        await MemoryNodeDB.save({ ...freshSecond, content: '成员正文在分析后发生变化' });
+
+        await expect(EventBoxDB.splitMembers(
+            charId, box.id, [first.id], '过期 AI 候选', undefined, snapshot,
+        )).rejects.toThrow('AI 拆分建议已过期');
+        expect((await EventBoxDB.getById(box.id))?.liveMemoryIds).toEqual([first.id, second.id]);
+        expect((await MemoryNodeDB.getById(first.id))?.eventBoxId).toBe(box.id);
+    });
+
+});
+
+describe('legacy Story scope guards for EventBox membership', () => {
+    const owner = () => `legacy_unboxed_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    it('refuses to create a general EventBox from unresolved legacy Story markers', async () => {
+        const charId = owner();
+        const storyTagged: MemoryNode = {
+            ...makeNode(`${charId}-story`, '旧第二世剧情事实'),
+            charId,
+            tags: ['第二世'],
+        };
+        const general: MemoryNode = {
+            ...makeNode(`${charId}-general`, '普通生活事实'),
+            charId,
+        };
+        await MemoryNodeDB.saveMany([storyTagged, general]);
+
+        await expect(EventBoxDB.createFromUnboxedMembers(charId, [storyTagged.id, general.id]))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect(await EventBoxDB.getByCharId(charId)).toEqual([]);
+        expect((await MemoryNodeDB.getById(storyTagged.id))?.eventBoxId).toBeUndefined();
+    });
+
+    it('derives an explicit source-verified EventBox scope from complete source refs', async () => {
+        const charId = owner();
+        const scoped: MemoryNode = {
+            ...makeNode(`${charId}-scoped`, '有明确楼层来源的剧情记忆'),
+            charId,
+            sourceRefs: [{
+                kind: 'story_theater',
+                storyId: 'story-a',
+                generationId: 'generation-a',
+                branchId: 'main',
+                messageId: 42,
+                originMessageId: 42,
+                originBranchId: 'main',
+                sourceFloor: 42,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                originConfidence: 'stable',
+                sourceRevision: 3,
+                recordedAt: 100,
+            }],
+        };
+        await MemoryNodeDB.save(scoped);
+        const result = await EventBoxDB.createFromUnboxedMembers(charId, [scoped.id]);
+        expect(result.changed).toBe(true);
+        expect(result.targetBox?.storyScope).toMatchObject({
+            storyId: 'story-a',
+            generationId: 'generation-a',
+            branchId: 'main',
+            confidence: 'source_verified',
+        });
+    });
+
+    it('refuses to split a member with unresolved legacy Story markers', async () => {
+        const charId = owner();
+        const source = {
+            id: `${charId}-box`, charId, name: '旧混合盒', tags: [], summaryNodeId: null,
+            liveMemoryIds: [], archivedMemoryIds: [], compressionCount: 0,
+            createdAt: 1, updatedAt: 1, lastCompressedAt: null,
+        } as EventBox;
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧 IF 线事实'),
+            charId, eventBoxId: source.id, tags: ['IF线'], archived: false,
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通记忆'),
+            charId, eventBoxId: source.id, archived: false,
+        };
+        source.liveMemoryIds = [marked.id, ordinary.id];
+        await EventBoxDB.save(source);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+        const storedSource = (await EventBoxDB.getById(source.id))!;
+        const storedMarked = (await MemoryNodeDB.getById(marked.id))!;
+        const storedOrdinary = (await MemoryNodeDB.getById(ordinary.id))!;
+        const snapshot = buildEventBoxSplitSnapshot(storedSource, [storedMarked, storedOrdinary]);
+        await expect(EventBoxDB.splitMembers(charId, source.id, [marked.id], '拆分旧剧情', undefined, snapshot))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id, ordinary.id]);
+    });
+});
+
+describe('database guards for legacy Story membership edits', () => {
+    const owner = () => `legacy_membership_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const box = (id: string, charId: string, memberId: string): EventBox => ({
+        id, charId, name: id, tags: [], summaryNodeId: null,
+        liveMemoryIds: [memberId], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null,
+    });
+
+    it('refuses to detach or move an unresolved legacy Story member', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId, `${charId}-marked`);
+        const target = box(`${charId}-target`, charId, `${charId}-ordinary`);
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧剧情事实'),
+            charId, eventBoxId: source.id, tags: ['大兰朝'],
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通事实'),
+            charId, eventBoxId: target.id,
+        };
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+
+        await expect(EventBoxDB.moveMemory(charId, source.id, marked.id, null))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        await expect(EventBoxDB.moveMemory(charId, source.id, marked.id, target.id))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id]);
+        expect((await MemoryNodeDB.getById(marked.id))?.eventBoxId).toBe(source.id);
+    });
+
+    it('refuses direct database merges even when both EventBoxes have no declared scope', async () => {
+        const charId = owner();
+        const source = box(`${charId}-source`, charId, `${charId}-marked`);
+        const target = box(`${charId}-target`, charId, `${charId}-ordinary`);
+        const marked: MemoryNode = {
+            ...makeNode(`${charId}-marked`, '旧 IF 线事实'),
+            charId, eventBoxId: source.id, tags: ['IF线'],
+        };
+        const ordinary: MemoryNode = {
+            ...makeNode(`${charId}-ordinary`, '普通事实'),
+            charId, eventBoxId: target.id,
+        };
+        await EventBoxDB.saveMany([source, target]);
+        await MemoryNodeDB.saveMany([marked, ordinary]);
+
+        await expect(EventBoxDB.mergeBoxes(charId, source.id, target.id))
+            .rejects.toThrow('尚未核验的旧剧情标记');
+        expect((await EventBoxDB.getById(source.id))?.liveMemoryIds).toEqual([marked.id]);
+        expect((await EventBoxDB.getById(target.id))?.liveMemoryIds).toEqual([ordinary.id]);
+    });
+});
+
+
+describe('review-only EventBox merge candidates', () => {
+    const scope = { storyId: 'story-a', generationId: 'generation-1', branchId: 'main', confidence: 'user_confirmed' as const };
+    const box = (id: string, name: string, memberId: string, extra: Partial<EventBox> = {}): EventBox => ({
+        id, charId: 'char', name, tags: [], summaryNodeId: null,
+        liveMemoryIds: [memberId], archivedMemoryIds: [], compressionCount: 0,
+        createdAt: 1, updatedAt: 1, lastCompressedAt: null, storyScope: scope, ...extra,
+    });
+    const member = (id: string, boxId: string, extra: Partial<MemoryNode> = {}): MemoryNode => ({
+        ...makeNode(id, id), eventBoxId: boxId, storyScope: scope, archived: false, ...extra,
+    });
+
+    it('suggests exact normalized duplicate names only as manual-review candidates', () => {
+        const left = box('left', '  百花宴 ', 'left-node');
+        const right = box('right', '百花宴', 'right-node');
+        const result = suggestEventBoxMergeCandidates(
+            [left, right],
+            [member('left-node', left.id), member('right-node', right.id)],
+        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+            sourceBoxId: left.id, targetBoxId: right.id,
+            confidence: 'review_only', evidence: 'same_name', sharedSourceCount: 0,
+        });
+        expect(result[0].reason).toContain('只是候选线索');
+    });
+
+    it('suggests shared exact source floors but does not infer that the two memories are identical', () => {
+        const left = box('left', '一次见面', 'left-node');
+        const right = box('right', '初次相遇', 'right-node');
+        const sourceRef = {
+            kind: 'story_theater' as const, storyId: scope.storyId, generationId: scope.generationId,
+            branchId: scope.branchId, messageId: 42, originMessageId: 42,
+            originBranchId: 'main', sourceFloor: 42, sourceFloorBasis: 'branch_ordinal_v1' as const,
+            sourceRevision: 3, originConfidence: 'stable' as const, recordedAt: 100,
+        };
+        const result = suggestEventBoxMergeCandidates(
+            [left, right],
+            [
+                member('left-node', left.id, { sourceRefs: [sourceRef] }),
+                member('right-node', right.id, { sourceRefs: [sourceRef] }),
+            ],
+        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({ evidence: 'shared_source', sharedSourceCount: 1 });
+        expect(result[0].reason).toContain('仍需人工核对');
+    });
+
+    it('suppresses same-name merge candidates when either box contains unresolved legacy Story markers', () => {
+        const left = box('left-legacy', '同名事件', 'left-legacy-node');
+        const right = box('right-general', '同名事件', 'right-general-node');
+        const nodes = [
+            member('left-legacy-node', left.id, { storyScope: undefined, tags: ['第三世'] }),
+            member('right-general-node', right.id),
+        ];
+        expect(suggestEventBoxMergeCandidates([left, right], nodes)).toEqual([]);
+    });
+
+    it('suppresses candidates across story scopes and boxes with summary coverage', () => {
+        const left = box('left', '同名事件', 'left-node');
+        const crossScope = box('cross', '同名事件', 'cross-node', {
+            storyScope: { ...scope, storyId: 'story-b' },
+        });
+        const covered = box('covered', '同名事件', 'covered-node', { summaryCoveredMemoryIds: ['covered-node'] });
+        const nodes = [
+            member('left-node', left.id),
+            member('cross-node', crossScope.id, { storyScope: { ...scope, storyId: 'story-b' } }),
+            member('covered-node', covered.id),
+        ];
+        expect(suggestEventBoxMergeCandidates([left, crossScope], nodes)).toEqual([]);
+        expect(suggestEventBoxMergeCandidates([left, covered], nodes)).toEqual([]);
+    });
 });

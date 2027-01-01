@@ -6,6 +6,9 @@ on:
       - 'utils/memoryPalace/**'
       - 'utils/storyCanon*.ts'
       - 'utils/storyPersonGraph*.ts'
+      - 'utils/storyEpistemic*.ts'
+      - 'utils/amsgPlateJob*.ts'
+      - 'components/character/RoomPlatePanel.tsx'
       - 'utils/storyTheater*.ts'
       - 'utils/storySummaryBoxes.ts'
       - 'components/date/story/**'
@@ -43,8 +46,12 @@ jobs:
         run: >
           pnpm exec vitest run
           utils/memoryPalace/sourceDependency.test.ts
+          utils/amsgPlateJob.test.ts
+          utils/memoryPalace/roomPlates.test.ts
+          utils/memoryPalace/roomPlateCore.test.ts
           utils/memoryPalace/sourceDependencyDb.test.ts
           utils/memoryPalace/storyProvenance.test.ts
+          utils/memoryPalace/storyScope.test.ts
           utils/memoryPalace/eventBoxSummaryDate.test.ts
           utils/memoryPalace/eventBoxRegeneration.test.ts
           utils/memoryPalace/eventGraph.test.ts
@@ -54,6 +61,7 @@ jobs:
           utils/storyCanon.test.ts
           utils/storyCanonEmbedding.test.ts
           utils/storyPersonGraph.test.ts
+          utils/storyEpistemic.test.ts
           utils/storyTheater.test.ts
           utils/storyTheaterDeletion.test.ts
           utils/storyTheaterMemoryConversion.test.ts

@@ -87,6 +87,44 @@ describe('MemoryNodeDB source dependency index', () => {
         ]);
     });
 
+    it('walks and invalidates multi-source derivedFromMemoryIds descendants', async () => {
+        const root = makeNode('derived-root', makeRef('branch-a', 501, 1));
+        const unrelatedParent = makeNode('derived-other-parent', makeRef('branch-b', 502, 1));
+        const summary = {
+            ...makeNode('derived-summary', makeRef('branch-a', 503, 1)),
+            derivedFromMemoryIds: [root.id, unrelatedParent.id],
+            isBoxSummary: true,
+        };
+        const grandSummary = {
+            ...makeNode('derived-grand-summary', makeRef('branch-a', 504, 1)),
+            derivedFromMemoryIds: [summary.id],
+            isBoxSummary: true,
+        };
+        await MemoryNodeDB.saveMany([root, unrelatedParent, summary, grandSummary]);
+
+        const descendants = await MemoryNodeDB.getDescendantsBySourceIds([root.id], root.charId);
+        expect(descendants.map(node => node.id).sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+        const crossScopeDescendants = await MemoryNodeDB.getDescendantsBySourceIds([unrelatedParent.id], root.charId);
+        expect(crossScopeDescendants.map(node => node.id).sort()).toEqual(['derived-grand-summary', 'derived-summary']);
+
+        for (const node of [root, unrelatedParent, summary, grandSummary]) {
+            await MemoryVectorDB.save({ memoryId: node.id, charId: node.charId, vector: [1, 0], dimensions: 2, model: 'test' });
+        }
+        const invalidated = await MemoryNodeDB.supersedeBySourceRefs(root.sourceRefs || []);
+        expect(invalidated.sort()).toEqual(['derived-grand-summary', 'derived-root', 'derived-summary']);
+        expect((await MemoryNodeDB.getById(root.id))?.supersededAt).toBeTruthy();
+        expect((await MemoryNodeDB.getById(summary.id))?.supersededAt).toBeTruthy();
+        expect((await MemoryNodeDB.getById(grandSummary.id))?.supersededAt).toBeTruthy();
+        expect(await MemoryVectorDB.getByMemoryId(root.id)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeUndefined();
+        expect(await MemoryVectorDB.getByMemoryId(grandSummary.id)).toBeUndefined();
+        expect((await MemoryNodeDB.getById(unrelatedParent.id))?.supersededAt).toBeUndefined();
+        for (const id of [root.id, unrelatedParent.id, summary.id, grandSummary.id]) {
+            await MemoryNodeDB.delete(id);
+            await MemoryVectorDB.delete(id);
+        }
+    });
+
     it('supersedes direct and transitive descendants while removing only their vectors and links', async () => {
         const source = makeRef('branch-a', 401, 1);
         const direct = makeNode('invalidate-direct', source);
@@ -252,4 +290,56 @@ describe('MemoryNodeDB source dependency index', () => {
         ]);
         expect(invalidated.sort()).toEqual([nodeA.id, nodeB.id, legacy.id].sort());
     });
+
+    it('rejects a source-review decision if content or provenance changes after the review snapshot', async () => {
+        const node = makeNode('source-review-cas', makeRef('main', 41, 1));
+        await MemoryNodeDB.save(node);
+        const snapshot = (await MemoryNodeDB.getById(node.id))!;
+
+        await MemoryNodeDB.save({
+            ...snapshot,
+            sourceRefs: [makeRef('main', 41, 2)],
+        });
+        const stale = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            check: 'source_review',
+            patch: {
+                sourceReviewHistory: [{
+                    at: 10,
+                    decision: 'source_confirmed',
+                    basis: 'explicit_node_pointer',
+                    pairStatus: 'exact_pair_verified',
+                    mirrorMessageId: 99,
+                    centralMessageId: 41,
+                    scopeStatus: 'unresolved',
+                }],
+            },
+        }]);
+        expect(stale.written).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(node.id))?.sourceReviewHistory).toBeUndefined();
+    });
+
+    it('commits a source-review decision only against the exact unchanged provenance snapshot', async () => {
+        const node = makeNode('source-review-cas-valid', makeRef('main', 42, 3));
+        await MemoryNodeDB.save(node);
+        const snapshot = (await MemoryNodeDB.getById(node.id))!;
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            check: 'source_review',
+            patch: {
+                sourceReviewHistory: [{
+                    at: 20,
+                    decision: 'source_confirmed',
+                    basis: 'mirror_pair',
+                    pairStatus: 'exact_pair_verified',
+                    mirrorMessageId: 100,
+                    centralMessageId: 42,
+                    scopeStatus: 'unresolved',
+                }],
+            },
+        }]);
+        expect(result.written).toHaveLength(1);
+        expect((await MemoryNodeDB.getById(node.id))?.sourceReviewHistory).toHaveLength(1);
+    });
+
 });

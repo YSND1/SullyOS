@@ -20,9 +20,10 @@ import { ContextBuilder } from '../context';
  */
 
 import { readMaintenanceSettings } from './maintenanceMode';
-import type { MemoryNode, PlateRoom, RoomPlate } from './types';
+import type { MemoryNode, PlateEntry, PlateRoom, RoomPlate } from './types';
 import { PLATE_ROOMS, PLATE_TITLES } from './types';
 import { MemoryNodeDB, RoomPlateDB, loadOrCreatePlate, mutatePlate } from './db';
+import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import type { LightLLMConfig } from './pipeline';
 import { safeFetchJson } from '../safeApi';
 import {
@@ -47,7 +48,8 @@ export {
 export type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import type { PlateLLMItem, PlateMaterial } from './roomPlateCore';
 import { isPlateRoom, mergePlateEntries } from './roomPlateCore';
-import { readMemoryOrganizerPrompt } from './organizerRules';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import { isLegacyStoryScopeUnverified } from './storyProvenance';
 
 // ─── LLM 蒸馏调用 ─────────────────────────────────────
 
@@ -67,13 +69,14 @@ async function callPlateLLM(
     llmConfig: LightLLMConfig,
     identityContext: string,
     ): Promise<PlateLLMItem[]> {
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
     const systemPrompt = buildPlateConsolidationPrompt({
         charName,
         userName,
         identityContext,
         plates: plates.map(p => ({ room: p.room, entries: p.entries.map(e => e.text) })),
         materials,
-        organizerRules: readMemoryOrganizerPrompt(),
+        organizerRules: organizerPromptSnapshot.prompt,
     });
 
     const data = await safeFetchJson(
@@ -99,7 +102,16 @@ async function callPlateLLM(
         2, PLATE_LLM_TIMEOUT_MS, { appId: 'memorypalace', appName: '记忆宫殿', charId, charName, purpose: '门牌整理' }
     );
 
-    return parsePlateLlmReply(data.choices?.[0]?.message?.content || '');
+    const items = parsePlateLlmReply(data.choices?.[0]?.message?.content || '');
+    const organizerPromptRevision = {
+        ...organizerPromptSnapshot.revision,
+        systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
+        purpose: 'room_plate' as const,
+    };
+    return items.map(item => ({
+        ...item,
+        organizerPromptRevision: { ...organizerPromptRevision },
+    }));
 }
 
 /**
@@ -231,12 +243,13 @@ async function consolidatePlates(
     const updated: PlateRoom[] = [];
     const skippedPlates: RoomPlate[] = [];
     for (const plate of plates) {
+        const material = materials.find(item => item.room === plate.room) || { room: plate.room, lines: [] };
         const roomItems = items.filter(i => i.room === plate.room);
         if (roomItems.length === 0) { skippedPlates.push(plate); continue; }
         // 同上：这块门牌上还有别的路在写，落库统一走 mutatePlate 那条队。
         const saved = await mutatePlate(plate.charId, plate.room, fresh => ({
             ...fresh,
-            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now),
+            entries: mergePlateEntries(fresh.room, fresh.entries, roomItems, now, material),
             updatedAt: now,
             version: fresh.version + 1,
         }));
@@ -351,15 +364,26 @@ export async function updatePlateFromBoxSummary(
     charId: string,
     room: string,
     summaryContent: string,
+    sourceNode: MemoryNode,
     llmConfig: LightLLMConfig,
     charName: string,
     userName?: string,
 ): Promise<void> {
     if (!isPlateRoom(room)) return;
     if (!summaryContent?.trim()) return;
+    const allNodes = await MemoryNodeDB.getByCharId(charId);
+    if (sourceNode.charId !== charId
+        || !isStoryMemoryNodeEpistemicallyEligible(sourceNode)
+        || !isRoomPlateSourceNodeSafe(sourceNode, allNodes)) return;
     await consolidatePlates(
         charId, charName, userName || '用户',
-        [{ room, lines: [summaryContent.trim()] }],
+        [{
+            room,
+            lines: [summaryContent.trim()],
+            sourceMemoryIds: [sourceNode.id],
+            evidenceLines: [{ sourceMemoryId: sourceNode.id, text: summaryContent.trim() }],
+            provenanceStatus: 'verified_general',
+        }],
         llmConfig,
     );
 }
@@ -379,8 +403,10 @@ const MATERIAL_ANCHOR_CAP = 5;
  *   3. sinceTs 之前的老节点按 importance 取最多 MATERIAL_ANCHOR_CAP 条锚点
  * 排除 archived（已被压进 summary）。sinceTs=0 时全部算新节点（老行为兼容）。
  */
-export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
-    const candidates = nodes.filter(n => n.room === room && !n.archived);
+export function pickMaterialNodes(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): MemoryNode[] {
+    const verifier = nodes.length ? createRoomPlateSourceVerifier(nodes[0].charId, nodes) : undefined;
+    const candidates = nodes.filter(n => n.room === room && !n.archived && !n.supersededAt
+        && isStoryMemoryNodeEpistemicallyEligible(n) && Boolean(verifier?.verifyNode(n)));
     const summaries = candidates.filter(n => n.isBoxSummary);
     const fresh = candidates
         .filter(n => !n.isBoxSummary && n.createdAt > sinceTs)
@@ -391,8 +417,11 @@ export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs:
             .sort((a, b) => b.importance - a.importance || b.createdAt - a.createdAt)
             .slice(0, MATERIAL_ANCHOR_CAP)
         : [];
-    return [...summaries, ...fresh, ...anchors]
-        .slice(0, MATERIAL_NODES_PER_ROOM)
+    return [...summaries, ...fresh, ...anchors].slice(0, MATERIAL_NODES_PER_ROOM);
+}
+
+export function pickMaterialLines(nodes: MemoryNode[], room: PlateRoom, sinceTs: number = 0): string[] {
+    return pickMaterialNodes(nodes, room, sinceTs)
         .map(n => n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS));
 }
 
@@ -420,9 +449,20 @@ export async function consolidateAllPlates(
             .map(l => l.replace(/\s+/g, ' ').trim())
             .filter(Boolean)
             .map(l => l.slice(0, MATERIAL_LINE_MAX_CHARS * 2)); // 领悟全文可到 200 字，放宽截断
+        const sourceNodes = pickMaterialNodes(allNodes, room, sinceTs);
+        const evidenceLines = sourceNodes.map(n => ({
+            sourceMemoryId: n.id,
+            text: n.content.replace(/\s+/g, ' ').trim().slice(0, MATERIAL_LINE_MAX_CHARS),
+        }));
         return {
             room,
-            lines: [...extra, ...pickMaterialLines(allNodes, room, sinceTs)],
+            lines: [...extra, ...evidenceLines.map(line => line.text)],
+            ...(evidenceLines.length ? {
+                evidenceLines,
+                sourceMemoryIds: evidenceLines.map(line => line.sourceMemoryId),
+            } : {}),
+            ...(extra.length ? { unattributedLines: extra, provenanceStatus: 'legacy_unknown' as const }
+                : evidenceLines.length ? { provenanceStatus: 'verified_general' as const } : {}),
         };
     });
     // extraMaterial 同时作为 prioritySubmissions 传入：LLM 整理失败时机械兜底并入，不许蒸发。
@@ -452,8 +492,11 @@ export function collectBootstrapNodes(
     room: PlateRoom,
     maxLines: number = BOOTSTRAP_MAX_LINES_PER_ROOM,
 ): { nodes: MemoryNode[]; dropped: number } {
+    const verifier = nodes.length ? createRoomPlateSourceVerifier(nodes[0].charId, nodes) : undefined;
     const candidates = nodes
-        .filter(n => n.room === room && !n.archived)
+        .filter(n => n.room === room && !n.archived && !n.supersededAt
+            && isStoryMemoryNodeEpistemicallyEligible(n)
+            && Boolean(verifier?.verifyNode(n)))
         .sort((a, b) => a.createdAt - b.createdAt);
     const dropped = Math.max(0, candidates.length - maxLines);
     return { nodes: dropped > 0 ? candidates.slice(dropped) : candidates, dropped };
@@ -528,10 +571,19 @@ export async function bootstrapPlatesFromHistory(
         const batchNodes = PLATE_ROOMS.flatMap(room =>
             byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH));
         if (batchNodes.length === 0) { nextBatch = i + 1; continue; }
-        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => ({
-            room,
-            lines: byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH).map(fmtLine),
-        }));
+        const materials: PlateMaterial[] = PLATE_ROOMS.map(room => {
+            const sourceNodes = byRoom.get(room)!.slice(i * BOOTSTRAP_LINES_PER_BATCH, (i + 1) * BOOTSTRAP_LINES_PER_BATCH);
+            const evidenceLines = sourceNodes.map(node => ({ sourceMemoryId: node.id, text: fmtLine(node) }));
+            return {
+                room,
+                lines: evidenceLines.map(line => line.text),
+                ...(evidenceLines.length ? {
+                    evidenceLines,
+                    sourceMemoryIds: evidenceLines.map(line => line.sourceMemoryId),
+                    provenanceStatus: 'verified_general' as const,
+                } : {}),
+            };
+        });
         // 进度在批次**开始**时上报：慢批次跑着的时候用户看到的是"正在第 N 批"，
         // 而不是上一批的旧数字挂着像死机（LLM 调用已有 120s/次硬超时兜底）
         options.onProgress?.(i + 1, neededBatches);
@@ -600,7 +652,24 @@ export function markPlateBootstrapDone(charId: string): void {
  * 注入框架是设计核心：这些是 constraint（认知底色，防说错话），
  * 不是 topic（不要老念叨）——对应人脑"背景知识常在但低激活"的状态。
  */
-export function formatRoomPlatesSection(plates: RoomPlate[], userName?: string): string {
+export function isRoomPlateEntrySafeForInjection(
+    entry: RoomPlate['entries'][number],
+    verifiedSourceMemoryIds: ReadonlySet<string> = new Set(),
+): boolean {
+    if (entry.provenanceStatus === 'legacy_unknown') return false;
+    if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') return false;
+    const sourceIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    if (sourceIds.length === 0) return entry.provenanceStatus === 'user_confirmed';
+    if (entry.provenanceStatus === 'user_confirmed'
+        && entry.sourceAssociationBasis !== 'user_confirmed' && entry.sourceAssociationBasis !== 'llm_cited') return false;
+    return sourceIds.every(id => verifiedSourceMemoryIds.has(id));
+}
+
+export function formatRoomPlatesSection(
+    plates: RoomPlate[],
+    userName?: string,
+    verifiedSourceMemoryIds: ReadonlySet<string> = new Set(),
+): string {
     const userLabel = userName || '用户';
     const byRoom = new Map(plates.map(p => [p.room, p]));
     const sections: string[] = [];
@@ -608,11 +677,13 @@ export function formatRoomPlatesSection(plates: RoomPlate[], userName?: string):
     for (const room of PLATE_ROOMS) {
         const plate = byRoom.get(room);
         if (!plate || plate.entries.length === 0) continue;
+        const safeEntries = plate.entries.filter(entry => isRoomPlateEntrySafeForInjection(entry, verifiedSourceMemoryIds));
+        if (safeEntries.length === 0) continue;
         const title = room === 'user_room' ? `关于${userLabel}` : PLATE_TITLES[room];
         const suffix = room === 'bedroom' ? '（没有名字，也不需要名字——只有质地）' : '';
         sections.push(
             `**${title}**${suffix}\n` +
-            plate.entries.map(e => `- ${e.text}`).join('\n')
+            safeEntries.map(e => `- ${e.text}`).join('\n')
         );
     }
 
@@ -626,10 +697,225 @@ ${sections.join('\n\n')}
 }
 
 /** 加载某角色的全部门牌并格式化（纯 IDB 读，不调 LLM，供 pipeline 每轮注入用） */
+function createRoomPlateSourceVerifier(charId: string, nodes: MemoryNode[]) {
+    const nodeById = new Map<string, MemoryNode>(nodes.map(node => [node.id, node] as const));
+    const verified = new Map<string, boolean>();
+    const visiting = new Set<string>();
+    const verifyId = (id: string): boolean => {
+        const cached = verified.get(id);
+        if (cached !== undefined) return cached;
+        if (visiting.has(id)) return false;
+        visiting.add(id);
+        const node = nodeById.get(id);
+        const parentIds = node
+            ? [...(node.derivedFromMemoryIds || []), ...(node.sourceId ? [node.sourceId] : [])]
+            : [];
+        const safe = Boolean(node
+            && node.charId === charId
+            && !node.supersededAt
+            && !node.storyScope
+            && !node.epistemic
+            && !isLegacyStoryScopeUnverified(node)
+            && !(Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+            && (!node.isBoxSummary || parentIds.length > 0)
+            && parentIds.every(verifyId));
+        visiting.delete(id);
+        verified.set(id, safe);
+        return safe;
+    };
+    const verifyNode = (node: MemoryNode): boolean => {
+        if (node.charId !== charId || node.supersededAt || node.storyScope || node.epistemic
+            || isLegacyStoryScopeUnverified(node)
+            || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)) return false;
+        const parentIds = [...(node.derivedFromMemoryIds || []), ...(node.sourceId ? [node.sourceId] : [])];
+        if (node.isBoxSummary && parentIds.length === 0) return false;
+        return parentIds.every(verifyId);
+    };
+    return { verifyId, verifyNode };
+}
+
+/** A node is general only when it and its entire transitive sourceId chain are known, active, and non-Story. */
+export function isRoomPlateSourceNodeSafe(node: MemoryNode, allNodes: MemoryNode[]): boolean {
+    return createRoomPlateSourceVerifier(node.charId, allNodes).verifyNode(node);
+}
+
+/**
+ * Deterministic legacy provenance backfill.
+ * Only exact normalized text matches are attached; semantic similarity is never
+ * treated as proof of origin. Unmatched or unsafe legacy entries remain quarantined.
+ */
+/**
+ * A source MemoryNode's text changed. Keep the old plate fact for audit, but
+ * detach its stale source IDs and quarantine it until a fresh consolidation
+ * supplies new line-bound evidence.
+ */
+export async function invalidateRoomPlateEntriesForMemoryIds(
+    charId: string,
+    sourceMemoryIds: string[],
+    at = Date.now(),
+): Promise<number> {
+    const ids = new Set(sourceMemoryIds.filter(id => typeof id === 'string' && id.trim()));
+    if (!charId.trim() || ids.size === 0) return 0;
+    const plates = await RoomPlateDB.getByCharId(charId);
+    let invalidatedEntries = 0;
+
+    for (const plate of plates) {
+        await mutatePlate(charId, plate.room, fresh => {
+            let changed = false;
+            const entries = fresh.entries.map(entry => {
+                const sources = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+                if (!sources.some(id => ids.has(id))) return entry;
+                changed = true;
+                invalidatedEntries += 1;
+                const revision = {
+                    at,
+                    text: entry.text,
+                    sourceMemoryIds: sources,
+                    provenanceStatus: entry.provenanceStatus || 'legacy_unknown',
+                    ...(entry.sourceAssociationBasis ? { sourceAssociationBasis: entry.sourceAssociationBasis } : {}),
+                    ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
+                };
+                return {
+                    ...entry,
+                    sourceMemoryIds: [],
+                    provenanceStatus: 'legacy_unknown' as const,
+                    sourceAssociationBasis: undefined,
+                    organizerPromptRevision: undefined,
+                    sourceHistory: [...(entry.sourceHistory || []), revision].slice(-20),
+                    updatedAt: at,
+                };
+            });
+            return changed ? { ...fresh, entries } : null;
+        });
+    }
+    return invalidatedEntries;
+}
+
+function normalizeRoomPlateSourceText(value: string): string {
+    return (value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+export function findRoomPlateEntrySourceCandidates(
+    charId: string,
+    entry: PlateEntry,
+    nodes: MemoryNode[],
+): string[] {
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
+    const key = normalizeRoomPlateSourceText(entry.text);
+    if (!key) return [];
+    const existing = new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()));
+    return nodes
+        .filter(node => verifier.verifyNode(node) && normalizeRoomPlateSourceText(node.content) === key
+            && (!existing.has(node.id) || !entry.sourceAssociationBasis))
+        .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+        .map(node => node.id);
+}
+
+export function backfillRoomPlateEntrySources(
+    plates: RoomPlate[],
+    nodes: MemoryNode[],
+): { plates: RoomPlate[]; changedPlateIds: string[]; candidatesByEntryId: Map<string, string[]> } {
+    const charId = plates[0]?.charId || nodes[0]?.charId || '';
+    const candidatesByEntryId = new Map<string, string[]>();
+    for (const plate of plates) {
+        if (plate.charId !== charId) continue;
+        for (const entry of plate.entries) {
+            const candidates = findRoomPlateEntrySourceCandidates(charId, entry, nodes);
+            if (candidates.length) candidatesByEntryId.set(entry.id, candidates);
+        }
+    }
+    // Exact text equality is a discovery hint, never proof that a node produced this PlateEntry.
+    return { plates, changedPlateIds: [], candidatesByEntryId };
+}
+
+/**
+ * User approval of general use must not silently bless legacy guessed source IDs.
+ * If an entry has source IDs but no evidence basis, move those IDs to history and
+ * require separate per-source confirmation before they can participate in recall.
+ */
+export function confirmRoomPlateEntryForGeneralUse(entry: PlateEntry, at = Date.now()): PlateEntry {
+    const existingIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const unverifiedLegacyIds = existingIds.length > 0 && !entry.sourceAssociationBasis;
+    const sourceHistory = unverifiedLegacyIds
+        ? [...(entry.sourceHistory || []), {
+            at,
+            text: entry.text,
+            sourceMemoryIds: existingIds,
+            ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+            ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
+        }].slice(-20)
+        : entry.sourceHistory;
+    return {
+        ...entry,
+        ...(unverifiedLegacyIds ? { sourceMemoryIds: [] } : {}),
+        provenanceStatus: 'user_confirmed',
+        sourceAssociationBasis: entry.sourceAssociationBasis || 'user_confirmed',
+        ...(sourceHistory ? { sourceHistory } : {}),
+        updatedAt: at,
+    };
+}
+
+export function confirmRoomPlateEntrySourceCandidate(
+    charId: string,
+    entry: PlateEntry,
+    candidateMemoryId: string,
+    nodes: MemoryNode[],
+    at = Date.now(),
+): PlateEntry {
+    const suggestions = findRoomPlateEntrySourceCandidates(charId, entry, nodes);
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
+    if (!suggestions.includes(candidateMemoryId) || !verifier.verifyId(candidateMemoryId)) {
+        throw new Error('来源候选已变化或不再满足通用记忆条件；请重新打开来源审查。');
+    }
+    const previousIds = [...new Set((entry.sourceMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    const sourceHistory = [...(entry.sourceHistory || []), {
+        at,
+        text: entry.text,
+        ...(previousIds.length ? { sourceMemoryIds: previousIds } : {}),
+        ...(entry.provenanceStatus ? { provenanceStatus: entry.provenanceStatus } : {}),
+        ...(entry.sourceAssociationBasis ? { sourceAssociationBasis: entry.sourceAssociationBasis } : {}),
+        ...(entry.organizerPromptRevision ? { organizerPromptRevision: { ...entry.organizerPromptRevision } } : {}),
+    }].slice(-20);
+    return {
+        ...entry,
+        sourceMemoryIds: [...new Set([...previousIds, candidateMemoryId])],
+        provenanceStatus: 'user_confirmed',
+        sourceAssociationBasis: 'user_confirmed',
+        sourceHistory,
+        updatedAt: at,
+    };
+}
+
+export function collectVerifiedRoomPlateSourceMemoryIds(
+    charId: string,
+    nodes: MemoryNode[],
+    plates: RoomPlate[],
+): Set<string> {
+    const verifier = createRoomPlateSourceVerifier(charId, nodes);
+    const result = new Set<string>();
+    for (const entry of plates.flatMap(plate => plate.entries)) {
+        if (entry.provenanceStatus !== 'verified_general' && entry.provenanceStatus !== 'user_confirmed') continue;
+        if (entry.provenanceStatus === 'verified_general' && entry.sourceAssociationBasis !== 'llm_cited') continue;
+        if (entry.provenanceStatus === 'user_confirmed' && (entry.sourceMemoryIds || []).length > 0
+            && entry.sourceAssociationBasis !== 'user_confirmed'
+            && entry.sourceAssociationBasis !== 'llm_cited') continue;
+        for (const id of entry.sourceMemoryIds || []) {
+            if (verifier.verifyId(id)) result.add(id);
+        }
+    }
+    return result;
+}
+
 export async function buildRoomPlatesInjection(charId: string, userName?: string): Promise<string> {
     try {
-        const plates = await RoomPlateDB.getByCharId(charId);
-        return formatRoomPlatesSection(plates, userName);
+        const [currentPlates, nodes] = await Promise.all([
+            RoomPlateDB.getByCharId(charId),
+            MemoryNodeDB.getByCharId(charId),
+        ]);
+        // Injection is read-only. Legacy exact-text matches are surfaced only in
+        // the RoomPlate review UI and never persisted or promoted here.
+        const verifiedSourceMemoryIds = collectVerifiedRoomPlateSourceMemoryIds(charId, nodes, currentPlates);
+        return formatRoomPlatesSection(currentPlates, userName, verifiedSourceMemoryIds);
     } catch (e: any) {
         console.warn(`🚪 [RoomPlate] 加载门牌失败: ${e?.message || e}`);
         return '';

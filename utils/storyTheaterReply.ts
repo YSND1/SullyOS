@@ -63,7 +63,6 @@ export async function invalidateStoryTheaterSources(
             // MemoryNode row, and their sourceRefs still let us preserve/remove them.
             console.error('[StoryTheater] physical memory supersession failed; source gates remain active', error);
         }
-        if (typeof document === 'undefined') return;
         const fallbackDirectNodes = invalidatedIds.length ? [] : (await Promise.all(
             sourceRefs.map(ref => memoryDb.MemoryNodeDB.getBySourceRef(ref)),
         )).flat();
@@ -80,6 +79,16 @@ export async function invalidateStoryTheaterSources(
             ids.push(node.id);
             idsByCharacter.set(node.charId, ids);
         }
+        // RoomPlate entries are derived facts too. Quarantine every entry that
+        // cites an invalidated source or descendant before archive-choice UI runs;
+        // their old text and source IDs are retained in each entry's history.
+        if (idsByCharacter.size > 0) {
+            const { invalidateRoomPlateEntriesForMemoryIds } = await import('./memoryPalace/roomPlates');
+            await Promise.all([...idsByCharacter.entries()].map(([charId, nodeIds]) =>
+                invalidateRoomPlateEntriesForMemoryIds(charId, nodeIds),
+            ));
+        }
+        if (typeof document === 'undefined') return;
         const sourceKeys = [...new Set(sourceRefs.flatMap(ref => [
             JSON.stringify([ref.storyId, ref.generationId || '', ref.branchId, ref.messageId]),
             // Legacy Daily Archive fragments may not carry generationId; the matcher
@@ -194,7 +203,11 @@ export async function retryPendingStoryTheaterArchiveChoices(entryId: string): P
                     }));
                 }
             }
-            await MemoryNodeDB.supersedeBySourceRefs(item.sourceRefs);
+            const invalidatedIds = await MemoryNodeDB.supersedeBySourceRefs(item.sourceRefs);
+            if (invalidatedIds.length) {
+                const { invalidateRoomPlateEntriesForMemoryIds } = await import('./memoryPalace/roomPlates');
+                await invalidateRoomPlateEntriesForMemoryIds(item.charId, invalidatedIds);
+            }
             completed.push(item);
         } catch (error) {
             console.warn('[StoryTheater] pending Daily Archive cleanup retry failed', {

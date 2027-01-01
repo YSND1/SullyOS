@@ -13,7 +13,7 @@ import { vectorSearch } from './vectorSearch';
 import { bm25Search, bm25SearchIndexed, bm25SearchDualRun } from './bm25';
 import { bm25Index } from './bm25Index';
 import { calculateEffectiveImportance } from './consolidation';
-import { evaluateStoryEpistemicAccess, type StoryEpistemicRecallContext } from '../storyEpistemic';
+import { isMemoryNodeSourceLineageEligibleForRecall, isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
 import type { StorySourceRevisionSnapshot } from './storyProvenance';
 
@@ -139,17 +139,11 @@ export async function hybridSearch(
         ? activeNodes.filter(node => isMemoryNodeSourceRevisionCurrent(node, prefetch.sourceRevisionSnapshot!))
         : activeNodes;
     const allNodes = revisionEligibleNodes;
-    const storyScopedNodes = prefetch?.storyScope
-        ? allNodes.filter(node => canRecallMemoryStoryScope(prefetch.storyScope, node.storyScope, node.sourceRefs))
-        : allNodes;
-    const scopedNodes = prefetch?.epistemicAccess
-        ? storyScopedNodes.filter(node => node.epistemic
-            && evaluateStoryEpistemicAccess(
-                node.epistemic,
-                prefetch.epistemicAccess!.requester,
-                prefetch.epistemicAccess!.identityLinks || [],
-            ).allowed)
-        : storyScopedNodes;
+    const storyScopedNodes = allNodes.filter(node =>
+        canRecallMemoryStoryScope(prefetch?.storyScope, node.storyScope, node.sourceRefs));
+    const scopedNodes = storyScopedNodes.filter(node =>
+        isStoryMemoryNodeEpistemicallyEligible(node, prefetch?.epistemicAccess)
+        && isMemoryNodeSourceLineageEligibleForRecall(node, allNodes, prefetch?.epistemicAccess));
     const searchableNodes = scopedNodes.filter(n => n.embedded && !n.archived);
 
     // 角色向量索引只保存向量，不包含足以在服务器端可靠执行 Story / Generation /
@@ -213,13 +207,9 @@ export async function hybridSearch(
         // nodes are intentionally excluded when a user has selected a specific generation.
         if (prefetch?.sourceRevisionSnapshot
             && !isMemoryNodeSourceRevisionCurrent(fullNode, prefetch.sourceRevisionSnapshot)) continue;
-        if (prefetch?.storyScope && !canRecallMemoryStoryScope(prefetch.storyScope, fullNode.storyScope, fullNode.sourceRefs)) continue;
-        if (prefetch?.epistemicAccess && (!fullNode.epistemic
-            || !evaluateStoryEpistemicAccess(
-                fullNode.epistemic,
-                prefetch.epistemicAccess.requester,
-                prefetch.epistemicAccess.identityLinks || [],
-            ).allowed)) continue;
+        if (!canRecallMemoryStoryScope(prefetch?.storyScope, fullNode.storyScope, fullNode.sourceRefs)) continue;
+        if (!isStoryMemoryNodeEpistemicallyEligible(fullNode, prefetch?.epistemicAccess)) continue;
+        if (!isMemoryNodeSourceLineageEligibleForRecall(fullNode, allNodes, prefetch?.epistemicAccess)) continue;
         // 二次保险：本地态显示 archived → 跳过（远程刚被 archive 但 RPC 未及时反映的情况）
         if (fullNode.archived) continue;
         scoreMap.set(vr.node.id, {

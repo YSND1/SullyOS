@@ -395,6 +395,11 @@ describe('story person graph foundations', () => {
         const target = { storyId: 'story-1', branchId: 'main', generationId: 'life-1' };
         const known = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target);
         expect(known.requester.personId).toBe('confirmed');
+        const cutoffContext = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target, [], [], 'story-1', undefined, { main: 12 });
+        expect(cutoffContext.requester.ancestorCutoffs).toEqual({ main: 12 });
+        const sharedContext = buildStoryEpistemicRecallContextForCharacter(graph, 'char-1', target, [], [], 'story-1', undefined, { main: 12 }, ['sibling'], { sibling: { main: 10 } });
+        expect(sharedContext.requester.sharedBranchIds).toEqual(['sibling']);
+        expect(sharedContext.requester.sharedBranchAncestorCutoffs).toEqual({ sibling: { main: 10 } });
         const unknown = buildStoryEpistemicRecallContextForCharacter(graph, 'same-name-char', target);
         expect(unknown.requester.personId).toBe('');
     });
@@ -412,6 +417,36 @@ describe('story person graph foundations', () => {
         expect(selectUserConfirmedPersonForCharacter(graph, 'char-1', {
             storyId: 'story-1', branchId: 'main', generationId: 'life-1',
         })).toBeUndefined();
+    });
+
+    it('resolves one character profile to different confirmed people by exact Generation scope', () => {
+        const firstLife = {
+            ...person('same-character-first-life', 'main', 'life-1'),
+            characterProfileId: 'char-1',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const secondLife = {
+            ...person('same-character-second-life', 'main', 'life-2'),
+            firstSeenRefs: [source('main', 2, 'life-2')],
+            sourceRefs: [source('main', 2, 'life-2')],
+            characterProfileId: 'char-1',
+            characterProfileLinkStatus: 'user_confirmed' as const,
+        };
+        const graph = normalizeStoryPersonGraph({
+            schema: 'sullyos.story-person-graph',
+            version: 1,
+            storyId: 'story-1',
+            people: [firstLife, secondLife],
+        }, 'story-1', 20);
+
+        const firstContext = buildStoryEpistemicRecallContextForCharacter(
+            graph, 'char-1', { storyId: 'story-1', branchId: 'main', generationId: 'life-1' },
+        );
+        const secondContext = buildStoryEpistemicRecallContextForCharacter(
+            graph, 'char-1', { storyId: 'story-1', branchId: 'main', generationId: 'life-2' },
+        );
+        expect(firstContext.requester.personId).toBe(firstLife.id);
+        expect(secondContext.requester.personId).toBe(secondLife.id);
     });
 
     it('keeps explicitly confirmed cross-generation identity links inside a branch snapshot', () => {
