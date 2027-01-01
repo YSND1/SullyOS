@@ -110,6 +110,16 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).not.toContain('造梦罗盘的设定');
     });
 
+    it('does not infer a user category from the internal world kind for legacy worlds', () => {
+        const legacyWorld = { ...world(), kind: 'compass' as const };
+        delete (legacyWorld as Partial<StoryBranchWorldConfig>).categoryId;
+        const prompt = buildBranchWorldPrompt(legacyWorld, [], [
+            { id: 'compass', label: '造梦罗盘世界' },
+        ]);
+        expect(prompt).toContain('世界主要分类：未分类');
+        expect(prompt).not.toContain('世界主要分类：造梦罗盘世界');
+    });
+
     it('respects negation and nested-world settings', () => {
         const config = createDefaultBranchWorldTriggerConfig();
         expect(matchBranchWorldTrigger('今天先不要打开造梦罗盘。', config)).toBeUndefined();
