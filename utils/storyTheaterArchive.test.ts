@@ -719,11 +719,20 @@ describe('atomic branch-world return', () => {
 
     it('writes the returned branch and confirmed root note together', async () => {
         const branch = await seedReturnBranch();
-        const result = await returnStoryTheaterBranchAtomic(branch.id, '她把信留在白塔。');
+        const item = {
+            id: 'carry-1', sourceBranchId: branch.id, sourceRootId: 'root-return',
+            destinationBranchId: 'root-return', holderPersonId: 'char-return',
+            kind: 'experience' as const, summary: '曾在白塔见过雪。',
+            sourceMessageIds: [11], sourceRevision: 'revision-1',
+            timing: 'on_return' as const, decision: 'approved' as const,
+            approvedAt: 900, idempotencyKey: 'branch-return:carry-1',
+        };
+        const result = await returnStoryTheaterBranchAtomic(branch.id, '她把信留在白塔。', [item]);
         expect(result.branch.branch?.world).toMatchObject({
             status: 'returned',
             returnSummary: '她把信留在白塔。',
         });
+        expect(result.root.branchWorldCarryoverRecords).toEqual([expect.objectContaining({ id: 'carry-1', decision: 'applied', appliedAt: expect.any(Number), holderPersonId: 'char-return' })]);
         expect(result.root.branchWorldReturnNotes).toEqual([expect.objectContaining({
             sourceBranchId: branch.id,
             worldName: '白塔',
