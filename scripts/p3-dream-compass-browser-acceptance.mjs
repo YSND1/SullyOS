@@ -249,26 +249,47 @@ async function openCompass(page) {
 
 async function readFixtureDatabase(page) {
   return page.evaluate(async () => {
-    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
-    const entries = await DB.getStoryTheaters();
-    return entries.map(entry => ({
-      id: entry.id,
-      title: entry.title,
-      rootId: entry.branch?.rootId || null,
-      branchName: entry.branch?.name || null,
-      worldName: entry.branch?.world?.worldName || null,
-      worldStatus: entry.branch?.world?.status || null,
-      categoryId: entry.branch?.world?.categoryId || null,
-      kind: entry.branch?.world?.kind || null,
-      tagIds: entry.branch?.world?.tagIds || [],
-      rootCategoryLabels: entry.branchWorldTriggerConfig?.categories || [],
-      rootTagLabels: entry.branchWorldTriggerConfig?.tags || [],
-      returnNotes: (entry.branchWorldReturnNotes || []).map(note => ({
-        sourceBranchId: note.sourceBranchId,
-        summary: note.summary,
-      })),
-      isBranch: Boolean(entry.branch),
-    }));
+    const databases = await indexedDB.databases();
+    for (const metadata of databases) {
+      if (!metadata.name) continue;
+      const openRequest = indexedDB.open(metadata.name);
+      const db = await new Promise((resolve, reject) => {
+        openRequest.onsuccess = () => resolve(openRequest.result);
+        openRequest.onerror = () => reject(openRequest.error || new Error('IndexedDB open failed'));
+        openRequest.onblocked = () => reject(new Error('IndexedDB read-only inspection was blocked'));
+      });
+      if (!db.objectStoreNames.contains('story_theaters')) {
+        db.close();
+        continue;
+      }
+      const transaction = db.transaction('story_theaters', 'readonly');
+      const request = transaction.objectStore('story_theaters').getAll();
+      const records = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('IndexedDB getAll failed'));
+        transaction.onabort = () => reject(transaction.error || new Error('IndexedDB read transaction aborted'));
+      });
+      db.close();
+      return records.map(entry => ({
+        id: entry.id,
+        title: entry.title,
+        rootId: entry.branch?.rootId || null,
+        branchName: entry.branch?.name || null,
+        worldName: entry.branch?.world?.worldName || null,
+        worldStatus: entry.branch?.world?.status || null,
+        categoryId: entry.branch?.world?.categoryId || null,
+        kind: entry.branch?.world?.kind || null,
+        tagIds: entry.branch?.world?.tagIds || [],
+        rootCategoryLabels: entry.branchWorldTriggerConfig?.categories || [],
+        rootTagLabels: entry.branchWorldTriggerConfig?.tags || [],
+        returnNotes: (entry.branchWorldReturnNotes || []).map(note => ({
+          sourceBranchId: note.sourceBranchId,
+          summary: note.summary,
+        })),
+        isBranch: Boolean(entry.branch),
+      }));
+    }
+    throw new Error('Could not find the isolated SullyOS IndexedDB database containing story_theaters.');
   });
 }
 
