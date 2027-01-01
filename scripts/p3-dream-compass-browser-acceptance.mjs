@@ -286,6 +286,8 @@ async function readFixtureDatabase(page) {
           sourceBranchId: note.sourceBranchId,
           summary: note.summary,
         })),
+        carryoverRecords: entry.branchWorldCarryoverRecords || [],
+        characterIds: entry.characterIds || [],
         isBranch: Boolean(entry.branch),
       }));
     }
@@ -344,8 +346,10 @@ try {
 
   const seeded = await page.evaluate(async () => {
     const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
-    const { createStoryTheaterDraft } = await import(new URL('/utils/storyTheater.ts', window.location.href).href);
+    const { createStoryTheaterDraft, storyTheaterThreadId } = await import(new URL('/utils/storyTheater.ts', window.location.href).href);
     const { createDefaultBranchWorldTriggerConfig } = await import(new URL('/utils/storyBranchWorld.ts', window.location.href).href);
+    const characters = await DB.getAllCharacters();
+    if (!characters.length) throw new Error('隔离测试会话中没有可用的默认测试角色，拒绝使用用户数据替代 fixture。');
     const before = await DB.getStoryTheaters();
     if (before.length !== 0) {
       throw new Error('隔离浏览器的剧情数据库不是空的，拒绝写入 fixture；已有 ' + before.length + ' 条记录。');
@@ -356,21 +360,30 @@ try {
       title: 'P3隔离验收主线',
       premise: '仅用于 GitHub Actions 独立 Chromium profile 的自动化验收。',
       writesToCharacterMemory: false,
-      characterIds: [],
+      characterIds: [characters[0].id],
       branchWorldTriggerConfig: createDefaultBranchWorldTriggerConfig(),
     });
     await DB.saveStoryTheater(root);
+    const sourceMessageId = await DB.saveMessage({
+      charId: storyTheaterThreadId(root.id),
+      role: 'assistant',
+      type: 'text',
+      content: 'P3合成来源原文：仅用于隔离浏览器验收。',
+      metadata: { source: 'story_theater', theaterId: root.id },
+    });
     const after = await DB.getStoryTheaters();
     if (after.length !== 1 || after[0].id !== 'p3-e2e-root') {
       throw new Error('隔离 fixture 写入后数据库快照不符合预期。');
     }
-    return { beforeCount: before.length, afterCount: after.length, rootId: root.id };
+    return { beforeCount: before.length, afterCount: after.length, rootId: root.id, sourceMessageId, characterId: characters[0].id };
   });
   recordStep('已验证空 IndexedDB 并写入唯一隔离主线 fixture', seeded);
   evidence.database.before = { storyTheaters: seeded.beforeCount };
   evidence.database.afterSeed = {
     storyTheaters: seeded.afterCount,
     rootId: seeded.rootId,
+    sourceMessageId: seeded.sourceMessageId,
+    characterId: seeded.characterId,
   };
   evidence.browser.indexedDBDatabasesAfterFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
 
@@ -453,6 +466,14 @@ try {
   assert.equal(branchEntry.worldName, 'P3浏览器验收分支');
   assert.equal(branchEntry.worldStatus, 'active');
   assert.equal(dbSnapshot.length, 2);
+  const branchMessages = await page.evaluate(async (branchId) => {
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const { storyTheaterThreadId } = await import(new URL('/utils/storyTheater.ts', window.location.href).href);
+    return DB.getMessagesByCharId(storyTheaterThreadId(branchId), true);
+  }, branchEntry.id);
+  const branchSourceMessage = branchMessages.find(message => message.content.includes('P3合成来源原文'));
+  assert.ok(branchSourceMessage, '分支没有继承用于结构化带回的隔离来源原文');
+  evidence.database.branchSourceMessageId = branchSourceMessage.id;
   evidence.database.afterBranchCreate = dbSnapshot;
   recordStep('通过真实 UI 创建分支；IndexedDB 只包含目标主线和新分支', {
     branchId: branchEntry.id,
@@ -472,9 +493,15 @@ try {
   recordStep('打开并退出真实分支时间轴');
 
   await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '打开返回主线审核');
-  const returnInput = page.getByPlaceholder('只填写你明确希望主线保留的部分；留空表示不带回任何变化。');
-  await returnInput.fill('P3浏览器验收：仅用于隔离测试的返回记录。');
-  await capture(page, '08-return-review.png');
+  const returnInput = page.getByPlaceholder('填写你明确希望主线保留的内容；留空表示不添加文字说明。');
+  await returnInput.fill('P3浏览器验收：仅用于隔离测试的结构化返回记录。');
+  const structuredToggle = page.getByRole('checkbox', { name: /启用逐条结构化记忆带回/ });
+  await structuredToggle.check();
+  await page.locator('label').filter({ hasText: '内容类别' }).locator('select').selectOption('experience');
+  await page.locator('label').filter({ hasText: '由哪位角色持有' }).locator('select').selectOption(branchEntry.characterIds[0]);
+  await page.locator('label').filter({ hasText: '带回时机' }).locator('select').selectOption('on_return');
+  await page.getByRole('checkbox', { name: /P3合成来源原文/ }).check();
+  await capture(page, '08-return-review-structured-carryover.png');
 
   await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
   await clickVisible(page.locator('header.meeting-story-header button').first(), '从主线会话返回剧情列表');
@@ -490,11 +517,18 @@ try {
   assert.equal(branchAfterReturn?.worldStatus, 'returned');
   assert.ok(rootAfterReturn?.returnNotes?.some(note =>
     note.sourceBranchId === branchAfterReturn.id &&
-    note.summary === 'P3浏览器验收：仅用于隔离测试的返回记录。'
+    note.summary === 'P3浏览器验收：仅用于隔离测试的结构化返回记录。'
   ));
+  const approvedCarryover = rootAfterReturn?.carryoverRecords?.find(item => item.sourceBranchId === branchAfterReturn.id);
+  assert.ok(approvedCarryover, '用户已在真实 UI 勾选批准，但主线没有结构化带回记录');
+  assert.equal(approvedCarryover.decision, 'applied');
+  assert.equal(approvedCarryover.timing, 'on_return');
+  assert.equal(approvedCarryover.holderPersonId, branchEntry.characterIds[0]);
+  assert.deepEqual(approvedCarryover.sourceMessageIds, [branchSourceMessage.id]);
+  assert.match(approvedCarryover.sourceRevision, /^[0-9a-f]{64}$/);
   evidence.database.afterReturn = dbSnapshot;
+  recordStep('真实 UI 明确批准结构化带回；来源、持有角色、指纹和 applied 状态均已持久化');
   await capture(page, '09-returned-to-mainline.png');
-  recordStep('分支返回主线已持久化；原分支仍保留，返回记录关联来源分支');
 
   await openCompass(page);
   const categorySelect = page.locator('select[aria-label^="分类分支"]');
@@ -534,6 +568,39 @@ try {
     kind: finalBranch.kind,
     tagIds: finalBranch.tagIds,
   });
+
+  // A second branch exercises explicit opt-out: returning without enabling the
+  // structured-carryover checkbox must preserve the branch but add no root record.
+  await clickVisible(page.getByRole('button', { name: '新建世界' }), '创建用于验证拒绝带回的第二个分支');
+  await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({ state: 'visible', timeout: 12000 });
+  const secondCreator = page.locator('label').filter({ hasText: '造世主导者' }).locator('select');
+  await secondCreator.selectOption('user');
+  const secondNameAuthor = page.locator('label').filter({ hasText: '世界名称由谁决定？' }).locator('select');
+  await secondNameAuthor.selectOption('user');
+  await page.getByPlaceholder('例如：白塔与恶魔').fill('P3拒绝带回分支');
+  await page.locator('label').filter({ hasText: '身份由谁设定？' }).locator('select').first().selectOption('preserve');
+  await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '创建拒绝带回测试分支');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
+  const optOutBranch = await readFixtureDatabase(page).then(rows => rows.find(item => item.isBranch && item.worldName === 'P3拒绝带回分支'));
+  assert.ok(optOutBranch, '第二个隔离分支未创建');
+  await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '打开拒绝带回审核');
+  const optOutToggle = page.getByRole('checkbox', { name: /启用逐条结构化记忆带回/ });
+  assert.equal(await optOutToggle.isChecked(), false, '结构化带回默认必须保持关闭');
+  await clickVisible(page.getByRole('button', { name: '继续留在世界中' }), '取消一次返回审核');
+  assert.equal((await readFixtureDatabase(page)).find(item => item.id === optOutBranch.id)?.worldStatus, 'active');
+  await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '重新打开拒绝带回审核');
+  await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '明确拒绝结构化记忆带回并返回主线');
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从拒绝带回分支返回剧情列表');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({ state: 'visible', timeout: 20000 });
+  await openCompass(page);
+  const afterOptOut = await readFixtureDatabase(page);
+  const rootAfterOptOut = afterOptOut.find(item => item.id === 'p3-e2e-root');
+  const returnedOptOutBranch = afterOptOut.find(item => item.id === optOutBranch.id);
+  assert.equal(returnedOptOutBranch?.worldStatus, 'returned');
+  assert.equal(rootAfterOptOut?.carryoverRecords?.length, 1, '拒绝带回不得新增结构化记录');
+  assert.ok(!rootAfterOptOut?.carryoverRecords?.some(item => item.sourceBranchId === optOutBranch.id));
+  evidence.database.afterOptOut = afterOptOut;
+  recordStep('真实 UI 保持结构化带回关闭并返回；数据库没有为拒绝分支写入任何带回记录');
 
   // Verify persistence from a fresh tab in the same isolated browser context.
   // This avoids depending on the app's current in-app navigation state while
@@ -576,11 +643,16 @@ try {
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
   const reloadedRoot = afterReload.find(entry => entry.id === 'p3-e2e-root');
-  assert.equal(afterReload.length, 2, '刷新后数据库记录数量变化，疑似持久化污染');
-  assert.equal(reloadedBranch?.worldStatus, 'returned');
-  assert.equal(reloadedBranch?.categoryId, expectedCategory.id);
-  assert.ok(reloadedBranch?.tagIds?.includes(expectedTag.id));
-  assert.ok(reloadedRoot?.returnNotes?.some(note => note.sourceBranchId === reloadedBranch.id));
+  assert.equal(afterReload.length, 3, '刷新后数据库记录数量变化，疑似持久化污染');
+  const reloadedApprovedBranch = afterReload.find(entry => entry.id === branchEntry.id);
+  const reloadedOptOutBranch = afterReload.find(entry => entry.id === secondBranchEntry.id);
+  assert.equal(reloadedApprovedBranch?.worldStatus, 'returned');
+  assert.equal(reloadedApprovedBranch?.categoryId, expectedCategory.id);
+  assert.ok(reloadedApprovedBranch?.tagIds?.includes(expectedTag.id));
+  assert.equal(reloadedOptOutBranch?.worldStatus, 'returned');
+  assert.ok(reloadedRoot?.returnNotes?.some(note => note.sourceBranchId === branchEntry.id));
+  assert.equal(reloadedRoot?.carryoverRecords?.length, 1);
+  assert.ok(reloadedRoot?.carryoverRecords?.some(item => item.sourceBranchId === branchEntry.id && item.decision === 'applied'));
   evidence.database.afterReload = afterReload;
   await capture(page, '11-after-reload-home.png');
   recordStep('刷新后数据库记录数量、世界状态、分类、标签和返回记录保持一致');
@@ -592,8 +664,8 @@ try {
   });
   await openStorySurface(page);
   await openCompass(page);
-  await page.getByPlaceholder('搜索世界、身份、状态标签…').fill('P3浏览器验收分支');
-  await page.getByText('P3浏览器验收分支', { exact: false }).first().waitFor({
+  await page.getByPlaceholder('搜索世界、身份、状态标签…').fill('P3拒绝带回分支');
+  await page.getByText('P3拒绝带回分支', { exact: false }).first().waitFor({
     state: 'visible',
     timeout: 12000,
   });
