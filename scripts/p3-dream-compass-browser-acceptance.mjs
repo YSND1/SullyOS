@@ -158,6 +158,8 @@ try {
   });
 
   evidence.browser.version = browser.version();
+  evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
+  evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(2500);
@@ -198,6 +200,7 @@ try {
     storyTheaters: seeded.afterCount,
     rootId: seeded.rootId,
   };
+  evidence.browser.indexedDBDatabasesAfterFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
 
   await clickAppEntry(page);
   await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
