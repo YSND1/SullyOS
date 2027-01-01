@@ -399,6 +399,15 @@ try {
   await capture(page, '03-story-mainline.png');
   recordStep('从见面应用进入剧情主线');
 
+  const timeStatus = page.getByTestId('story-time-status');
+  await timeStatus.waitFor({ state: 'visible', timeout: 12000 });
+  const timeStatusText = await timeStatus.innerText();
+  assert.match(timeStatusText, /世界：主线/);
+  assert.match(timeStatusText, /现实记录时间：/);
+  assert.doesNotMatch(timeStatusText, /现实记录时间：暂无记录/);
+  assert.match(timeStatusText, /剧情时间：未标注/);
+  recordStep('真实剧情会话状态栏分别显示主线、现实消息记录时间与独立剧情时间字段', { status: timeStatusText });
+
   await openCompass(page);
   await capture(page, '04-dream-compass-index.png');
   assert.ok(await page.getByText('P3隔离验收主线', { exact: true }).count() >= 1);
