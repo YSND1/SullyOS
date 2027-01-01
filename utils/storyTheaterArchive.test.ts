@@ -744,6 +744,42 @@ describe('atomic branch-world return', () => {
         expect(stored.find(item => item.id === entry.id)?.branchWorldReturnNotes).toHaveLength(1);
     });
 
+    it('persists approved carryover when no free-text return note is provided', async () => {
+        const branch = await seedReturnBranch();
+        const item = {
+            id: 'carry-without-note',
+            sourceBranchId: branch.id,
+            sourceRootId: branch.branch!.rootId,
+            destinationBranchId: branch.branch!.rootId,
+            holderPersonId: 'char-return',
+            kind: 'experience' as const,
+            summary: '仅带回经明确批准的结构化经历。',
+            sourceMessageIds: [12],
+            sourceRevision: 'revision-without-note',
+            timing: 'on_return' as const,
+            decision: 'approved' as const,
+            approvedAt: 901,
+            idempotencyKey: 'branch-return:carry-without-note',
+        };
+
+        const result = await returnStoryTheaterBranchAtomic(branch.id, '', [item]);
+        expect(result.branch.branch?.world?.status).toBe('returned');
+        expect(result.root.branchWorldCarryoverRecords).toEqual([
+            expect.objectContaining({
+                id: 'carry-without-note',
+                decision: 'applied',
+                holderPersonId: 'char-return',
+                sourceMessageIds: [12],
+            }),
+        ]);
+        expect(result.root.branchWorldReturnNotes).toBeUndefined();
+
+        const stored = await DB.getStoryTheaters();
+        const storedRoot = stored.find(item => item.id === entry.id)!;
+        expect(storedRoot.branchWorldCarryoverRecords).toHaveLength(1);
+        expect(storedRoot.branchWorldReturnNotes).toBeUndefined();
+    });
+
     it('does not partially return a branch when the root write fails', async () => {
         const branch = await seedReturnBranch();
         const originalPut = IDBObjectStore.prototype.put;
