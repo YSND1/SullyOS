@@ -95,6 +95,22 @@ async function passUnofficialSourceGate(page) {
 }
 
 async function clickAppEntry(page) {
+  const lockScreenEntry = page.getByText('TAP TO UNLOCK', { exact: true });
+  if (await lockScreenEntry.count()) {
+    await capture(page, '03-lock-screen-before-unlock.png');
+    try {
+      await clickVisible(lockScreenEntry, '点击 TAP TO UNLOCK 解锁');
+    } catch {
+      const box = await lockScreenEntry.first().boundingBox();
+      if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      else await page.mouse.click(215, 875);
+    }
+    await page.getByText('TAP TO UNLOCK', { exact: true }).waitFor({ state: 'hidden', timeout: 10000 });
+    await page.waitForTimeout(1200);
+    await capture(page, '04-launcher-home.png');
+    recordStep('已点击锁屏 TAP TO UNLOCK，且锁屏文字消失');
+  }
+
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
     await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
@@ -102,14 +118,7 @@ async function clickAppEntry(page) {
     recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
   }
   await passUnofficialSourceGate(page);
-  const lockScreenEntry = page.getByText('TAP TO UNLOCK', { exact: true });
-  if (await lockScreenEntry.count()) {
-    await capture(page, '03-lock-screen.png');
-    await clickVisible(lockScreenEntry, '通过锁屏 UI 解锁进入桌面');
-    await page.waitForTimeout(900);
-    await capture(page, '04-launcher-home.png');
-    recordStep('已通过真实 UI 点击 TAP TO UNLOCK 解锁');
-  }
+
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
     page.getByRole('button', { name: /见面/ }),
@@ -125,7 +134,7 @@ async function clickAppEntry(page) {
     }
   }
   const visibleText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
+  throw new Error('解锁后首页没有找到“见面”应用入口。当前页面文本：\\n' + visibleText.slice(0, 4000));
 }
 
 async function openStorySurface(page) {
