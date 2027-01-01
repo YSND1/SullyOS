@@ -535,9 +535,32 @@ try {
     tagIds: finalBranch.tagIds,
   });
 
-  await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
-  await page.waitForTimeout(1500);
+  // Verify persistence from a fresh tab in the same isolated browser context.
+  // This avoids depending on the app's current in-app navigation state while
+  // retaining the same origin-scoped IndexedDB profile.
+  const persistencePage = await context.newPage();
+  persistencePage.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      evidence.console.push({
+        type: message.type(),
+        text: message.text().slice(0, 1200),
+      });
+    }
+  });
+  persistencePage.on('pageerror', error => {
+    evidence.pageErrors.push(String(error.stack || error).slice(0, 2000));
+  });
+  persistencePage.on('requestfailed', request => {
+    evidence.failedRequests.push({
+      url: request.url().slice(0, 400),
+      method: request.method(),
+      error: request.failure()?.errorText || 'unknown',
+    });
+  });
+  await persistencePage.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await persistencePage.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await persistencePage.waitForTimeout(1500);
+  page = persistencePage;
   const persistenceOrigin = await page.evaluate(() => ({
     href: window.location.href,
     origin: window.location.origin,
@@ -545,7 +568,7 @@ try {
     isSecureContext: window.isSecureContext,
     indexedDBAvailable: typeof indexedDB !== 'undefined',
   }));
-  recordStep('重新导航回应用根页面后的存储环境', persistenceOrigin);
+  recordStep('在同一隔离浏览器 profile 的新页面重新进入应用', persistenceOrigin);
   if (persistenceOrigin.origin !== new URL(baseURL).origin || !persistenceOrigin.indexedDBAvailable) {
     throw new Error('重新进入应用后的浏览器来源无效，拒绝把存储隔离检查误判为通过。');
   }
