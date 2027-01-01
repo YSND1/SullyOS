@@ -1,4 +1,5 @@
 import type { APIConfig, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterArchive, StoryTheaterEntry } from '../types';
+import { planBranchCarryover, type BranchCarryoverItem } from './storyTheaterCarryover';
 import type { ApiCallMeta } from './apiCallLog';
 import { getCharNameById } from './charNameRegistry';
 import { DB, openDB } from './db';
@@ -1063,6 +1064,7 @@ export async function saveStoryPersonGraphAtomic(
 export async function returnStoryTheaterBranchAtomic(
     branchId: string,
     summary: string,
+    carryoverItems: BranchCarryoverItem[] = [],
 ): Promise<{ branch: StoryTheaterEntry; root: StoryTheaterEntry }> {
     const db = await openDB();
     const confirmedSummary = summary.trim().slice(0, 4000);
@@ -1091,6 +1093,30 @@ export async function returnStoryTheaterBranchAtomic(
                             throw new Error('找不到世界所属的主线，未执行返回操作');
                         }
                         const now = Date.now();
+                        if (carryoverItems.length > 0 && currentBranch.branch!.world!.exitCarryover !== 'review') {
+                            throw new Error('当前分支未启用结构化记忆带回审核，已拒绝写入。');
+                        }
+                        const carryoverPlan = planBranchCarryover(carryoverItems, {
+                            sourceBranchId: currentBranch.id,
+                            sourceRootId: currentBranch.branch!.rootId,
+                            destinationBranchId: currentBranch.branch!.rootId,
+                            allowedHolderIds: currentBranch.characterIds.filter(Boolean),
+                            now,
+                        });
+                        if (carryoverPlan.blocked.length > 0) {
+                            throw new Error(`结构化记忆带回审核未通过：${carryoverPlan.blocked.map(item => item.reason).join('、')}`);
+                        }
+                        const existingRecords = currentRoot.branchWorldCarryoverRecords || [];
+                        const existingKeys = new Set(existingRecords.map(item => item.idempotencyKey));
+                        if (carryoverPlan.accepted.some(item => existingKeys.has(item.idempotencyKey))) {
+                            throw new Error('这批结构化记忆带回记录已处理，拒绝重复写入。');
+                        }
+                        const persistedCarryover = carryoverPlan.accepted.map(item => ({
+                            ...item,
+                            sourceMessageIds: [...item.sourceMessageIds],
+                            decision: item.timing === 'on_return' ? 'applied' as const : 'approved' as const,
+                            ...(item.timing === 'on_return' ? { appliedAt: now } : {}),
+                        }));
                         const worldName = currentBranch.branch!.world!.worldName || currentBranch.branch!.name;
                         updatedBranch = {
                             ...currentBranch,
@@ -1105,9 +1131,12 @@ export async function returnStoryTheaterBranchAtomic(
                             },
                             updatedAt: now,
                         };
-                        updatedRoot = confirmedSummary
+                        updatedRoot = confirmedSummary || persistedCarryover.length > 0
                             ? {
                                 ...currentRoot,
+                                ...(persistedCarryover.length > 0 ? {
+                                    branchWorldCarryoverRecords: [...existingRecords, ...persistedCarryover].slice(-500),
+                                } : {}),
                                 branchWorldReturnNotes: [
                                     ...(currentRoot.branchWorldReturnNotes || []),
                                     {
