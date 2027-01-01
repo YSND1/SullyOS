@@ -52,10 +52,10 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/p3-playwright" --no-save playwright@1.66.1
           "$RUNNER_TEMP/p3-playwright/node_modules/.bin/playwright" install --with-deps chromium
 
-      - name: Start the production SullyOS app
+      - name: Start the full SullyOS Vite application for real browser interaction
         shell: bash
         run: |
-          pnpm preview --host 127.0.0.1 --port 4173 --strictPort > artifacts/p3-browser/server.log 2>&1 &
+          pnpm dev --host 127.0.0.1 --port 4173 --strictPort > artifacts/p3-browser/server.log 2>&1 &
           echo $! > "$RUNNER_TEMP/sullyos-preview.pid"
           for attempt in $(seq 1 90); do
             if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
