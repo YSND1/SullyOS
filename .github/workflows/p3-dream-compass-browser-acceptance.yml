@@ -27,6 +27,8 @@ jobs:
     steps:
       - name: Checkout exact PR head
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -72,7 +74,8 @@ jobs:
         env:
           BASE_URL: http://127.0.0.1:4173
           PLAYWRIGHT_PACKAGE_ROOT: ${{ runner.temp }}/p3-playwright/node_modules/playwright
-          P3_TEST_COMMIT: ${{ github.sha }}
+          P3_TEST_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          P3_GITHUB_EVENT_SHA: ${{ github.sha }}
           P3_ARTIFACT_DIR: artifacts/p3-browser
         run: node scripts/p3-dream-compass-browser-acceptance.mjs
 
