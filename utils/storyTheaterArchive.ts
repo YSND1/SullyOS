@@ -1154,7 +1154,7 @@ export async function returnStoryTheaterBranchAtomic(
                             }
                             : currentRoot;
                         store.put(updatedBranch);
-                        if (confirmedSummary) store.put(updatedRoot);
+                        if (confirmedSummary || persistedCarryover.length > 0) store.put(updatedRoot);
                     } catch (error) {
                         failure = error;
                         try { tx.abort(); } catch { /* transaction may already be aborting */ }
