@@ -483,17 +483,27 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         onJump={(targetEntry, floorId) => { setActiveEntry(targetEntry); setPlotSearchFloorId(floorId); setView('session'); }}
     />;
 
-    if (view === 'worldIndex') return <BranchWorldIndexPanel
-        entries={entries}
-        activeEntryId={activeEntry?.id}
-        onBack={() => setView('list')}
-        onOpen={item => { setActiveEntry(item); setView('session'); }}
-        onCreateWorld={root => setCompassRoot(root)}
-        onSaveRootTriggerConfig={saveRootWorldTriggers}
-        onClassifyLegacyBranch={classifyLegacyBranch}
-        onUpdateWorldTags={updateBranchWorldTags}
-        onDelete={item => { setDeletingEntry(item); setView('list'); }}
-    />;
+    if (view === 'worldIndex') return <>
+        <BranchWorldIndexPanel
+            entries={entries}
+            activeEntryId={activeEntry?.id}
+            onBack={() => setView('list')}
+            onOpen={item => { setActiveEntry(item); setView('session'); }}
+            onCreateWorld={root => setCompassRoot(root)}
+            onSaveRootTriggerConfig={saveRootWorldTriggers}
+            onClassifyLegacyBranch={classifyLegacyBranch}
+            onUpdateWorldTags={updateBranchWorldTags}
+            onDelete={item => { setDeletingEntry(item); setView('list'); }}
+        />
+        {compassRoot && <CompassWizard
+            promptText='从分支世界索引主动创建新世界。请设定世界权限、参与者身份与记忆规则。'
+            defaultKind='compass'
+            participants={[{ id: 'user', name: '你' }, ...characters.map(character => ({ id: character.id, name: character.name }))]}
+            busy={creatingBranchWorld}
+            onCancel={() => { if (!creatingBranchWorld) setCompassRoot(null); }}
+            onCreate={world => void createBranchWorldFromIndex(world)}
+        />}
+    </>;
 
     if ((view === 'session' || view === 'review') && activeEntry) {
         const preset = presets.find(item => item.id === activeEntry.presetId) || BUILTIN_NIGHT_SCREENING_PRESET;
