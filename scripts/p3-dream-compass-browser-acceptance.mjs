@@ -114,6 +114,20 @@ async function passFirstUseTutorial(page) {
   recordStep('已通过真实 UI 跳过首次使用引导');
 }
 
+
+async function passSupportReceiptGate(page) {
+  const notice = page.getByRole('dialog').filter({
+    hasText: '11月打赏报告已出，快来看看吧！',
+  });
+  if (!(await notice.count())) return;
+  await clickVisible(
+    notice.getByRole('button', { name: '关闭11月打赏报告已出，快来看看吧！', exact: true }),
+    '关闭启动阶段的打赏报告说明（不触发打赏或感谢名单跳转）',
+  );
+  await notice.waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已通过真实 UI 关闭启动阶段的打赏报告说明', { donationActionInvoked: false });
+}
+
 async function clickAppEntry(page) {
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
@@ -149,7 +163,8 @@ async function clickAppEntry(page) {
 
   await passUsageLicenseGate(page);
   await passFirstUseTutorial(page);
-  await page.waitForTimeout(2500);
+  await passSupportReceiptGate(page);
+  await page.waitForTimeout(1000);
 
   const startupDiagnostics = await page.evaluate(() => ({
     bodyText: (document.body?.innerText || '').slice(0, 2500),
