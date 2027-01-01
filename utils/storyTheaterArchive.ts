@@ -1108,7 +1108,8 @@ export async function returnStoryTheaterBranchAtomic(
                         }
                         const existingRecords = currentRoot.branchWorldCarryoverRecords || [];
                         const existingKeys = new Set(existingRecords.map(item => item.idempotencyKey));
-                        if (carryoverPlan.accepted.some(item => existingKeys.has(item.idempotencyKey))) {
+                        const existingIds = new Set(existingRecords.map(item => item.id));
+                        if (carryoverPlan.accepted.some(item => existingKeys.has(item.idempotencyKey) || existingIds.has(item.id))) {
                             throw new Error('这批结构化记忆带回记录已处理，拒绝重复写入。');
                         }
                         const persistedCarryover = carryoverPlan.accepted.map(item => ({
@@ -1135,7 +1136,7 @@ export async function returnStoryTheaterBranchAtomic(
                             ? {
                                 ...currentRoot,
                                 ...(persistedCarryover.length > 0 ? {
-                                    branchWorldCarryoverRecords: [...existingRecords, ...persistedCarryover].slice(-500),
+                                    branchWorldCarryoverRecords: [...existingRecords, ...persistedCarryover],
                                 } : {}),
                                 ...(confirmedSummary ? {
                                     branchWorldReturnNotes: [
