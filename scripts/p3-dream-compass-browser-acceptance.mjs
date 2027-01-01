@@ -95,7 +95,7 @@ async function passUnofficialSourceGate(page) {
 }
 
 async function clickAppEntry(page) {
-  const lockScreenEntry = page.getByText('TAP TO UNLOCK', { exact: true });
+  const lockScreenEntry = page.getByText(/tap to unlock/i);
   if (await lockScreenEntry.count()) {
     await capture(page, '03-lock-screen-before-unlock.png');
     try {
