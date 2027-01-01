@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:4173';
 const artifactDir = path.resolve(process.env.P3_ARTIFACT_DIR || 'artifacts/p3-browser');
 const commit = process.env.P3_TEST_COMMIT || 'unknown';
+const githubEventSha = process.env.P3_GITHUB_EVENT_SHA || 'unknown';
 const fixtureVersion = 'p3-dream-compass-fixture-v1';
 const fixtureDescription = JSON.stringify({
   version: fixtureVersion,
@@ -25,6 +26,7 @@ const { chromium } = await import(pathToFileURL(path.join(playwrightRoot, 'index
 
 const evidence = {
   commit,
+  githubEventSha,
   baseURL,
   fixtureVersion,
   fixtureSha256,
@@ -76,6 +78,13 @@ async function passFirstRunGate(page) {
 }
 
 async function clickAppEntry(page) {
+  const splashEntry = page.getByText('轻触进入', { exact: true });
+  if (await splashEntry.count()) {
+    await clickVisible(splashEntry, '从 SullyOS 启动画面进入桌面');
+    await page.waitForTimeout(1200);
+    await capture(page, '02-launcher-home.png');
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面进入桌面');
+  }
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
     page.getByRole('button', { name: /见面/ }),
