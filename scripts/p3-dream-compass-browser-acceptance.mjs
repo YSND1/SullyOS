@@ -116,16 +116,37 @@ async function passFirstUseTutorial(page) {
 
 
 async function passSupportReceiptGate(page) {
-  const notice = page.getByRole('dialog').filter({
+  const receiptNotice = page.getByRole('dialog').filter({
     hasText: '11月打赏报告已出，快来看看吧！',
   });
-  if (!(await notice.count())) return;
-  await clickVisible(
-    notice.getByRole('button', { name: '关闭11月打赏报告已出，快来看看吧！', exact: true }),
-    '关闭启动阶段的打赏报告说明（不触发打赏或感谢名单跳转）',
-  );
-  await notice.waitFor({ state: 'hidden', timeout: 10000 });
-  recordStep('已通过真实 UI 关闭启动阶段的打赏报告说明', { donationActionInvoked: false });
+  try {
+    await receiptNotice.waitFor({ state: 'visible', timeout: 12000 });
+    await clickVisible(
+      receiptNotice.getByRole('button', { name: '关闭11月打赏报告已出，快来看看吧！', exact: true }),
+      '关闭启动阶段的打赏报告说明（不触发打赏或感谢名单跳转）',
+    );
+    await receiptNotice.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('已通过真实 UI 关闭异步出现的打赏报告说明', { donationActionInvoked: false });
+  } catch (error) {
+    if (await receiptNotice.isVisible().catch(() => false)) throw error;
+    recordStep('启动期间没有出现打赏报告公告');
+  }
+
+  // The update controller may advance to another November-style announcement
+  // after the current one closes. Dismiss only each dialog's explicit close
+  // control; never activate a visit, donation, opt-in, or settings action.
+  for (let index = 0; index < 8; index += 1) {
+    const dialog = page.locator('dialog.november-notice[open]').first();
+    if (!(await dialog.isVisible().catch(() => false))) break;
+    const close = dialog.locator('button[aria-label^="关闭"]').first();
+    if (!(await close.count())) {
+      throw new Error('发现启动公告，但没有明确的关闭按钮；拒绝触发其他公告操作。');
+    }
+    const dialogText = (await dialog.innerText().catch(() => '')).slice(0, 180);
+    await clickVisible(close, '关闭排队的启动公告');
+    await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('关闭一条排队的启动公告', { dialogText });
+  }
 }
 
 async function clickAppEntry(page) {
