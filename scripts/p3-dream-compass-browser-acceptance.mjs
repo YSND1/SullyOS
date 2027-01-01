@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:4173';
 const artifactDir = path.resolve(process.env.P3_ARTIFACT_DIR || 'artifacts/p3-browser');
 const commit = process.env.P3_TEST_COMMIT || 'unknown';
+const githubEventSha = process.env.P3_GITHUB_EVENT_SHA || 'unknown';
 const fixtureVersion = 'p3-dream-compass-fixture-v1';
 const fixtureDescription = JSON.stringify({
   version: fixtureVersion,
@@ -25,6 +26,7 @@ const { chromium } = await import(pathToFileURL(path.join(playwrightRoot, 'index
 
 const evidence = {
   commit,
+  githubEventSha,
   baseURL,
   fixtureVersion,
   fixtureSha256,
@@ -62,23 +64,171 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见的 UI 控件：' + label + '（匹配数 ' + count + '）');
 }
 
-async function clickAppEntry(page) {
-  const candidates = [
-    page.getByRole('button', { name: /^见面$/ }),
-    page.getByRole('button', { name: /见面/ }),
-    page.getByRole('button', { name: /^约会$/ }),
-    page.getByText('见面', { exact: true }),
-  ];
-  for (const locator of candidates) {
-    if (await locator.count()) {
-      try {
-        await clickVisible(locator, '打开见面应用');
-        return;
-      } catch {}
-    }
+async function passFirstRunGate(page) {
+  const continueButton = page.getByRole('button', { name: '同意并继续', exact: true });
+  if (!(await continueButton.count())) return;
+  const checkboxes = page.getByRole('checkbox');
+  if (await checkboxes.count() !== 1) {
+    throw new Error('首次使用确认页的复选框数量异常，拒绝猜测并继续。');
   }
-  const visibleText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
+  await checkboxes.check();
+  await clickVisible(continueButton, '仅在临时自动化会话中通过首次使用确认');
+  await page.waitForTimeout(700);
+  recordStep('临时自动化会话已通过首次使用确认页', { isolatedSyntheticSession: true });
+}
+
+async function passUnofficialSourceGate(page) {
+  const confirmation = page.getByRole('button', { name: /确定/ });
+  if (!(await confirmation.count())) return;
+  const deadline = Date.now() + 20000;
+  while (!(await confirmation.first().isEnabled().catch(() => false))) {
+    if (Date.now() > deadline) {
+      throw new Error('非官方来源提醒的倒计时按钮在 20 秒内仍未启用。');
+    }
+    await page.waitForTimeout(250);
+  }
+  await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
+  await page.waitForTimeout(500);
+  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
+    .waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
+}
+
+async function passUsageLicenseGate(page) {
+  const accept = page.getByRole('button', { name: '我已知悉，继续使用', exact: true });
+  if (!(await accept.count())) return;
+  await clickVisible(accept, '确认使用与授权说明（仅测试会话）');
+  await page.getByText('使用与授权说明', { exact: true }).waitFor({
+    state: 'hidden',
+    timeout: 10000,
+  });
+  recordStep('已通过桌面启动后的使用与授权说明弹窗');
+}
+
+
+async function passFirstUseTutorial(page) {
+  const skip = page.getByRole('button', { name: '直接跳过引导', exact: true });
+  if (!(await skip.count())) return;
+  await clickVisible(skip, '在隔离测试会话中跳过首次使用引导');
+  await page.getByText(/为了您的使用体验/i).waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已通过真实 UI 跳过首次使用引导');
+}
+
+
+async function passSupportReceiptGate(page) {
+  const receiptNotice = page.getByRole('dialog').filter({
+    hasText: '11月打赏报告已出，快来看看吧！',
+  });
+  try {
+    await receiptNotice.waitFor({ state: 'visible', timeout: 12000 });
+    await clickVisible(
+      receiptNotice.getByRole('button', { name: '关闭11月打赏报告已出，快来看看吧！', exact: true }),
+      '关闭启动阶段的打赏报告说明（不触发打赏或感谢名单跳转）',
+    );
+    await receiptNotice.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('已通过真实 UI 关闭异步出现的打赏报告说明', { donationActionInvoked: false });
+  } catch (error) {
+    if (await receiptNotice.isVisible().catch(() => false)) throw error;
+    recordStep('启动期间没有出现打赏报告公告');
+  }
+
+  // The update controller may advance to another November-style announcement
+  // after the current one closes. Dismiss only each dialog's explicit close
+  // control; never activate a visit, donation, opt-in, or settings action.
+  for (let index = 0; index < 8; index += 1) {
+    const dialog = page.locator('dialog.november-notice[open]').first();
+    if (!(await dialog.isVisible().catch(() => false))) break;
+    const close = dialog.locator('button[aria-label^="关闭"]').first();
+    if (!(await close.count())) {
+      throw new Error('发现启动公告，但没有明确的关闭按钮；拒绝触发其他公告操作。');
+    }
+    const dialogText = (await dialog.innerText().catch(() => '')).slice(0, 180);
+    await clickVisible(close, '关闭排队的启动公告');
+    await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('关闭一条排队的启动公告', { dialogText });
+  }
+}
+
+async function clickAppEntry(page) {
+  const splashEntry = page.getByText('轻触进入', { exact: true });
+  if (await splashEntry.count()) {
+    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
+    await page.waitForTimeout(1200);
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
+  }
+
+  await passUnofficialSourceGate(page);
+  await page.waitForTimeout(700);
+
+  const currentBodyText = await page.locator('body').innerText().catch(() => '');
+  if (currentBodyText.toLowerCase().includes('tap to unlock')) {
+    await capture(page, '03-lock-screen-before-unlock.png');
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    const matchingRoots = await lockScreenRoot.count();
+    recordStep('检测到锁屏，定位其真实点击容器', { matchingRoots });
+    if (matchingRoots === 0) {
+      throw new Error('页面显示 Tap to Unlock，但没有找到源码定义的 cursor-pointer 锁屏点击容器。');
+    }
+    await clickVisible(lockScreenRoot, '点击真实锁屏容器触发 unlock()');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await page.waitForTimeout(900);
+    await capture(page, '04-launcher-home.png');
+    recordStep('真实锁屏容器已触发解锁，Tap to Unlock 文案消失');
+  }
+
+  await passUsageLicenseGate(page);
+  await passFirstUseTutorial(page);
+  await passSupportReceiptGate(page);
+  await page.waitForTimeout(1000);
+
+  const startupDiagnostics = await page.evaluate(() => ({
+    bodyText: (document.body?.innerText || '').slice(0, 2500),
+    dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+      open: dialog.open,
+      text: (dialog.innerText || '').slice(0, 700),
+    })),
+    launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+      id: element.getAttribute('data-launcher-item'),
+      text: (element.innerText || '').trim().slice(0, 120),
+      visible: Boolean(element.getClientRects().length),
+    })).slice(0, 50),
+    shellText: (document.querySelector('.sully-phone-shell')?.innerText || '').slice(0, 2500),
+  }));
+  recordStep('首次引导关闭后的桌面与启动弹窗状态', startupDiagnostics);
+  await capture(page, '05-after-startup-guides.png');
+
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  try {
+    await dateApp.waitFor({ state: 'visible', timeout: 15000 });
+  } catch {
+    const finalDiagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 3500),
+      dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+        open: dialog.open,
+        text: (dialog.innerText || '').slice(0, 1000),
+      })),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        text: (element.innerText || '').trim().slice(0, 120),
+        visible: Boolean(element.getClientRects().length),
+      })).slice(0, 60),
+    }));
+    recordStep('桌面节点等待失败时的诊断信息', finalDiagnostics);
+    await capture(page, '05-launcher-not-mounted.png');
+    throw new Error('启动弹窗处理后，见面桌面图标仍未挂载或可见。');
+  }
+  await clickVisible(dateApp, '通过真实桌面图标打开见面应用');
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  recordStep('通过真实桌面图标成功打开见面应用');
 }
 
 async function openStorySurface(page) {
@@ -99,26 +249,47 @@ async function openCompass(page) {
 
 async function readFixtureDatabase(page) {
   return page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
-    const entries = await DB.getStoryTheaters();
-    return entries.map(entry => ({
-      id: entry.id,
-      title: entry.title,
-      rootId: entry.branch?.rootId || null,
-      branchName: entry.branch?.name || null,
-      worldName: entry.branch?.world?.worldName || null,
-      worldStatus: entry.branch?.world?.status || null,
-      categoryId: entry.branch?.world?.categoryId || null,
-      kind: entry.branch?.world?.kind || null,
-      tagIds: entry.branch?.world?.tagIds || [],
-      rootCategoryLabels: entry.branchWorldTriggerConfig?.categories || [],
-      rootTagLabels: entry.branchWorldTriggerConfig?.tags || [],
-      returnNotes: (entry.branchWorldReturnNotes || []).map(note => ({
-        sourceBranchId: note.sourceBranchId,
-        summary: note.summary,
-      })),
-      isBranch: Boolean(entry.branch),
-    }));
+    const databases = await indexedDB.databases();
+    for (const metadata of databases) {
+      if (!metadata.name) continue;
+      const openRequest = indexedDB.open(metadata.name);
+      const db = await new Promise((resolve, reject) => {
+        openRequest.onsuccess = () => resolve(openRequest.result);
+        openRequest.onerror = () => reject(openRequest.error || new Error('IndexedDB open failed'));
+        openRequest.onblocked = () => reject(new Error('IndexedDB read-only inspection was blocked'));
+      });
+      if (!db.objectStoreNames.contains('story_theaters')) {
+        db.close();
+        continue;
+      }
+      const transaction = db.transaction('story_theaters', 'readonly');
+      const request = transaction.objectStore('story_theaters').getAll();
+      const records = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('IndexedDB getAll failed'));
+        transaction.onabort = () => reject(transaction.error || new Error('IndexedDB read transaction aborted'));
+      });
+      db.close();
+      return records.map(entry => ({
+        id: entry.id,
+        title: entry.title,
+        rootId: entry.branch?.rootId || null,
+        branchName: entry.branch?.name || null,
+        worldName: entry.branch?.world?.worldName || null,
+        worldStatus: entry.branch?.world?.status || null,
+        categoryId: entry.branch?.world?.categoryId || null,
+        kind: entry.branch?.world?.kind || null,
+        tagIds: entry.branch?.world?.tagIds || [],
+        rootCategoryLabels: entry.branchWorldTriggerConfig?.categories || [],
+        rootTagLabels: entry.branchWorldTriggerConfig?.tags || [],
+        returnNotes: (entry.branchWorldReturnNotes || []).map(note => ({
+          sourceBranchId: note.sourceBranchId,
+          summary: note.summary,
+        })),
+        isBranch: Boolean(entry.branch),
+      }));
+    }
+    throw new Error('Could not find the isolated SullyOS IndexedDB database containing story_theaters.');
   });
 }
 
@@ -161,6 +332,9 @@ try {
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(2500);
+  await passFirstRunGate(page);
+  evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
+  evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await capture(page, '01-home.png');
   recordStep('完整 SullyOS 应用已打开', {
     url: page.url(),
@@ -169,9 +343,9 @@ try {
   });
 
   const seeded = await page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
-    const { createStoryTheaterDraft } = await import('/utils/storyTheater.ts');
-    const { createDefaultBranchWorldTriggerConfig } = await import('/utils/storyBranchWorld.ts');
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const { createStoryTheaterDraft } = await import(new URL('/utils/storyTheater.ts', window.location.href).href);
+    const { createDefaultBranchWorldTriggerConfig } = await import(new URL('/utils/storyBranchWorld.ts', window.location.href).href);
     const before = await DB.getStoryTheaters();
     if (before.length !== 0) {
       throw new Error('隔离浏览器的剧情数据库不是空的，拒绝写入 fixture；已有 ' + before.length + ' 条记录。');
@@ -198,6 +372,7 @@ try {
     storyTheaters: seeded.afterCount,
     rootId: seeded.rootId,
   };
+  evidence.browser.indexedDBDatabasesAfterFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
 
   await clickAppEntry(page);
   await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
@@ -231,7 +406,7 @@ try {
   await page.waitForTimeout(700);
 
   const rootAfterCatalog = await page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
     const root = (await DB.getStoryTheaters()).find(entry => entry.id === 'p3-e2e-root');
     return root?.branchWorldTriggerConfig || null;
   });
@@ -302,6 +477,7 @@ try {
   await capture(page, '08-return-review.png');
 
   await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从主线会话返回剧情列表');
   await page.getByRole('button', { name: '分支世界索引' }).waitFor({
     state: 'visible',
     timeout: 20000,
@@ -325,8 +501,14 @@ try {
   await categorySelect.first().selectOption({ label: 'P3验收分类' });
 
   await clickVisible(page.getByText('管理这个世界的标签', { exact: false }).first(), '展开世界标签管理');
-  await page.getByRole('checkbox', { name: 'P3验收标签', exact: true }).check();
-  await page.waitForTimeout(700);
+  const assignedTagCheckbox = page.getByRole('checkbox', { name: 'P3验收标签', exact: true });
+  await assignedTagCheckbox.click();
+  await page.waitForFunction((label) => {
+    return Array.from(document.querySelectorAll('input[type="checkbox"]')).some(input =>
+      input.checked && input.closest('label')?.innerText.includes(label),
+    );
+  }, 'P3验收标签', { timeout: 15000 });
+  await page.waitForTimeout(300);
 
   const search = page.getByPlaceholder('搜索世界、身份、状态标签…');
   await search.fill('P3浏览器验收分支');
@@ -353,9 +535,43 @@ try {
     tagIds: finalBranch.tagIds,
   });
 
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
-  await page.waitForTimeout(1500);
+  // Verify persistence from a fresh tab in the same isolated browser context.
+  // This avoids depending on the app's current in-app navigation state while
+  // retaining the same origin-scoped IndexedDB profile.
+  const persistencePage = await context.newPage();
+  persistencePage.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      evidence.console.push({
+        type: message.type(),
+        text: message.text().slice(0, 1200),
+      });
+    }
+  });
+  persistencePage.on('pageerror', error => {
+    evidence.pageErrors.push(String(error.stack || error).slice(0, 2000));
+  });
+  persistencePage.on('requestfailed', request => {
+    evidence.failedRequests.push({
+      url: request.url().slice(0, 400),
+      method: request.method(),
+      error: request.failure()?.errorText || 'unknown',
+    });
+  });
+  await persistencePage.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await persistencePage.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await persistencePage.waitForTimeout(1500);
+  page = persistencePage;
+  const persistenceOrigin = await page.evaluate(() => ({
+    href: window.location.href,
+    origin: window.location.origin,
+    protocol: window.location.protocol,
+    isSecureContext: window.isSecureContext,
+    indexedDBAvailable: typeof indexedDB !== 'undefined',
+  }));
+  recordStep('在同一隔离浏览器 profile 的新页面重新进入应用', persistenceOrigin);
+  if (persistenceOrigin.origin !== new URL(baseURL).origin || !persistenceOrigin.indexedDBAvailable) {
+    throw new Error('重新进入应用后的浏览器来源无效，拒绝把存储隔离检查误判为通过。');
+  }
 
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
