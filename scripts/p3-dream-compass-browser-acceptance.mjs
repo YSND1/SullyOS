@@ -1,0 +1,414 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const baseURL = process.env.BASE_URL || 'http://127.0.0.1:4173';
+const artifactDir = path.resolve(process.env.P3_ARTIFACT_DIR || 'artifacts/p3-browser');
+const commit = process.env.P3_TEST_COMMIT || 'unknown';
+const fixtureVersion = 'p3-dream-compass-fixture-v1';
+const fixtureDescription = JSON.stringify({
+  version: fixtureVersion,
+  rootId: 'p3-e2e-root',
+  title: 'P3隔离验收主线',
+  branchName: 'P3浏览器验收分支',
+  category: 'P3验收分类',
+  tag: 'P3验收标签',
+  returnSummary: 'P3浏览器验收：仅用于隔离测试的返回记录。',
+});
+const fixtureSha256 = createHash('sha256').update(fixtureDescription).digest('hex');
+
+await mkdir(artifactDir, { recursive: true });
+const playwrightRoot = process.env.PLAYWRIGHT_PACKAGE_ROOT || 'node_modules/playwright';
+const { chromium } = await import(pathToFileURL(path.join(playwrightRoot, 'index.mjs')).href);
+
+const evidence = {
+  commit,
+  baseURL,
+  fixtureVersion,
+  fixtureSha256,
+  startedAt: new Date().toISOString(),
+  browser: {},
+  steps: [],
+  console: [],
+  pageErrors: [],
+  failedRequests: [],
+  database: {},
+};
+
+function recordStep(name, detail = {}) {
+  evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
+  console.log('[P3-E2E] ' + name + ' ' + JSON.stringify(detail));
+}
+
+async function capture(page, name) {
+  await page.screenshot({
+    path: path.join(artifactDir, name),
+    fullPage: true,
+    animations: 'disabled',
+  });
+}
+
+async function clickVisible(locator, label) {
+  const count = await locator.count();
+  for (let i = 0; i < count; i += 1) {
+    const candidate = locator.nth(i);
+    if (await candidate.isVisible().catch(() => false)) {
+      await candidate.click({ timeout: 12000 });
+      return;
+    }
+  }
+  throw new Error('找不到可见的 UI 控件：' + label + '（匹配数 ' + count + '）');
+}
+
+async function clickAppEntry(page) {
+  const candidates = [
+    page.getByRole('button', { name: /^见面$/ }),
+    page.getByRole('button', { name: /见面/ }),
+    page.getByRole('button', { name: /^约会$/ }),
+    page.getByText('见面', { exact: true }),
+  ];
+  for (const locator of candidates) {
+    if (await locator.count()) {
+      try {
+        await clickVisible(locator, '打开见面应用');
+        return;
+      } catch {}
+    }
+  }
+  const visibleText = await page.locator('body').innerText().catch(() => '');
+  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
+}
+
+async function openStorySurface(page) {
+  await clickVisible(page.getByRole('button', { name: '剧情', exact: true }), '进入剧情');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+}
+
+async function openCompass(page) {
+  await clickVisible(page.getByRole('button', { name: '分支世界索引' }), '打开造梦罗盘');
+  await page.getByRole('heading', { name: '分支世界索引' }).waitFor({
+    state: 'visible',
+    timeout: 15000,
+  });
+}
+
+async function readFixtureDatabase(page) {
+  return page.evaluate(async () => {
+    const { DB } = await import('/utils/db.ts');
+    const entries = await DB.getStoryTheaters();
+    return entries.map(entry => ({
+      id: entry.id,
+      title: entry.title,
+      rootId: entry.branch?.rootId || null,
+      branchName: entry.branch?.name || null,
+      worldName: entry.branch?.world?.worldName || null,
+      worldStatus: entry.branch?.world?.status || null,
+      categoryId: entry.branch?.world?.categoryId || null,
+      kind: entry.branch?.world?.kind || null,
+      tagIds: entry.branch?.world?.tagIds || [],
+      rootCategoryLabels: entry.branchWorldTriggerConfig?.categories || [],
+      rootTagLabels: entry.branchWorldTriggerConfig?.tags || [],
+      returnNotes: (entry.branchWorldReturnNotes || []).map(note => ({
+        sourceBranchId: note.sourceBranchId,
+        summary: note.summary,
+      })),
+      isBranch: Boolean(entry.branch),
+    }));
+  });
+}
+
+let browser;
+let context;
+let page;
+try {
+  browser = await chromium.launch({ headless: true });
+  context = await browser.newContext({
+    viewport: { width: 430, height: 932 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'zh-CN',
+    timezoneId: 'America/Los_Angeles',
+  });
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  page = await context.newPage();
+
+  page.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      evidence.console.push({
+        type: message.type(),
+        text: message.text().slice(0, 1200),
+      });
+    }
+  });
+  page.on('pageerror', error => {
+    evidence.pageErrors.push(String(error.stack || error).slice(0, 2000));
+  });
+  page.on('requestfailed', request => {
+    evidence.failedRequests.push({
+      url: request.url().slice(0, 400),
+      method: request.method(),
+      error: request.failure()?.errorText || 'unknown',
+    });
+  });
+
+  evidence.browser.version = browser.version();
+  await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await page.waitForTimeout(2500);
+  await capture(page, '01-home.png');
+  recordStep('完整 SullyOS 应用已打开', {
+    url: page.url(),
+    title: await page.title(),
+    chromium: evidence.browser.version,
+  });
+
+  const seeded = await page.evaluate(async () => {
+    const { DB } = await import('/utils/db.ts');
+    const { createStoryTheaterDraft } = await import('/utils/storyTheater.ts');
+    const { createDefaultBranchWorldTriggerConfig } = await import('/utils/storyBranchWorld.ts');
+    const before = await DB.getStoryTheaters();
+    if (before.length !== 0) {
+      throw new Error('隔离浏览器的剧情数据库不是空的，拒绝写入 fixture；已有 ' + before.length + ' 条记录。');
+    }
+    const root = createStoryTheaterDraft();
+    Object.assign(root, {
+      id: 'p3-e2e-root',
+      title: 'P3隔离验收主线',
+      premise: '仅用于 GitHub Actions 独立 Chromium profile 的自动化验收。',
+      writesToCharacterMemory: false,
+      characterIds: [],
+      branchWorldTriggerConfig: createDefaultBranchWorldTriggerConfig(),
+    });
+    await DB.saveStoryTheater(root);
+    const after = await DB.getStoryTheaters();
+    if (after.length !== 1 || after[0].id !== 'p3-e2e-root') {
+      throw new Error('隔离 fixture 写入后数据库快照不符合预期。');
+    }
+    return { beforeCount: before.length, afterCount: after.length, rootId: root.id };
+  });
+  recordStep('已验证空 IndexedDB 并写入唯一隔离主线 fixture', seeded);
+  evidence.database.before = { storyTheaters: seeded.beforeCount };
+  evidence.database.afterSeed = {
+    storyTheaters: seeded.afterCount,
+    rootId: seeded.rootId,
+  };
+
+  await clickAppEntry(page);
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  await capture(page, '02-date-app.png');
+  recordStep('通过首页真实入口打开见面应用');
+
+  await openStorySurface(page);
+  await capture(page, '03-story-mainline.png');
+  recordStep('从见面应用进入剧情主线');
+
+  await openCompass(page);
+  await capture(page, '04-dream-compass-index.png');
+  assert.ok(await page.getByText('P3隔离验收主线', { exact: true }).count() >= 1);
+
+  const emptyState = await page.getByText('还没有分支世界档案', { exact: true }).count();
+  assert.ok(emptyState >= 1, '新 fixture 的造梦罗盘应显示空分支状态');
+  recordStep('造梦罗盘空状态显示正常');
+
+  const categoryInput = page.getByPlaceholder('新分类名称');
+  await categoryInput.fill('P3验收分类');
+  await clickVisible(categoryInput.locator('xpath=..').getByRole('button'), '添加世界主分类');
+
+  const tagInput = page.getByPlaceholder('新标签名称');
+  await tagInput.fill('P3验收标签');
+  await clickVisible(tagInput.locator('xpath=..').getByRole('button'), '添加世界标签');
+
+  await clickVisible(page.getByRole('button', { name: '保存主线设置' }), '保存主线分类和标签');
+  await page.waitForTimeout(700);
+
+  const rootAfterCatalog = await page.evaluate(async () => {
+    const { DB } = await import('/utils/db.ts');
+    const root = (await DB.getStoryTheaters()).find(entry => entry.id === 'p3-e2e-root');
+    return root?.branchWorldTriggerConfig || null;
+  });
+  assert.ok(rootAfterCatalog?.categories?.some(item => item.label === 'P3验收分类'));
+  assert.ok(rootAfterCatalog?.tags?.some(item => item.label === 'P3验收标签'));
+  recordStep('自定义主分类与多标签目录已保存到 IndexedDB');
+
+  await clickVisible(page.getByRole('button', { name: '新建世界' }), '新建分支世界');
+  await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({
+    state: 'visible',
+    timeout: 12000,
+  });
+  await clickVisible(page.getByRole('button', { name: '取消，留在主线' }), '取消分支创建');
+  assert.equal((await readFixtureDatabase(page)).length, 1);
+  recordStep('取消分支创建不产生数据库记录');
+
+  await clickVisible(page.getByRole('button', { name: '新建世界' }), '重新打开新建世界');
+  await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({
+    state: 'visible',
+    timeout: 12000,
+  });
+
+  const creatorSelect = page.locator('label').filter({ hasText: '造世主导者' }).locator('select');
+  await creatorSelect.selectOption('user');
+
+  const worldNameAuthorSelect = page.locator('label').filter({ hasText: '世界名称由谁决定？' }).locator('select');
+  await worldNameAuthorSelect.selectOption('user');
+  await page.getByPlaceholder('例如：白塔与恶魔').fill('P3浏览器验收分支');
+
+  await page.locator('label').filter({ hasText: '身份由谁设定？' }).locator('select').first().selectOption('preserve');
+  await capture(page, '05-compass-create-world.png');
+
+  await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '创建并进入分支世界');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({
+    state: 'visible',
+    timeout: 30000,
+  });
+  await capture(page, '06-branch-session.png');
+
+  let dbSnapshot = await readFixtureDatabase(page);
+  const branchEntry = dbSnapshot.find(entry => entry.isBranch);
+  assert.ok(branchEntry, '创建分支后 IndexedDB 中没有分支记录');
+  assert.equal(branchEntry.rootId, 'p3-e2e-root');
+  assert.equal(branchEntry.worldName, 'P3浏览器验收分支');
+  assert.equal(branchEntry.worldStatus, 'active');
+  assert.equal(dbSnapshot.length, 2);
+  evidence.database.afterBranchCreate = dbSnapshot;
+  recordStep('通过真实 UI 创建分支；IndexedDB 只包含目标主线和新分支', {
+    branchId: branchEntry.id,
+    databaseEntries: dbSnapshot.length,
+  });
+
+  const timelineButton = page.getByRole('navigation', { name: '剧情分支' }).getByRole('button');
+  await clickVisible(timelineButton, '打开分支时间轴');
+  await page.getByRole('heading', { name: '分支时间轴' }).waitFor({
+    state: 'visible',
+    timeout: 12000,
+  });
+  await capture(page, '07-branch-timeline.png');
+
+  await clickVisible(page.getByRole('button', { name: '返回剧情' }), '从时间轴返回剧情');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible' });
+  recordStep('打开并退出真实分支时间轴');
+
+  await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '打开返回主线审核');
+  const returnInput = page.getByPlaceholder('只填写你明确希望主线保留的部分；留空表示不带回任何变化。');
+  await returnInput.fill('P3浏览器验收：仅用于隔离测试的返回记录。');
+  await capture(page, '08-return-review.png');
+
+  await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  await page.waitForTimeout(700);
+
+  dbSnapshot = await readFixtureDatabase(page);
+  const rootAfterReturn = dbSnapshot.find(entry => entry.id === 'p3-e2e-root');
+  const branchAfterReturn = dbSnapshot.find(entry => entry.isBranch);
+  assert.equal(branchAfterReturn?.worldStatus, 'returned');
+  assert.ok(rootAfterReturn?.returnNotes?.some(note =>
+    note.sourceBranchId === branchAfterReturn.id &&
+    note.summary === 'P3浏览器验收：仅用于隔离测试的返回记录.'
+  ));
+  evidence.database.afterReturn = dbSnapshot;
+  await capture(page, '09-returned-to-mainline.png');
+  recordStep('分支返回主线已持久化；原分支仍保留，返回记录关联来源分支');
+
+  await openCompass(page);
+  const categorySelect = page.locator('select[aria-label^="分类分支"]');
+  await categorySelect.first().selectOption({ label: 'P3验收分类' });
+
+  await clickVisible(page.getByText('管理这个世界的标签', { exact: false }).first(), '展开世界标签管理');
+  await page.getByRole('checkbox', { name: 'P3验收标签', exact: true }).check();
+  await page.waitForTimeout(700);
+
+  const search = page.getByPlaceholder('搜索世界、身份、状态标签…');
+  await search.fill('P3浏览器验收分支');
+  await page.getByText('P3浏览器验收分支', { exact: false }).first().waitFor({
+    state: 'visible',
+    timeout: 12000,
+  });
+  await capture(page, '10-category-tags-search.png');
+
+  dbSnapshot = await readFixtureDatabase(page);
+  const finalBranch = dbSnapshot.find(entry => entry.isBranch);
+  const finalRoot = dbSnapshot.find(entry => entry.id === 'p3-e2e-root');
+  const expectedCategory = finalRoot?.rootCategoryLabels?.find(item => item.label === 'P3验收分类');
+  const expectedTag = finalRoot?.rootTagLabels?.find(item => item.label === 'P3验收标签');
+  assert.ok(expectedCategory && expectedTag, '主线分类/标签目录缺失');
+  assert.equal(finalBranch?.categoryId, expectedCategory.id, '分支主分类未持久化');
+  assert.ok(finalBranch?.tagIds?.includes(expectedTag.id), '分支标签未持久化');
+  assert.equal(finalBranch?.kind, 'compass', '用户分类不应覆盖内部世界行为 kind');
+  assert.equal(finalBranch?.worldStatus, 'returned');
+  evidence.database.afterCategoryTagSearch = dbSnapshot;
+  recordStep('主分类、标签和关键词搜索均已核对持久化', {
+    categoryId: finalBranch.categoryId,
+    kind: finalBranch.kind,
+    tagIds: finalBranch.tagIds,
+  });
+
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await page.waitForTimeout(1500);
+
+  const afterReload = await readFixtureDatabase(page);
+  const reloadedBranch = afterReload.find(entry => entry.isBranch);
+  const reloadedRoot = afterReload.find(entry => entry.id === 'p3-e2e-root');
+  assert.equal(afterReload.length, 2, '刷新后数据库记录数量变化，疑似持久化污染');
+  assert.equal(reloadedBranch?.worldStatus, 'returned');
+  assert.equal(reloadedBranch?.categoryId, expectedCategory.id);
+  assert.ok(reloadedBranch?.tagIds?.includes(expectedTag.id));
+  assert.ok(reloadedRoot?.returnNotes?.some(note => note.sourceBranchId === reloadedBranch.id));
+  evidence.database.afterReload = afterReload;
+  await capture(page, '11-after-reload-home.png');
+  recordStep('刷新后数据库记录数量、世界状态、分类、标签和返回记录保持一致');
+
+  await clickAppEntry(page);
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  await openStorySurface(page);
+  await openCompass(page);
+  await page.getByPlaceholder('搜索世界、身份、状态标签…').fill('P3浏览器验收分支');
+  await page.getByText('P3浏览器验收分支', { exact: false }).first().waitFor({
+    state: 'visible',
+    timeout: 12000,
+  });
+  await capture(page, '12-reopened-compass-after-reload.png');
+  recordStep('刷新后重新进入造梦罗盘，仍可搜索定位已返回分支');
+
+  if (evidence.pageErrors.length > 0) {
+    throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
+  }
+
+  evidence.finishedAt = new Date().toISOString();
+  evidence.result = 'passed';
+  await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
+  console.log('[P3-E2E] PASS: Dream Compass navigation, branch creation, timeline, return, categories/tags, search, and IndexedDB persistence.');
+} catch (error) {
+  evidence.finishedAt = new Date().toISOString();
+  evidence.result = 'failed';
+  evidence.error = String(error?.stack || error);
+  await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2)).catch(() => {});
+  if (page) {
+    await page.screenshot({
+      path: path.join(artifactDir, 'failure.png'),
+      fullPage: true,
+    }).catch(() => {});
+  }
+  console.error('[P3-E2E] FAIL', error);
+  process.exitCode = 1;
+} finally {
+  if (context) {
+    await context.tracing.stop({ path: path.join(artifactDir, 'trace.zip') }).catch(() => {});
+    await context.close().catch(() => {});
+  }
+  if (browser) await browser.close().catch(() => {});
+}
