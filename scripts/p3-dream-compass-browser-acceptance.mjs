@@ -472,7 +472,12 @@ try {
   recordStep('打开并退出真实分支时间轴');
 
   await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '打开返回主线审核');
-  const returnInput = page.getByPlaceholder('只填写你明确希望主线保留的部分；留空表示不带回任何变化。');
+  const returnInput = page.getByPlaceholder('填写你明确希望主线保留的内容；留空表示不添加文字说明。');
+  const structuredToggleLabel = page.locator('label').filter({ hasText: '启用逐条结构化记忆带回' });
+  const structuredToggle = structuredToggleLabel.locator('input[type="checkbox"]');
+  assert.equal(await structuredToggle.count(), 1, '返回审核中应显示结构化带回开关');
+  assert.equal(await structuredToggle.isDisabled(), true, '没有参与角色和来源消息时，结构化带回必须保持禁用');
+  recordStep('无持有人与来源消息的合成分支中，结构化带回开关保持禁用');
   await returnInput.fill('P3浏览器验收：仅用于隔离测试的返回记录。');
   await capture(page, '08-return-review.png');
 
