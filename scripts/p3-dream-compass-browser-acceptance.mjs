@@ -583,6 +583,7 @@ try {
   await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
   const optOutBranch = await readFixtureDatabase(page).then(rows => rows.find(item => item.isBranch && item.worldName === 'P3拒绝带回分支'));
   assert.ok(optOutBranch, '第二个隔离分支未创建');
+  const secondBranchEntry = optOutBranch;
   await clickVisible(page.getByRole('button', { name: '结束分支并返回主线' }), '打开拒绝带回审核');
   const optOutToggle = page.getByRole('checkbox', { name: /启用逐条结构化记忆带回/ });
   assert.equal(await optOutToggle.isChecked(), false, '结构化带回默认必须保持关闭');
