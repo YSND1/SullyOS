@@ -158,11 +158,11 @@ try {
   });
 
   evidence.browser.version = browser.version();
-  evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
-  evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(2500);
+  evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
+  evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await capture(page, '01-home.png');
   recordStep('完整 SullyOS 应用已打开', {
     url: page.url(),
@@ -305,6 +305,7 @@ try {
   await capture(page, '08-return-review.png');
 
   await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从主线会话返回剧情列表');
   await page.getByRole('button', { name: '分支世界索引' }).waitFor({
     state: 'visible',
     timeout: 20000,
