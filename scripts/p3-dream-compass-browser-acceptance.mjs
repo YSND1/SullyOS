@@ -95,20 +95,21 @@ async function passUnofficialSourceGate(page) {
 }
 
 async function clickAppEntry(page) {
-  const lockScreenEntry = page.getByText(/tap to unlock/i);
-  if (await lockScreenEntry.count()) {
+  const lockScreenEntry = page.getByText(/TAP\\s+TO\\s+UNLOCK/i);
+  const bodyText = await page.locator('body').innerText().catch(() => '');
+  if (/TAP\\s+TO\\s+UNLOCK/i.test(bodyText)) {
     await capture(page, '03-lock-screen-before-unlock.png');
-    try {
-      await clickVisible(lockScreenEntry, '点击 TAP TO UNLOCK 解锁');
-    } catch {
-      const box = await lockScreenEntry.first().boundingBox();
-      if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      else await page.mouse.click(215, 875);
+    const box = await lockScreenEntry.first().boundingBox().catch(() => null);
+    if (box) {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    } else {
+      const viewport = page.viewportSize() || { width: 430, height: 900 };
+      await page.mouse.click(viewport.width / 2, viewport.height * 0.965);
     }
-    await page.getByText('TAP TO UNLOCK', { exact: true }).waitFor({ state: 'hidden', timeout: 10000 });
+    await page.waitForFunction(() => !/TAP\\s+TO\\s+UNLOCK/i.test(document.body?.innerText || ''), null, { timeout: 12000 });
     await page.waitForTimeout(1200);
     await capture(page, '04-launcher-home.png');
-    recordStep('已点击锁屏 TAP TO UNLOCK，且锁屏文字消失');
+    recordStep('已点击锁屏底部解锁区域，且 TAP TO UNLOCK 文案消失');
   }
 
   const splashEntry = page.getByText('轻触进入', { exact: true });
