@@ -397,10 +397,17 @@ try {
 
   await openStorySurface(page);
   await capture(page, '03-story-mainline.png');
-  recordStep('从见面应用进入剧情主线');
+  recordStep('从见面应用进入剧情主线列表');
+
+  await clickVisible(
+    page.getByRole('button').filter({ hasText: 'P3隔离验收主线' }).first(),
+    '打开合成主线会话',
+  );
+  await page.getByTestId('story-time-status').waitFor({ state: 'visible', timeout: 12000 });
+  await capture(page, '03-story-mainline-session-time-status.png');
+  recordStep('进入真实主线会话');
 
   const timeStatus = page.getByTestId('story-time-status');
-  await timeStatus.waitFor({ state: 'visible', timeout: 12000 });
   const timeStatusText = await timeStatus.innerText();
   assert.match(timeStatusText, /世界：主线/);
   assert.match(timeStatusText, /现实记录时间：/);
@@ -408,6 +415,8 @@ try {
   assert.match(timeStatusText, /剧情时间：未标注/);
   recordStep('真实剧情会话状态栏分别显示主线、现实消息记录时间与独立剧情时间字段', { status: timeStatusText });
 
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从主线会话返回剧情列表');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({ state: 'visible', timeout: 12000 });
   await openCompass(page);
   await capture(page, '04-dream-compass-index.png');
   assert.ok(await page.getByText('P3隔离验收主线', { exact: true }).count() >= 1);
