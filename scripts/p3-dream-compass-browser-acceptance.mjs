@@ -535,9 +535,20 @@ try {
     tagIds: finalBranch.tagIds,
   });
 
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(1500);
+  const persistenceOrigin = await page.evaluate(() => ({
+    href: window.location.href,
+    origin: window.location.origin,
+    protocol: window.location.protocol,
+    isSecureContext: window.isSecureContext,
+    indexedDBAvailable: typeof indexedDB !== 'undefined',
+  }));
+  recordStep('重新导航回应用根页面后的存储环境', persistenceOrigin);
+  if (persistenceOrigin.origin !== new URL(baseURL).origin || !persistenceOrigin.indexedDBAvailable) {
+    throw new Error('重新进入应用后的浏览器来源无效，拒绝把存储隔离检查误判为通过。');
+  }
 
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
