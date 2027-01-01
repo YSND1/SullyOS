@@ -94,6 +94,17 @@ async function passUnofficialSourceGate(page) {
   recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
 }
 
+async function passUsageLicenseGate(page) {
+  const accept = page.getByRole('button', { name: '我已知悉，继续使用', exact: true });
+  if (!(await accept.count())) return;
+  await clickVisible(accept, '确认使用与授权说明（仅测试会话）');
+  await page.getByText('使用与授权说明', { exact: true }).waitFor({
+    state: 'hidden',
+    timeout: 10000,
+  });
+  recordStep('已通过桌面启动后的使用与授权说明弹窗');
+}
+
 async function clickAppEntry(page) {
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
@@ -105,7 +116,7 @@ async function clickAppEntry(page) {
   await passUnofficialSourceGate(page);
   await page.waitForTimeout(700);
 
-  let currentBodyText = await page.locator('body').innerText().catch(() => '');
+  const currentBodyText = await page.locator('body').innerText().catch(() => '');
   if (currentBodyText.toLowerCase().includes('tap to unlock')) {
     await capture(page, '03-lock-screen-before-unlock.png');
     const lockScreenRoot = page.locator('div.cursor-pointer').filter({
@@ -125,26 +136,18 @@ async function clickAppEntry(page) {
     await page.waitForTimeout(900);
     await capture(page, '04-launcher-home.png');
     recordStep('真实锁屏容器已触发解锁，Tap to Unlock 文案消失');
-  } else {
-    recordStep('启动提醒处理后没有锁屏遮挡', { bodyText: currentBodyText.slice(0, 500) });
   }
 
-  const candidates = [
-    page.getByRole('button', { name: /^见面$/ }),
-    page.getByRole('button', { name: /见面/ }),
-    page.getByRole('button', { name: /^约会$/ }),
-    page.getByText('见面', { exact: true }),
-  ];
-  for (const locator of candidates) {
-    if (await locator.count()) {
-      try {
-        await clickVisible(locator, '打开见面应用');
-        return;
-      } catch {}
-    }
-  }
-  const visibleText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
+  await passUsageLicenseGate(page);
+  await page.waitForTimeout(500);
+
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  await clickVisible(dateApp, '通过真实桌面图标打开见面应用');
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  recordStep('通过真实桌面图标成功打开见面应用');
 }
 
 async function openStorySurface(page) {
