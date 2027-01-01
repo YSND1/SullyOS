@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:4173';
 const artifactDir = path.resolve(process.env.P3_ARTIFACT_DIR || 'artifacts/p3-browser');
 const commit = process.env.P3_TEST_COMMIT || 'unknown';
+const githubEventSha = process.env.P3_GITHUB_EVENT_SHA || 'unknown';
 const fixtureVersion = 'p3-dream-compass-fixture-v1';
 const fixtureDescription = JSON.stringify({
   version: fixtureVersion,
@@ -25,6 +26,7 @@ const { chromium } = await import(pathToFileURL(path.join(playwrightRoot, 'index
 
 const evidence = {
   commit,
+  githubEventSha,
   baseURL,
   fixtureVersion,
   fixtureSha256,
@@ -62,23 +64,171 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见的 UI 控件：' + label + '（匹配数 ' + count + '）');
 }
 
-async function clickAppEntry(page) {
-  const candidates = [
-    page.getByRole('button', { name: /^见面$/ }),
-    page.getByRole('button', { name: /见面/ }),
-    page.getByRole('button', { name: /^约会$/ }),
-    page.getByText('见面', { exact: true }),
-  ];
-  for (const locator of candidates) {
-    if (await locator.count()) {
-      try {
-        await clickVisible(locator, '打开见面应用');
-        return;
-      } catch {}
-    }
+async function passFirstRunGate(page) {
+  const continueButton = page.getByRole('button', { name: '同意并继续', exact: true });
+  if (!(await continueButton.count())) return;
+  const checkboxes = page.getByRole('checkbox');
+  if (await checkboxes.count() !== 1) {
+    throw new Error('首次使用确认页的复选框数量异常，拒绝猜测并继续。');
   }
-  const visibleText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('首页没有找到“见面”应用入口。当前页面文本：\n' + visibleText.slice(0, 4000));
+  await checkboxes.check();
+  await clickVisible(continueButton, '仅在临时自动化会话中通过首次使用确认');
+  await page.waitForTimeout(700);
+  recordStep('临时自动化会话已通过首次使用确认页', { isolatedSyntheticSession: true });
+}
+
+async function passUnofficialSourceGate(page) {
+  const confirmation = page.getByRole('button', { name: /确定/ });
+  if (!(await confirmation.count())) return;
+  const deadline = Date.now() + 20000;
+  while (!(await confirmation.first().isEnabled().catch(() => false))) {
+    if (Date.now() > deadline) {
+      throw new Error('非官方来源提醒的倒计时按钮在 20 秒内仍未启用。');
+    }
+    await page.waitForTimeout(250);
+  }
+  await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
+  await page.waitForTimeout(500);
+  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
+    .waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
+}
+
+async function passUsageLicenseGate(page) {
+  const accept = page.getByRole('button', { name: '我已知悉，继续使用', exact: true });
+  if (!(await accept.count())) return;
+  await clickVisible(accept, '确认使用与授权说明（仅测试会话）');
+  await page.getByText('使用与授权说明', { exact: true }).waitFor({
+    state: 'hidden',
+    timeout: 10000,
+  });
+  recordStep('已通过桌面启动后的使用与授权说明弹窗');
+}
+
+
+async function passFirstUseTutorial(page) {
+  const skip = page.getByRole('button', { name: '直接跳过引导', exact: true });
+  if (!(await skip.count())) return;
+  await clickVisible(skip, '在隔离测试会话中跳过首次使用引导');
+  await page.getByText(/为了您的使用体验/i).waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已通过真实 UI 跳过首次使用引导');
+}
+
+
+async function passSupportReceiptGate(page) {
+  const receiptNotice = page.getByRole('dialog').filter({
+    hasText: '11月打赏报告已出，快来看看吧！',
+  });
+  try {
+    await receiptNotice.waitFor({ state: 'visible', timeout: 12000 });
+    await clickVisible(
+      receiptNotice.getByRole('button', { name: '关闭11月打赏报告已出，快来看看吧！', exact: true }),
+      '关闭启动阶段的打赏报告说明（不触发打赏或感谢名单跳转）',
+    );
+    await receiptNotice.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('已通过真实 UI 关闭异步出现的打赏报告说明', { donationActionInvoked: false });
+  } catch (error) {
+    if (await receiptNotice.isVisible().catch(() => false)) throw error;
+    recordStep('启动期间没有出现打赏报告公告');
+  }
+
+  // The update controller may advance to another November-style announcement
+  // after the current one closes. Dismiss only each dialog's explicit close
+  // control; never activate a visit, donation, opt-in, or settings action.
+  for (let index = 0; index < 8; index += 1) {
+    const dialog = page.locator('dialog.november-notice[open]').first();
+    if (!(await dialog.isVisible().catch(() => false))) break;
+    const close = dialog.locator('button[aria-label^="关闭"]').first();
+    if (!(await close.count())) {
+      throw new Error('发现启动公告，但没有明确的关闭按钮；拒绝触发其他公告操作。');
+    }
+    const dialogText = (await dialog.innerText().catch(() => '')).slice(0, 180);
+    await clickVisible(close, '关闭排队的启动公告');
+    await dialog.waitFor({ state: 'hidden', timeout: 10000 });
+    recordStep('关闭一条排队的启动公告', { dialogText });
+  }
+}
+
+async function clickAppEntry(page) {
+  const splashEntry = page.getByText('轻触进入', { exact: true });
+  if (await splashEntry.count()) {
+    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
+    await page.waitForTimeout(1200);
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
+  }
+
+  await passUnofficialSourceGate(page);
+  await page.waitForTimeout(700);
+
+  const currentBodyText = await page.locator('body').innerText().catch(() => '');
+  if (currentBodyText.toLowerCase().includes('tap to unlock')) {
+    await capture(page, '03-lock-screen-before-unlock.png');
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    const matchingRoots = await lockScreenRoot.count();
+    recordStep('检测到锁屏，定位其真实点击容器', { matchingRoots });
+    if (matchingRoots === 0) {
+      throw new Error('页面显示 Tap to Unlock，但没有找到源码定义的 cursor-pointer 锁屏点击容器。');
+    }
+    await clickVisible(lockScreenRoot, '点击真实锁屏容器触发 unlock()');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await page.waitForTimeout(900);
+    await capture(page, '04-launcher-home.png');
+    recordStep('真实锁屏容器已触发解锁，Tap to Unlock 文案消失');
+  }
+
+  await passUsageLicenseGate(page);
+  await passFirstUseTutorial(page);
+  await passSupportReceiptGate(page);
+  await page.waitForTimeout(1000);
+
+  const startupDiagnostics = await page.evaluate(() => ({
+    bodyText: (document.body?.innerText || '').slice(0, 2500),
+    dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+      open: dialog.open,
+      text: (dialog.innerText || '').slice(0, 700),
+    })),
+    launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+      id: element.getAttribute('data-launcher-item'),
+      text: (element.innerText || '').trim().slice(0, 120),
+      visible: Boolean(element.getClientRects().length),
+    })).slice(0, 50),
+    shellText: (document.querySelector('.sully-phone-shell')?.innerText || '').slice(0, 2500),
+  }));
+  recordStep('首次引导关闭后的桌面与启动弹窗状态', startupDiagnostics);
+  await capture(page, '05-after-startup-guides.png');
+
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  try {
+    await dateApp.waitFor({ state: 'visible', timeout: 15000 });
+  } catch {
+    const finalDiagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 3500),
+      dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+        open: dialog.open,
+        text: (dialog.innerText || '').slice(0, 1000),
+      })),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        text: (element.innerText || '').trim().slice(0, 120),
+        visible: Boolean(element.getClientRects().length),
+      })).slice(0, 60),
+    }));
+    recordStep('桌面节点等待失败时的诊断信息', finalDiagnostics);
+    await capture(page, '05-launcher-not-mounted.png');
+    throw new Error('启动弹窗处理后，见面桌面图标仍未挂载或可见。');
+  }
+  await clickVisible(dateApp, '通过真实桌面图标打开见面应用');
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
+    state: 'visible',
+    timeout: 20000,
+  });
+  recordStep('通过真实桌面图标成功打开见面应用');
 }
 
 async function openStorySurface(page) {
@@ -161,6 +311,9 @@ try {
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(2500);
+  await passFirstRunGate(page);
+  evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
+  evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await capture(page, '01-home.png');
   recordStep('完整 SullyOS 应用已打开', {
     url: page.url(),
@@ -198,6 +351,7 @@ try {
     storyTheaters: seeded.afterCount,
     rootId: seeded.rootId,
   };
+  evidence.browser.indexedDBDatabasesAfterFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
 
   await clickAppEntry(page);
   await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
@@ -302,6 +456,7 @@ try {
   await capture(page, '08-return-review.png');
 
   await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从主线会话返回剧情列表');
   await page.getByRole('button', { name: '分支世界索引' }).waitFor({
     state: 'visible',
     timeout: 20000,
