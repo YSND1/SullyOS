@@ -314,7 +314,7 @@ try {
   assert.equal(branchAfterReturn?.worldStatus, 'returned');
   assert.ok(rootAfterReturn?.returnNotes?.some(note =>
     note.sourceBranchId === branchAfterReturn.id &&
-    note.summary === 'P3浏览器验收：仅用于隔离测试的返回记录.'
+    note.summary === 'P3浏览器验收：仅用于隔离测试的返回记录。'
   ));
   evidence.database.afterReturn = dbSnapshot;
   await capture(page, '09-returned-to-mainline.png');
