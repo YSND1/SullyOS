@@ -5,6 +5,7 @@ import { Archive, ArrowLeft, BookOpen, Compass, Database, DownloadSimple, FilmSl
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
 import type { StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryCanonArchive, StoryPersonGraph, StoryTheaterEntry, StoryTheaterMask, StoryTheaterMaskSelection, StoryTheaterPreset } from '../../../types';
+import type { BranchCarryoverItem } from '../../../utils/storyTheaterCarryover';
 import { DB } from '../../../utils/db';
 import {
     BUILTIN_NIGHT_SCREENING_PRESET,
@@ -236,8 +237,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         addToast('世界标签已更新', 'success');
     }, [addToast, entries, saveRootWorldTriggers]);
 
-    const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string) => {
-        const { branch: updatedBranch, root: updatedRoot } = await returnStoryTheaterBranchAtomic(branch.id, summary);
+    const returnWorldToMainline = useCallback(async (branch: StoryTheaterEntry, summary: string, carryoverItems: BranchCarryoverItem[] = []) => {
+        const { branch: updatedBranch, root: updatedRoot } = await returnStoryTheaterBranchAtomic(branch.id, summary, carryoverItems);
         setEntries(current => [updatedBranch, updatedRoot, ...current.filter(item => item.id !== updatedBranch.id && item.id !== updatedRoot.id)].sort((a,b) => b.updatedAt-a.updatedAt));
         setActiveEntry(updatedRoot);
         setView('session');
