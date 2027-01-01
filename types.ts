@@ -1,4 +1,5 @@
 import type { MemorySourceRef } from './utils/memoryPalace/types';
+import type { BranchCarryoverItem } from './utils/storyTheaterCarryover';
 
 export enum AppID {
   Launcher = 'launcher',
