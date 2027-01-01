@@ -95,20 +95,21 @@ async function passUnofficialSourceGate(page) {
 }
 
 async function clickAppEntry(page) {
-  const lockScreenEntry = page.getByText('TAP TO UNLOCK', { exact: true });
-  if (await lockScreenEntry.count()) {
-    await clickVisible(lockScreenEntry, '通过锁屏 UI 解锁进入桌面');
-    await page.waitForTimeout(700);
-    recordStep('已通过真实 UI 点击 TAP TO UNLOCK 解锁');
-  }
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
-    await clickVisible(splashEntry, '从 SullyOS 启动画面进入桌面');
+    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
     await page.waitForTimeout(1200);
-    await capture(page, '02-launcher-home.png');
-    recordStep('已通过真实 UI 点击 SullyOS 启动画面进入桌面');
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
   }
   await passUnofficialSourceGate(page);
+  const lockScreenEntry = page.getByText('TAP TO UNLOCK', { exact: true });
+  if (await lockScreenEntry.count()) {
+    await capture(page, '03-lock-screen.png');
+    await clickVisible(lockScreenEntry, '通过锁屏 UI 解锁进入桌面');
+    await page.waitForTimeout(900);
+    await capture(page, '04-launcher-home.png');
+    recordStep('已通过真实 UI 点击 TAP TO UNLOCK 解锁');
+  }
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
     page.getByRole('button', { name: /见面/ }),
