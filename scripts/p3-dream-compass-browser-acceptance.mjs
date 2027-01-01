@@ -105,6 +105,15 @@ async function passUsageLicenseGate(page) {
   recordStep('已通过桌面启动后的使用与授权说明弹窗');
 }
 
+
+async function passFirstUseTutorial(page) {
+  const skip = page.getByRole('button', { name: '直接跳过引导', exact: true });
+  if (!(await skip.count())) return;
+  await clickVisible(skip, '在隔离测试会话中跳过首次使用引导');
+  await page.getByText(/为了您的使用体验/i).waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已通过真实 UI 跳过首次使用引导');
+}
+
 async function clickAppEntry(page) {
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
@@ -139,6 +148,7 @@ async function clickAppEntry(page) {
   }
 
   await passUsageLicenseGate(page);
+  await passFirstUseTutorial(page);
   await page.waitForTimeout(500);
 
   const dateApp = page.locator('[data-launcher-item="date"]');
