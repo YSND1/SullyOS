@@ -711,6 +711,7 @@ describe('atomic branch-world return', () => {
         const branch: StoryTheaterEntry = {
             ...entry,
             id: branchId,
+            characterIds: ['char-return'],
             branch: { rootId: entry.id, parentId: entry.id, name: '白塔分支', forkFloor: 0, world },
         };
         await DB.saveStoryTheater(branch);
@@ -720,8 +721,8 @@ describe('atomic branch-world return', () => {
     it('writes the returned branch and confirmed root note together', async () => {
         const branch = await seedReturnBranch();
         const item = {
-            id: 'carry-1', sourceBranchId: branch.id, sourceRootId: 'root-return',
-            destinationBranchId: 'root-return', holderPersonId: 'char-return',
+            id: 'carry-1', sourceBranchId: branch.id, sourceRootId: branch.branch!.rootId,
+            destinationBranchId: branch.branch!.rootId, holderPersonId: 'char-return',
             kind: 'experience' as const, summary: '曾在白塔见过雪。',
             sourceMessageIds: [11], sourceRevision: 'revision-1',
             timing: 'on_return' as const, decision: 'approved' as const,
