@@ -1137,16 +1137,18 @@ export async function returnStoryTheaterBranchAtomic(
                                 ...(persistedCarryover.length > 0 ? {
                                     branchWorldCarryoverRecords: [...existingRecords, ...persistedCarryover].slice(-500),
                                 } : {}),
-                                branchWorldReturnNotes: [
-                                    ...(currentRoot.branchWorldReturnNotes || []),
-                                    {
-                                        id: `branch-return-${currentBranch.id}-${now}`,
-                                        sourceBranchId: currentBranch.id,
-                                        worldName,
-                                        summary: confirmedSummary,
-                                        createdAt: now,
-                                    },
-                                ].slice(-30),
+                                ...(confirmedSummary ? {
+                                    branchWorldReturnNotes: [
+                                        ...(currentRoot.branchWorldReturnNotes || []),
+                                        {
+                                            id: `branch-return-${currentBranch.id}-${now}`,
+                                            sourceBranchId: currentBranch.id,
+                                            worldName,
+                                            summary: confirmedSummary,
+                                            createdAt: now,
+                                        },
+                                    ].slice(-30),
+                                } : {}),
                                 updatedAt: now,
                             }
                             : currentRoot;
