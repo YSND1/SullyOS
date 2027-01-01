@@ -16,7 +16,7 @@ import {
 } from '../../../utils/storyTheaterArchive';
 import { trackEvent } from '../../../utils/analytics';
 import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
-import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } from '../../../utils/storyChronology';
+import { currentStoryAnchor, storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } from '../../../utils/storyChronology';
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
@@ -1895,6 +1895,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     }).map(actor => actor.id);
     const selectedAffinityActor = actors.find(actor => actor.id === selectedAffinityActorId) || actors[0];
     const selectedAffinityDraft = selectedAffinityActor ? (affinityDrafts[selectedAffinityActor.id] || EMPTY_AFFINITY_DRAFT) : EMPTY_AFFINITY_DRAFT;
+    const latestStoryMessage = [...messages].reverse().find(message => message.metadata?.source === 'story_theater' && !message.groupId);
+    const realityRecordTime = latestStoryMessage && Number.isFinite(latestStoryMessage.timestamp)
+        ? new Date(latestStoryMessage.timestamp).toLocaleString()
+        : '暂无记录';
+    const storyTimeLabel = currentStoryAnchor(entry, messages) || '未标注';
+    const worldNameLabel = entry.branch?.world?.worldName || entry.branch?.name || '主线';
+    const worldStatusLabel = entry.branch?.world?.status === 'paused'
+        ? '已暂停'
+        : entry.branch?.world?.status === 'returned'
+            ? '已返回'
+            : entry.branch?.world?.status === 'active'
+                ? '进行中'
+                : entry.branch ? '分支' : '主线';
 
     return <div className='relative h-full w-full flex flex-col bg-stone-100 text-slate-800'>
         <header className='meeting-story-header story-safe-header shrink-0 bg-stone-100/95 backdrop-blur border-b border-slate-200 z-10'>
@@ -1932,6 +1945,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 {entry.pendingArchiveReview && <button type='button' disabled={sessionBusy} onClick={onOpenArchiveReview} className='min-h-11 shrink-0 text-xs font-semibold text-violet-700 disabled:opacity-40'>校对归档（{entry.pendingArchiveReview.items.length}）</button>}
             </nav>}
         </header>
+        <div data-testid='story-time-status' aria-label='当前世界线状态' className='shrink-0 border-b border-slate-200 bg-white/80 px-4 py-2 text-[10px] text-slate-600'>
+            <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+                <span className='font-semibold text-slate-700'>世界：{worldNameLabel}</span>
+                <span>状态：{worldStatusLabel}</span>
+                <span>现实记录时间：{realityRecordTime}</span>
+                <span>剧情时间：{storyTimeLabel}</span>
+            </div>
+        </div>
 
         <main className='meeting-reading-page story-page-scroll flex-1 overflow-y-auto px-5 py-7'>
             <div className='max-w-2xl mx-auto'>
