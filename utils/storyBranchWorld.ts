@@ -218,7 +218,8 @@ export function buildBranchWorldPrompt(
     tags: StoryBranchWorldTag[] = [],
 ): string {
     if (!world) return '';
-    const categoryId = world.categoryId || world.kind;
+    // A missing user-managed category is unknown; world.kind is behavior metadata, not a category.
+    const categoryId = world.categoryId || 'unclassified';
     const categoryLabel = categoryId === 'unclassified'
         ? '未分类'
         : categories.find(category => category.id === categoryId)?.label || '未分类';
