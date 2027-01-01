@@ -480,8 +480,14 @@ try {
   await categorySelect.first().selectOption({ label: 'P3验收分类' });
 
   await clickVisible(page.getByText('管理这个世界的标签', { exact: false }).first(), '展开世界标签管理');
-  await page.getByRole('checkbox', { name: 'P3验收标签', exact: true }).check();
-  await page.waitForTimeout(700);
+  const assignedTagCheckbox = page.getByRole('checkbox', { name: 'P3验收标签', exact: true });
+  await assignedTagCheckbox.click();
+  await page.waitForFunction((label) => {
+    return Array.from(document.querySelectorAll('input[type="checkbox"]')).some(input =>
+      input.checked && input.closest('label')?.innerText.includes(label),
+    );
+  }, 'P3验收标签', { timeout: 15000 });
+  await page.waitForTimeout(300);
 
   const search = page.getByPlaceholder('搜索世界、身份、状态标签…');
   await search.fill('P3浏览器验收分支');
