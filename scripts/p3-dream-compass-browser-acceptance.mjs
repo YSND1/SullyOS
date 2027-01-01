@@ -77,6 +77,23 @@ async function passFirstRunGate(page) {
   recordStep('临时自动化会话已通过首次使用确认页', { isolatedSyntheticSession: true });
 }
 
+async function passUnofficialSourceGate(page) {
+  const confirmation = page.getByRole('button', { name: /确定/ });
+  if (!(await confirmation.count())) return;
+  const deadline = Date.now() + 20000;
+  while (!(await confirmation.first().isEnabled().catch(() => false))) {
+    if (Date.now() > deadline) {
+      throw new Error('非官方来源提醒的倒计时按钮在 20 秒内仍未启用。');
+    }
+    await page.waitForTimeout(250);
+  }
+  await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
+  await page.waitForTimeout(500);
+  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
+    .waitFor({ state: 'hidden', timeout: 10000 });
+  recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
+}
+
 async function clickAppEntry(page) {
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
@@ -85,6 +102,7 @@ async function clickAppEntry(page) {
     await capture(page, '02-launcher-home.png');
     recordStep('已通过真实 UI 点击 SullyOS 启动画面进入桌面');
   }
+  await passUnofficialSourceGate(page);
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
     page.getByRole('button', { name: /见面/ }),
