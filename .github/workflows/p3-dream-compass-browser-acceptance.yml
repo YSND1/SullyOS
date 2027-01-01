@@ -27,6 +27,10 @@ jobs:
     steps:
       - name: Checkout exact PR head
         uses: actions/checkout@v7
+        with:
+          # pull_request defaults to the synthetic merge ref. Pin the source
+          # branch SHA so the tested code and evidence commit are unambiguous.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
