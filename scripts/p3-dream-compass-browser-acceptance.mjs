@@ -62,6 +62,19 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见的 UI 控件：' + label + '（匹配数 ' + count + '）');
 }
 
+async function passFirstRunGate(page) {
+  const continueButton = page.getByRole('button', { name: '同意并继续', exact: true });
+  if (!(await continueButton.count())) return;
+  const checkboxes = page.getByRole('checkbox');
+  if (await checkboxes.count() !== 1) {
+    throw new Error('首次使用确认页的复选框数量异常，拒绝猜测并继续。');
+  }
+  await checkboxes.check();
+  await clickVisible(continueButton, '仅在临时自动化会话中通过首次使用确认');
+  await page.waitForTimeout(700);
+  recordStep('临时自动化会话已通过首次使用确认页', { isolatedSyntheticSession: true });
+}
+
 async function clickAppEntry(page) {
   const candidates = [
     page.getByRole('button', { name: /^见面$/ }),
@@ -161,6 +174,7 @@ try {
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
   await page.waitForTimeout(2500);
+  await passFirstRunGate(page);
   evidence.browser.userAgent = await page.evaluate(() => navigator.userAgent);
   evidence.browser.indexedDBDatabasesBeforeFixture = await page.evaluate(async () => (await indexedDB.databases()).map(db => ({ name: db.name, version: db.version })));
   await capture(page, '01-home.png');
