@@ -249,7 +249,7 @@ async function openCompass(page) {
 
 async function readFixtureDatabase(page) {
   return page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
     const entries = await DB.getStoryTheaters();
     return entries.map(entry => ({
       id: entry.id,
@@ -322,9 +322,9 @@ try {
   });
 
   const seeded = await page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
-    const { createStoryTheaterDraft } = await import('/utils/storyTheater.ts');
-    const { createDefaultBranchWorldTriggerConfig } = await import('/utils/storyBranchWorld.ts');
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const { createStoryTheaterDraft } = await import(new URL('/utils/storyTheater.ts', window.location.href).href);
+    const { createDefaultBranchWorldTriggerConfig } = await import(new URL('/utils/storyBranchWorld.ts', window.location.href).href);
     const before = await DB.getStoryTheaters();
     if (before.length !== 0) {
       throw new Error('隔离浏览器的剧情数据库不是空的，拒绝写入 fixture；已有 ' + before.length + ' 条记录。');
@@ -385,7 +385,7 @@ try {
   await page.waitForTimeout(700);
 
   const rootAfterCatalog = await page.evaluate(async () => {
-    const { DB } = await import('/utils/db.ts');
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
     const root = (await DB.getStoryTheaters()).find(entry => entry.id === 'p3-e2e-root');
     return root?.branchWorldTriggerConfig || null;
   });
