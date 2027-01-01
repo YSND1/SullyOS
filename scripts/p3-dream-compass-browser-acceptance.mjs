@@ -149,9 +149,44 @@ async function clickAppEntry(page) {
 
   await passUsageLicenseGate(page);
   await passFirstUseTutorial(page);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(2500);
+
+  const startupDiagnostics = await page.evaluate(() => ({
+    bodyText: (document.body?.innerText || '').slice(0, 2500),
+    dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+      open: dialog.open,
+      text: (dialog.innerText || '').slice(0, 700),
+    })),
+    launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+      id: element.getAttribute('data-launcher-item'),
+      text: (element.innerText || '').trim().slice(0, 120),
+      visible: Boolean(element.getClientRects().length),
+    })).slice(0, 50),
+    shellText: (document.querySelector('.sully-phone-shell')?.innerText || '').slice(0, 2500),
+  }));
+  recordStep('首次引导关闭后的桌面与启动弹窗状态', startupDiagnostics);
+  await capture(page, '05-after-startup-guides.png');
 
   const dateApp = page.locator('[data-launcher-item="date"]');
+  try {
+    await dateApp.waitFor({ state: 'visible', timeout: 15000 });
+  } catch {
+    const finalDiagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 3500),
+      dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+        open: dialog.open,
+        text: (dialog.innerText || '').slice(0, 1000),
+      })),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        text: (element.innerText || '').trim().slice(0, 120),
+        visible: Boolean(element.getClientRects().length),
+      })).slice(0, 60),
+    }));
+    recordStep('桌面节点等待失败时的诊断信息', finalDiagnostics);
+    await capture(page, '05-launcher-not-mounted.png');
+    throw new Error('启动弹窗处理后，见面桌面图标仍未挂载或可见。');
+  }
   await clickVisible(dateApp, '通过真实桌面图标打开见面应用');
   await page.getByRole('heading', { name: '选择见面对象' }).waitFor({
     state: 'visible',
