@@ -500,7 +500,11 @@ try {
   await page.locator('label').filter({ hasText: '内容类别' }).locator('select').selectOption('experience');
   await page.locator('label').filter({ hasText: '由哪位角色持有' }).locator('select').selectOption(branchEntry.characterIds[0]);
   await page.locator('label').filter({ hasText: '带回时机' }).locator('select').selectOption('on_return');
-  await page.getByRole('checkbox', { name: /P3合成来源原文/ }).check();
+  const sourceRow = page.locator('label').filter({ hasText: 'P3合成来源原文' }).last();
+  // Click the visible label text rather than the checkbox's left edge: the
+  // app's floating quick-action handle can overlap that edge on narrow screens.
+  await sourceRow.click({ position: { x: 220, y: 18 } });
+  assert.equal(await sourceRow.locator('input[type="checkbox"]').isChecked(), true, '来源原文复选框没有通过真实标签点击选中');
   await capture(page, '08-return-review-structured-carryover.png');
 
   await clickVisible(page.getByRole('button', { name: '结束并返回主线' }), '确认返回主线');
