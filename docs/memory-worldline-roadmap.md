@@ -1,3 +1,153 @@
+## 二改剩余工程执行计划｜2027-01-02 v1.0
+
+> 目标：在已完成的核心能力上补齐安全闭环、用户工作流、数据生命周期和最终验收。以下均为计划，不代表代码已完成。以 `review/memory-story-core` 为开发基线；PR 保持 Draft，未经用户确认不合并 master。原始 ZIP、master、v187 与原始剧情/记忆数据只读。
+
+### 总体顺序与依赖
+
+`阶段 0 基线冻结` → `阶段 1 多角色知情隔离` → `阶段 2 Canon 接入` → `阶段 3 revision / undo / restore` → `阶段 4 历史关联与 Review Inbox` → `阶段 5 备份迁移与数据安全` → `阶段 6 统一工作台与时间工具` → `阶段 7 全量回归和设备验收`。
+
+阶段 1 是阶段 2 的安全前置；阶段 3 是阶段 4/5 的数据正确性前置；阶段 7 必须在各垂直切片完成后进行，不以单次 CI 绿灯替代产品验收。
+
+### 阶段 0｜基线冻结与任务拆分
+
+**工作**
+- 锁定 core HEAD，重新核对 PR #2/#3 的文件差异、重叠热点、review thread 和当前 CI；不直接合并分叉历史。
+- 将下列阶段拆为可独立 review 的垂直切片，每个切片有代码、单测/集成测试、必要的隔离浏览器验收。
+- 建立“功能状态矩阵”：已实现、待接线、待测试、待用户验收四种状态分开记录。
+
+**完成标准**
+- 每项剩余功能都能指向具体源码入口、缺失调用链、测试文件和负责人/PR。
+- PR #2/#3 的整合方案明确，master 与原始数据没有变更。
+- 不把旧文档中的历史 TODO 直接复制成当前任务。
+
+### 阶段 1｜多角色知情隔离闭环（最高优先级）
+
+**工作**
+1. 把 user-authored instruction audience resolver 从未合并分支选择性移植，接入 StoryTheaterSession 与 prompt assembly。
+2. 为每位 actor 建立独立的 private history / memory / Lore / Canon 输入集合；director 只能接收明确公开的场景信息与经脱敏的公共草稿。
+3. 将 witness / audience / acquisition 从单条消息级扩展为事件级记录；一条回复含多个事件时分别标记参与、目击、听见、转述、推测等来源。
+4. 统一校验 holder、branch、generation、source revision、授权快照；缺失或冲突时 fail closed。
+5. 检查私有 Worldbook、私有摘要、affinity、角色内心独白、director draft 和重掷后的受众更新，避免从旁路泄漏。
+
+**完成标准**
+- 至少 3 角色、不同知情集合的隔离 fixture；逐角色验证 prompt 实际包含/排除的记忆和 Lore。
+- 同场景但未目击、仅被提及、用户导演指令、私聊披露、转述、推测等场景有正反测试。
+- director 输入不包含 actor 私有历史、私有 Worldbook 和 private tags。
+- reroll/edit/delete 后 audience 与授权 revision 正确更新；无证据时拒绝注入。
+- 通过类型检查、核心回归、隔离 Chromium 浏览器验收。
+
+### 阶段 2｜Canon 证据、检索、审核与安全注入
+
+**工作**
+1. 完成原文楼层选择器、证据摘录与稳定人物/实体 ID 选择。
+2. 将关键词、精确字段、向量、实体、日期检索统一成可解释的候选管线，加入 rerank 与来源证据展示。
+3. 建立 AI 抽取候选 → 人工审核 → 接受/拒绝/修订 → 撤销/重建的完整 Review 流程。
+4. Canon 注入按当前 actor 的 holder、audience、scope、revision 与 token budget 过滤；禁止先全局召回再依赖 prompt 自觉忽略。
+5. 为 Canon 的 edit/reroll/delete 建立来源 revision 与失效传播。
+
+**完成标准**
+- 每条 Canon 可回到原始消息、楼层、revision 和证据片段。
+- 不同角色在相同场景下召回结果不同，未授权条目不会进入模型请求。
+- 检索结果可解释、可复现；审核与撤销会改变实际注入结果。
+- 有固定 fixture 的检索质量、权限负例和 token budget 测试。
+
+### 阶段 3｜消息版本树与派生数据生命周期
+
+**工作**
+1. 明确 message DAG / Story Map 数据模型：父版本、编辑版本、reroll 版本、分支 fork floor、revision 与 source lineage。
+2. 补齐 undo/restore 的事务语义；恢复原始消息不等于自动复活已 supersede 的旧记忆。
+3. 将 revision 生命周期覆盖到 MemoryNode、EventBox、PersonGraph、Canon、vector、BM25、MemoryLink、RoomPlate 与 Daily Archive。
+4. 覆盖并发生成、取消、重试、重复提交、恢复、分支删除和跨世代边界。
+5. 旧版无来源/混合来源资料继续 fail closed，提供人工修复路径，不回退全角色 high-water mark。
+
+**完成标准**
+- 编辑/重掷/删除/撤销/恢复均有事务与 revision 状态图。
+- 任意派生记录可追溯来源；过期来源不能重新注入；恢复只重建经验证的新派生数据。
+- 并发竞态和失败回滚有 IndexedDB 集成测试；兄弟分支与不同 generation 不互相污染。
+
+### 阶段 4｜历史记忆关联与统一 Review Inbox
+
+**工作**
+1. 增加用户确认 Story / Generation / Branch 的单条关联 UI，显示候选证据、冲突和风险。
+2. 实现同 scope 安全批量关联、差异预览、事务提交与审计记录。
+3. 建立统一 Review Inbox：AI 抽取候选、EventBox 混合提案、Canon、人物关系、来源修复共用审核状态与操作日志。
+4. 将隐藏/已处理水位线与数据删除分离，支持撤销与重新打开。
+5. EventBox merge/split/reassign 必须校验全部成员的 holder、scope、source lineage，不允许只校验摘要节点。
+
+**完成标准**
+- 单条和批量操作可预览、可取消、可审计；混合 holder/scope/source 的批量操作被拒绝或要求拆分。
+- 审核结果真实影响 recall、Canon 注入和 EventBox 成员，不只是 UI 状态变化。
+- 浏览器测试覆盖通过、拒绝、撤销、冲突、部分失败和重复提交。
+
+### 阶段 5｜备份、迁移、UserSpace 与删除级联
+
+**工作**
+1. 审计 FullBackupData 的完整 store 覆盖与 round-trip：导出、导入、恢复、旧 schema normalization。
+2. 验证 fork snapshot、story branch/root 删除、角色档案引用、跨 scope links、混合 EventBox 和无来源 legacy 数据。
+3. 做大数据量分页、内存峰值、长事务和中途失败恢复测试。
+4. 验证 UserSpace / profile 隔离，禁止测试环境连接正式记忆库。
+5. 为 restore 建立预览、冲突策略、事务日志和可恢复失败状态。
+
+**完成标准**
+- 备份前后记录数、关键索引、关系引用、revision、blob/vector 关联可对账。
+- 导入中断后要么完整回滚，要么可幂等续传，不出现半恢复状态。
+- 删除目标分支不会误删兄弟分支、主线或其他 UserSpace 数据。
+- 旧版备份有明确兼容矩阵与拒绝原因。
+
+### 阶段 6｜统一记忆工作台与时间工具
+
+**工作**
+1. 整合 Lens / Workbench：按人物、地点、时间、世界线、标签和来源筛选。
+2. 统一展示 MemoryNode、EventBox、PersonGraph、Canon、Timeline 的证据链和状态。
+3. 加入现实聊天时间、故事内部时间、回忆时间的分离视图与锚点异常检查。
+4. 提供时间区间 reconciliation、冲突提示、修复预览与用户确认，不自动篡改原始证据。
+5. 为自动整理增加 durable/transient 分类、入库前质量门、拒绝原因与可追溯日志。
+
+**完成标准**
+- 用户能从任一记忆跳回原始证据、查看角色知情范围和修订状态。
+- 时间冲突可以定位、解释、预览修复；现实时间不被误当作剧情时间。
+- 整理操作可撤销，自动规则不会覆盖用户确认的事实。
+
+### 阶段 7｜全量回归、真实浏览器与设备验收
+
+**工作**
+- 为每个阶段建立独立隔离 fixture / IndexedDB / browser profile；不连接正式数据。
+- 跑类型检查、核心回归、IndexedDB 集成、构建、浏览器操作和数据 round-trip。
+- 对关键流程保存截图、trace、evidence.json、commit SHA、artifact SHA-256。
+- 覆盖多角色知情矩阵、嵌套世界、Canon 注入、版本树、undo/restore、备份恢复、删除级联和大数据集。
+- 核心验收通过后再安排 Android 实机；区分 Chromium 自动化、浏览器重启、跨设备和 Android 证据。
+
+**完成标准**
+- 所有阻断级用例通过；每个结论绑定精确 commit SHA 和对应 CI run。
+- 浏览器证据来自完整应用真实操作，而非只调用纯函数或 mock 组件。
+- Android 单独记录机型、系统版本、构建版本、操作步骤与结果。
+- 最终交付包含可运行构建、测试矩阵、已知限制、迁移/回滚说明和完整交接文档。
+
+### 执行规则
+
+- 每次代码工作先确认当前分支和 HEAD；在独立功能分支提交，不能直接改 master。
+- 每个垂直切片至少包含一项可执行工程改动及相应测试；不能以只更新文档作为开发进展。
+- 一项功能只有在代码、测试、集成入口和适用的浏览器验收都具备后，才能从“进行中”转为“完成”。
+- 每次 CI 结论必须对应精确 SHA；旧 SHA 的绿色结果不能代替新 HEAD。
+- 不把 PR 已合并到 review branch 等同于已合并 master；不把 CI 通过等同于 Android 实机验收。
+- 不重开 P2，不重做已完成的 Dream Compass、sealed summary 和主要 Story Theater source invalidation；只处理本计划列明的剩余闭环与新发现缺陷。
+
+### 里程碑交付物
+
+- M0：基线与任务矩阵（PR/文件/测试入口/依赖）。
+- M1：多角色知识隔离垂直切片及角色矩阵验收报告。
+- M2：Canon 证据与安全注入工作流。
+- M3：message DAG 与 revision/undo/restore 生命周期。
+- M4：历史关联 UI 与 Review Inbox。
+- M5：备份恢复/迁移/UserSpace 验收报告。
+- M6：统一记忆工作台与双时间工具。
+- M7：完整测试矩阵、浏览器/Android 验收、可运行交付和最终交接。
+
+**当前建议立即启动：阶段 0 的代码入口映射与阶段 1 的多角色隔离垂直切片。** 不应先铺 Canon UI，也不应同时开多个互相依赖的重构。
+
+
+---
+
 # 2027-01-02 最新代码对账｜权威状态快照 v1.1.0
 
 > 本节优先于下方所有历史快照与历史 TODO。下方较早章节记录的是当时状态，不能直接当作当前未完成清单。当前代码基线为 `review/memory-story-core`，本次对账以 GitHub 当前 PR、合并提交、源码与精确 SHA 的 Actions 为准。P2 记忆宫殿已由用户确认完成；本窗口不重开苏予原始记忆内容恢复工作。
