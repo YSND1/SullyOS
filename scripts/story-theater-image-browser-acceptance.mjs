@@ -18,7 +18,7 @@ const evidence = {
   commit: process.env.STORY_IMAGE_TEST_COMMIT || 'unknown',
   baseURL, fixtureId, fixtureTitle,
   startedAt: new Date().toISOString(),
-  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], database: {},
+  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], database: {},
 };
 function record(name, detail = {}) {
   evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
@@ -254,6 +254,9 @@ try {
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   page = await context.newPage();
   page.on('console', message => { if (message.type() === 'error') evidence.console.push(message.text().slice(0, 1000)); });
+  page.on('framenavigated', frame => {
+    if (frame === page.mainFrame()) evidence.navigations.push({ at: new Date().toISOString(), url: frame.url() });
+  });
   page.on('pageerror', error => evidence.pageErrors.push(String(error.stack || error).slice(0, 2000)));
   page.on('requestfailed', request => evidence.failedRequests.push({
     url: request.url().slice(0, 300), method: request.method(), error: request.failure()?.errorText || 'unknown',
@@ -413,6 +416,23 @@ try {
   evidence.finishedAt = new Date().toISOString();
   evidence.result = 'failed';
   evidence.error = String(error?.stack || error);
+  if (page && !page.isClosed()) {
+    evidence.failureDiagnostics = await page.evaluate(() => {
+      const safeStorage = (storage) => {
+        try { return { keys: Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(Boolean).slice(0, 80) }; }
+        catch (error) { return { error: String(error) }; }
+      };
+      return {
+        href: location.href, origin: location.origin, readyState: document.readyState,
+        title: document.title, htmlLength: document.documentElement?.outerHTML?.length || 0,
+        html: document.documentElement?.outerHTML?.slice(0, 12000) || '',
+        rootChildren: Array.from(document.body?.children || []).map(node => ({ tag: node.tagName, id: node.id, className: String(node.className || '').slice(0, 200), text: (node.innerText || '').slice(0, 500) })),
+        scriptCount: document.scripts.length, stylesheetCount: document.styleSheets.length,
+        localStorage: safeStorage(localStorage), sessionStorage: safeStorage(sessionStorage),
+        serviceWorker: { supported: 'serviceWorker' in navigator, controller: Boolean(navigator.serviceWorker?.controller) },
+      };
+    }).catch(diagnosticError => ({ captureError: String(diagnosticError) }));
+  }
   await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2)).catch(() => {});
   if (page) await page.screenshot({ path: path.join(artifactDir, 'failure.png'), fullPage: true }).catch(() => {});
   console.error('[STORY-IMAGE-E2E] FAIL', error);
