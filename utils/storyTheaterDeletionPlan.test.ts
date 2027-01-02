@@ -109,4 +109,19 @@ describe('Story Theater branch-family deletion planning', () => {
             .toThrow('循环');
     });
 
+
+    it('returns current descendant snapshots throughout a selected subtree plan', () => {
+        const selectedSnapshot = branch('selected', 'root', 'root');
+        const currentSelected = { ...branch('selected', 'root', 'root'), title: 'current selected' } as StoryTheaterEntry;
+        const currentChild = { ...branch('child', 'root', 'selected'), title: 'current child' } as StoryTheaterEntry;
+        const plan = buildStoryTheaterDeletionOrder(selectedSnapshot, [
+            root('root'),
+            currentSelected,
+            currentChild,
+        ]);
+        expect(plan).toHaveLength(2);
+        expect(plan[0]).toBe(currentChild);
+        expect(plan[1]).toBe(currentSelected);
+    });
+
 });
