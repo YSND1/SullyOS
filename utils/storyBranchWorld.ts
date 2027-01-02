@@ -34,6 +34,8 @@ export function getStoryBranchDepth(
         if (byId.has(item.id)) ambiguousIds.add(item.id);
         else byId.set(item.id, item);
     }
+    // The requested entry must also be unique; otherwise its own ancestry is ambiguous.
+    if (ambiguousIds.has(entry.id)) return 0;
     const visited = new Set<string>([entry.id]);
     let current = entry;
     let depth = 0;
