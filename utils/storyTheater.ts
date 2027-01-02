@@ -1363,11 +1363,16 @@ export const resolveStoryTheaterKnowledgeStamp = (
     let recipientCharacterIds: string[] = [];
     if (audience === 'public_story') {
         recipientCharacterIds = [...allowed];
-    } else if (audience === 'recipients' && Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)) {
-        recipientCharacterIds = [...new Set(metadata.theaterKnowledgeRecipientCharacterIds
-            .filter((id): id is string => typeof id === 'string')
-            .map(id => id.trim())
-            .filter(id => id && allowed.has(id)))];
+    } else if (audience === 'recipients') {
+        const rawRecipients = metadata.theaterKnowledgeRecipientCharacterIds;
+        // An explicit audience is an authorization boundary: do not silently drop
+        // unknown/malformed recipients and then grant the remaining subset access.
+        // Partial acceptance can turn a corrupt audience list into a valid leak.
+        if (!Array.isArray(rawRecipients) || rawRecipients.length === 0) return undefined;
+        if (rawRecipients.some(id => typeof id !== 'string' || !id.trim() || !allowed.has(id.trim()))) {
+            return undefined;
+        }
+        recipientCharacterIds = [...new Set(rawRecipients.map(id => (id as string).trim()))];
     } else {
         return undefined;
     }
