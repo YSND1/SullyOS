@@ -39,6 +39,12 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见控件：' + label + '（匹配数 ' + count + '）');
 }
 async function waitForDateAppEntry(page) {
+  // A fresh install first shows the branded "欢迎回家 / 轻触进入" screen.
+  // Enter through its real control before waiting for the app tiles.
+  const welcomeEntry = page.getByText('轻触进入', { exact: true });
+  if (await welcomeEntry.isVisible().catch(() => false)) {
+    await clickVisible(welcomeEntry, '进入 SullyOS 欢迎页');
+  }
   try {
     await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button => {
       const rect = button.getBoundingClientRect();
