@@ -1,3 +1,114 @@
+# 2027-01-02 最新代码对账｜权威状态快照 v1.1.0
+
+> 本节优先于下方所有历史快照与历史 TODO。下方较早章节记录的是当时状态，不能直接当作当前未完成清单。当前代码基线为 `review/memory-story-core`，本次对账以 GitHub 当前 PR、合并提交、源码与精确 SHA 的 Actions 为准。P2 记忆宫殿已由用户确认完成；本窗口不重开苏予原始记忆内容恢复工作。
+
+## 当前 GitHub 基线
+
+- 仓库：`YSND1/SullyOS`
+- 核心审查分支：`review/memory-story-core`
+- 当前 HEAD：`16864882a3609a6ad1d583b78176b11bf4c151df`
+- PR #36 已合并到 `review/memory-story-core`，不是 master；它整合了近期 P3 工程改动。
+- PR #2 仍为 Open / Draft，目标 master；PR #3 仍为 Open / Draft，目标 review/memory-story-core；PR #1 仍为 Open / Draft，目标 master。不得把这些 PR 说成已全部整合或已交付。
+- PR #36 精确 HEAD 的 Actions：
+  - 记忆与剧情核心回归 Run #752（53310217376）：success
+  - 产品代码类型检查 Run #1868（53310217440）：success
+  - PR 自动打标签 Run #1888（53310217391）：success
+  - Story Theater image real-browser acceptance Run #37（53310217392）：success；包含 Service Worker allow / block 两个验收 job。
+- 以上只证明该 HEAD 上这些指定工作流通过，不等于 Android 实机验收，也不等于所有历史/长期功能均已完成。
+
+## 已有实现并已进入当前核心分支（不要再列为“未写代码”）
+
+1. **Dream Compass / 世界线导航与创建**
+   - 世界索引、搜索/筛选、进入/返回、新建世界向导入口与配置流程已有代码。
+   - 世界分类与行为类型分离，标签独立；嵌套世界深度可见。
+   - 结构化 branch carryover 的审核、批准持久化与返回应用路径已有实现。
+   - 嵌套分支家族删除、后代清理与 branch-state revision 回滚已有实现。
+   - 相关证据：PR #4、#15、#18、#21、#22、#30、#32、#33、#35、#36；其中 #36 是本轮合并到当前核心分支的整合点。
+
+2. **Story Epistemic 基础与检索 gate**
+   - `utils/storyEpistemic.ts` 已有 holder-scoped Knowledge / Belief / Observation / Awareness 等契约、来源授权、audience/acquisition、状态与审核字段、版本化授权快照及访问判定。
+   - `utils/memoryPalace/pipeline.ts` 已在候选排名前执行 Story scope / Epistemic eligibility；最终 formatter 也有来源与 revision 防线。
+   - 单角色 Story Theater 路径已有显式 PersonGraph → CharacterProfile 绑定；无唯一确认映射时 fail closed。
+   - 跨世代 Story memory 的身份/profile 隔离及分支 floor 坐标边界已有相关修复（PR #11、#34 等代码线索）。
+   - 这属于“核心机制已有”，不代表所有 UI、提取审核、所有内容类型和多角色生成路径已完成。
+
+3. **角色专属 sealed summary**
+   - `storyHolderSealedSummary.ts`、`storyHolderSealedSummaryWorkflow.ts`、Store 与配套测试已在当前树中。
+   - 已具备 holder / scope 一致性、完整来源 lineage、授权检查、revision fingerprint、CAS 提交及派生摘要标记；生成器只接收已验证的持有人来源。
+   - PR #12 已合并到中间 integration 分支，随后由 PR #36 的整合提交纳入当前 core 树。
+   - 不能再把“角色专属 sealed summary 完全没有实现”列为待开发；仍需核验 UI / 自动触发入口、旧摘要迁移和全工作流浏览器验收。
+
+4. **来源 revision 与派生记忆失效**
+   - 已有 source dependency 索引、sourceId 后代闭包、superseded 标记、向量/MemoryLink 清理、BM25 过滤和最终 Prompt fail-closed。
+   - Story Theater 编辑、重掷、单楼层删除、尾部删除、分支删除已有来源失效接线；Daily Archive 有 delete / keep-unlink / cancel 选择语义。
+   - EventBox 混合来源摘要已有按存活来源重新生成的逻辑与测试。
+   - 因此不能再笼统声称“消息修改/删除后的派生记忆回滚完全没做”。当前剩余是 undo/restore、边缘 source 类型、PersonGraph/Canon 等派生资料生命周期的完整交叉核验，以及失效后自动重建入口/调度策略。
+
+5. **图片消息持久化**
+   - `utils/storyTheaterImagePersistence.ts` 已有稳定 imageTurnId / deliveryId、分图写入、幂等重试和 incomplete 标记；有故障注入测试。
+   - 当前 HEAD 的 Story Theater image real-browser acceptance 已成功（Service Worker allow / block 两个 job）。
+   - 不将这项测试扩大解释为所有设备、所有弱网和所有模型视觉理解均已验收。
+
+## 当前仍需补齐的真实代码 / 集成缺口
+
+### A. 多角色知识隔离的完整闭环
+- 多角色同一请求目前采取保守策略：私有角色历史不进入共享导演上下文，只允许公共/共享场景记录；尚未完成每位 actor 独立私有记忆、独立 Lore / Canon 注入与逐角色最终输出验证的完整接线。
+- user-authored instruction audience resolver 的 PR #5 已关闭但未合并；纯函数/分支实现不能算当前 core 已集成。需要决定移植并接入 StoryTheaterSession 与 prompt assembly。
+- event-level witness/audience segmentation 尚未覆盖一条 assistant 回复内多个事件、不同受众的情况；当前主要是 message-level stamp。
+- PersonGraph / Canon / MemoryNode 的来源证据、holder、audience、revision 与审核状态仍需统一集成审计；不把 roster、同场景或被提及当作知情证据。
+
+### B. Canon 真正参与生成
+- 结构化 Canon、审核状态、版本和独立语义候选检索已存在。
+- 仍需补齐原文楼层选择器/证据摘录与稳定人物/实体 ID 选择 UI。
+- 关键词、精确字段、向量、实体、日期的混合检索与 Rerank 尚未形成完整基准闭环。
+- 按当前角色知情范围和 Token 预算选取 Canon 并安全注入角色 Prompt，仍需完成；候选可查看不等于自动注入已完成。
+- AI 抽取候选、证据绑定、审核 Inbox、撤销与批量 Embedding 重建仍需接线/验收。
+
+### C. 消息版本树与派生状态事务
+- Story Branch 世界线树已有，不等同于完整 message-level DAG / Story Map。
+- edit / reroll/delete 的 source revision 和主要 MemoryNode/EventBox 失效路径已有；仍需覆盖完整 undo/restore、并发中止、所有派生存储及 PersonGraph/Canon 的一致性。
+- 对旧版/无来源/混合来源资料继续 fail closed，不能用角色级 high-water mark 回退代替局部 revision queue。
+
+### D. 历史记忆关联与统一审核工作台
+- 旧记忆候选筛选、来源解析、Generation registry 与 EventBox 全成员范围校验已有部分底层能力。
+- 用户确认 Story / Generation / Branch 的单条关联 UI、事务提交、同范围安全批量关联、差异预览和审计记录仍需完成。
+- 统一 Review Inbox、EventBox 提案审核、隐藏/处理水位线分离仍需完成；不得把设计文档当成运行时代码。
+
+### E. 备份、迁移和数据生命周期
+- 覆盖导入、范围选择、差异计划、保护规则和事务执行已有代码基础。
+- 完整备份恢复、旧 schema / 旧备份兼容、大档案性能、异常中断回滚、branch/root deletion 与 UserSpace 隔离仍需集成验证。
+- 角色档案引用、跨 scope MemoryLinks、混合 EventBox、未分类旧记忆、无来源数据必须继续保护。
+
+### F. 记忆整理与时间工具
+- EventBox、PersonGraph、Canon、Timeline、Organizer 和混合检索各自已有第一版，不应描述为“全未实现”。
+- 统一 Lens / Workbench、人物/地点筛选、时间锚点异常检查、区间 reconciliation、修复预览，以及完整自动整理质量门仍需补齐。
+- durable/transient taxonomy、入库前质量门、拒绝原因可解释性需核对当前实际写入路径，不能仅凭存在某个纯函数就标为全流程完成。
+
+### G. 多模态与端到端
+- 图片持久化及当前指定 Chromium 验收已通过；视觉模型接入与模型能力识别、历史图片描述、完整设备矩阵仍需验收。
+- 语音、表情包等特殊消息同步尚未完成支持评估。
+- Android 实机验收仍未完成；按用户要求，待核心功能和统一测试准备充分后集中进行。
+
+## 接下来执行顺序
+
+1. 完成 PR #2 / #3 的整体代码审查与对齐；保持 Draft，不擅自合并 master。
+2. 优先完成多角色 per-speaker 私有上下文、user-instruction audience 接线、event-level witness/audience。
+3. 完成 Canon 原文证据、混合检索、审核与 Prompt 注入。
+4. 完成 undo/restore 与所有派生存储的 revision 生命周期审计。
+5. 完成历史记忆关联 UI / Review Inbox / EventBox 审核。
+6. 完成备份恢复、迁移、UserSpace、删除级联与大数据集验收。
+7. 完成统一工作台、时间工具、多模态与 Android 统一验收。
+
+## 本次核验来源
+
+- PR #36：`integrate(p3): reconcile P3 engineering with current memory/story core`，合并提交 `16864882a3609a6ad1d583b78176b11bf4c151df`。
+- PR #12：holder-sealed summary lineage CAS；PR #11：branch-floor coordinate guard；PR #34：cross-generation Story memory profile isolation；PR #35：branch-state revision rollback。
+- 当前代码文件：`utils/storyEpistemic.ts`、`utils/memoryPalace/storyHolderSealedSummary.ts`、`utils/memoryPalace/storyHolderSealedSummaryWorkflow.ts`、`utils/storyTheaterCarryover.ts`、`utils/storyTheaterImagePersistence.ts`、`components/date/story/BranchWorldIndexPanel.tsx`、`components/date/story/CompassWizard.tsx`。
+- PR #36 精确 HEAD Actions：Run #752 / #1868 / #1888 / #37，均 success；image browser acceptance 含 Service Worker allow / block 两个 job。
+- 本次只更新工程路线图和项目档案，不修改 master、v187、原始剧情或记忆数据。
+
+---
+
 > **本文是 SullyOS 项目的长期实施路线图与架构规范。** 完整、可复制的新窗口交接命令以 `docs/DEVELOPMENT-HANDOFF.md` 为唯一载体；本路线图保留完整功能路线、架构边界和开发时间线，不替代完整交接命令。
 
 > **路线图版本：v1.0.4｜最后更新：2026-12-27｜PR：#1｜分支：`feat/memory-organizer`**
