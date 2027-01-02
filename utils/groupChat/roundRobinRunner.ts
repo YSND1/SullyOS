@@ -16,6 +16,8 @@ export interface RoundRobinPipelineOptions<TMember, TContext, TDraft, TTimeline,
     prepareMember: (member: TMember, index: number) => Promise<TContext>;
     requestDraft: (member: TMember, context: TContext, index: number) => Promise<TDraft>;
     onDraftError?: (member: TMember, error: unknown, index: number) => Promise<TDraft> | TDraft;
+    /** Called after every member draft is ready, before orchestration or dispatch. Receives drafts only. */
+    onDraftsReady?: (drafts: TDraft[]) => void;
     fallbackTimeline: (drafts: TDraft[]) => TTimeline;
     /** Receives drafts only. Do not pass private member contexts into this callback. */
     orchestrate?: (drafts: TDraft[]) => Promise<RoundRobinPlan<TTimeline, TCallback>>;
@@ -76,6 +78,8 @@ export async function runRoundRobinPipeline<TMember, TContext, TDraft, TTimeline
         if (!options.signal?.aborted) throw error;
         return { drafts: [], timeline: options.fallbackTimeline([]), callbacks: [], aborted: true };
     }
+
+    options.onDraftsReady?.(drafts);
 
     let timeline = options.fallbackTimeline(drafts);
     let callbacks: TCallback[] = [];
