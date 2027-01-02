@@ -336,10 +336,10 @@ try {
   });
   evidence.browser.version = browser.version();
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  // Playwright starts with an opaque about:blank history entry. SullyOS's
-  // browser-back guard intentionally unwinds stale same-page entries after
-  // reload; give it a real same-origin predecessor so the guard never returns
-  // to Playwright's synthetic blank document (real users open the site directly).
+  // Playwright starts with an opaque about:blank history entry. A same-URL
+  // goto is optimized as a reload and does not replace that predecessor, so
+  // seed a distinct same-origin entry before landing on the canonical app URL.
+  await page.goto(baseURL + '?__e2e_history_seed=1', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   record('建立与真实浏览器直达访问等价的同源历史基线', { historyLength: await page.evaluate(() => history.length) });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
