@@ -29,7 +29,7 @@ import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
 import { processImageToBlob } from '../../../utils/file';
-import { putImageBlobDeduped } from '../../../utils/blobRef';
+import { putImageBlobDeduped, resolveRefToDataUrl } from '../../../utils/blobRef';
 import { persistStoryTheaterImageTurn } from '../../../utils/storyTheaterImagePersistence';
 import { buildStoryChatSyncMetadata, emitStoryChatSyncEvent, isStoryChatSyncSupported, STORY_THEATER_SYNC_EVENT, type StoryChatSyncEventDetail } from '../../../utils/storyTheaterSync';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
@@ -1621,6 +1621,18 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 .sort((a, b) => a.id - b.id);
             const history = current.filter(message => !userMessageIds.has(message.id) && message.id !== rerollTarget?.id);
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
+            // BlobRef tokens are local IndexedDB handles, not remote image URLs. Resolve them
+            // to data URLs only for the filtered model request payload.
+            const apiVisibleHistory = await Promise.all(visibleHistory.map(async message => {
+                if (message.type !== 'image') return message;
+                const content = await resolveRefToDataUrl(String(message.content || ''));
+                return { ...message, content };
+            }));
+            const apiImageRefs = await Promise.all(imageRefs.map(async reference => {
+                const resolved = await resolveRefToDataUrl(reference);
+                if (!resolved) throw new Error('本轮图片文件已无法读取，请重新添加图片后再推进剧情。');
+                return resolved;
+            }));
 
             throwIfAborted(generation.signal);
             const instructionFallback = '本轮没有发送给你的额外用户侧指令。请只根据你可见的公开剧情和角色上下文继续，不要猜测其他受众的幕后指令。';
@@ -1684,7 +1696,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     promptEntry, modelText, instructionMetadataForTurn, resolvedInstructionTarget,
                 ) ?? instructionFallback;
                 const promptModelInput = appendStoryAffinityInputs(projectedInstruction, scopedAffinityInputs);
-                const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(buildStoryTheaterUserInstructionEnvelope(promptModelInput), imageRefs) };
+                const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(buildStoryTheaterUserInstructionEnvelope(promptModelInput), apiImageRefs) };
                 const hasRestrictedParticipant = !!promptEntry.branch?.world && [
                     'user', ...actors.map(actor => actor.id),
                 ].some(id => resolveBranchParticipantMemoryMode(promptEntry.branch?.world, id) !== 'retain');
@@ -1694,7 +1706,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         actors.some(actor => actor.id === historyRecipientId) ? historyRecipientId : 'user',
                     )
                     : 'retain';
-                const authorizedHistoryRows = selectStoryTheaterPromptHistory(promptEntry, visibleHistory, {
+                const authorizedHistoryRows = selectStoryTheaterPromptHistory(promptEntry, apiVisibleHistory, {
                     recipientCharacterId: historyRecipientId && actors.some(actor => actor.id === historyRecipientId)
                         ? historyRecipientId : undefined,
                     instructionTarget: resolvedInstructionTarget,
