@@ -18,7 +18,7 @@ const evidence = {
   commit: process.env.STORY_IMAGE_TEST_COMMIT || 'unknown',
   baseURL, fixtureId, fixtureTitle,
   startedAt: new Date().toISOString(),
-  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], database: {},
+  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], database: {},
 };
 function record(name, detail = {}) {
   evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
@@ -257,6 +257,23 @@ try {
   page.on('framenavigated', frame => {
     if (frame === page.mainFrame()) evidence.navigations.push({ at: new Date().toISOString(), url: frame.url() });
   });
+  page.on('crash', () => evidence.lifecycle.push({ at: new Date().toISOString(), event: 'page-crash' }));
+  page.on('close', () => evidence.lifecycle.push({ at: new Date().toISOString(), event: 'page-close' }));
+  await page.addInitScript(() => {
+    const record = (event) => {
+      try {
+        const key = '__storyImageLifecycle';
+        const entries = JSON.parse(sessionStorage.getItem(key) || '[]');
+        entries.push({ event, at: Date.now(), href: location.href, visibility: document.visibilityState });
+        sessionStorage.setItem(key, JSON.stringify(entries.slice(-30)));
+      } catch {}
+    };
+    addEventListener('beforeunload', () => record('beforeunload'));
+    addEventListener('pagehide', event => record('pagehide:' + event.persisted));
+    addEventListener('pageshow', event => record('pageshow:' + event.persisted));
+    addEventListener('unhandledrejection', event => record('unhandledrejection:' + String(event.reason).slice(0, 300)));
+    addEventListener('error', event => record('error:' + String(event.message || '').slice(0, 300)));
+  });
   page.on('pageerror', error => evidence.pageErrors.push(String(error.stack || error).slice(0, 2000)));
   page.on('requestfailed', request => evidence.failedRequests.push({
     url: request.url().slice(0, 300), method: request.method(), error: request.failure()?.errorText || 'unknown',
@@ -418,8 +435,8 @@ try {
   evidence.error = String(error?.stack || error);
   if (page && !page.isClosed()) {
     evidence.failureDiagnostics = await page.evaluate(() => {
-      const safeStorage = (storage) => {
-        try { return { keys: Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(Boolean).slice(0, 80) }; }
+      const safeStorage = (getStorage) => {
+        try { const storage = getStorage(); return { keys: Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter(Boolean).slice(0, 80) }; }
         catch (error) { return { error: String(error) }; }
       };
       return {
@@ -428,7 +445,9 @@ try {
         html: document.documentElement?.outerHTML?.slice(0, 12000) || '',
         rootChildren: Array.from(document.body?.children || []).map(node => ({ tag: node.tagName, id: node.id, className: String(node.className || '').slice(0, 200), text: (node.innerText || '').slice(0, 500) })),
         scriptCount: document.scripts.length, stylesheetCount: document.styleSheets.length,
-        localStorage: safeStorage(localStorage), sessionStorage: safeStorage(sessionStorage),
+        localStorage: safeStorage(() => localStorage), sessionStorage: safeStorage(() => sessionStorage),
+        lifecycle: safeStorage(() => ({ get length() { return 1; }, key: () => '__storyImageLifecycle', getItem: key => sessionStorage.getItem(key) })),
+        lifecycleEvents: (() => { try { return JSON.parse(sessionStorage.getItem('__storyImageLifecycle') || '[]'); } catch (error) { return { error: String(error) }; } })(),
         serviceWorker: { supported: 'serviceWorker' in navigator, controller: Boolean(navigator.serviceWorker?.controller) },
       };
     }).catch(diagnosticError => ({ captureError: String(diagnosticError) }));
