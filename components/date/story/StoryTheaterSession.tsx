@@ -1530,7 +1530,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const pendingImageIncomplete = pendingTextRow?.metadata?.theaterImageIncomplete === true;
             const isSamePendingText = !typedText || text === String(pendingTextRow?.content || '').trim();
             if (!isReroll && pendingImageIncomplete && !retryImageTurn && isSamePendingText) {
-                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片并保留原文字后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'warning');
+                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片并保留原文字后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'info');
                 return;
             }
             const retryUserTurn = retry ? pendingUserTurn : [];
