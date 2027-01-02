@@ -296,4 +296,10 @@ describe('nested branch tree depth', () => {
 
         expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
     });
+
+    it('fails closed when a branch points to itself as its parent', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const selfParent = branch('self-parent', 'self-parent');
+        expect(getStoryBranchDepth(selfParent, [root, selfParent], 'root')).toBe(0);
+    });
 });
