@@ -119,6 +119,15 @@ try {
     viewport: { width: 430, height: 932 }, deviceScaleFactor: 1,
     isMobile: true, hasTouch: true, locale: 'zh-CN', timezoneId: 'America/New_York',
   });
+  // A mock-compatible API endpoint prevents any real provider call or credential use.
+  await context.addInitScript(() => {
+    localStorage.setItem('os_api_config', JSON.stringify({
+      baseUrl: location.origin + '/mock/v1',
+      apiKey: 'isolated-browser-test-only',
+      model: 'story-image-browser-mock',
+      stream: false,
+    }));
+  });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   page = await context.newPage();
   page.on('console', message => { if (message.type() === 'error') evidence.console.push(message.text().slice(0, 1000)); });
