@@ -19,6 +19,36 @@ export function filterStoryBranchesByRoot(
     return entries.filter(entry => entry.branch?.rootId === rootId);
 }
 
+/** Resolve a branch's visual depth inside its own root. Invalid, orphaned or cyclic
+ * parent chains fail closed to depth 0 instead of being displayed as trusted nesting. */
+export function getStoryBranchDepth(
+    entry: StoryTheaterEntry,
+    entries: StoryTheaterEntry[],
+    rootId?: string,
+): number {
+    const expectedRootId = rootId || entry.branch?.rootId;
+    if (!expectedRootId || entry.id === expectedRootId || entry.branch?.rootId !== expectedRootId) return 0;
+    const byId = new Map(entries.map(item => [item.id, item]));
+    const visited = new Set<string>([entry.id]);
+    let current = entry;
+    let depth = 0;
+
+    while (current.branch) {
+        if (current.branch.rootId !== expectedRootId) return 0;
+        const parentId = current.branch.parentId || current.branch.rootId;
+        if (parentId === expectedRootId) return depth + 1;
+        if (visited.has(parentId)) return 0;
+        visited.add(parentId);
+        const parent = byId.get(parentId);
+        if (!parent) return 0;
+        if (!parent.branch) return parent.id === expectedRootId ? depth + 1 : 0;
+        if (parent.branch.rootId !== expectedRootId) return 0;
+        depth += 1;
+        current = parent;
+    }
+    return 0;
+}
+
 export const DEFAULT_BRANCH_WORLD_CATEGORIES: StoryBranchWorldCategory[] = [
     { id: 'compass', label: '造梦罗盘世界' },
     { id: 'natural_dream', label: '自然梦境' },
