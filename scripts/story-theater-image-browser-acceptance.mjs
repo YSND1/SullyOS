@@ -46,9 +46,10 @@ async function waitForDateAppEntry(page) {
   while (Date.now() < deadline) {
     const sourceNotice = page.getByText('版本来源提醒', { exact: true });
     if (await sourceNotice.isVisible().catch(() => false)) {
-      const acknowledgeSource = page.getByRole('button', { name: '确定', exact: true });
-      await acknowledgeSource.waitFor({ state: 'visible', timeout: 8000 });
-      await acknowledgeSource.click({ timeout: 8000 });
+      // The notice uses a styled text container rather than a semantic button role.
+      const acknowledgeSource = page.getByText('确定', { exact: true });
+      await acknowledgeSource.first().waitFor({ state: 'visible', timeout: 8000 });
+      await clickVisible(acknowledgeSource, '确认版本来源提醒');
       record('通过真实按钮确认版本来源提醒');
       await page.waitForTimeout(250);
       continue;
