@@ -260,6 +260,16 @@ describe('nested branch tree depth', () => {
         expect(getStoryBranchDepth(cycleB, entries, 'root')).toBe(0);
     });
 
+    it('fails closed when a parent ID is duplicated and ancestry is ambiguous', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const validParent = branch('shared-parent', 'root');
+        const conflictingParent = branch('shared-parent', 'missing-root');
+        const child = branch('child-with-ambiguous-parent', 'shared-parent');
+        const entries = [root, validParent, conflictingParent, child];
+
+        expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
+    });
+
     it('rejects a parent chain that crosses into another root world', () => {
         const root = { id: 'root' } as import('../types').StoryTheaterEntry;
         const foreignRoot = { id: 'foreign-root' } as import('../types').StoryTheaterEntry;

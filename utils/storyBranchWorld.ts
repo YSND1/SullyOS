@@ -28,7 +28,12 @@ export function getStoryBranchDepth(
 ): number {
     const expectedRootId = rootId || entry.branch?.rootId;
     if (!expectedRootId || entry.id === expectedRootId || entry.branch?.rootId !== expectedRootId) return 0;
-    const byId = new Map(entries.map(item => [item.id, item]));
+    const byId = new Map<string, StoryTheaterEntry>();
+    const ambiguousIds = new Set<string>();
+    for (const item of entries) {
+        if (byId.has(item.id)) ambiguousIds.add(item.id);
+        else byId.set(item.id, item);
+    }
     const visited = new Set<string>([entry.id]);
     let current = entry;
     let depth = 0;
@@ -37,7 +42,7 @@ export function getStoryBranchDepth(
         if (current.branch.rootId !== expectedRootId) return 0;
         const parentId: string = String(current.branch.parentId || current.branch.rootId);
         if (parentId === expectedRootId) return depth + 1;
-        if (visited.has(parentId)) return 0;
+        if (visited.has(parentId) || ambiguousIds.has(parentId)) return 0;
         visited.add(parentId);
         const parent = byId.get(parentId);
         if (!parent) return 0;
