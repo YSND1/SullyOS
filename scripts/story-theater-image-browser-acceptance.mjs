@@ -18,7 +18,7 @@ const evidence = {
   commit: process.env.STORY_IMAGE_TEST_COMMIT || 'unknown',
   baseURL, fixtureId, fixtureTitle,
   startedAt: new Date().toISOString(),
-  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], cdp: [], database: {},
+  browser: { serviceWorkers: process.env.STORY_IMAGE_SERVICE_WORKERS || 'allow' }, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], cdp: [], database: {},
 };
 function record(name, detail = {}) {
   evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
@@ -233,6 +233,7 @@ try {
   context = await browser.newContext({
     viewport: { width: 430, height: 932 }, deviceScaleFactor: 1,
     isMobile: true, hasTouch: true, locale: 'zh-CN', timezoneId: 'America/New_York',
+    serviceWorkers: process.env.STORY_IMAGE_SERVICE_WORKERS === 'block' ? 'block' : 'allow',
   });
   // A mock-compatible API endpoint prevents any real provider call or credential use.
   await context.addInitScript(() => {
