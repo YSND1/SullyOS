@@ -159,8 +159,8 @@ try {
     await consentCheckbox.waitFor({ state: 'visible', timeout: 10000 });
     await consentCheckbox.click();
     const acceptButton = page.getByRole('button', { name: '同意并继续', exact: true });
-    await acceptButton.waitFor({ state: 'enabled', timeout: 5000 });
-    await acceptButton.click();
+    // Playwright click auto-waits for the consent button to become enabled.
+    await acceptButton.click({ timeout: 10000 });
     await consentHeading.waitFor({ state: 'detached', timeout: 10000 });
     record('通过首次启动确认页面的真实勾选和同意按钮进入应用');
   }
