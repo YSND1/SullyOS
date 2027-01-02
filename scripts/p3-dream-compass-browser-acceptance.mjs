@@ -78,8 +78,12 @@ async function passFirstRunGate(page) {
 }
 
 async function passUnofficialSourceGate(page) {
-  const confirmation = page.getByRole('button', { name: /确定/ });
-  if (!(await confirmation.count())) return;
+  const sourceWarning = page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true });
+  if (!(await sourceWarning.count())) return;
+  const confirmation = page.getByRole('button', { name: '确定', exact: true });
+  if (!(await confirmation.count())) {
+    throw new Error('检测到版本来源提醒正文，但没有找到对应的确定按钮。');
+  }
   const deadline = Date.now() + 20000;
   while (!(await confirmation.first().isEnabled().catch(() => false))) {
     if (Date.now() > deadline) {
@@ -88,9 +92,7 @@ async function passUnofficialSourceGate(page) {
     await page.waitForTimeout(250);
   }
   await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
-  await page.waitForTimeout(500);
-  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
-    .waitFor({ state: 'hidden', timeout: 10000 });
+  await sourceWarning.waitFor({ state: 'hidden', timeout: 10000 });
   recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
 }
 
@@ -158,9 +160,29 @@ async function clickAppEntry(page) {
 
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
-    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
-    await page.waitForTimeout(1200);
-    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
+    try {
+      await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
+    } catch (clickError) {
+      // The source gate can mount in the same render cycle as the splash
+      // click. If that detaches the splash node, acknowledge the real gate,
+      // re-query the DOM, and only then retry the still-visible splash.
+      await page.waitForTimeout(350);
+      await passUnofficialSourceGate(page);
+      await page.waitForTimeout(250);
+      const refreshedSplash = page.getByText('轻触进入', { exact: true });
+      if (!(await refreshedSplash.count())) {
+        const launcherReady = await page.locator('[data-launcher-item="date"]').isVisible().catch(() => false);
+        if (!launcherReady) throw clickError;
+      } else {
+        await clickVisible(refreshedSplash, '通过版本来源提醒后重新点击 SullyOS 启动画面');
+      }
+    }
+    await page.waitForTimeout(700);
+    // The version-source acknowledgement is intentionally shown after splash
+    // entry in some first-run sequences; handle both timing variants.
+    await passUnofficialSourceGate(page);
+    await page.waitForTimeout(300);
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面并处理可能延迟出现的版本来源提醒');
   }
 
   const currentBodyText = await page.locator('body').innerText().catch(() => '');
