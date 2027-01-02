@@ -78,8 +78,13 @@ async function passFirstRunGate(page) {
 }
 
 async function passUnofficialSourceGate(page) {
-  const confirmation = page.getByRole('button', { name: /确定/ });
-  if (!(await confirmation.count())) return;
+  const sourceWarning = page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true });
+  if (!(await sourceWarning.count())) return;
+  // The button appends its live countdown (e.g. "确定（10 秒）") to the accessible name.
+  const confirmation = page.getByRole('button', { name: /^确定/ });
+  if (!(await confirmation.count())) {
+    throw new Error('检测到版本来源提醒正文，但没有找到对应的确定按钮。');
+  }
   const deadline = Date.now() + 20000;
   while (!(await confirmation.first().isEnabled().catch(() => false))) {
     if (Date.now() > deadline) {
@@ -88,9 +93,7 @@ async function passUnofficialSourceGate(page) {
     await page.waitForTimeout(250);
   }
   await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
-  await page.waitForTimeout(500);
-  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
-    .waitFor({ state: 'hidden', timeout: 10000 });
+  await sourceWarning.waitFor({ state: 'hidden', timeout: 10000 });
   recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
 }
 
@@ -149,16 +152,86 @@ async function passSupportReceiptGate(page) {
   }
 }
 
-async function clickAppEntry(page) {
-  const splashEntry = page.getByText('轻触进入', { exact: true });
-  if (await splashEntry.count()) {
-    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
-    await page.waitForTimeout(1200);
-    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
+/**
+ * The simulation can relock the phone while asynchronous startup notices are
+ * being checked. Treat a visible lock screen as a real UI state, tap the
+ * original unlock surface, and wait for the launcher before opening an app.
+ */
+async function ensureLauncherUnlocked(page) {
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await dateApp.isVisible().catch(() => false)) {
+      recordStep('见面桌面图标已可见，无需额外解锁', { attempt });
+      return;
+    }
+
+    const bodyText = await page.locator('body').innerText().catch(() => '');
+    if (!bodyText.toLowerCase().includes('tap to unlock')) break;
+
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    if (!(await lockScreenRoot.count())) {
+      throw new Error('检测到自动锁屏，但没有找到真实的解锁点击容器。');
+    }
+    await capture(page, `05-relock-before-launcher-${attempt + 1}.png`);
+    await clickVisible(lockScreenRoot, '自动锁屏后重新点击真实解锁容器');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await dateApp.waitFor({ state: 'visible', timeout: 12000 });
+    recordStep('检测到启动公告处理期间自动锁屏，并通过真实 UI 重新解锁', { attempt: attempt + 1 });
   }
 
+  if (!(await dateApp.isVisible().catch(() => false))) {
+    const diagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 2500),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        visible: Boolean(element.getClientRects().length),
+        text: (element.innerText || '').trim().slice(0, 120),
+      })).slice(0, 40),
+    }));
+    recordStep('自动锁屏恢复后桌面仍未可见', diagnostics);
+    throw new Error('启动公告处理结束后未能恢复到已解锁桌面。');
+  }
+}
+
+async function clickAppEntry(page) {
+  // The source acknowledgement dialog can appear after the home splash has
+  // rendered. Dismiss that gate first; otherwise the splash button may be
+  // detached while its overlay is mounted and Playwright clicks a stale node.
   await passUnofficialSourceGate(page);
   await page.waitForTimeout(700);
+
+  const splashEntry = page.getByText('轻触进入', { exact: true });
+  if (await splashEntry.count()) {
+    try {
+      await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
+    } catch (clickError) {
+      // The source gate can mount in the same render cycle as the splash
+      // click. If that detaches the splash node, acknowledge the real gate,
+      // re-query the DOM, and only then retry the still-visible splash.
+      await page.waitForTimeout(350);
+      await passUnofficialSourceGate(page);
+      await page.waitForTimeout(250);
+      const refreshedSplash = page.getByText('轻触进入', { exact: true });
+      if (!(await refreshedSplash.count())) {
+        const launcherReady = await page.locator('[data-launcher-item="date"]').isVisible().catch(() => false);
+        if (!launcherReady) throw clickError;
+      } else {
+        await clickVisible(refreshedSplash, '通过版本来源提醒后重新点击 SullyOS 启动画面');
+      }
+    }
+    await page.waitForTimeout(700);
+    // The version-source acknowledgement is intentionally shown after splash
+    // entry in some first-run sequences; handle both timing variants.
+    await passUnofficialSourceGate(page);
+    await page.waitForTimeout(300);
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面并处理可能延迟出现的版本来源提醒');
+  }
 
   const currentBodyText = await page.locator('body').innerText().catch(() => '');
   if (currentBodyText.toLowerCase().includes('tap to unlock')) {
@@ -185,7 +258,8 @@ async function clickAppEntry(page) {
   await passUsageLicenseGate(page);
   await passFirstUseTutorial(page);
   await passSupportReceiptGate(page);
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(300);
+  await ensureLauncherUnlocked(page);
 
   const startupDiagnostics = await page.evaluate(() => ({
     bodyText: (document.body?.innerText || '').slice(0, 2500),
@@ -244,6 +318,56 @@ async function openCompass(page) {
   await page.getByRole('heading', { name: '分支世界索引' }).waitFor({
     state: 'visible',
     timeout: 15000,
+  });
+}
+
+async function readStoryTheaterPersistenceDiagnostics(page) {
+  return page.evaluate(async () => {
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const appEntries = await DB.getStoryTheaters();
+    const databases = await indexedDB.databases();
+    const stores = [];
+    for (const metadata of databases) {
+      if (!metadata.name) continue;
+      const request = indexedDB.open(metadata.name);
+      const db = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('IndexedDB diagnostic open failed'));
+        request.onblocked = () => reject(new Error('IndexedDB diagnostic open was blocked'));
+      });
+      const objectStoreNames = Array.from(db.objectStoreNames);
+      if (objectStoreNames.includes('story_theaters')) {
+        const transaction = db.transaction('story_theaters', 'readonly');
+        const read = transaction.objectStore('story_theaters').getAll();
+        const entries = await new Promise((resolve, reject) => {
+          read.onsuccess = () => resolve(read.result || []);
+          read.onerror = () => reject(read.error || new Error('IndexedDB diagnostic read failed'));
+        });
+        stores.push({
+          databaseName: metadata.name,
+          databaseVersion: db.version,
+          count: entries.length,
+          ids: entries.map(entry => entry.id).sort(),
+        });
+      }
+      db.close();
+    }
+    return {
+      appDatabaseIds: appEntries.map(entry => entry.id).sort(),
+      appDatabaseCount: appEntries.length,
+      stores,
+      pageStoryRows: Array.from(document.querySelectorAll('[data-testid="story-entry-row"]'))
+        .map(row => row.getAttribute('data-story-entry-id')).filter(Boolean).sort(),
+      visibleDialogs: Array.from(document.querySelectorAll('[role="dialog"]'))
+        .filter(dialog => dialog.getClientRects().length > 0)
+        .map(dialog => dialog.innerText.slice(0, 500)),
+      visibleAlerts: Array.from(document.querySelectorAll('[role="alert"]'))
+        .filter(alert => alert.getClientRects().length > 0)
+        .map(alert => alert.innerText.slice(0, 500)),
+      visibleToastText: (document.body?.innerText || '').split('\\n').filter(line =>
+        /删除|失败|保留|剧情记录/.test(line),
+      ).slice(-12),
+    };
   });
 }
 
@@ -919,6 +1043,180 @@ try {
   await capture(page, '12-reopened-compass-after-reload.png');
   recordStep('刷新后重新进入造梦罗盘，仍可搜索定位已返回分支');
 
+  // Deleting a nested branch removes its descendants only; the parent, siblings
+  // and other nested trees must remain. Deleting the root then removes its
+  // complete family, using the same real UI confirmation flow.
+  await page.getByPlaceholder('搜索世界、身份、状态标签…').fill('');
+  const deletableNestedRow = page.locator('[data-testid="branch-world-row"]')
+    .filter({ hasText: 'P3真实二级嵌套世界' });
+  await deletableNestedRow.waitFor({ state: 'visible', timeout: 12000 });
+  await clickVisible(
+    deletableNestedRow.getByRole('button', { name: /删除分支/ }),
+    '打开真实二级分支的子树删除确认',
+  );
+  const subtreeDialog = page.getByRole('dialog');
+  await subtreeDialog.getByRole('heading', { name: '删除这个分支及其后代？' }).waitFor({ state: 'visible' });
+  assert.match(await subtreeDialog.innerText(), /2 条剧情记录/);
+  await clickVisible(subtreeDialog.getByRole('button', { name: '删除分支及后代' }), '确认仅删除二级分支与三级后代');
+  await subtreeDialog.waitFor({ state: 'hidden', timeout: 20000 });
+  const rootStoryRow = page.locator('[data-testid="story-entry-row"][data-story-entry-id="p3-e2e-root"]');
+  await rootStoryRow.waitFor({ state: 'visible', timeout: 12000 });
+  await page.waitForTimeout(500);
+  let afterSubtreeDelete = await readFixtureDatabase(page);
+  const subtreeDeleteDiagnostics = await readStoryTheaterPersistenceDiagnostics(page);
+  recordStep('二级子树删除后的应用数据库、原生 IndexedDB 与页面状态诊断', subtreeDeleteDiagnostics);
+  assert.equal(afterSubtreeDelete.length, 5, '删除二级分支子树后剧情记录数量不符合预期');
+  assert.deepEqual(
+    afterSubtreeDelete.map(entry => entry.id).sort(),
+    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested', 'p3-e2e-nested-third'].sort(),
+    '删除二级分支时误删了主线、上级或兄弟分支',
+  );
+  assert.equal(afterSubtreeDelete.find(entry => entry.id === branchEntry.id)?.parentId, 'p3-e2e-root');
+  assert.equal(afterSubtreeDelete.find(entry => entry.id === 'p3-e2e-nested-third')?.parentId, 'p3-e2e-nested');
+  evidence.database.afterNestedSubtreeDelete = afterSubtreeDelete;
+  await capture(page, '13-nested-subtree-deleted-siblings-preserved.png');
+  recordStep('真实 UI 删除二级分支时同步删除三级后代，并保留主线、上级、兄弟分支及其他嵌套树');
+
+  await clickVisible(rootStoryRow.getByRole('button', { name: /删除剧情/ }), '打开主线及其全部分支树删除确认');
+  const rootDeleteDialog = page.locator('div[role="dialog"][aria-labelledby="delete-story-title"]');
+  await rootDeleteDialog.getByRole('heading', { name: '删除这条主线及全部分支？' }).waitFor({ state: 'visible' });
+  assert.match(await rootDeleteDialog.innerText(), /5 条剧情记录/);
+  await clickVisible(rootDeleteDialog.getByRole('button', { name: '删除主线及分支树' }), '确认删除完整主线家族');
+
+  // The confirmation surface stays open while deletion is processing. Do not
+  // treat a transient empty app-side read as completion: wait for the actual
+  // delete handler to close its confirmation surface, and safely preserve any
+  // separately linked Daily Archive snapshots if their choice prompt appears.
+  const linkedArchiveChoices = [];
+  const deleteDeadline = Date.now() + 60000;
+  while (Date.now() < deleteDeadline) {
+    const linkedArchiveDialog = page.locator('dialog[aria-label="同步删除日度记忆"]');
+    if (await linkedArchiveDialog.isVisible().catch(() => false)) {
+      const preserveSnapshot = linkedArchiveDialog.getByRole('button', {
+        name: '否，取消链接并保留原始快照',
+        exact: true,
+      });
+      await clickVisible(preserveSnapshot, '保留独立日度记忆快照并仅解除来源链接');
+      linkedArchiveChoices.push('keep_snapshot_unlink_source');
+      recordStep('主线家族删除期间保留独立日度记忆快照，仅解除过期剧情来源链接');
+      continue;
+    }
+    if (!(await rootDeleteDialog.isVisible().catch(() => false))) break;
+    await page.waitForTimeout(250);
+  }
+  await rootDeleteDialog.waitFor({ state: 'hidden', timeout: 10000 });
+  const rootDeleteDiagnostics = await readStoryTheaterPersistenceDiagnostics(page);
+  const afterFamilyDelete = await readFixtureDatabase(page);
+  evidence.database.afterMainlineFamilyDelete = {
+    rawEntries: afterFamilyDelete,
+    diagnostics: rootDeleteDiagnostics,
+    linkedArchiveChoices,
+  };
+  recordStep('主线整树删除结束后的应用数据库、原生 IndexedDB 与页面状态诊断', {
+    ...rootDeleteDiagnostics,
+    rawEntryIds: afterFamilyDelete.map(entry => entry.id).sort(),
+    linkedArchiveChoices,
+  });
+  await capture(page, '14-mainline-family-deleted.png');
+  assert.equal(rootDeleteDiagnostics.appDatabaseCount, 0, '删除主线结束后应用数据库仍有剧情记录');
+  assert.ok(
+    rootDeleteDiagnostics.stores.length > 0 && rootDeleteDiagnostics.stores.every(store => store.count === 0),
+    '删除主线结束后原生 IndexedDB 的 story_theaters 存储仍有记录',
+  );
+  assert.equal(rootDeleteDiagnostics.pageStoryRows.length, 0, '删除主线结束后页面仍渲染剧情行');
+  assert.equal(afterFamilyDelete.length, 0, '删除主线结束后原生 IndexedDB 仍有分支残留');
+  assert.ok(
+    rootDeleteDiagnostics.visibleToastText.some(text => /已按后代优先顺序删除 5 条剧情记录/.test(text)),
+    '主线整树删除没有显示完整成功结果',
+  );
+  recordStep('真实 UI 删除主线时，5 条剧情记录均从应用数据库和原生 IndexedDB 删除；关联日度记忆快照不被误删');
+
+  const storyMemoryIsolationAudit = await page.evaluate(async () => {
+    const [story, contextModule] = await Promise.all([
+      import(new URL('/utils/storyTheater.ts', window.location.href).href),
+      import(new URL('/utils/context.ts', window.location.href).href),
+    ]);
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const profile = {
+      id: 'p3-browser-story-memory-isolation',
+      name: 'P3隔离验收角色',
+      systemPrompt: '仅用于验证 ContextBuilder 来源隔离。',
+      memoryPalaceEnabled: false,
+      activeMemoryMonths: [monthKey],
+      mountedWorldbooks: [],
+      memories: [
+        { id: 'p3-ordinary-daily', date: monthKey + '-01', summary: 'P3普通日常记忆保留', mood: 'palace' },
+        { id: 'p3-story-source', date: monthKey + '-01', summary: 'P3旧世来源引用记忆不得进入提示词', mood: 'palace', storySourceRefs: [{ storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch', messageId: 501 }] },
+        { id: 'p3-legacy-story', date: monthKey + '-01', summary: 'P3旧版story mood记忆不得进入提示词', mood: 'story' },
+        { id: 'p3-linked-story', date: monthKey + '-01', summary: 'P3链接Story节点记忆不得进入提示词', mood: 'palace', palaceMemoryId: 'p3-story-node' },
+      ],
+      refinedMemories: { [monthKey]: 'P3不透明月度故事摘要不得进入提示词' },
+    };
+    const memoryProjection = story.buildStoryTheaterCharacterMemoryProjection(profile, new Set(['p3-story-node']));
+    const actor = { ...profile, ...memoryProjection };
+    const core = await contextModule.ContextBuilder.buildCoreContext(
+      actor,
+      { id: 'p3-browser-memory-user', name: 'P3验收用户', bio: '' },
+      true,
+      undefined,
+      { skipUserProfile: true },
+      { skipTimeAwareness: true },
+      { skipRoomPlates: true },
+    );
+    const recentMessages = story.filterStoryTheaterMirrorsFromUnscopedRecentContext([
+      { id: 1, role: 'assistant', content: 'P3普通最近聊天', timestamp: 1, metadata: { source: 'chat' } },
+      { id: 2, role: 'assistant', content: 'P3旧世镜像不得进入最近历史', timestamp: 2, metadata: { source: 'story_theater_memory', theaterId: 'old-life', theaterCentralId: 900 } },
+      { id: 3, role: 'assistant', content: 'P3旧版镜像不得进入最近历史', timestamp: 3, metadata: { memoryStoryScope: { storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch' }, theaterCentralId: 901 } },
+    ]);
+    return {
+      ordinaryDailyMemoryVisible: core.includes('P3普通日常记忆保留'),
+      sourceBackedStoryHidden: !core.includes('P3旧世来源引用记忆不得进入提示词'),
+      legacyStoryMoodHidden: !core.includes('P3旧版story mood记忆不得进入提示词'),
+      palaceLinkedStoryHidden: !core.includes('P3链接Story节点记忆不得进入提示词'),
+      opaqueMonthlySummaryHidden: !core.includes('P3不透明月度故事摘要不得进入提示词'),
+      filteredRecentIds: recentMessages.map(message => message.id),
+    };
+  });
+  evidence.storyMemoryIsolation = storyMemoryIsolationAudit;
+  recordStep('真实 ContextBuilder 提示词核对：保留普通日常记忆并隔离 Story 日志、旧版剧情摘要及旧世镜像', storyMemoryIsolationAudit);
+  assert.equal(storyMemoryIsolationAudit.ordinaryDailyMemoryVisible, true, '普通日常记忆被意外清空');
+  assert.equal(storyMemoryIsolationAudit.sourceBackedStoryHidden, true, 'Story 来源引用日度记忆仍绕过 Epistemic 过滤');
+  assert.equal(storyMemoryIsolationAudit.legacyStoryMoodHidden, true, '旧版 Story mood 日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.palaceLinkedStoryHidden, true, '关联 Story MemoryNode 的日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.opaqueMonthlySummaryHidden, true, '不透明月度总结仍绕过来源授权进入提示词');
+  assert.deepEqual(storyMemoryIsolationAudit.filteredRecentIds, [1], '旧世 Story 镜像仍留在未限定范围的最近历史');
+  await capture(page, '15-story-memory-epistemic-context-isolation.png');
+
+  const branchStateRevisionAudit = await page.evaluate(async () => {
+    const { applyBranchStateUpdates } = await import(new URL('/utils/storyBranchWorld.ts', window.location.href).href);
+    const participants = [{ id: 'p3-state-actor', name: 'P3状态验收角色' }];
+    const original = applyBranchStateUpdates([], {
+      add: [{ participantId: 'p3-state-actor', label: '原回复状态' }], resolve: [],
+    }, participants, 10, { messageId: 100, revision: 1 });
+    const originalTag = original.find(tag => tag.label === '原回复状态');
+    const withReplacement = applyBranchStateUpdates(original, {
+      add: [{ participantId: 'p3-state-actor', label: '旧版新增状态' }],
+      resolve: [{ participantId: 'p3-state-actor', label: '原回复状态' }],
+    }, participants, 20, { messageId: 200, revision: 1 });
+    const afterReroll = applyBranchStateUpdates(withReplacement, { add: [], resolve: [] },
+      participants, 30, { messageId: 200, revision: 2, supersedesRevision: 1 });
+    return {
+      originalTagWasCreated: originalTag?.sourceMessageId === 100 && originalTag?.sourceRevision === 1,
+      priorResolutionWasReversed: afterReroll.find(tag => tag.label === '原回复状态')?.active === true,
+      supersededAdditionWasDisabled: afterReroll.find(tag => tag.label === '旧版新增状态')?.active === false,
+      supersededAdditionKeptProvenance: afterReroll.find(tag => tag.label === '旧版新增状态')?.sourceRevision === 1,
+    };
+  });
+  evidence.branchStateRevisionRollback = branchStateRevisionAudit;
+  recordStep('真实 Chromium 加载应用模块，核验重生成只撤销原回复 revision 的状态增删', branchStateRevisionAudit);
+  assert.deepEqual(branchStateRevisionAudit, {
+    originalTagWasCreated: true,
+    priorResolutionWasReversed: true,
+    supersededAdditionWasDisabled: true,
+    supersededAdditionKeptProvenance: true,
+  }, '分支状态未按原回复 revision 精确回滚');
+
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
   }
@@ -926,7 +1224,7 @@ try {
   evidence.finishedAt = new Date().toISOString();
   evidence.result = 'passed';
   await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
-  console.log('[P3-E2E] PASS: Dream Compass navigation, branch creation, timeline, return, categories/tags, search, and IndexedDB persistence.');
+  console.log('[P3-E2E] PASS: Dream Compass navigation, nested branch lifecycle, classification/tags, structured carryover, persistence, subtree deletion and complete family deletion.');
 } catch (error) {
   evidence.finishedAt = new Date().toISOString();
   evidence.result = 'failed';
