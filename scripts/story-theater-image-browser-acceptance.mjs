@@ -39,28 +39,43 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见控件：' + label + '（匹配数 ' + count + '）');
 }
 async function waitForDateAppEntry(page) {
-  // First-run order: legal consent -> unofficial-source notice -> welcome screen -> app.
-  const sourceNotice = page.getByText('版本来源提醒', { exact: true });
-  if (await sourceNotice.isVisible().catch(() => false)) {
-    await clickVisible(page.getByRole('button', { name: '确定', exact: true }), '确认版本来源提醒');
-    record('通过真实按钮确认版本来源提醒');
+  // First-run overlays can appear asynchronously in this order:
+  // legal consent -> welcome -> unofficial-source notice -> app.
+  // Re-check until the home tile is visible instead of checking each overlay once.
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const sourceNotice = page.getByText('版本来源提醒', { exact: true });
+    if (await sourceNotice.isVisible().catch(() => false)) {
+      await clickVisible(page.getByRole('button', { name: '确定', exact: true }), '确认版本来源提醒');
+      record('通过真实按钮确认版本来源提醒');
+      await page.waitForTimeout(250);
+      continue;
+    }
+
+    const welcomeEntry = page.getByText('轻触进入', { exact: true });
+    if (await welcomeEntry.isVisible().catch(() => false)) {
+      await clickVisible(welcomeEntry, '进入 SullyOS 欢迎页');
+      record('通过真实按钮进入欢迎页');
+      await page.waitForTimeout(250);
+      continue;
+    }
+
+    const candidates = [
+      page.getByRole('button', { name: /见面/ }),
+      page.getByRole('button', { name: /约会/ }),
+      page.getByText('见面', { exact: true }),
+    ];
+    for (const candidate of candidates) {
+      const count = await candidate.count().catch(() => 0);
+      for (let index = 0; index < count; index += 1) {
+        if (await candidate.nth(index).isVisible().catch(() => false)) return;
+      }
+    }
+    await page.waitForTimeout(300);
   }
-  const welcomeEntry = page.getByText('轻触进入', { exact: true });
-  if (await welcomeEntry.isVisible().catch(() => false)) {
-    await clickVisible(welcomeEntry, '进入 SullyOS 欢迎页');
-    record('通过真实按钮进入欢迎页');
-  }
-  try {
-    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button => {
-      const rect = button.getBoundingClientRect();
-      const style = window.getComputedStyle(button);
-      const label = [button.innerText, button.getAttribute('aria-label'), button.getAttribute('title')].filter(Boolean).join(' ');
-      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && /见面|约会/.test(label);
-    }), null, { timeout: 30000 });
-  } catch {
-    const pageText = await page.locator('body').innerText().catch(() => '');
-    throw new Error('应用在等待 30 秒后仍没有显示“见面/约会”入口。当前页面文本：' + pageText.slice(0, 3000));
-  }
+
+  const pageText = await page.locator('body').innerText().catch(() => '');
+  throw new Error('应用在等待 30 秒后仍没有显示“见面/约会”入口。当前页面文本：' + pageText.slice(0, 3000));
 }
 async function enterStory(page) {
   await clickVisible(page.getByRole('button').filter({ hasText: fixtureTitle }).first(), '打开图片验收剧情');
