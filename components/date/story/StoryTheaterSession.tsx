@@ -1485,14 +1485,55 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             if (rerollTarget && !isReroll) return;
             const openingPrompt = `请直接写出「${entry.title}」的第一幕。${entry.premise ? `剧情介绍：${entry.premise}` : '没有额外剧情介绍，请根据角色、世界与预设自然建立场景。'}直接开始，不要求补充信息，也不要替当前由你执笔的身份做重大决定。`;
             const typedText = input.trim();
+            const selectedFiles = selectedImages;
+            const hasSelectedImages = selectedFiles.length > 0;
+            const collectUserTurn = (rows: Message[], end: number) => {
+                let start = end;
+                while (start > 0 && rows[start - 1].role === 'user') start -= 1;
+                return rows.slice(start, end);
+            };
             const rerollIndex = isReroll ? before.findIndex(message => message.id === rerollTarget?.id) : -1;
-            const previousUser = rerollIndex > 0 ? [...before.slice(0, rerollIndex)].reverse().find(message => message.role === 'user') : undefined;
-            const assistantOpening = !isReroll && !continueRequested && before.length === 0 && entry.openingMode === 'assistant' && !typedText;
+            const previousUserTurn = isReroll ? collectUserTurn(before, rerollIndex) : [];
+            const previousUser = [...previousUserTurn].reverse().find(message => message.type !== 'image')
+                || previousUserTurn[previousUserTurn.length - 1];
+            const assistantOpening = !isReroll && !continueRequested && before.length === 0
+                && entry.openingMode === 'assistant' && !typedText && !hasSelectedImages;
             const text = isReroll
-                ? (previousUser?.content.trim() || openingPrompt)
-                : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : '')));
-            if (!text) return;
-            const retry = !isReroll && latest?.role === 'user' && latest.content === text;
+                ? (previousUser?.type === 'image' ? '请根据之前发送的图片重新生成这段剧情。' : String(previousUser?.content || '').trim() || openingPrompt)
+                : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText
+                    || (hasSelectedImages ? '请结合我发送的图片推进当前剧情。' : getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : ''))));
+            if (!text && !hasSelectedImages) return;
+            const pendingUserTurn = latest?.role === 'user' ? collectUserTurn(before, before.length) : [];
+            const pendingTextRow = [...pendingUserTurn].reverse().find(message => message.type !== 'image');
+            const selectedImageDescriptors = selectedFiles.map(selected => ({
+                name: selected.file.name,
+                size: selected.file.size,
+                lastModified: selected.file.lastModified,
+                original: selected.original,
+            }));
+            const pendingImageTurnId = typeof pendingTextRow?.metadata?.theaterImageTurnId === 'string'
+                ? pendingTextRow.metadata.theaterImageTurnId
+                : '';
+            const retryImageTurn = hasSelectedImages
+                && pendingTextRow?.metadata?.theaterImageIncomplete === true
+                && Boolean(pendingImageTurnId)
+                && text === String(pendingTextRow?.content || '').trim()
+                && JSON.stringify(pendingTextRow.metadata?.theaterImageFiles || []) === JSON.stringify(selectedImageDescriptors);
+            const retry = !isReroll && latest?.role === 'user' && (
+                retryImageTurn
+                || (!hasSelectedImages && (
+                    latest.content === text
+                    || pendingTextRow?.content === text
+                    || (!typedText && Boolean(getPendingStoryRetryInput(before)))
+                ))
+            );
+            const pendingImageIncomplete = pendingTextRow?.metadata?.theaterImageIncomplete === true;
+            const isSamePendingText = !typedText || text === String(pendingTextRow?.content || '').trim();
+            if (!isReroll && pendingImageIncomplete && !retryImageTurn && isSamePendingText) {
+                addToast('上次图片楼层尚未全部保存。请重新选择同一组图片并保留原文字后重试；不要只重试文字，以免遗漏图片或重复写入剧情。', 'warning');
+                return;
+            }
+            const retryUserTurn = retry ? pendingUserTurn : [];
             if (!isReroll && !retry && !continueRequested && typedText
                 && instructionAudience === 'selected_participants'
                 && instructionRecipients.filter(id => actors.some(actor => actor.id === id)).length === 0) {
@@ -1508,12 +1549,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
             const isContinueTurn = isReroll
                 ? previousUser?.metadata?.theaterContinue === true
-                : continueRequested || (retry && latest?.metadata?.theaterContinue === true);
+                : continueRequested || (retry && (pendingTextRow?.metadata?.theaterContinue === true || latest?.metadata?.theaterContinue === true));
             const modelText = isContinueTurn ? buildStoryContinueInstruction(promptIdentityName) : text;
             const instructionMetadataForTurn = isReroll
                 ? previousUser?.metadata
                 : retry
-                    ? latest?.metadata
+                    ? pendingTextRow?.metadata
                     : (continueRequested || assistantOpening)
                         ? { theaterInstructionAudience: 'all_participants', theaterInstructionPolicyVersion: 1 }
                         : instructionAudienceMetadata;
@@ -1521,22 +1562,50 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 const draft = affinityDrafts[actor.id] || EMPTY_AFFINITY_DRAFT;
                 return normalizeAffinityInput({ ...draft, characterId: actor.id, characterName: actor.name }, actor);
             }).filter((value): value is StoryAffinityInput => Boolean(value)) : [];
-            const savedAffinityInputs = affinityInputsFromMessage(isReroll ? previousUser : retry ? latest : undefined, actors);
+            const savedAffinityInputs = affinityInputsFromMessage(isReroll ? previousUser : retry ? pendingTextRow : undefined, actors);
             const rerollAffinityInputs = isReroll ? affinityInputsFromMessage(rerollTarget, actors) : [];
             const affinityInputs = savedAffinityInputs.length > 0 ? savedAffinityInputs : rerollAffinityInputs.length > 0 ? rerollAffinityInputs : draftAffinityInputs;
-            const userMessageId = isReroll
-                ? (previousUser?.id || 0)
-                : assistantOpening
-                    ? 0
-                    : retry
-                        ? latest.id
-                        : await saveCentralAndMirrors('user', text, {
+            const userTurnRows = isReroll ? previousUserTurn : retry ? retryUserTurn : [];
+            const userMessageIds = new Set<number>(userTurnRows.map(message => message.id));
+            const imageRefs = userTurnRows.filter(message => message.type === 'image')
+                .map(message => String(message.content || '')).filter(Boolean);
+            if (!isReroll && !assistantOpening && (!retry || retryImageTurn)) {
+                if (hasSelectedImages) {
+                    const persisted = await persistStoryTheaterImageTurn({
+                        text,
+                        selectedImages: selectedFiles,
+                        baseMetadata: {
                             ...(instructionMetadataForTurn || {}),
                             ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
                             ...(isContinueTurn ? { theaterContinue: true } : {}),
-                        });
+                        },
+                        retryImageTurn,
+                        pendingImageTurnId,
+                        createTurnId: makeStoryTheaterId,
+                        processImage: file => processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true }),
+                        putBlob: putImageBlobDeduped,
+                        saveMessage: saveCentralAndMirrors,
+                        updateMessageMetadata: (messageId, update) => DB.updateMessageMetadata(
+                            messageId,
+                            previous => update((previous || {}) as Record<string, unknown>),
+                        ),
+                    });
+                    persisted.userMessageIds.forEach(id => userMessageIds.add(id));
+                    persisted.imageRefs.forEach(token => {
+                        if (!imageRefs.includes(token)) imageRefs.push(token);
+                    });
+                    setSelectedImages([]);
+                } else {
+                    const userMessageId = await saveCentralAndMirrors('user', text, {
+                        ...(instructionMetadataForTurn || {}),
+                        ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
+                        ...(isContinueTurn ? { theaterContinue: true } : {}),
+                    });
+                    userMessageIds.add(userMessageId);
+                }
+                savedInput = !continueRequested && (!!typedText || hasSelectedImages);
+            }
             if (!isReroll && !assistantOpening) {
-                savedInput = !continueRequested && !!typedText;
                 await loadMessages();
             }
             throwIfAborted(generation.signal);
@@ -1550,7 +1619,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             const current = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
                 .sort((a, b) => a.id - b.id);
-            const history = current.filter(message => message.id !== userMessageId && message.id !== rerollTarget?.id);
+            const history = current.filter(message => !userMessageIds.has(message.id) && message.id !== rerollTarget?.id);
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             throwIfAborted(generation.signal);
@@ -1615,7 +1684,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                     promptEntry, modelText, instructionMetadataForTurn, resolvedInstructionTarget,
                 ) ?? instructionFallback;
                 const promptModelInput = appendStoryAffinityInputs(projectedInstruction, scopedAffinityInputs);
-                const pendingTurn = { role: 'user' as const, content: buildStoryTheaterUserInstructionEnvelope(promptModelInput) };
+                const pendingTurn = { role: 'user' as const, content: buildStoryUserTurnContent(buildStoryTheaterUserInstructionEnvelope(promptModelInput), imageRefs) };
                 const hasRestrictedParticipant = !!promptEntry.branch?.world && [
                     'user', ...actors.map(actor => actor.id),
                 ].some(id => resolveBranchParticipantMemoryMode(promptEntry.branch?.world, id) !== 'retain');
@@ -1909,7 +1978,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             setSending(false);
             setRerollingId(null);
         }
-    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContext, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, knowledgeScopeMetadata, instructionAudienceMetadata, instructionAudience, instructionRecipients, loadMessages, mask, memoryActors, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldbookOwners, worldTriggerConfig]);
+    }, [canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContext, buildActorContexts, buildMaskMemoryContext, callCompletion, compassTrigger, effectivePreset, entry, familyEntries, ignoredCompassTriggerText, independentRecall, input, selectedImages, knowledgeScopeMetadata, instructionAudienceMetadata, instructionAudience, instructionRecipients, loadMessages, mask, memoryActors, onEntryChange, onReturnToMainline, promptIdentityName, saveCentralAndMirrors, selectedBooks, statusParticipants, threadId, worldbookOwners, worldTriggerConfig]);
 
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const floorCountLabel = historyState === 'failed' ? '楼层读取失败' : historyState === 'loading' ? '正在读取楼层'
