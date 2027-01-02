@@ -20,12 +20,17 @@ import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } 
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
-import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
+import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Compass, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Image as ImageIcon, Key, MagnifyingGlass, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
 import TokenImg from '../../os/TokenImg';
+import ChatImage from '../../chat/ChatImage';
+import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import { DB } from '../../../utils/db';
+import { processImageToBlob } from '../../../utils/file';
+import { putImageBlobDeduped } from '../../../utils/blobRef';
+import { persistStoryTheaterImageTurn } from '../../../utils/storyTheaterImagePersistence';
 import { buildStoryChatSyncMetadata, emitStoryChatSyncEvent, isStoryChatSyncSupported, STORY_THEATER_SYNC_EVENT, type StoryChatSyncEventDetail } from '../../../utils/storyTheaterSync';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
 import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, restrictStoryRecallScopeForParticipant } from '../../../utils/memoryPalace/storyScope';
@@ -46,6 +51,7 @@ import {
     buildStoryArchiveMemoryEnvelope,
     buildStoryMultiAffinityGuide,
     buildStoryHistory,
+    buildStoryUserTurnContent,
     buildStoryIdentityGuard,
     buildStoryMiniTheaterReminder,
     buildTheaterPersona,
@@ -412,6 +418,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const [messages, setMessages] = useState<Message[]>([]);
     const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [input, setInput] = useState('');
+    const [selectedImages, setSelectedImages] = useState<Array<{ file: File; original: boolean }>>([]);
+    const storyImageInputRef = useRef<HTMLInputElement>(null);
     const [compassTrigger, setCompassTrigger] = useState<{ phrase: string; kind: import('../../../types').StoryBranchWorldKind; text: string } | null>(null);
     const [ignoredCompassTriggerText, setIgnoredCompassTriggerText] = useState('');
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
@@ -914,13 +922,33 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         return content;
     }, [apiConfig, entry.omitSamplingParams, theaterCharMeta]);
 
-    const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}): Promise<number> => {
+    const saveCentralAndMirrors = useCallback(async (
+        role: 'user' | 'assistant',
+        content: string,
+        centralMetadata: Record<string, unknown> = {},
+        type: Message['type'] = 'text',
+        deliveryId?: string,
+    ): Promise<number> => {
         const now = Date.now();
         const revision = Number.isSafeInteger(centralMetadata.theaterRevision) && Number(centralMetadata.theaterRevision) > 0
             ? Number(centralMetadata.theaterRevision) : 1;
         const existingStoryRows = (await DB.getMessagesByCharId(threadId, true))
             .filter(row => !row.groupId && row.metadata?.source === 'story_theater')
             .sort((a, b) => a.id - b.id);
+
+        // A retry reuses the original floor instead of allocating a fresh branch-floor number.
+        if (deliveryId) {
+            const existingDelivery = existingStoryRows.find(row => row.metadata?.deliveryId === deliveryId);
+            if (existingDelivery) {
+                const matches = existingDelivery.role === role
+                    && existingDelivery.type === type
+                    && existingDelivery.content === content
+                    && existingDelivery.metadata?.theaterId === entry.id;
+                if (!matches) throw new Error('剧情图片轮次的交付标识已被其他消息占用，已停止重复写入。');
+                return existingDelivery.id;
+            }
+        }
+
         const branchFloor = existingStoryRows.reduce((max, row, index) => {
             const stored = Number(row.metadata?.theaterBranchFloor);
             return Math.max(max, Number.isSafeInteger(stored) && stored > 0 ? stored : index + 1);
@@ -931,10 +959,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             theaterBranchFloor: branchFloor,
             theaterOriginFloor: branchFloor,
         };
-        const centralId = await DB.saveMessage({
-            charId: threadId, role, type: 'text', content, timestamp: now,
+        const centralMessage = {
+            charId: threadId, role, type, content, timestamp: now,
             metadata: { source: 'story_theater', theaterId: entry.id, ...stampedMetadata },
-        });
+        };
+        const centralId = deliveryId
+            ? await DB.saveMessageOnce(deliveryId, centralMessage)
+            : await DB.saveMessage(centralMessage);
         const provenanceMetadata = {
             ...stampedMetadata,
             theaterOriginMessageId: Number.isSafeInteger(centralMetadata.theaterOriginMessageId)
