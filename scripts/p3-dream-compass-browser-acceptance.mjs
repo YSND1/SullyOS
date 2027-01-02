@@ -612,11 +612,16 @@ try {
   await capture(page, '09-returned-to-mainline.png');
 
   await openCompass(page);
-  const categorySelect = page.locator('select[aria-label^="分类分支"]');
-  await categorySelect.first().selectOption({ label: 'P3验收分类' });
+  const targetBranchRow = page.locator('[data-testid="branch-world-row"]').filter({
+    hasText: 'P3浏览器验收分支',
+  });
+  await targetBranchRow.waitFor({ state: 'visible', timeout: 12000 });
+  const categorySelect = targetBranchRow.locator('select[aria-label^="分类分支"]');
+  assert.equal(await categorySelect.count(), 1, '目标一级分支应只有一个分类选择器');
+  await categorySelect.selectOption({ label: 'P3验收分类' });
 
-  await clickVisible(page.getByText('管理这个世界的标签', { exact: false }).first(), '展开世界标签管理');
-  const assignedTagCheckbox = page.getByRole('checkbox', { name: 'P3验收标签', exact: true });
+  await clickVisible(targetBranchRow.locator('details').locator('summary'), '展开目标一级分支的世界标签管理');
+  const assignedTagCheckbox = targetBranchRow.getByRole('checkbox', { name: 'P3验收标签', exact: true });
   await assignedTagCheckbox.click();
   await page.waitForFunction((label) => {
     return Array.from(document.querySelectorAll('input[type="checkbox"]')).some(input =>
@@ -634,7 +639,7 @@ try {
   await capture(page, '10-category-tags-search.png');
 
   dbSnapshot = await readFixtureDatabase(page);
-  const finalBranch = dbSnapshot.find(entry => entry.isBranch);
+  const finalBranch = dbSnapshot.find(entry => entry.id === branchEntry.id);
   const finalRoot = dbSnapshot.find(entry => entry.id === 'p3-e2e-root');
   const expectedCategory = finalRoot?.rootCategoryLabels?.find(item => item.label === 'P3验收分类');
   const expectedTag = finalRoot?.rootTagLabels?.find(item => item.label === 'P3验收标签');
