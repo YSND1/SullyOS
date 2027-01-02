@@ -150,15 +150,18 @@ async function passSupportReceiptGate(page) {
 }
 
 async function clickAppEntry(page) {
+  // The source acknowledgement dialog can appear after the home splash has
+  // rendered. Dismiss that gate first; otherwise the splash button may be
+  // detached while its overlay is mounted and Playwright clicks a stale node.
+  await passUnofficialSourceGate(page);
+  await page.waitForTimeout(700);
+
   const splashEntry = page.getByText('轻触进入', { exact: true });
   if (await splashEntry.count()) {
     await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
     await page.waitForTimeout(1200);
     recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
   }
-
-  await passUnofficialSourceGate(page);
-  await page.waitForTimeout(700);
 
   const currentBodyText = await page.locator('body').innerText().catch(() => '');
   if (currentBodyText.toLowerCase().includes('tap to unlock')) {
