@@ -78,8 +78,13 @@ async function passFirstRunGate(page) {
 }
 
 async function passUnofficialSourceGate(page) {
-  const confirmation = page.getByRole('button', { name: /确定/ });
-  if (!(await confirmation.count())) return;
+  const sourceWarning = page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true });
+  if (!(await sourceWarning.count())) return;
+  // The button appends its live countdown (e.g. "确定（10 秒）") to the accessible name.
+  const confirmation = page.getByRole('button', { name: /^确定/ });
+  if (!(await confirmation.count())) {
+    throw new Error('检测到版本来源提醒正文，但没有找到对应的确定按钮。');
+  }
   const deadline = Date.now() + 20000;
   while (!(await confirmation.first().isEnabled().catch(() => false))) {
     if (Date.now() > deadline) {
@@ -88,9 +93,7 @@ async function passUnofficialSourceGate(page) {
     await page.waitForTimeout(250);
   }
   await clickVisible(confirmation, '确认隔离测试使用的源码版本提醒');
-  await page.waitForTimeout(500);
-  await page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true })
-    .waitFor({ state: 'hidden', timeout: 10000 });
+  await sourceWarning.waitFor({ state: 'hidden', timeout: 10000 });
   recordStep('已等待倒计时后通过临时测试会话的版本来源提醒');
 }
 
@@ -149,16 +152,86 @@ async function passSupportReceiptGate(page) {
   }
 }
 
-async function clickAppEntry(page) {
-  const splashEntry = page.getByText('轻触进入', { exact: true });
-  if (await splashEntry.count()) {
-    await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
-    await page.waitForTimeout(1200);
-    recordStep('已通过真实 UI 点击 SullyOS 启动画面继续启动');
+/**
+ * The simulation can relock the phone while asynchronous startup notices are
+ * being checked. Treat a visible lock screen as a real UI state, tap the
+ * original unlock surface, and wait for the launcher before opening an app.
+ */
+async function ensureLauncherUnlocked(page) {
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await dateApp.isVisible().catch(() => false)) {
+      recordStep('见面桌面图标已可见，无需额外解锁', { attempt });
+      return;
+    }
+
+    const bodyText = await page.locator('body').innerText().catch(() => '');
+    if (!bodyText.toLowerCase().includes('tap to unlock')) break;
+
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    if (!(await lockScreenRoot.count())) {
+      throw new Error('检测到自动锁屏，但没有找到真实的解锁点击容器。');
+    }
+    await capture(page, `05-relock-before-launcher-${attempt + 1}.png`);
+    await clickVisible(lockScreenRoot, '自动锁屏后重新点击真实解锁容器');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await dateApp.waitFor({ state: 'visible', timeout: 12000 });
+    recordStep('检测到启动公告处理期间自动锁屏，并通过真实 UI 重新解锁', { attempt: attempt + 1 });
   }
 
+  if (!(await dateApp.isVisible().catch(() => false))) {
+    const diagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 2500),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        visible: Boolean(element.getClientRects().length),
+        text: (element.innerText || '').trim().slice(0, 120),
+      })).slice(0, 40),
+    }));
+    recordStep('自动锁屏恢复后桌面仍未可见', diagnostics);
+    throw new Error('启动公告处理结束后未能恢复到已解锁桌面。');
+  }
+}
+
+async function clickAppEntry(page) {
+  // The source acknowledgement dialog can appear after the home splash has
+  // rendered. Dismiss that gate first; otherwise the splash button may be
+  // detached while its overlay is mounted and Playwright clicks a stale node.
   await passUnofficialSourceGate(page);
   await page.waitForTimeout(700);
+
+  const splashEntry = page.getByText('轻触进入', { exact: true });
+  if (await splashEntry.count()) {
+    try {
+      await clickVisible(splashEntry, '从 SullyOS 启动画面继续启动');
+    } catch (clickError) {
+      // The source gate can mount in the same render cycle as the splash
+      // click. If that detaches the splash node, acknowledge the real gate,
+      // re-query the DOM, and only then retry the still-visible splash.
+      await page.waitForTimeout(350);
+      await passUnofficialSourceGate(page);
+      await page.waitForTimeout(250);
+      const refreshedSplash = page.getByText('轻触进入', { exact: true });
+      if (!(await refreshedSplash.count())) {
+        const launcherReady = await page.locator('[data-launcher-item="date"]').isVisible().catch(() => false);
+        if (!launcherReady) throw clickError;
+      } else {
+        await clickVisible(refreshedSplash, '通过版本来源提醒后重新点击 SullyOS 启动画面');
+      }
+    }
+    await page.waitForTimeout(700);
+    // The version-source acknowledgement is intentionally shown after splash
+    // entry in some first-run sequences; handle both timing variants.
+    await passUnofficialSourceGate(page);
+    await page.waitForTimeout(300);
+    recordStep('已通过真实 UI 点击 SullyOS 启动画面并处理可能延迟出现的版本来源提醒');
+  }
 
   const currentBodyText = await page.locator('body').innerText().catch(() => '');
   if (currentBodyText.toLowerCase().includes('tap to unlock')) {
@@ -185,7 +258,8 @@ async function clickAppEntry(page) {
   await passUsageLicenseGate(page);
   await passFirstUseTutorial(page);
   await passSupportReceiptGate(page);
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(300);
+  await ensureLauncherUnlocked(page);
 
   const startupDiagnostics = await page.evaluate(() => ({
     bodyText: (document.body?.innerText || '').slice(0, 2500),
@@ -1056,6 +1130,63 @@ try {
     '主线整树删除没有显示完整成功结果',
   );
   recordStep('真实 UI 删除主线时，5 条剧情记录均从应用数据库和原生 IndexedDB 删除；关联日度记忆快照不被误删');
+
+  const storyMemoryIsolationAudit = await page.evaluate(async () => {
+    const [story, contextModule] = await Promise.all([
+      import(new URL('/utils/storyTheater.ts', window.location.href).href),
+      import(new URL('/utils/context.ts', window.location.href).href),
+    ]);
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const profile = {
+      id: 'p3-browser-story-memory-isolation',
+      name: 'P3隔离验收角色',
+      systemPrompt: '仅用于验证 ContextBuilder 来源隔离。',
+      memoryPalaceEnabled: false,
+      activeMemoryMonths: [monthKey],
+      mountedWorldbooks: [],
+      memories: [
+        { id: 'p3-ordinary-daily', date: monthKey + '-01', summary: 'P3普通日常记忆保留', mood: 'palace' },
+        { id: 'p3-story-source', date: monthKey + '-01', summary: 'P3旧世来源引用记忆不得进入提示词', mood: 'palace', storySourceRefs: [{ storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch', messageId: 501 }] },
+        { id: 'p3-legacy-story', date: monthKey + '-01', summary: 'P3旧版story mood记忆不得进入提示词', mood: 'story' },
+        { id: 'p3-linked-story', date: monthKey + '-01', summary: 'P3链接Story节点记忆不得进入提示词', mood: 'palace', palaceMemoryId: 'p3-story-node' },
+      ],
+      refinedMemories: { [monthKey]: 'P3不透明月度故事摘要不得进入提示词' },
+    };
+    const memoryProjection = story.buildStoryTheaterCharacterMemoryProjection(profile, new Set(['p3-story-node']));
+    const actor = { ...profile, ...memoryProjection };
+    const core = await contextModule.ContextBuilder.buildCoreContext(
+      actor,
+      { id: 'p3-browser-memory-user', name: 'P3验收用户', bio: '' },
+      true,
+      undefined,
+      { skipUserProfile: true },
+      { skipTimeAwareness: true },
+      { skipRoomPlates: true },
+    );
+    const recentMessages = story.filterStoryTheaterMirrorsFromUnscopedRecentContext([
+      { id: 1, role: 'assistant', content: 'P3普通最近聊天', timestamp: 1, metadata: { source: 'chat' } },
+      { id: 2, role: 'assistant', content: 'P3旧世镜像不得进入最近历史', timestamp: 2, metadata: { source: 'story_theater_memory', theaterId: 'old-life', theaterCentralId: 900 } },
+      { id: 3, role: 'assistant', content: 'P3旧版镜像不得进入最近历史', timestamp: 3, metadata: { memoryStoryScope: { storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch' }, theaterCentralId: 901 } },
+    ]);
+    return {
+      ordinaryDailyMemoryVisible: core.includes('P3普通日常记忆保留'),
+      sourceBackedStoryHidden: !core.includes('P3旧世来源引用记忆不得进入提示词'),
+      legacyStoryMoodHidden: !core.includes('P3旧版story mood记忆不得进入提示词'),
+      palaceLinkedStoryHidden: !core.includes('P3链接Story节点记忆不得进入提示词'),
+      opaqueMonthlySummaryHidden: !core.includes('P3不透明月度故事摘要不得进入提示词'),
+      filteredRecentIds: recentMessages.map(message => message.id),
+    };
+  });
+  evidence.storyMemoryIsolation = storyMemoryIsolationAudit;
+  recordStep('真实 ContextBuilder 提示词核对：保留普通日常记忆并隔离 Story 日志、旧版剧情摘要及旧世镜像', storyMemoryIsolationAudit);
+  assert.equal(storyMemoryIsolationAudit.ordinaryDailyMemoryVisible, true, '普通日常记忆被意外清空');
+  assert.equal(storyMemoryIsolationAudit.sourceBackedStoryHidden, true, 'Story 来源引用日度记忆仍绕过 Epistemic 过滤');
+  assert.equal(storyMemoryIsolationAudit.legacyStoryMoodHidden, true, '旧版 Story mood 日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.palaceLinkedStoryHidden, true, '关联 Story MemoryNode 的日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.opaqueMonthlySummaryHidden, true, '不透明月度总结仍绕过来源授权进入提示词');
+  assert.deepEqual(storyMemoryIsolationAudit.filteredRecentIds, [1], '旧世 Story 镜像仍留在未限定范围的最近历史');
+  await capture(page, '15-story-memory-epistemic-context-isolation.png');
 
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));

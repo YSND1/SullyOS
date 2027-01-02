@@ -27,8 +27,9 @@ import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
 import type { BranchCarryoverItem, CarryoverKind, CarryoverTiming } from '../../../utils/storyTheaterCarryover';
 import { DB } from '../../../utils/db';
+import { MemoryNodeDB } from '../../../utils/memoryPalace/db';
 import { applyBranchStateUpdates, buildBranchWorldPrompt, buildBranchWorldReturnContext, extractBranchStateUpdates, extractStoryWorldControl, matchBranchWorldTrigger, BRANCH_WORLD_KIND_LABELS, resolveBranchParticipantMemoryMode } from '../../../utils/storyBranchWorld';
-import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, restrictStoryRecallScopeForParticipant } from '../../../utils/memoryPalace/storyScope';
+import { buildStoryTheaterAncestorCutoffs, buildStoryTheaterRecallScope, filterStoryMessagesForCharacter, restrictStoryRecallScopeForParticipant, resolveMemoryNodeStoryScopeForGrouping } from '../../../utils/memoryPalace/storyScope';
 import { forkStoryBranch } from '../../../utils/storyTheaterBranches';
 import CompassWizard from './CompassWizard';
 import { ContextBuilder } from '../../../utils/context';
@@ -61,6 +62,8 @@ import {
     describeEmptyStoryCompletion,
     describeStoryApiError,
     estimateStoryTokens,
+    buildStoryTheaterCharacterMemoryProjection,
+    filterStoryTheaterMirrorsFromUnscopedRecentContext,
     formatActorRecentMessages,
     formatStoryTheaterExport,
     getActiveStoryMiniTheaterPrompt,
@@ -378,6 +381,21 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             sharedBranchAncestorCutoffs: buildStoryTheaterRecallScope(entry, familyEntries)?.sharedBranchAncestorCutoffs || {},
         },
     }), [entry, familyEntries, storyPersonScope]);
+    const loadStoryTheaterCharacterMemoryProjection = useCallback(async (character: CharacterProfile) => {
+        const linkedNodeIds = [...new Set((character.memories || [])
+            .map(memory => memory.palaceMemoryId)
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0))];
+        const storyMemoryNodeIds = new Set<string>();
+        for (const id of linkedNodeIds) {
+            // Missing or unreadable linked nodes are not safe to reclassify as
+            // ordinary memory; keep their daily snapshots out of this prompt.
+            const node = await MemoryNodeDB.getById(id).catch(() => undefined);
+            if (!node || resolveMemoryNodeStoryScopeForGrouping(node).status !== 'unclassified') {
+                storyMemoryNodeIds.add(id);
+            }
+        }
+        return buildStoryTheaterCharacterMemoryProjection(character, storyMemoryNodeIds);
+    }, []);
     const memoryActors = useMemo(() => {
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
@@ -1042,7 +1060,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             : baseRecallScope;
         const recent = scopedStoryContext
             ? filterStoryMessagesForCharacter(loadedRecent, recallScope, actor.id)
-            : loadedRecent;
+            : filterStoryTheaterMirrorsFromUnscopedRecentContext(loadedRecent);
         const rootId = activeEntry.branch?.rootId || activeEntry.id;
         const personRootEntry = familyEntries.find(item => item.id === rootId) || activeEntry;
         const personScope = {
@@ -1087,7 +1105,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             activeBuffs: [],
             memoryPalaceInjection: recalled,
             roomPlatesInjection: '',
-        } : { ...actor, memoryPalaceInjection: recalled, roomPlatesInjection: '' };
+        } : {
+            ...actor,
+            ...(await loadStoryTheaterCharacterMemoryProjection(actor)),
+            memoryPalaceInjection: recalled,
+            roomPlatesInjection: '',
+        };
         const core = (await ContextBuilder.buildCoreContext(theaterActor, userProfile, true, recalled, {
             skipUserProfile: true,
             skipWorldbookIds: allBookIds,
@@ -1145,7 +1168,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             : baseRecallScope;
         const recent = scopedStoryContext && actors.length <= 1
             ? filterStoryMessagesForCharacter(loadedRecent, recallScope, maskCharacter.id)
-            : loadedRecent;
+            : scopedStoryContext
+                ? []
+                : filterStoryTheaterMirrorsFromUnscopedRecentContext(loadedRecent);
         const rootId = activeEntry.branch?.rootId || activeEntry.id;
         const personRootEntry = familyEntries.find(item => item.id === rootId) || activeEntry;
         const personScope = { storyId: rootId, generationId: activeEntry.memoryIdentity?.generationId || '', branchId: activeEntry.id };
@@ -1191,7 +1216,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
             ...(scopedStoryContext ? {
                 memories: [], refinedMemories: {}, impression: undefined, activeBuffs: [],
                 memoryPalaceInjection: recalled, roomPlatesInjection: '',
-            } : { memoryPalaceInjection: recalled, roomPlatesInjection: '' }),
+            } : {
+                ...(await loadStoryTheaterCharacterMemoryProjection(maskCharacter)),
+                memoryPalaceInjection: recalled,
+                roomPlatesInjection: '',
+            }),
         }, userProfile, true, recalled, {
             skipUserProfile: true,
             skipWorldbookIds,
