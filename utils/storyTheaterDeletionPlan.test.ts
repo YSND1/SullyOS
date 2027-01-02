@@ -87,4 +87,19 @@ describe('Story Theater branch-family deletion planning', () => {
         expect(buildStoryTheaterDeletionOrder(main, [main, parent, survivingChild]).map(entry => entry.id))
             .toEqual(['surviving-child', 'parent', 'root']);
     });
+
+    it('returns the current root snapshot rather than the stale selected object', () => {
+        const staleRoot = { ...root('root'), title: 'stale title' } as StoryTheaterEntry;
+        const currentRoot = { ...root('root'), title: 'current title' } as StoryTheaterEntry;
+        const plan = buildStoryTheaterDeletionOrder(staleRoot, [currentRoot]);
+        expect(plan[0]).toBe(currentRoot);
+    });
+
+    it('returns the current branch snapshot rather than the stale selected object', () => {
+        const staleSelection = { ...branch('selected', 'root', 'root'), title: 'stale title' } as StoryTheaterEntry;
+        const currentSelection = { ...branch('selected', 'root', 'root'), title: 'current title' } as StoryTheaterEntry;
+        const plan = buildStoryTheaterDeletionOrder(staleSelection, [root('root'), currentSelection]);
+        expect(plan[0]).toBe(currentSelection);
+    });
+
 });
