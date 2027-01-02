@@ -748,7 +748,8 @@ try {
   await nestedRow.waitFor({ state: 'visible', timeout: 12000 });
   const nestedMargin = await nestedRow.evaluate(element => getComputedStyle(element).marginLeft);
   assert.equal(nestedMargin, '28px', '二级嵌套世界应相对父级缩进两个层级');
-  const thirdLevelRow = page.locator('button').filter({ hasText: 'P3三级嵌套世界' });
+  const thirdLevelRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="3"]')
+    .filter({ hasText: 'P3三级嵌套世界' });
   await thirdLevelRow.waitFor({ state: 'visible', timeout: 12000 });
   const thirdLevelMargin = await thirdLevelRow.evaluate(element => getComputedStyle(element).marginLeft);
   assert.equal(thirdLevelMargin, '42px', '三级嵌套世界应相对父级缩进三个层级');
