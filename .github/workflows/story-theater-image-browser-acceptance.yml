@@ -1,0 +1,103 @@
+name: Story Theater image real-browser acceptance
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/story-theater-image-browser-acceptance.yml'
+      - 'scripts/story-theater-image-browser-acceptance.mjs'
+      - 'components/date/story/StoryTheaterSession.tsx'
+      - 'components/chat/AlbumPhotoPicker.tsx'
+      - 'components/chat/PhotoSendDialog.tsx'
+      - 'components/chat/ChatImage.tsx'
+      - 'utils/storyTheaterImagePersistence.ts'
+      - 'utils/storyTheater.ts'
+      - 'utils/blobRef.ts'
+      - 'utils/db.ts'
+  push:
+    branches:
+      - review/memory-story-core
+    paths:
+      - '.github/workflows/story-theater-image-browser-acceptance.yml'
+      - 'scripts/story-theater-image-browser-acceptance.mjs'
+      - 'components/date/story/StoryTheaterSession.tsx'
+      - 'utils/storyTheaterImagePersistence.ts'
+      - 'utils/blobRef.ts'
+      - 'utils/db.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  story-theater-image-browser:
+    name: Operate image upload and retry in isolated Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact branch or PR merge ref
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install locked project dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production application
+        run: |
+          mkdir -p artifacts/story-image-browser
+          pnpm build 2>&1 | tee artifacts/story-image-browser/build.log
+
+      - name: Install isolated Playwright Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/story-image-playwright" --no-save playwright@1.66.1
+          "$RUNNER_TEMP/story-image-playwright/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Start the built SullyOS application
+        shell: bash
+        run: |
+          pnpm preview --host 127.0.0.1 --port 4173 --strictPort > artifacts/story-image-browser/server.log 2>&1 &
+          echo $! > "$RUNNER_TEMP/story-image-preview.pid"
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              echo "SullyOS production preview is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "SullyOS preview did not become healthy."
+          cat artifacts/story-image-browser/server.log
+          exit 1
+
+      - name: Run isolated Story Theater image browser acceptance
+        env:
+          BASE_URL: http://127.0.0.1:4173
+          PLAYWRIGHT_PACKAGE_ROOT: ${{ runner.temp }}/story-image-playwright/node_modules/playwright
+          STORY_IMAGE_TEST_COMMIT: ${{ github.sha }}
+          STORY_IMAGE_ARTIFACT_DIR: artifacts/story-image-browser
+        run: node scripts/story-theater-image-browser-acceptance.mjs
+
+      - name: Stop preview
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/story-image-preview.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/story-image-preview.pid")" 2>/dev/null || true
+          fi
+
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: story-theater-image-browser-${{ github.sha }}
+          path: artifacts/story-image-browser/
+          if-no-files-found: warn
+          retention-days: 30
