@@ -2,10 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DB } from '../db';
 import type { CharacterProfile, MemoryFragment } from '../../types';
-import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, runMemoryTransaction } from './db';
+import { EventBoxDB, MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB, runMemoryTransaction } from './db';
 import { deleteMemoryNode } from './deleteMemoryNode';
 import { LINKED_ARCHIVE_DELETED } from './linkedArchiveDeletion';
-import type { EventBox, MemoryLink, MemoryNode } from './types';
+import type { EventBox, MemoryLink, MemoryNode, RoomPlate } from './types';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -71,6 +71,33 @@ async function snapshot(seeded: Awaited<ReturnType<typeof seed>>) {
 }
 
 describe('deleteMemoryNode', () => {
+
+    it('removes invalidated RoomPlate sources atomically while preserving surviving and legacy facts', async () => {
+        const seeded = await seed('plate-source');
+        const plate: RoomPlate = {
+            id: `${seeded.charId}:user_room`,
+            charId: seeded.charId,
+            room: 'user_room',
+            entries: [
+                { id: 'only-target', text: '只由待删除记忆支持', sourceMemoryIds: [seeded.ids.target], firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+                { id: 'shared', text: '还有另一条来源', sourceMemoryIds: [seeded.ids.target, seeded.ids.sibling], firstLearnedAt: 1, updatedAt: 1, sourceCount: 2 },
+                { id: 'legacy', text: '旧数据来源未知', firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+                { id: 'empty', text: '显式无来源', sourceMemoryIds: [], firstLearnedAt: 1, updatedAt: 1, sourceCount: 1 },
+            ],
+            updatedAt: 1,
+            version: 1,
+        };
+        await RoomPlateDB.save(plate);
+
+        await deleteMemoryNode(seeded.ids.target, { archiveChoice: 'delete' });
+
+        const saved = await RoomPlateDB.get(seeded.charId, 'user_room');
+        expect(saved?.entries.map(entry => entry.id)).toEqual(['shared', 'legacy']);
+        expect(saved?.entries[0].sourceMemoryIds).toEqual([seeded.ids.sibling]);
+        expect(saved?.version).toBe(2);
+    });
+
+
     it('removes the node, its vector, its links, its event box reference and the linked archive together', async () => {
         const seeded = await seed('full');
         const { charId, ids, memories } = seeded;
