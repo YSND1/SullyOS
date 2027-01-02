@@ -42,9 +42,10 @@ export function buildStoryTheaterDeletionOrder(
     let targets: StoryTheaterEntry[];
     if (!selected.branch) {
         if (selected.id !== rootId) throw new Error('主线 ID 与故事家族 ID 不一致');
-        targets = [selected, ...familyBranches.filter(entry => entry.id !== selected.id)];
+        // Use the validated current snapshot, not the potentially stale UI object.
+        targets = [currentSelected, ...familyBranches.filter(entry => entry.id !== selected.id)];
     } else {
-        const start = familyById.get(selected.id) || selected;
+        const start = familyById.get(selected.id) || currentSelected;
         if (start.branch?.rootId !== rootId) {
             throw new Error('目标分支不属于所声明的主线，已拒绝删除');
         }
@@ -67,8 +68,6 @@ export function buildStoryTheaterDeletionOrder(
         throw new Error('删除范围内存在重复剧情 ID，已拒绝删除');
     }
 
-    // Kahn-style reverse traversal emits leaves first and releases each parent
-    // only after every selected child has been emitted.
     const targetById = new Map(targets.map(entry => [entry.id, entry]));
     const remainingChildren = new Map<string, number>();
     const parentByChild = new Map<string, string>();
