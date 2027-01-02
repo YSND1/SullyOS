@@ -47,10 +47,13 @@ async function waitForDateAppEntry(page) {
     const sourceNotice = page.getByText('版本来源提醒', { exact: true });
     if (await sourceNotice.isVisible().catch(() => false)) {
       // The notice enforces a visible countdown (e.g. "确定（2秒）").
-      // Wait for the countdown to finish and the exact confirmation text to appear.
-      const acknowledgeSource = page.getByText('确定', { exact: true });
-      await acknowledgeSource.first().waitFor({ state: 'visible', timeout: 20000 });
-      await clickVisible(acknowledgeSource, '确认版本来源提醒');
+      const acknowledgeSource = page.getByRole('button').filter({ hasText: '确定' });
+      await acknowledgeSource.first().waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button =>
+        /确定/.test(button.innerText || '') && !button.disabled &&
+        button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0
+      ), null, { timeout: 20000 });
+      await acknowledgeSource.first().click({ timeout: 8000 });
       record('等待来源提醒倒计时结束并通过真实确认控件');
       await page.waitForTimeout(250);
       continue;
