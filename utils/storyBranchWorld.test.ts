@@ -10,6 +10,7 @@ import {
     normalizeBranchWorldTagIds,
     resolveBranchParticipantMemoryMode,
     extractBranchStateUpdates,
+    getStoryBranchDepth,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
 
@@ -222,4 +223,36 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).not.toContain('只记得白塔的钟声');
     });
 
+});
+
+
+describe('nested branch tree depth', () => {
+    const branch = (id: string, parentId: string) => ({
+        id,
+        branch: { rootId: 'root', parentId, name: id, forkFloor: 1 },
+    } as unknown as import('../types').StoryTheaterEntry);
+
+    it('distinguishes root children, nested children and sibling branches', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const first = branch('first', 'root');
+        const sibling = branch('sibling', 'root');
+        const nested = branch('nested', 'first');
+        const entries = [root, first, sibling, nested];
+
+        expect(getStoryBranchDepth(first, entries, 'root')).toBe(1);
+        expect(getStoryBranchDepth(sibling, entries, 'root')).toBe(1);
+        expect(getStoryBranchDepth(nested, entries, 'root')).toBe(2);
+        expect(getStoryBranchDepth(root, entries, 'root')).toBe(0);
+    });
+
+    it('does not trust orphaned or cyclic parent chains', () => {
+        const orphan = branch('orphan', 'missing-parent');
+        const cycleA = branch('cycle-a', 'cycle-b');
+        const cycleB = branch('cycle-b', 'cycle-a');
+        const entries = [orphan, cycleA, cycleB];
+
+        expect(getStoryBranchDepth(orphan, entries, 'root')).toBe(0);
+        expect(getStoryBranchDepth(cycleA, entries, 'root')).toBe(0);
+        expect(getStoryBranchDepth(cycleB, entries, 'root')).toBe(0);
+    });
 });
