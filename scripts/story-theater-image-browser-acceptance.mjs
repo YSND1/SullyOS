@@ -64,6 +64,14 @@ async function waitForDateAppEntry(page) {
       continue;
     }
 
+    const unlockPrompt = page.getByText('TAP TO UNLOCK', { exact: true });
+    if (await unlockPrompt.isVisible().catch(() => false)) {
+      await clickVisible(unlockPrompt, '解锁模拟手机');
+      record('通过锁屏的 TAP TO UNLOCK 进入模拟手机');
+      await page.waitForTimeout(500);
+      continue;
+    }
+
     const candidates = [
       page.getByRole('button', { name: /见面/ }),
       page.getByRole('button', { name: /约会/ }),
