@@ -632,7 +632,12 @@ try {
     const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
     const records = await DB.getStoryTheaters();
     const parent = records.find(entry => entry.id === parentId);
-    if (!parent?.branch?.world) throw new Error('无法为嵌套世界 UI fixture 找到父分支。');
+    const root = records.find(entry => entry.id === 'p3-e2e-root');
+    if (!parent?.branch?.world || !root?.branchWorldTriggerConfig) {
+      throw new Error('无法为嵌套世界 UI fixture 找到父分支或主线目录。');
+    }
+    const category = root.branchWorldTriggerConfig.categories?.find(item => item.label === 'P3验收分类');
+    if (!category) throw new Error('嵌套世界 fixture 缺少已持久化的验收分类。');
     const now = Date.now();
     const nested = {
       ...parent,
@@ -644,19 +649,36 @@ try {
         rootId: 'p3-e2e-root',
         parentId: parent.id,
         name: 'P3嵌套世界分支',
-        world: { ...parent.branch.world, worldName: 'P3嵌套世界', status: 'active' },
+        world: {
+          ...parent.branch.world,
+          worldName: 'P3嵌套世界',
+          categoryId: category.id,
+          status: 'active',
+        },
       },
     };
     await DB.saveStoryTheater(nested);
-    return { id: nested.id, parentId: nested.branch.parentId, rootId: nested.branch.rootId };
+    return {
+      id: nested.id,
+      parentId: nested.branch.parentId,
+      rootId: nested.branch.rootId,
+      categoryId: nested.branch.world.categoryId,
+    };
   }, branchEntry.id);
   assert.equal(nestedSeed.parentId, branchEntry.id);
   assert.equal(nestedSeed.rootId, 'p3-e2e-root');
-  // The Compass panel receives a snapshot of entries when it mounts. Re-open it
-  // after writing the synthetic IndexedDB record so the assertion exercises the
-  // normal UI refresh path instead of querying stale React props.
-  await clickVisible(page.getByRole('button', { name: '返回剧情列表' }), '返回剧情列表以刷新嵌套世界目录');
-  await page.getByRole('button', { name: '分支世界索引' }).waitFor({ state: 'visible', timeout: 20000 });
+  const nestedStored = (await readFixtureDatabase(page)).find(item => item.id === 'p3-e2e-nested');
+  assert.equal(nestedStored?.parentId, branchEntry.id, '嵌套世界 fixture 未持久化正确的父级 ID');
+  assert.equal(nestedStored?.categoryId, nestedSeed.categoryId, '嵌套世界 fixture 未归入当前可见分类');
+  // This is a direct synthetic IndexedDB fixture, not a UI-created branch.
+  // Reload the application so its owning story-list state re-reads the database;
+  // merely closing and reopening the panel would reuse the parent's stale snapshot.
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await page.waitForTimeout(1500);
+  await clickAppEntry(page);
+  await page.getByRole('heading', { name: '选择见面对象' }).waitFor({ state: 'visible', timeout: 20000 });
+  await openStorySurface(page);
   await openCompass(page);
   await page.waitForTimeout(500);
   const nestedRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="2"]')
