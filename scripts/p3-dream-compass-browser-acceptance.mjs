@@ -673,9 +673,47 @@ try {
   // This is a direct synthetic IndexedDB fixture, not a UI-created branch.
   // Reload the application so its owning story-list state re-reads the database;
   // merely closing and reopening the panel would reuse the parent's stale snapshot.
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
-  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
-  await page.waitForTimeout(1500);
+  // Re-open the same origin in a fresh page within the same isolated browser
+  // context. This mounts a new application runtime while preserving the exact
+  // IndexedDB/localStorage profile, avoiding reuse of the prior React tree.
+  const priorPage = page;
+  const nestedIndexPage = await context.newPage();
+  nestedIndexPage.on('console', message => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      evidence.console.push({
+        type: message.type(),
+        text: message.text().slice(0, 1200),
+      });
+    }
+  });
+  nestedIndexPage.on('pageerror', error => {
+    evidence.pageErrors.push(String(error.stack || error).slice(0, 2000));
+  });
+  nestedIndexPage.on('requestfailed', request => {
+    evidence.failedRequests.push({
+      url: request.url().slice(0, 400),
+      method: request.method(),
+      error: request.failure()?.errorText || 'unknown',
+    });
+  });
+  await nestedIndexPage.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await nestedIndexPage.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await nestedIndexPage.waitForFunction(
+    () => Boolean((document.body?.innerText || '').trim()),
+    null,
+    { timeout: 30000 },
+  );
+  const remountDiagnostics = await nestedIndexPage.evaluate(() => ({
+    bodyText: (document.body?.innerText || '').slice(0, 1200),
+    origin: window.location.origin,
+    indexedDBAvailable: typeof indexedDB !== 'undefined',
+  }));
+  recordStep('在同一隔离浏览器上下文的新页面重新挂载 SullyOS', remountDiagnostics);
+  if (remountDiagnostics.origin !== new URL(baseURL).origin || !remountDiagnostics.indexedDBAvailable) {
+    throw new Error('新页面没有恢复到原隔离存储来源，拒绝继续嵌套世界验收。');
+  }
+  await priorPage.close();
+  page = nestedIndexPage;
   await clickAppEntry(page);
   await page.getByRole('heading', { name: '选择见面对象' }).waitFor({ state: 'visible', timeout: 20000 });
   await openStorySurface(page);
