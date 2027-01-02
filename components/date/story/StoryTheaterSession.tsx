@@ -1665,9 +1665,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         ),
                     });
                     persisted.userMessageIds.forEach(id => userMessageIds.add(id));
-                    persisted.imageRefs.forEach(token => {
-                        if (!imageRefs.includes(token)) imageRefs.push(token);
-                    });
+                    // Rebuild this turn's payload from the selected-image order.
+                    // BlobRef storage may deduplicate identical files to the same token,
+                    // but each selected attachment is still a distinct image part and
+                    // must remain present in the multimodal model request.
+                    imageRefs.splice(0, imageRefs.length, ...persisted.imageRefs);
                     setSelectedImages([]);
                 } else {
                     const userMessageId = await saveCentralAndMirrors('user', text, {
