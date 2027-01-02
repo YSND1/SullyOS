@@ -13,16 +13,6 @@ on:
       - 'utils/storyTheater.ts'
       - 'utils/blobRef.ts'
       - 'utils/db.ts'
-  push:
-    branches:
-      - review/memory-story-core
-    paths:
-      - '.github/workflows/story-theater-image-browser-acceptance.yml'
-      - 'scripts/story-theater-image-browser-acceptance.mjs'
-      - 'components/date/story/StoryTheaterSession.tsx'
-      - 'utils/storyTheaterImagePersistence.ts'
-      - 'utils/blobRef.ts'
-      - 'utils/db.ts'
   workflow_dispatch:
 
 permissions:
