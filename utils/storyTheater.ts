@@ -1708,6 +1708,45 @@ export const extractStoryTheaterPublicDraft = (content: string): string => {
         .join('\n\n')
         .trim();
 };
+/**
+ * Unscoped real-companion Story Theater turns may use ordinary chat history,
+ * but prior Story Theater mirrors must pass through the holder/generation gate
+ * in Memory Palace. Leaving them in this raw recent-history block bypasses that
+ * gate and can carry an older generation straight into the current prompt.
+ */
+export const filterStoryTheaterMirrorsFromUnscopedRecentContext = (
+    messages: Message[],
+): Message[] => messages.filter(message => {
+    const metadata = message.metadata || {};
+    return metadata.source !== 'story_theater_memory'
+        && metadata.source !== 'story_theater'
+        && metadata.memoryStoryScope === undefined
+        && !(Number.isSafeInteger(metadata.theaterCentralId) && Number(metadata.theaterCentralId) > 0);
+});
+
+/**
+ * CharacterProfile daily and monthly summaries are not a second authorization
+ * system. Keep ordinary, unscoped daily memories, but remove Story-derived or
+ * provenance-opaque summaries here; approved Story memories are injected via
+ * the Epistemic-filtered Memory Palace retrieval path instead.
+ */
+export const buildStoryTheaterCharacterMemoryProjection = (
+    character: Pick<CharacterProfile, 'memories' | 'refinedMemories'>,
+    storyMemoryNodeIds: ReadonlySet<string> = new Set<string>(),
+): Pick<CharacterProfile, 'memories' | 'refinedMemories'> => ({
+    memories: (character.memories || []).filter(memory => (
+        String(memory.mood || '').toLowerCase() !== 'story'
+        && !(Array.isArray(memory.storySourceRefs) && memory.storySourceRefs.length > 0)
+        && !memory.storySourceGroupId
+        && !(memory.palaceMemoryId && storyMemoryNodeIds.has(memory.palaceMemoryId))
+    )),
+    // Monthly summaries currently do not retain source-level Story lineage. An
+    // opaque summary cannot prove its holder/generation/branch, so it is omitted
+    // from Story Theater and the authorized source-backed memories are retrieved
+    // separately through the Epistemic gate.
+    refinedMemories: {},
+});
+
 export const formatActorRecentMessages = (
     char: CharacterProfile,
     messages: Message[],
