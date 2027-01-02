@@ -90,6 +90,7 @@ class BM25IndexManager {
             totalTokens: 0,
         };
         for (const node of allNodes) {
+            if (node.supersededAt) continue;
             this.addToIndex(index, node);
             this.nodeToChar.set(node.id, charId);
         }
@@ -130,6 +131,10 @@ class BM25IndexManager {
      *   - 节点不存在 → 直接插入
      */
     onNodeSaved(node: MemoryNode): void {
+        if (node.supersededAt) {
+            this.onNodeDeleted(node.id);
+            return;
+        }
         const index = this.indices.get(node.charId);
         if (!index) return;
 

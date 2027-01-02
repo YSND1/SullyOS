@@ -6,8 +6,9 @@
  */
 
 import type { Message } from '../../types';
-import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';
+import type { MemoryEntity, MemoryNode, MemoryRoom, MemoryStoryScope, MemorySourceRef } from './types';
 import type { LightLLMConfig } from './pipeline';
+import { createStoryEpistemicAuthorizationSnapshot, type StoryEpistemicRecord, type StoryEpistemicSource } from '../storyEpistemic';
 import { extractContent, safeFetchJson } from '../safeApi';
 import { parseCompleteExternalMemoryReply } from './externalMemory';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
@@ -20,9 +21,150 @@ import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../me
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
 import { getLocalDateKey } from '../localDate';
+import { groupMessagesByMemoryStoryScope, resolveMemoryStoryScopeFromMessages } from './storyScope';
+import { buildStoryMirrorMemorySourceRefs } from './storyProvenance';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import type { MemoryOrganizerPromptRevision, MemoryOrganizerPromptSnapshot } from './organizerRules';
 
 function generateId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Keep extraction batches homogeneous by explicit holder/audience authorization. */
+export function groupMessagesByStoryEpistemicScope(messages: Message[]): Message[][] {
+    const groups = new Map<string, Message[]>();
+    for (const message of messages) {
+        const metadata = message.metadata || {};
+        let key = 'ordinary';
+        if (metadata.source === 'story_theater_memory') {
+            const scope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+            const holderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+                ? metadata.theaterKnowledgeHolderPersonId : '';
+            const audience = metadata.theaterKnowledgeAudience;
+            const acquisition = metadata.theaterKnowledgeAcquisition;
+            const recipients = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+                ? metadata.theaterKnowledgeRecipientPersonIds.filter((id: unknown): id is string => typeof id === 'string').sort()
+                : [];
+            const recipientCharacterIds = Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)
+                ? metadata.theaterKnowledgeRecipientCharacterIds.filter((id: unknown): id is string => typeof id === 'string').sort()
+                : [];
+            const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+                ? metadata.theaterKnowledgeTellerPersonId : '';
+            const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+                ? metadata.theaterKnowledgeTellerCharacterId : '';
+            const holderCharacterId = typeof metadata.theaterKnowledgeHolderCharacterId === 'string'
+                ? metadata.theaterKnowledgeHolderCharacterId : '';
+            const validScope = !!scope && typeof scope.storyId === 'string'
+                && typeof scope.generationId === 'string' && typeof scope.branchId === 'string';
+            const validAudience = audience === 'public_story' || audience === 'recipients';
+            const validAcquisition = ['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'].includes(String(acquisition));
+            key = validScope && holderPersonId && holderCharacterId && validAudience && validAcquisition
+                ? `story:${JSON.stringify([
+                    scope.storyId, scope.generationId, scope.branchId,
+                    holderPersonId, holderCharacterId, audience, acquisition,
+                    recipients, recipientCharacterIds, tellerPersonId, tellerCharacterId,
+                ])}`
+                : `legacy:${message.charId || ''}`;
+        }
+        const bucket = groups.get(key) || [];
+        bucket.push(message);
+        groups.set(key, bucket);
+    }
+    return [...groups.values()];
+}
+
+/** Build one fail-closed Epistemic record for a homogeneous mirror extraction batch. */
+export function buildStoryEpistemicRecordFromMirrorBatch(
+    messages: Message[],
+    now = Date.now(),
+): StoryEpistemicRecord | undefined {
+    if (!messages.length || groupMessagesByStoryEpistemicScope(messages).length !== 1) return undefined;
+    const first = messages[0];
+    const metadata = first.metadata || {};
+    const scope = metadata.memoryStoryScope as MemoryStoryScope | undefined;
+    const holderPersonId = typeof metadata.theaterKnowledgeHolderPersonId === 'string'
+        ? metadata.theaterKnowledgeHolderPersonId : '';
+    const audience = metadata.theaterKnowledgeAudience;
+    const acquisition = metadata.theaterKnowledgeAcquisition;
+    const recipientPersonIds: string[] = Array.isArray(metadata.theaterKnowledgeRecipientPersonIds)
+        ? (metadata.theaterKnowledgeRecipientPersonIds as unknown[]).filter((id): id is string => typeof id === 'string')
+        : [];
+    const tellerPersonId = typeof metadata.theaterKnowledgeTellerPersonId === 'string'
+        ? metadata.theaterKnowledgeTellerPersonId : undefined;
+    if (!scope || !scope.storyId || !scope.generationId || !scope.branchId || !holderPersonId
+        || (audience !== 'public_story' && audience !== 'recipients')
+        || (audience === 'recipients' && !recipientPersonIds.includes(holderPersonId))
+        || !['participant', 'seen', 'heard', 'overheard', 'reported', 'inferred'].includes(String(acquisition))
+        || (acquisition === 'reported' && !tellerPersonId)) return undefined;
+
+    const sources: StoryEpistemicSource[] = [];
+    const centralIds = new Set<number>();
+    for (const message of messages) {
+        const item = message.metadata || {};
+        const itemScope = item.memoryStoryScope as MemoryStoryScope | undefined;
+        const centralId = Number(item.theaterCentralId);
+        const originBranchId = typeof item.theaterOriginBranchId === 'string' ? item.theaterOriginBranchId : '';
+        const originMessageId = Number(item.theaterOriginMessageId);
+        const originFloor = Number(item.theaterOriginFloor);
+        const revision = Number(item.theaterRevision);
+        const createdBy = message.role === 'assistant' ? 'assistant' : message.role === 'user' ? 'user' : undefined;
+        if (item.source !== 'story_theater_memory'
+            || itemScope?.storyId !== scope.storyId
+            || itemScope?.generationId !== scope.generationId
+            || itemScope?.branchId !== scope.branchId
+            || !Number.isSafeInteger(centralId) || centralId <= 0 || centralIds.has(centralId)
+            || !Number.isFinite(message.timestamp)
+            || item.theaterOriginConfidence !== 'stable'
+            || !originBranchId
+            || !Number.isSafeInteger(originMessageId) || originMessageId <= 0
+            || !Number.isSafeInteger(originFloor) || originFloor <= 0
+            || !Number.isSafeInteger(revision) || revision <= 0
+            || !createdBy
+            || item.theaterKnowledgeHolderPersonId !== holderPersonId
+            || item.theaterKnowledgeAudience !== audience
+            || item.theaterKnowledgeAcquisition !== acquisition
+            || item.theaterKnowledgeTellerPersonId !== tellerPersonId) return undefined;
+        centralIds.add(centralId);
+        const sourceId = `story-theater:${originBranchId}:${originMessageId}:r${revision}`;
+        sources.push({
+            kind: 'story_message',
+            sourceId,
+            sourceBranchId: originBranchId,
+            sourceFloor: originFloor,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            authorization: {
+                holderPersonId,
+                audience: audience as StoryEpistemicRecord['audience'],
+                recipientPersonIds: [...new Set<string>(recipientPersonIds)],
+                acquisition: acquisition as StoryEpistemicRecord['acquisition'],
+                ...(tellerPersonId ? { tellerPersonId } : {}),
+                snapshot: createStoryEpistemicAuthorizationSnapshot(sourceId, revision, message.timestamp),
+            },
+            createdBy,
+            ...(createdBy === 'assistant' ? { generationRevisionId: sourceId } : {}),
+        });
+    }
+    if (!sources.length) return undefined;
+    const kind: StoryEpistemicRecord['kind'] = acquisition === 'participant' ? 'fact'
+        : acquisition === 'seen' ? 'observation'
+            : acquisition === 'heard' || acquisition === 'overheard' ? 'awareness'
+                : acquisition === 'reported' ? 'knowledge' : 'belief';
+    return {
+        id: generateId(),
+        kind,
+        holderPersonId,
+        scope: { storyId: scope.storyId, generationId: scope.generationId, branchId: scope.branchId },
+        acquisition: acquisition as StoryEpistemicRecord['acquisition'],
+        audience: audience as StoryEpistemicRecord['audience'],
+        recipientPersonIds: [...new Set<string>(recipientPersonIds)],
+        ...(tellerPersonId ? { tellerPersonId } : {}),
+        source: sources[0],
+        sources,
+        reviewStatus: 'user_confirmed',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+    };
 }
 
 /** Bound batches by actual prompt text; keep every message intact, including long scenes. */
@@ -141,6 +283,7 @@ function validStoryExtractionItem(item: any): boolean {
 function parseMemoryNodesFromBuffer(
     parsed: any[], charId: string, messages: Message[], _batchLabel: string, includeEntities: boolean, linkDates = false,
     fictional = false,
+    organizerPromptRevision?: MemoryOrganizerPromptRevision,
 ): MemoryNode[] {
     if (parsed.length === 0) return [];
 
@@ -227,6 +370,7 @@ function parseMemoryNodesFromBuffer(
                 pinnedUntil,
                 eventBoxId: null,  // 由 pipeline 在 binding 阶段设置
                 origin: 'extraction',
+                ...(organizerPromptRevision ? { organizerPromptRevision: { ...organizerPromptRevision } } : {}),
             };
             if (includeEntities) memory.entities = parseEntities(item.entities);
             // No anchor guesses from event dates or the extraction batch. Only a valid original message reference.
@@ -390,12 +534,40 @@ export interface RelatedMemoryRef {
     id: string;       // MemoryNode.id
     room: string;
     content: string;  // 截断的内容摘要
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
+    epistemic?: StoryEpistemicRecord;
 }
 
 /** 当前生效的便利贴引用 */
 export interface PinnedMemoryRef {
     id: string;
     content: string;
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
+    epistemic?: StoryEpistemicRecord;
+}
+
+/** Story-derived context is denied until extraction has a holder-aware Epistemic requester. */
+export function filterExtractionContextForScope<T extends {
+    storyScope?: MemoryStoryScope;
+    sourceRefs?: MemorySourceRef[];
+    epistemic?: unknown;
+}>(scope: MemoryStoryScope | undefined, refs: T[]): T[] {
+    return refs.filter(ref => !scope
+        && !ref.storyScope
+        && !ref.epistemic
+        && !(Array.isArray(ref.sourceRefs) && ref.sourceRefs.length > 0));
+}
+
+/** Central and mirrored Story messages must never inherit unscoped character context. */
+export function hasStoryScopedExtractionSource(messages: Message[]): boolean {
+    return messages.some(message => {
+        const metadata = message.metadata || {};
+        return metadata.source === 'story_theater'
+            || metadata.source === 'story_theater_memory'
+            || Boolean(metadata.memoryStoryScope);
+    });
 }
 
 /**
@@ -420,9 +592,9 @@ export interface BufferExtractionResult {
     /** EventBox 名/tag 提示（仅 relatedTo 非空的新记忆才有） */
     eventBoxHints: EventBoxHint[];
     /** 应提前摘除的便利贴 ID */
-    unpinIds: string[];
+    unpinIds: { id: string; storyScope?: MemoryStoryScope }[];
     /** 纠正：把对应已有记忆的 content 追加一行"YYYY-MM-DD 纠正：note"，并重新向量化 */
-    corrections: { targetId: string; note: string }[];
+    corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[];
 }
 
 // ─── 缓冲区提取：直接从消息提取记忆，不依赖 TopicBox ───
@@ -492,14 +664,63 @@ export async function extractMemoriesFromBuffer(
     relatedMemories?: RelatedMemoryRef[],
     pinnedMemories?: PinnedMemoryRef[],
     storyTimes?: ReadonlyMap<number,string>,
+    organizerPromptSnapshot?: MemoryOrganizerPromptSnapshot,
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+    // Capture once before splitting so every child batch records the exact rules text used by this operation.
+    const effectiveOrganizerPromptSnapshot = organizerPromptSnapshot || readMemoryOrganizerPromptSnapshot();
 
+    // Extraction has no holder-aware Epistemic requester yet. Story source batches
+    // therefore receive only their current source messages, never old memories,
+    // pinned notes, receipts, or a global character/user profile.
+    const hasStorySource = hasStoryScopedExtractionSource(messages);
+    const safeCharContext = hasStorySource ? undefined : charContext;
+    const safeRelatedMemories = hasStorySource ? [] : filterExtractionContextForScope(undefined, relatedMemories || []);
+    const safePinnedMemories = hasStorySource ? [] : filterExtractionContextForScope(undefined, pinnedMemories || []);
+
+    // Do not let a high-water-mark buffer that spans two Story Theater generations
+    // become one LLM extraction batch. Split in message order first; legacy/ordinary
+    // chat messages remain unclassified and are extracted separately.
+    const scopeGroups = groupMessagesByMemoryStoryScope(messages);
+    if (scopeGroups.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const group of scopeGroups) {
+            const groupScope = resolveMemoryStoryScopeFromMessages(group);
+            const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
+            const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes, effectiveOrganizerPromptSnapshot);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
+
+    const epistemicGroups = groupMessagesByStoryEpistemicScope(messages);
+    if (epistemicGroups.length > 1) {
+        const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
+        for (const group of epistemicGroups) {
+            const groupScope = resolveMemoryStoryScopeFromMessages(group);
+            const groupRelated = filterExtractionContextForScope(groupScope, safeRelatedMemories);
+            const groupPinned = filterExtractionContextForScope(groupScope, safePinnedMemories);
+            const next = await extractMemoriesFromBuffer(group, charId, charName, llmConfig, safeCharContext, userName, groupRelated, groupPinned, storyTimes, effectiveOrganizerPromptSnapshot);
+            result.memories.push(...next.memories);
+            result.crossTimeLinks.push(...next.crossTimeLinks);
+            result.eventBoxHints.push(...next.eventBoxHints);
+            result.unpinIds.push(...next.unpinIds);
+            result.corrections.push(...next.corrections);
+        }
+        return result;
+    }
+
+    const extractionStoryScope = resolveMemoryStoryScopeFromMessages(messages);
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const batch of batches) {
-            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, storyTimes);
+            const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, safeCharContext, userName, safeRelatedMemories, safePinnedMemories, storyTimes, effectiveOrganizerPromptSnapshot);
             result.memories.push(...next.memories);
             result.crossTimeLinks.push(...next.crossTimeLinks);
             result.eventBoxHints.push(...next.eventBoxHints);
@@ -518,23 +739,23 @@ export async function extractMemoriesFromBuffer(
         fictionalDates ? `${userLabel}的推进` : userLabel, linkDates, fictionalDates);
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(conversationText);
 
-    const contextBlock = charContext
-        ? `\n## 你的人设（供参考，帮助你理解对话中的关系和角色定位）\n${charContext}\n`
+    const contextBlock = safeCharContext
+        ? `\n## 你的人设（供参考，帮助你理解对话中的关系和角色定位）\n${safeCharContext}\n`
         : '';
 
     // 构建已有记忆引用块（带 O-编号，供 LLM 输出 relatedTo）
-    const hasRelated = relatedMemories && relatedMemories.length > 0;
+    const hasRelated = safeRelatedMemories.length > 0;
     const relatedBlock = hasRelated
-        ? buildRelatedMemoriesBlock(relatedMemories!)
+        ? buildRelatedMemoriesBlock(safeRelatedMemories)
         : '';
     const relatedToRule = hasRelated ? buildRelatedToRule() : '';
     const relatedToFormat = hasRelated ? buildRelatedToFormatHint() : '';
 
     // 便利贴摘除判断
-    const hasPinned = pinnedMemories && pinnedMemories.length > 0;
+    const hasPinned = safePinnedMemories.length > 0;
     const pinnedBlock = hasPinned
         ? `\n## 当前便利贴（如果对话内容表明某条便利贴已失效，在输出末尾用 unpin 标注）\n${
-            pinnedMemories!.map((p, i) => `P${i}. ${p.content}`).join('\n')
+            safePinnedMemories.map((p, i) => `P${i}. ${p.content}`).join('\n')
           }\n`
         : '';
 
@@ -545,7 +766,10 @@ export async function extractMemoriesFromBuffer(
     const role = fictionalDates
         ? `你在为虚构剧场《${charName}》整理剧情档案，档案只根据本分支提供的剧情正文生成。`
         : `你是 ${charName}。根据给定的对话内容，以你的第一人称视角（"我"）提取值得记住的记忆。${contextBlock}`;
+    const organizerRulesBlock = effectiveOrganizerPromptSnapshot.prompt;
     const systemPrompt = `${role}${relatedBlock}${pinnedBlock}
+
+${organizerRulesBlock}
 
 ${buildRulesBlock(charName, userLabel, includeEntities, !!fictionalDates)}${relatedToRule}${unpinRule}${sarMemoryBoundary ? `\n\n${sarMemoryBoundary}` : ''}${linkDates ? `
 
@@ -629,21 +853,45 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
         const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`;
         const batchLabel = fmt(d1) === fmt(d2) ? fmt(d1) : `${fmt(d1)}-${fmt(d2)}`;
 
-        const memories = parseMemoryNodesFromBuffer(parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates);
+        const memories = parseMemoryNodesFromBuffer(
+            parsed, charId, messages, batchLabel, includeEntities, linkDates, !!fictionalDates,
+            {
+                ...effectiveOrganizerPromptSnapshot.revision,
+                systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
+                purpose: 'extraction',
+            },
+        );
+
+        // 真实时间陪伴会把 Story Theater 楼层镜像到角色消息流。
+        // 仅当这一批消息全部来自同一个用户确认的故事/世代/分支时，才继承 scope；
+        // 如果批次混入普通聊天、旧记录或另一条世界线，整批保持未分类以避免误标。
+        const mirrorStoryScope = resolveMemoryStoryScopeFromMessages(messages);
+        if (mirrorStoryScope) {
+            const sourceRefs = buildStoryMirrorMemorySourceRefs(messages, mirrorStoryScope);
+            const epistemicRecord = buildStoryEpistemicRecordFromMirrorBatch(messages);
+            for (const memory of memories) {
+                memory.storyScope = { ...mirrorStoryScope };
+                if (sourceRefs.length > 0) memory.sourceRefs = sourceRefs;
+                if (epistemicRecord && sourceRefs.length === messages.length) memory.epistemic = { ...epistemicRecord, id: generateId() };
+            }
+        }
 
         // 解析跨时间关联（→ EventBox 绑定信号）+ eventName/eventTags 提示
         const { crossTimeLinks, eventBoxHints } = parseRelatedToAndHints(
-            parsed, memories, hasRelated ? relatedMemories! : [],
+            parsed, memories, hasRelated ? safeRelatedMemories : [],
         );
 
         // 解析便利贴摘除指令：{ "unpin": "P0" } → 真实 ID
-        const unpinIds: string[] = [];
+        const unpinIds: { id: string; storyScope?: MemoryStoryScope }[] = [];
         if (hasPinned) {
             for (const item of parsed) {
                 if (item.unpin && typeof item.unpin === 'string') {
                     const idx = parseInt(item.unpin.replace(/^P/i, ''), 10);
-                    if (idx >= 0 && idx < pinnedMemories!.length) {
-                        unpinIds.push(pinnedMemories![idx].id);
+                    if (idx >= 0 && idx < safePinnedMemories.length) {
+                        unpinIds.push({
+                            id: safePinnedMemories[idx].id,
+                            ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
+                        });
                     }
                 }
             }
@@ -654,15 +902,19 @@ ${fictionalDates ? '如果原文只有操作指令、没有任何剧情发生，
 
         // 解析纠正指令：{ "correct": "O0", "note": "实情是..." } → 真实 ID
         // 仅在有 relatedMemories 时才有意义（O 编号必须能解析回真节点 id）
-        const corrections: { targetId: string; note: string }[] = [];
+        const corrections: { targetId: string; note: string; storyScope?: MemoryStoryScope }[] = [];
         if (hasRelated) {
             for (const item of parsed) {
                 if (!item || typeof item.correct !== 'string') continue;
                 const note = typeof item.note === 'string' ? item.note.trim() : '';
                 if (!note) continue;
                 const idx = parseInt(item.correct.replace(/^O/i, ''), 10);
-                if (idx >= 0 && idx < relatedMemories!.length) {
-                    corrections.push({ targetId: relatedMemories![idx].id, note });
+                if (idx >= 0 && idx < safeRelatedMemories.length) {
+                    corrections.push({
+                        targetId: safeRelatedMemories[idx].id,
+                        note,
+                        ...(extractionStoryScope ? { storyScope: { ...extractionStoryScope } } : {}),
+                    });
                 }
             }
             if (corrections.length > 0) {

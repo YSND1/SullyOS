@@ -1,5 +1,6 @@
 import { ContextBuilder } from './context';
 import { describe, expect, it } from 'vitest';
+import { buildStoryChatSyncMetadata, createStoryChatSyncDeliveryId, isStoryChatSyncSupported } from './storyTheaterSync';
 import type { CharacterProfile, Message, StoryTheaterPreset, UserProfile } from '../types';
 import { STORY_PRESET_SIMPLE_CHOICES } from '../components/date/story/StoryPresetMaker';
 import {
@@ -9,8 +10,13 @@ import {
     applyStoryPresetChoice,
     BUILTIN_NIGHT_SCREENING_PRESET,
     buildStoryMiniTheaterReminder,
+    buildStoryHistory,
+    buildStoryUserTurnContent,
     buildStoryActorMemoryEnvelope,
+    buildStoryCharacterTagsContext,
+    buildBareTheaterActorContext,
     buildStoryArchiveMemoryEnvelope,
+    buildTheaterPersona,
     buildStoryAffinityAwarenessReminder,
     buildStoryBackstageAftermathReminder,
     buildStoryIdentityGuard,
@@ -22,8 +28,10 @@ import {
     reconcileStoryAffinityScores,
     createBlankStoryPreset,
     createStoryTheaterDraft,
+    createStoryTheaterMirrorMessage,
     hasStoryTheaterParticipant,
     dedupeTheaterWorldbooks,
+    extractStoryTheaterPublicDraft,
     describeEmptyStoryCompletion,
     describeStoryApiError,
     getStoryPresetPromptGroups,
@@ -41,12 +49,518 @@ import {
     resolveStoryPresetDocument,
     resolveStoryTheaterMask,
     selectStoryArchiveBatch,
+    resolveStoryTheaterKnowledgeStamp,
+    selectStoryTheaterMessagesVisibleToCharacter,
+    selectStoryTheaterWorldbooksForPrompt,
+    selectSharedStoryTheaterWorldbooks,
+    shouldIncludeStoryTheaterMaskMemory,
+    shouldIncludeStoryTheaterArchiveSummaries,
+    selectStoryTheaterPublicMessages,
+    selectStoryTheaterPromptHistory,
+    selectStoryTheaterPublicMessages,
+    projectStoryTheaterUserInstruction,
+    shouldMirrorStoryTheaterMessage,
+    buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
+    filterStoryTheaterMirrorsFromUnscopedRecentContext,
+    buildStoryTheaterCharacterMemoryProjection,
     formatActorRecentMessages,
     formatStoryTheaterExport,
     makeStoryPresetFileName,
     makeStoryTheaterFileName,
 } from './storyTheater';
+
+describe('Story Theater archive summary visibility', () => {
+    it('keeps unprojected archive summaries out of every character prompt', () => {
+        expect(shouldIncludeStoryTheaterArchiveSummaries(2, 'user')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(1, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'character')).toBe(false);
+        expect(shouldIncludeStoryTheaterArchiveSummaries(0, 'user')).toBe(true);
+    });
+});
+
+describe('Story Theater prompt-level history isolation', () => {
+    const entry = {
+        id: 'branch-a',
+        characterIds: ['actor-a', 'actor-b'],
+        branch: { world: { participants: [] } },
+    } as unknown as import('../types').StoryTheaterEntry;
+    const publicFloor = {
+        id: 1, role: 'assistant', content: 'inherited public', timestamp: 1,
+        metadata: {
+            theaterInheritedFloor: true,
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: 'seen',
+        },
+    } as Message;
+    const currentPublic = {
+        id: 2, role: 'assistant', content: 'current public', timestamp: 2,
+        metadata: { theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen' },
+    } as Message;
+    const recipientA = {
+        id: 3, role: 'assistant', content: 'A private', timestamp: 3,
+        metadata: {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'heard',
+            theaterKnowledgeRecipientCharacterIds: ['actor-a'],
+        },
+    } as Message;
+    const userInstruction = { id: 4, role: 'user', content: '用户侧推进指令', timestamp: 4 } as Message;
+    const legacy = { id: 5, role: 'assistant', content: 'legacy unmarked', timestamp: 5 } as Message;
+    const rows = [publicFloor, currentPublic, recipientA, userInstruction, legacy];
+
+    it('removes inherited floors from sealed/custom actors but retains their explicitly authorized current facts', () => {
+        const sealed = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-a',
+            recipientMemoryMode: 'sealed',
+        });
+        expect(sealed.map(row => row.id)).toEqual([2, 3, 4]);
+        const custom = selectStoryTheaterPromptHistory(entry, rows, {
+            recipientCharacterId: 'actor-b',
+            recipientMemoryMode: 'custom',
+        });
+        expect(custom.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('keeps inherited floors out of a director prompt when any participant is restricted', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: true,
+        });
+        expect(director.map(row => row.id)).toEqual([2, 4]);
+    });
+
+    it('filters saved user instructions by the actor recipient and the director audience', () => {
+        const selectedForA = {
+            id: 6, role: 'user', content: '只给 A 的幕后指令', timestamp: 6,
+            metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+                theaterInstructionPolicyVersion: 1,
+            },
+        } as Message;
+        const directorOnly = {
+            id: 7, role: 'user', content: '只给导演的幕后指令', timestamp: 7,
+            metadata: { theaterInstructionAudience: 'director_only', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const allParticipants = {
+            id: 8, role: 'user', content: '所有人可见的幕后指令', timestamp: 8,
+            metadata: { theaterInstructionAudience: 'all_participants', theaterInstructionPolicyVersion: 1 },
+        } as Message;
+        const history = [...rows, selectedForA, directorOnly, allParticipants];
+        const actorA = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-a' });
+        const actorB = selectStoryTheaterPromptHistory(entry, history, { recipientCharacterId: 'actor-b' });
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+
+        expect(actorA.map(row => row.id)).toContain(6);
+        expect(actorA.map(row => row.id)).not.toContain(7);
+        expect(actorB.map(row => row.id)).not.toContain(6);
+        expect(actorB.map(row => row.id)).not.toContain(7);
+        expect(director.map(row => row.id)).not.toContain(6);
+        expect(director.map(row => row.id)).toContain(7);
+        expect(director.map(row => row.id)).toContain(8);
+        expect(actorA.map(row => row.id)).toContain(4);
+        expect(director.map(row => row.id)).toContain(4);
+    });
+
+    it('never mirrors user-authored instructions into character memory', () => {
+        expect(shouldMirrorStoryTheaterMessage('user', { ...entry, writesToCharacterMemory: true })).toBe(false);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: true })).toBe(true);
+        expect(shouldMirrorStoryTheaterMessage('assistant', { ...entry, writesToCharacterMemory: false })).toBe(false);
+    });
+
+    it('projects the live user instruction only to its selected actor or director target', () => {
+        const selectedMetadata = {
+            theaterInstructionAudience: 'selected_participants',
+            theaterInstructionRecipientCharacterIds: ['actor-a'],
+        };
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-a',
+        })).toBe('secret directive');
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'actor', characterId: 'actor-b',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'secret directive', selectedMetadata, {
+            kind: 'director',
+        })).toBeUndefined();
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'director' })).toBe('director note');
+        expect(projectStoryTheaterUserInstruction(entry, 'director note', {
+            theaterInstructionAudience: 'director_only',
+        }, { kind: 'actor', characterId: 'actor-a' })).toBeUndefined();
+    });
+
+    it('excludes director-only and selected-participant instructions from shared scene recall', () => {
+        const history = [
+            { id: 20, role: 'user', content: 'public directive', timestamp: 20, metadata: { theaterInstructionAudience: 'all_participants' } },
+            { id: 21, role: 'user', content: 'director directive', timestamp: 21, metadata: { theaterInstructionAudience: 'director_only' } },
+            { id: 22, role: 'user', content: 'actor directive', timestamp: 22, metadata: {
+                theaterInstructionAudience: 'selected_participants',
+                theaterInstructionRecipientCharacterIds: ['actor-a'],
+            } },
+        ] as Message[];
+        expect(selectStoryTheaterPublicMessages(entry, history).map(row => row.id)).toEqual([20]);
+        const director = selectStoryTheaterPromptHistory(entry, history, { publicHistoryOnly: true });
+        expect(director.map(row => row.id)).toEqual([20, 21]);
+    });
+
+    it('allows public inherited floors for a fully retaining cast, never private or legacy assistant rows', () => {
+        const director = selectStoryTheaterPromptHistory(entry, rows, {
+            publicHistoryOnly: true,
+            hasRestrictedParticipant: false,
+        });
+        expect(director.map(row => row.id)).toEqual([1, 2, 4]);
+    });
+});
+
+describe('Story Theater live user instruction boundary', () => {
+    it('labels the live turn as meta-level direction, not character knowledge evidence', () => {
+        const wrapped = buildStoryTheaterUserInstructionEnvelope('让甲知道乙已经离开。');
+        expect(wrapped).toContain('【用户侧推进指令｜元叙事层】');
+        expect(wrapped).toContain('让甲知道乙已经离开。');
+        expect(wrapped).toContain('不自动使任何角色知情');
+        expect(wrapped).toContain('只对被明确指定的角色建立该设定');
+        expect(wrapped).toContain('\n\n');
+        expect(wrapped).not.toContain('\\n\\n');
+    });
+});
+
+describe('Story Theater 知情标记历史序列化', () => {
+    it('adds message-level knowledge labels before serializing and preserves image payloads', () => {
+        const rows = [
+            { id: 1, role: 'assistant', content: '公开剧情', timestamp: 1, type: 'text' },
+            { id: 2, role: 'user', content: 'https://example.com/scene.png', timestamp: 2, type: 'image' },
+        ] as Message[];
+        const history = buildStoryHistory(rows, false, message => message.role === 'assistant' ? '[获取方式：亲眼看见]\n' : '[用户侧指令]\n');
+        expect(history[0].content).toBe('[获取方式：亲眼看见]\n公开剧情');
+        expect(history[1].content).toEqual([
+            { type: 'text', text: '[用户侧指令]\n[用户在剧情中发送了一张图片]' },
+            { type: 'image_url', image_url: { url: 'https://example.com/scene.png' } },
+        ]);
+    });
+});
+
+describe('Story Theater 多演员公开草稿过滤', () => {
+    it('passes only observable scene and story blocks to the shared director', () => {
+        const content = [
+            '<scene_header>地点：大厅</scene_header>',
+            '<story_text>她走到门边，开口问：“你找我？”</story_text>',
+            '<backstage>她想起了只有自己知道的旧事。</backstage>',
+            '<mind_weather>她其实很害怕。</mind_weather>',
+            '<mini_theater><mt_ai>私人心声</mt_ai></mini_theater>',
+            '<reply_choices>选项 A</reply_choices>',
+        ].join('\n');
+        const draft = extractStoryTheaterPublicDraft(content);
+        expect(draft).toContain('地点：大厅');
+        expect(draft).toContain('她走到门边');
+        expect(draft).not.toContain('只有自己知道');
+        expect(draft).not.toContain('其实很害怕');
+        expect(draft).not.toContain('私人心声');
+        expect(draft).not.toContain('选项 A');
+    });
+
+    it('decodes before classifying so encoded private tags never enter public drafts', () => {
+        const draft = extractStoryTheaterPublicDraft(
+            '&lt;story_text&gt;公开动作。&lt;secret&gt;PRIVATE&lt;/secret&gt;继续公开动作。&lt;/story_text&gt;',
+        );
+        expect(draft).toContain('公开动作');
+        expect(draft).toContain('继续公开动作');
+        expect(draft).not.toContain('PRIVATE');
+    });
+
+    it('removes private tags nested inside story_text and truncates unclosed private blocks', () => {
+        const nested = extractStoryTheaterPublicDraft('<story_text>公开动作。<secret>私密事实。</secret>继续公开动作。</story_text>');
+        expect(nested).toContain('公开动作');
+        expect(nested).not.toContain('私密事实');
+        const unclosed = extractStoryTheaterPublicDraft('<story_text>公开动作。</story_text><backstage>未闭合的秘密内容');
+        expect(unclosed).toContain('公开动作');
+        expect(unclosed).not.toContain('未闭合的秘密内容');
+    });
+
+    it('removes nested same-name private blocks without exposing their trailing text', () => {
+        const draft = extractStoryTheaterPublicDraft('<story_text>开场。<secret>外层秘密<secret>内层秘密</secret>外层后半段</secret>公开结尾。</story_text>');
+        expect(draft).toContain('开场');
+        expect(draft).toContain('公开结尾');
+        expect(draft).not.toContain('外层秘密');
+        expect(draft).not.toContain('内层秘密');
+        expect(draft).not.toContain('外层后半段');
+    });
+
+    it('returns no director draft when the actor produced only private backstage content', () => {
+        expect(extractStoryTheaterPublicDraft('<backstage>未说出口的秘密。</backstage><mind_weather>心情。</mind_weather>')).toBe('');
+    });
+});
+
+describe('Story Theater mask persona projection', () => {
+    it('does not expose an existing character mask system prompt or worldview to other actors', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'character', id: 'mask-char' },
+            { name: '用户' } as UserProfile,
+            [{ id: 'mask-char', name: '苏予', description: '公开身份描述', systemPrompt: 'PRIVATE_SYSTEM_PROMPT', worldview: 'PRIVATE_WORLDVIEW' } as CharacterProfile],
+            [],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('苏予');
+        expect(persona).toContain('公开身份描述');
+        expect(persona).not.toContain('PRIVATE_SYSTEM_PROMPT');
+        expect(persona).not.toContain('PRIVATE_WORLDVIEW');
+    });
+
+    it('keeps guidance explicitly authored for a custom user mask', () => {
+        const mask = resolveStoryTheaterMask(
+            { type: 'custom', id: 'custom-mask' },
+            { name: '用户' } as UserProfile,
+            [],
+            [{ id: 'custom-mask', name: '旅人', description: '旅人身份', coreInstruction: 'CUSTOM_GUIDANCE', worldview: 'CUSTOM_WORLDVIEW', createdAt: 1, updatedAt: 1 }],
+        );
+        const persona = buildTheaterPersona(mask);
+        expect(persona).toContain('CUSTOM_GUIDANCE');
+        expect(persona).toContain('CUSTOM_WORLDVIEW');
+    });
+});
+
+describe('Story Theater mask memory isolation', () => {
+    it('allows user-side memory only in narrator-only sessions', () => {
+        expect(shouldIncludeStoryTheaterMaskMemory(0, true)).toBe(true);
+        expect(shouldIncludeStoryTheaterMaskMemory(1, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(2, true)).toBe(false);
+        expect(shouldIncludeStoryTheaterMaskMemory(0, false)).toBe(false);
+    });
+});
+
+describe('Story Theater 多演员 Worldbook 隔离', () => {
+    it('does not treat same-ID worldbooks with different content as shared', () => {
+        const actorA = { id: 'actor-a', mountedWorldbooks: [
+            { id: 'same-id', title: 'Shared title', content: 'A version.' },
+            { id: 'exact', title: 'Exact', content: 'Identical content.' },
+        ] } as CharacterProfile;
+        const actorB = { id: 'actor-b', mountedWorldbooks: [
+            { id: 'same-id', title: 'Shared title', content: 'B version.' },
+            { id: 'exact', title: 'Exact', content: 'Identical content.' },
+        ] } as CharacterProfile;
+        expect(selectSharedStoryTheaterWorldbooks([actorA, actorB], ['same-id', 'exact']).map(book => book.id)).toEqual(['exact']);
+    });
+
+    it('gives each speaker their own private books while shared-stage orchestration gets only common books', () => {
+        const actorA = {
+            id: 'actor-a',
+            mountedWorldbooks: [
+                { id: 'shared', title: 'Shared', content: 'Public world rule.' },
+                { id: 'private-a', title: 'A private', content: 'Only A knows this.' },
+            ],
+        } as CharacterProfile;
+        const actorB = {
+            id: 'actor-b',
+            mountedWorldbooks: [
+                { id: 'shared', title: 'Shared', content: 'Public world rule.' },
+                { id: 'private-b', title: 'B private', content: 'Only B knows this.' },
+            ],
+        } as CharacterProfile;
+        const sharedBooks = [{ id: 'shared', title: 'Shared', content: 'Public world rule.' }];
+        const selectedWorldbookIds = ['shared', 'private-a', 'private-b'];
+        const forA = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-a', selectedWorldbookIds);
+        const forB = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks, 'actor-b', selectedWorldbookIds);
+        const forDirector = selectStoryTheaterWorldbooksForPrompt([actorA, actorB], sharedBooks);
+
+        expect(forA.map(book => book.id).sort()).toEqual(['private-a', 'shared']);
+        expect(forB.map(book => book.id).sort()).toEqual(['private-b', 'shared']);
+        expect(forDirector.map(book => book.id)).toEqual(['shared']);
+        expect(forA.some(book => book.id === 'private-b')).toBe(false);
+        expect(forB.some(book => book.id === 'private-a')).toBe(false);
+    });
+});
+
+describe('聊天与剧情模式双向同步契约', () => {
+    it('只允许文字和用户图片同步，并阻止同步副本再次来回复制', () => {
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'text' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'assistant', type: 'text' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'image' })).toBe(true);
+        expect(isStoryChatSyncSupported({ role: 'assistant', type: 'image' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'voice' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'system', type: 'text' })).toBe(false);
+        expect(isStoryChatSyncSupported({ role: 'user', type: 'text', metadata: { storyChatSync: { version: 1 } } })).toBe(false);
+    });
+
+    it('为同一来源、目标生成稳定 deliveryId，并保存可追溯的同步来源', () => {
+        const input = {
+            direction: 'chat_to_story' as const,
+            sourceThreadId: 'char-1',
+            sourceMessageId: 42,
+            targetThreadId: 'story-theater:main',
+            theaterId: 'main',
+            sourceTimestamp: 123456,
+        };
+        const metadata = buildStoryChatSyncMetadata(input);
+        expect(metadata.deliveryId).toBe(createStoryChatSyncDeliveryId('chat_to_story', 'char-1', 42, 'story-theater:main'));
+        expect(metadata.storyChatSync).toEqual({
+            version: 1,
+            direction: 'chat_to_story',
+            sourceThreadId: 'char-1',
+            sourceMessageId: 42,
+            targetThreadId: 'story-theater:main',
+            theaterId: 'main',
+            sourceTimestamp: 123456,
+        });
+        expect(buildStoryChatSyncMetadata({ ...input, direction: 'story_to_chat', targetThreadId: 'char-2' }).deliveryId)
+            .not.toBe(metadata.deliveryId);
+    });
+});
+
+describe('Story Theater 人物知情镜像边界', () => {
+    const entry = {
+        characterIds: ['actor-a', 'actor-b'],
+        mask: { type: 'character', id: 'mask-char' },
+    } as any;
+
+    it('名单或开关本身不构成目击证据；缺少消息级 audience/acquisition 时不创建镜像', () => {
+        expect(resolveStoryTheaterKnowledgeStamp(entry, undefined)).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {})).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, { theaterKnowledgeAudience: 'public_story' })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'public_story',
+            theaterKnowledgeAcquisition: 'heard',
+        })?.recipientCharacterIds).toEqual(['actor-a', 'actor-b', 'mask-char']);
+    });
+
+    it('角色历史和导演历史只读取明确授权的消息级知情范围', () => {
+        const rows = [
+            { id: 1, role: 'user', content: '用户侧推进', timestamp: 1 },
+            { id: 2, role: 'assistant', content: '公开事件', timestamp: 2, metadata: { theaterKnowledgeAudience: 'public_story', theaterKnowledgeAcquisition: 'seen' } },
+            { id: 3, role: 'assistant', content: '只告知 A', timestamp: 3, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'reported', theaterKnowledgeTellerCharacterId: 'actor-b', theaterKnowledgeRecipientCharacterIds: ['actor-a'] } },
+            { id: 4, role: 'assistant', content: '只告知 B', timestamp: 4, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'heard', theaterKnowledgeRecipientCharacterIds: ['actor-b'] } },
+            { id: 5, role: 'assistant', content: '受众未知', timestamp: 5, metadata: { theaterKnowledgeAudience: 'unknown' } },
+            { id: 6, role: 'assistant', content: '仅被提及', timestamp: 6, metadata: { theaterKnowledgeAudience: 'recipients', theaterKnowledgeAcquisition: 'mentioned', theaterKnowledgeRecipientCharacterIds: ['actor-a'] } },
+        ] as Message[];
+        expect(selectStoryTheaterMessagesVisibleToCharacter(entry, rows, 'actor-a').map(row => row.id)).toEqual([1, 2, 3]);
+        expect(selectStoryTheaterMessagesVisibleToCharacter(entry, rows, 'actor-b').map(row => row.id)).toEqual([1, 2, 4]);
+        expect(selectStoryTheaterPublicMessages(entry, rows).map(row => row.id)).toEqual([1, 2]);
+    });
+
+    it('只有明确 recipients 才镜像给被点名的角色，不把整份 cast 自动扩展为收件人', () => {
+        const stamp = resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeTellerCharacterId: 'actor-a',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b', 'actor-b', 'not-in-cast'],
+        });
+        expect(stamp).toEqual({
+            audience: 'recipients',
+            acquisition: 'reported',
+            recipientCharacterIds: ['actor-b'],
+            tellerCharacterId: 'actor-a',
+        });
+    });
+
+    it('把经过明确范围判定的知情元数据写入各自角色的镜像，而不自行扩大受众', () => {
+        const mirror = createStoryTheaterMirrorMessage(
+            {
+                id: 'theater-1',
+                title: '雨夜',
+                createdAt: 1,
+                characterMemoryDates: {},
+                memoryIdentity: { storyId: 'story-1', generationId: 'life-1', storyLabel: '雨夜', generationLabel: '第一世' },
+            } as any,
+            'actor-b',
+            {
+                id: 10,
+                role: 'assistant',
+                type: 'text',
+                content: '谢寻告诉苏予一件事。',
+                timestamp: 100,
+                metadata: {
+                    theaterOriginBranchId: 'theater-1',
+                    theaterOriginMessageId: 10,
+                    theaterOriginFloor: 7,
+                    theaterOriginConfidence: 'stable',
+                    theaterRevision: 2,
+                    theaterKnowledgeAudience: 'recipients',
+                    theaterKnowledgeAcquisition: 'reported',
+                    theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+                    theaterKnowledgeTellerCharacterId: 'actor-a',
+                    theaterKnowledgeHolderPersonId: 'person-b',
+                    theaterKnowledgeRecipientPersonIds: ['person-b'],
+                    theaterKnowledgeTellerPersonId: 'person-a',
+                },
+            },
+        );
+        expect(mirror.metadata).toMatchObject({
+            source: 'story_theater_memory',
+            theaterOriginBranchId: 'theater-1',
+            theaterOriginMessageId: 10,
+            theaterOriginFloor: 7,
+            theaterOriginConfidence: 'stable',
+            theaterRevision: 2,
+            theaterKnowledgeHolderCharacterId: 'actor-b',
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+            theaterKnowledgeTellerCharacterId: 'actor-a',
+            theaterKnowledgeHolderPersonId: 'person-b',
+            theaterKnowledgeRecipientPersonIds: ['person-b'],
+            theaterKnowledgeTellerPersonId: 'person-a',
+        });
+    });
+
+    it('报告型知识必须指定告知者；未知受众和名单外角色全部拒绝', () => {
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+        })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'narrator_only',
+            theaterKnowledgeAcquisition: 'seen',
+        })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'heard',
+            theaterKnowledgeRecipientCharacterIds: ['not-in-cast'],
+        })).toBeUndefined();
+        expect(resolveStoryTheaterKnowledgeStamp(entry, {
+            theaterKnowledgeAudience: 'recipients',
+            theaterKnowledgeAcquisition: 'reported',
+            theaterKnowledgeRecipientCharacterIds: ['actor-b'],
+            theaterKnowledgeTellerCharacterId: 'not-in-cast',
+        })).toBeUndefined();
+    });
+});
+
+describe('剧情图片消息', () => {
+    const image = { id: 2, charId: 'story-theater:rain', role: 'user', type: 'image', content: 'blobref:b_story_image', timestamp: 2 } as Message;
+
+    it('把历史图片楼层转换成 OpenAI 多模态消息，而不是把 BlobRef 当普通文本', () => {
+        const [message] = buildStoryHistory([image]);
+        expect(message.role).toBe('user');
+        expect(message.content).toEqual([
+            { type: 'text', text: '[用户在剧情中发送了一张图片]' },
+            { type: 'image_url', image_url: { url: 'blobref:b_story_image' } },
+        ]);
+        expect(getPendingStoryRetryInput([image])).toContain('图片');
+    });
+
+    it('将当前文字与多张图片合成单个多模态用户回合', () => {
+        expect(buildStoryUserTurnContent('继续这段剧情', ['blobref:b_one', 'blobref:b_two'])).toEqual([
+            { type: 'text', text: '继续这段剧情' },
+            { type: 'image_url', image_url: { url: 'blobref:b_one' } },
+            { type: 'image_url', image_url: { url: 'blobref:b_two' } },
+        ]);
+    });
+
+    it('中断重试时保留同一用户回合里的文字与图片楼层', () => {
+        const text = { ...image, id: 1, type: 'text', content: '看看这张图里的细节。' } as Message;
+        expect(getPendingStoryRetryInput([text, image])).toBe('看看这张图里的细节。');
+    });
+});
+
+describe('剧情记忆召回范围默认值', () => {
+    it('默认采用分支隔离；只有显式选择时才共享整个故事', () => {
+        const draft = createStoryTheaterDraft();
+        expect(normalizeStoryTheater(draft).memoryRecallMode).toBe('branch');
+        expect(normalizeStoryTheater({ ...draft, memoryRecallMode: 'shared_story' }).memoryRecallMode).toBe('shared_story');
+        expect(normalizeStoryTheater({ ...draft, memoryRecallMode: 'unknown' as any }).memoryRecallMode).toBe('branch');
+    });
+});
 
 describe('剧情接口报错诊断', () => {
     it('保留上游 400 的具体原因', () => {
@@ -90,6 +604,131 @@ describe('剧情原文导出', () => {
         expect(output.indexOf('走出车站。')).toBeLessThan(output.indexOf('<story_text>他撑开伞。</story_text>'));
         expect(makeStoryTheaterFileName('雨/夜', new Date(2026, 7, 13).getTime())).toBe('雨_夜_剧情记录_2026-08-13.txt');
         expect(makeStoryPresetFileName('雨/夜：预设')).toBe('雨_夜：预设.json');
+    });
+});
+
+describe('Story Theater 角色卡标签识别', () => {
+    it('按角色姓名单独注入角色卡 tags，并明确标签不等于剧情事实', () => {
+        const actorA = {
+            id: 'actor-a',
+            name: '苏予',
+            tags: ['探花', '书生', ' 现代生活 ', '探花', '', '   '],
+            systemPrompt: '角色设定',
+        } as CharacterProfile;
+        const actorB = {
+            id: 'actor-b',
+            name: '谢寻',
+            tags: ['丞相', '克制'],
+        } as CharacterProfile;
+        const a = buildStoryCharacterTagsContext(actorA);
+        const b = buildStoryCharacterTagsContext(actorB);
+        expect(a).toContain('苏予 的角色卡标签');
+        expect(a).toContain('- 探花');
+        expect(a).toContain('- 书生');
+        expect(a).toContain('- 现代生活');
+        expect(a.match(/- 探花/g)).toHaveLength(1);
+        expect(a).toContain('标签不是本轮剧情事实');
+        expect(a).not.toContain('谢寻');
+        expect(b).toContain('谢寻 的角色卡标签');
+        expect(b).not.toContain('探花');
+    });
+
+    it('没有角色标签时不添加空白提示', () => {
+        expect(buildStoryCharacterTagsContext({ id: 'actor-empty', name: '无标签' } as CharacterProfile)).toBe('');
+    });
+
+    it('不启用角色记忆的剧情上下文也会携带标签', () => {
+        const prompt = buildBareTheaterActorContext({
+            id: 'actor-a',
+            name: '苏予',
+            systemPrompt: '角色资料',
+            tags: ['探花', '书生'],
+        } as CharacterProfile);
+        expect(prompt).toContain('苏予 的角色卡标签');
+        expect(prompt).toContain('- 探花');
+        expect(prompt).toContain('- 书生');
+    });
+});
+
+describe('Story Theater 真实陪伴记忆的来源隔离', () => {
+    it('从普通最近原文历史中剔除所有 Story 镜像，不论其世代或原分支', () => {
+        const messages = [
+            { id: 1, role: 'assistant', content: '普通聊天记忆', timestamp: 1, metadata: { source: 'chat' } },
+            { id: 2, role: 'assistant', content: '当前世 Story 镜像', timestamp: 2, metadata: { source: 'story_theater_memory', theaterId: 'current-life', theaterCentralId: 20 } },
+            { id: 3, role: 'assistant', content: '旧世 Story 镜像', timestamp: 3, metadata: { source: 'story_theater_memory', theaterId: 'old-life', theaterCentralId: 30 } },
+            { id: 4, role: 'assistant', content: '旧版本缺少 source 的 Story 镜像', timestamp: 4, metadata: { theaterCentralId: 40, memoryStoryScope: { storyId: 'story-a', generationId: 'life-a', branchId: 'branch-a' } } },
+            { id: 5, role: 'user', content: '普通用户消息', timestamp: 5, metadata: { source: 'chat' } },
+        ] as Message[];
+
+        expect(filterStoryTheaterMirrorsFromUnscopedRecentContext(messages).map(message => message.id))
+            .toEqual([1, 5]);
+    });
+
+    it('保留普通日度记忆，剔除带来源引用、旧 story mood、关联 Story 节点的摘要', () => {
+        const profile = {
+            memories: [
+                { id: 'ordinary', date: '2027-01-01', summary: '普通生活记忆', mood: 'palace' },
+                { id: 'source-backed', date: '2027-01-01', summary: '有 Story 来源的日度摘要', mood: 'palace', storySourceRefs: [{ storyId: 'story-a', generationId: 'life-a', branchId: 'branch-a', messageId: 9 }], storySourceGroupId: 'node-a' },
+                { id: 'legacy-story', date: '2026-12-31', summary: '旧版剧情摘要', mood: 'story' },
+                { id: 'linked-story', date: '2026-12-30', summary: '通过 palaceMemoryId 关联到 Story 节点', mood: 'palace', palaceMemoryId: 'node-b' },
+            ],
+            refinedMemories: {
+                '2026-12': '混合月度摘要：可能包含已经失去来源血缘的剧情事实',
+            },
+        } as CharacterProfile;
+
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile, new Set(['node-b']));
+        expect(projection.memories?.map(memory => memory.id)).toEqual(['ordinary']);
+        expect(projection.refinedMemories).toEqual({});
+    });
+
+    it('没有可证明的 Story 来源时仍保留普通日度记忆，但不把月度汇总当作授权证据', () => {
+        const profile = {
+            memories: [
+                { id: 'ordinary-a', date: '2027-01-01', summary: '普通记忆 A', mood: 'palace' },
+                { id: 'ordinary-b', date: '2027-01-02', summary: '普通记忆 B', mood: 'archive' },
+            ],
+            refinedMemories: { '2026-12': '未经来源分解的月度摘要' },
+        } as CharacterProfile;
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile);
+        expect(projection.memories?.map(memory => memory.id)).toEqual(['ordinary-a', 'ordinary-b']);
+        expect(projection.refinedMemories).toEqual({});
+    });
+
+    it('经 ContextBuilder 组装后的角色提示词仍保留普通记忆并排除 Story 派生旁路', async () => {
+        const month = new Date();
+        const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+        const profile = {
+            id: 'story-memory-context-isolation',
+            name: '隔离验收角色',
+            systemPrompt: '角色核心设定',
+            memoryPalaceEnabled: false,
+            activeMemoryMonths: [monthKey],
+            memories: [
+                { id: 'ordinary-context', date: monthKey + '-01', summary: '普通日度记忆应保留-P3', mood: 'palace' },
+                { id: 'story-context', date: monthKey + '-01', summary: '来源引用的旧世记忆不得注入-P3', mood: 'palace', storySourceRefs: [{ storyId: 'story-a', generationId: 'life-old', branchId: 'branch-a', messageId: 11 }] },
+                { id: 'legacy-context', date: monthKey + '-01', summary: '旧版剧情记忆不得注入-P3', mood: 'story' },
+                { id: 'linked-context', date: monthKey + '-01', summary: '链接 Story 节点的记忆不得注入-P3', mood: 'palace', palaceMemoryId: 'story-node-context' },
+            ],
+            refinedMemories: { [monthKey]: '不透明月度剧情总结不得注入-P3' },
+            mountedWorldbooks: [],
+        } as CharacterProfile;
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile, new Set(['story-node-context']));
+        const context = await ContextBuilder.buildCoreContext(
+            { ...profile, ...projection },
+            { id: 'story-memory-context-user', name: '验收用户', bio: '' } as UserProfile,
+            true,
+            undefined,
+            { skipUserProfile: true },
+            { skipTimeAwareness: true },
+            { skipRoomPlates: true },
+        );
+
+        expect(context).toContain('普通日度记忆应保留-P3');
+        expect(context).not.toContain('来源引用的旧世记忆不得注入-P3');
+        expect(context).not.toContain('旧版剧情记忆不得注入-P3');
+        expect(context).not.toContain('链接 Story 节点的记忆不得注入-P3');
+        expect(context).not.toContain('不透明月度剧情总结不得注入-P3');
     });
 });
 
@@ -511,10 +1150,19 @@ describe('剧情沙盒辅助逻辑', () => {
         const entry = {
             id: 's', title: 't', premise: '', mask: { type: 'character' as const, id: 'a' }, characterIds: ['b'],
             writesToCharacterMemory: true, characterMemoryDates: {}, carryCharacterMemory: true,
-            characterContextLimits: {}, archiveAfter: 40, archiveStrategy: 'summary' as const, archives: [],
+            characterContextLimits: {}, archiveAfter: 40, archiveStrategy: 'summary' as const,
+            archives: [{
+                id: 'archive-parent', strategy: 'summary' as const, fromMessageId: 1, toMessageId: 2,
+                messageCount: 2, createdAt: 1,
+                memoryConversions: { 'archive-recipient': { date: '2026-01-01', convertedAt: 1, destination: 'palace' as const, memoryIds: [], skipped: 0 } },
+                reviewItems: [{
+                    id: 'reviewed-event', content: '独立事件。',
+                    memoryConversions: { 'review-recipient': { date: '2026-01-01', convertedAt: 1, destination: 'neural' as const, memoryIds: [], skipped: 0 } },
+                }],
+            }],
             selectedWorldbookIds: [], createdAt: 1, updatedAt: 1,
         };
-        expect(storyTheaterMemoryRecipientIds(entry)).toEqual(['b', 'a']);
+        expect(storyTheaterMemoryRecipientIds(entry)).toEqual(['b', 'a', 'archive-recipient', 'review-recipient']);
         const mask = resolveStoryTheaterMask(entry.mask, { name: '用户' } as UserProfile, [{ id: 'a', name: '林星', systemPrompt: '冷静', worldview: '雨城' } as CharacterProfile], []);
         expect(mask).toMatchObject({ name: '林星', characterId: 'a', coreInstruction: '冷静', worldview: '雨城' });
     });
@@ -756,6 +1404,55 @@ describe('本轮关系备注', () => {
         expect(reconciled).toContain('<u_to_c_score>40</u_to_c_score>');
         expect(reconciled).toContain('<u_to_c_delta>-1</u_to_c_delta>');
         expect(reconciled).not.toContain('<u_to_c_score>42</u_to_c_score>');
+    });
+
+    it('真实陪伴镜像携带用户确认的世代范围与剧情日期', () => {
+        const entry = {
+            ...createStoryTheaterDraft(1_700_000_000_000),
+            id: 'suyu-second-life',
+            title: '苏予第二世',
+            memoryIdentity: {
+                storyId: 'suyu-mainline',
+                storyLabel: '苏予主线',
+                generationId: 'second-life',
+                generationLabel: '第二世',
+                confirmedBy: 'user' as const,
+                updatedAt: 1_700_000_000_000,
+            },
+        };
+        const mirror = createStoryTheaterMirrorMessage(entry, 'suyu-char', {
+            id: 42,
+            role: 'assistant',
+            type: 'image',
+            content: 'blobref:b_story_image',
+            timestamp: 1_710_000_000_000,
+            metadata: { theaterStoryDate: '兰历三十二年六月' },
+        });
+
+        expect(mirror.type).toBe('image');
+        expect(mirror.content).toBe('blobref:b_story_image');
+        expect(mirror.metadata).toMatchObject({
+            source: 'story_theater_memory',
+            theaterId: 'suyu-second-life',
+            theaterCentralId: 42,
+            theaterStoryDate: '兰历三十二年六月',
+            memoryStoryScope: {
+                storyId: 'suyu-mainline',
+                storyLabel: '苏予主线',
+                generationId: 'second-life',
+                generationLabel: '第二世',
+                branchId: 'suyu-second-life',
+                confidence: 'user_confirmed',
+            },
+        });
+    });
+
+    it('旧的真实陪伴记录没有用户确认的世代时不自动添加范围', () => {
+        const entry = { ...createStoryTheaterDraft(1_700_000_000_000), id: 'legacy-companion' };
+        const mirror = createStoryTheaterMirrorMessage(entry, 'suyu-char', {
+            id: 7, role: 'assistant', content: '旧剧情内容', timestamp: 1_710_000_000_000,
+        });
+        expect(mirror.metadata?.memoryStoryScope).toBeUndefined();
     });
 
     it('多人关系分别复算，未填写的角色保持上一轮 U→C', () => {

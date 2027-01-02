@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message, StoryTheaterEntry } from '../types';
+import type { MemoryNode } from './memoryPalace/types';
+import { MemoryNodeDB } from './memoryPalace/db';
 import { DB } from './db';
 import { createStoryTheaterDraft, storyTheaterThreadId } from './storyTheater';
+import { createEmptyStoryPersonGraph } from './storyPersonGraph';
 import {
     archiveStoryManually,
     buildUnpackStoryArchiveConfirmMessage,
@@ -13,6 +16,10 @@ import {
     restoreTrailingOrphanStoryMessages,
     runStoryAutoArchive,
     saveStoryTheaterPreservingArchives,
+    saveStoryPersonGraphAtomic,
+    patchStoryTheaterRootTriggerConfig,
+    patchStoryTheaterBranchWorld,
+    returnStoryTheaterBranchAtomic,
     truncateStoryTheaterFrom,
     unpackLatestStoryArchive,
 } from './storyTheaterArchive';
@@ -62,6 +69,65 @@ describe('story summary final channel', () => {
     });
 });
 
+describe('story vector archive empty retry commit', () => {
+    async function prepareVectorAutoArchive() {
+        entry = {
+            ...entry,
+            archives: [],
+            archiveMode: 'auto',
+            archiveStrategy: 'vector',
+            archiveAfter: 1,
+            archiveKeepRecent: 0,
+            writesToCharacterMemory: false,
+        };
+        await DB.saveStoryTheater(entry);
+        const tailRow = {
+            id: messages[messages.length - 1].id + 1,
+            charId: storyTheaterThreadId(entry.id), role: 'assistant', type: 'text' as const,
+            content: '第三条消息留在最近楼层。',
+            timestamp: 11,
+            metadata: { source: 'story_theater', theaterId: entry.id, theaterArchived: false },
+        };
+        await DB.saveMessage(tailRow);
+        messages.push(tailRow);
+        for (const message of messages) {
+            await DB.updateMessageMetadata(message.id, previous => ({
+                ...previous,
+                theaterArchived: false,
+                theaterArchiveStrategy: undefined,
+            }));
+        }
+    }
+
+    it('commits floor flags when all vectors were exact retry duplicates and allowEmpty is explicit', async () => {
+        await prepareVectorAutoArchive();
+        const committed = await runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
+            strategy: 'vector',
+            batch: unarchivedRows.slice(0, 2),
+            storeVectors: async commit => commit([], { allowEmpty: true }),
+        }));
+        expect(committed?.archives).toHaveLength(1);
+        expect(committed?.archives[0]).toMatchObject({
+            strategy: 'vector',
+            memoryNodeIds: [],
+            fromMessageId: messages[0].id,
+            toMessageId: messages[1].id,
+        });
+        const archivedRows = await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
+        expect(archivedRows.filter(row => row.metadata?.theaterArchived)).toHaveLength(2);
+    });
+
+    it('still rejects an empty vector batch without the explicit retry flag', async () => {
+        await prepareVectorAutoArchive();
+        await expect(runStoryAutoArchive(entry.id, async (_fresh, unarchivedRows) => ({
+            strategy: 'vector',
+            batch: unarchivedRows.slice(0, 2),
+            storeVectors: async commit => commit([]),
+        }))).rejects.toThrow('本批没有可保存的独立向量');
+        expect((await fresh()).archives).toHaveLength(0);
+    });
+});
+
 describe('story archive regeneration', () => {
     it('regenerates only the exact archived source, saves in place and preserves concurrent unrelated edits/receipts', async () => {
         const { id: _id, ...newMessage } = messages[0];
@@ -84,7 +150,14 @@ describe('story archive regeneration', () => {
         expect(result.archives).toHaveLength(2);
         expect(result.premise).toBe('另一个窗口编辑的介绍');
         expect((await fresh()).archives[0].summary).toBe('新摘要');
-        expect((await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true)).slice(0, 2)).toEqual(messages);
+        const savedMessages = (await DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true)).slice(0, 2);
+        expect(savedMessages.map(message => message.content)).toEqual(messages.map(message => message.content));
+        savedMessages.forEach(message => expect(message.metadata).toMatchObject({
+            theaterOriginBranchId: entry.id,
+            theaterOriginMessageId: message.id,
+            theaterOriginConfidence: 'stable',
+            theaterInheritedFloor: false,
+        }));
     });
     it('keeps the old summary on reasoning-only response and unlocks for an explicit retry', async () => {
         fetchMock.mockResolvedValueOnce(response(completion('', 'stop', '只有推理')));
@@ -354,11 +427,26 @@ describe('unpacking latest story archive and rewinding floors', () => {
   const cOld = await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'user', type: 'text', content: '已归档中央层', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorOld } } });
   const cTail1 = await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'user', type: 'text', content: '未归档中央1', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorTail1 } } });
   await DB.saveMessage({ charId: storyTheaterThreadId(realId), role: 'assistant', type: 'text', content: '未归档中央2', metadata: { source: 'story_theater', theaterId: realId, theaterMirrorIds: { [actorCharId]: mirrorTail2 } } });
+  const direct: MemoryNode = {
+   id: `tail-source-${serial}`, charId: actorCharId, content: '被删除剧情楼层派生的记忆',
+   room: 'living_room', tags: [], importance: 6, mood: 'neutral', embedded: false,
+   createdAt: 100, lastAccessedAt: 100, accessCount: 0,
+   sourceRefs: [{
+    kind: 'story_theater', storyId: realId, branchId: realId, messageId: cTail1,
+    originMessageId: cTail1, originConfidence: 'legacy_fallback', recordedAt: 100,
+   }],
+  };
+  const derived: MemoryNode = {
+   ...direct, id: `tail-derived-${serial}`, content: '派生记忆的后代', sourceRefs: [], sourceId: direct.id,
+  };
+  await MemoryNodeDB.saveMany([direct, derived]);
 
   await expect(truncateStoryTheaterFrom(realId, { fromMessageId: cOld })).rejects.toThrow('已归档');
 
   const res = await truncateStoryTheaterFrom(realId, { fromMessageId: cTail1 });
   expect(res.deletedFloorCount).toBe(2);
+  expect((await MemoryNodeDB.getById(direct.id))?.supersededAt).toBeGreaterThan(0);
+  expect((await MemoryNodeDB.getById(derived.id))?.supersededAt).toBeGreaterThan(0);
   expect((await DB.getMessagesByCharId(storyTheaterThreadId(realId), true)).map(r => r.id)).toEqual([cOld]);
   expect((await DB.getMessagesByCharId(actorCharId, true)).map(r => r.id)).toEqual([mirrorOld]);
   localStorage.removeItem(`mp_lastMsgId_${actorCharId}`);
@@ -441,6 +529,25 @@ describe('unpacking latest story archive and rewinding floors', () => {
   expect(merged.archives.map(item => item.summary)).toEqual(['旧摘要里只有思考过程', '后台新盒子']);
  });
 
+ it('preserves a concurrently updated Story Canon when saving stale theater settings', async () => {
+  const canon = {
+   schema: 'sullyos.story-canon',
+   version: 1,
+   storyId: entry.id,
+   records: [],
+   updatedAt: 9_999,
+  } as any;
+  const pendingSourceArchiveChoices = [{
+   charId: 'pending-char', sourceKeys: ['source-key'], sourceRefs: [], nodeIds: ['node-1'], choice: 'delete' as const, createdAt: 1,
+  }];
+  await DB.saveStoryTheater({ ...(await fresh()), storyCanon: canon, pendingSourceArchiveChoices });
+  const staleSettings = { ...entry, premise: '新的前提' };
+  const merged = await saveStoryTheaterPreservingArchives(staleSettings);
+  expect(merged.premise).toBe('新的前提');
+  expect(merged.storyCanon).toEqual(canon);
+  expect(merged.pendingSourceArchiveChoices).toEqual(pendingSourceArchiveChoices);
+ });
+
  it('leaves the database in a clean unpacked state if DB.deleteMessages fails during archive-tail truncation', async () => {
   const spy = vi.spyOn(DB, 'deleteMessages').mockRejectedValueOnce(new Error('模拟删除阶段中断'));
   try {
@@ -461,4 +568,241 @@ describe('unpacking latest story archive and rewinding floors', () => {
   expect(vectorMsg).toContain('自动向量归档');
   expect(summaryMsg).toContain('换一种写法');
  });
+});
+
+
+// Regression coverage for the selectively ported PR #3 atomic helpers.
+describe('atomic branch-world field patch', () => {
+it('merges concurrent branch-world field patches against the latest record', async () => {
+  const world = {
+   version: 1 as const, kind: 'compass' as const, worldName: '白塔', worldNameAuthor: 'user' as const,
+   creator: 'user' as const, settingAuthor: 'user' as const, setting: '', eraAuthor: 'user' as const,
+   era: '', sceneAuthor: 'user' as const, scene: '', rulesAuthor: 'user' as const, rules: '',
+   participants: [], allowMidCourseChanges: true,
+   allowedChanges: { cognition: false, hypnosis: false, appearance: false, personality: false, gender: false, compulsions: false, worldRules: false },
+   worldEditor: 'user' as const, endControl: 'user' as const, exitCarryover: 'none' as const,
+   entryRequest: '', entryRequestSent: true, status: 'active' as const,
+   categoryId: 'old-category', tagIds: ['old-tag'], createdAt: 10,
+  };
+  const branchEntry: StoryTheaterEntry = {
+   ...entry,
+   branch: { rootId: 'root', parentId: 'root', name: '白塔分支', forkFloor: 0, world },
+  };
+  await DB.saveStoryTheater(branchEntry);
+
+  await Promise.all([
+   patchStoryTheaterBranchWorld(entry.id, { categoryId: 'new-category' }),
+   patchStoryTheaterBranchWorld(entry.id, { tagIds: ['new-tag'] }),
+  ]);
+
+  const saved = await fresh();
+  expect(saved.branch?.world).toMatchObject({
+   worldName: '白塔',
+   categoryId: 'new-category',
+   tagIds: ['new-tag'],
+  });
+  expect(saved.archives).toEqual(branchEntry.archives);
+ });
+});
+
+describe('story person graph atomic persistence', () => {
+    it('rejects stale tabs instead of replacing a graph written by another tab', async () => {
+        const initialGraph = createEmptyStoryPersonGraph(entry.id, 20);
+        const firstSave = await saveStoryPersonGraphAtomic(entry.id, initialGraph, null);
+        expect(firstSave.personGraph?.updatedAt).toBe(20);
+
+        const latestGraph = {
+            ...initialGraph,
+            updatedAt: 30,
+            people: [{
+                id: 'person-from-tab-a',
+                scope: { storyId: entry.id, branchId: entry.id },
+                name: 'Tab A',
+                aliases: [],
+                state: 'active' as const,
+                firstSeenRefs: [],
+                sourceRefs: [],
+                reviewStatus: 'user_confirmed' as const,
+                createdAt: 30,
+                updatedAt: 30,
+            }],
+        };
+        const secondSave = await saveStoryPersonGraphAtomic(entry.id, latestGraph, 20);
+        expect(secondSave.personGraph?.people.map(item => item.id)).toEqual(['person-from-tab-a']);
+
+        const staleGraph = {
+            ...initialGraph,
+            updatedAt: 40,
+            people: [{
+                id: 'person-from-tab-b',
+                scope: { storyId: entry.id, branchId: entry.id },
+                name: 'Tab B',
+                aliases: [],
+                state: 'active' as const,
+                firstSeenRefs: [],
+                sourceRefs: [],
+                reviewStatus: 'user_confirmed' as const,
+                createdAt: 40,
+                updatedAt: 40,
+            }],
+        };
+        await expect(saveStoryPersonGraphAtomic(entry.id, staleGraph, 20))
+            .rejects.toThrow('人物关系网已在其他页面更新');
+        const persisted = await fresh();
+        expect(persisted.personGraph?.people.map(item => item.id)).toEqual(['person-from-tab-a']);
+        expect(persisted.archives).toEqual(entry.archives);
+    });
+});
+
+describe('root world trigger config field patch', () => {
+    it('preserves a newer Canon archive when a stale world-index editor saves trigger settings', async () => {
+        const latestCanon = {
+            schema: 'sullyos.story-canon' as const,
+            version: 1 as const,
+            storyId: entry.id,
+            records: [],
+            updatedAt: 777,
+        };
+        await DB.saveStoryTheater({ ...entry, storyCanon: latestCanon });
+        const base = { enabled: true, keywords: [], allowNestedWorlds: true };
+        const next = { ...base, enabled: false };
+
+        const saved = await patchStoryTheaterRootTriggerConfig(entry.id, base, next);
+
+        expect(saved.branchWorldTriggerConfig?.enabled).toBe(false);
+        expect(saved.storyCanon).toEqual(latestCanon);
+    });
+
+    it('rejects a conflicting edit to the same trigger-config field', async () => {
+        const base = {
+            enabled: true,
+            keywords: [{ id: 'base', phrase: 'base', kind: 'compass' as const }],
+            allowNestedWorlds: false,
+        };
+        const concurrentlySaved = {
+            ...entry,
+            branchWorldTriggerConfig: {
+                ...base,
+                keywords: [{ id: 'other-tab', phrase: 'other tab', kind: 'compass' as const }],
+            },
+        };
+        await DB.saveStoryTheater(concurrentlySaved);
+
+        await expect(patchStoryTheaterRootTriggerConfig(entry.id, base, {
+            ...base,
+            keywords: [{ id: 'this-tab', phrase: 'this tab', kind: 'compass' as const }],
+        })).rejects.toThrow('主线世界分类或标签目录已在其他页面更新');
+    });
+});
+
+
+describe('atomic branch-world return', () => {
+    async function seedReturnBranch() {
+        const branchId = `return-branch-${serial}`;
+        const world = {
+            version: 1, kind: 'compass', worldName: '白塔', worldNameAuthor: 'user',
+            creator: 'user', settingAuthor: 'user', setting: '', eraAuthor: 'user',
+            era: '', sceneAuthor: 'user', scene: '', rulesAuthor: 'user', rules: '',
+            participants: [], allowMidCourseChanges: true,
+            allowedChanges: { cognition: false, hypnosis: false, appearance: false, personality: false, gender: false, compulsions: false, worldRules: false },
+            worldEditor: 'user', endControl: 'user', exitCarryover: 'review',
+            entryRequest: '', entryRequestSent: true, status: 'active', createdAt: 10,
+        } as any;
+        const branch: StoryTheaterEntry = {
+            ...entry,
+            id: branchId,
+            characterIds: ['char-return'],
+            branch: { rootId: entry.id, parentId: entry.id, name: '白塔分支', forkFloor: 0, world },
+        };
+        await DB.saveStoryTheater(branch);
+        return branch;
+    }
+
+    it('writes the returned branch and confirmed root note together', async () => {
+        const branch = await seedReturnBranch();
+        const item = {
+            id: 'carry-1', sourceBranchId: branch.id, sourceRootId: branch.branch!.rootId,
+            destinationBranchId: branch.branch!.rootId, holderPersonId: 'char-return',
+            kind: 'experience' as const, summary: '曾在白塔见过雪。',
+            sourceMessageIds: [11], sourceRevision: 'revision-1',
+            timing: 'on_return' as const, decision: 'approved' as const,
+            approvedAt: 900, idempotencyKey: 'branch-return:carry-1',
+        };
+        const result = await returnStoryTheaterBranchAtomic(branch.id, '她把信留在白塔。', [item]);
+        expect(result.branch.branch?.world).toMatchObject({
+            status: 'returned',
+            returnSummary: '她把信留在白塔。',
+        });
+        expect(result.root.branchWorldCarryoverRecords).toEqual([expect.objectContaining({ id: 'carry-1', decision: 'applied', appliedAt: expect.any(Number), holderPersonId: 'char-return' })]);
+        expect(result.root.branchWorldReturnNotes).toEqual([expect.objectContaining({
+            sourceBranchId: branch.id,
+            worldName: '白塔',
+            summary: '她把信留在白塔。',
+        })]);
+        const stored = await DB.getStoryTheaters();
+        expect(stored.find(item => item.id === branch.id)?.branch?.world?.status).toBe('returned');
+        expect(stored.find(item => item.id === entry.id)?.branchWorldReturnNotes).toHaveLength(1);
+    });
+
+    it('persists approved carryover when no free-text return note is provided', async () => {
+        const branch = await seedReturnBranch();
+        const item = {
+            id: 'carry-without-note',
+            sourceBranchId: branch.id,
+            sourceRootId: branch.branch!.rootId,
+            destinationBranchId: branch.branch!.rootId,
+            holderPersonId: 'char-return',
+            kind: 'experience' as const,
+            summary: '仅带回经明确批准的结构化经历。',
+            sourceMessageIds: [12],
+            sourceRevision: 'revision-without-note',
+            timing: 'on_return' as const,
+            decision: 'approved' as const,
+            approvedAt: 901,
+            idempotencyKey: 'branch-return:carry-without-note',
+        };
+
+        const result = await returnStoryTheaterBranchAtomic(branch.id, '', [item]);
+        expect(result.branch.branch?.world?.status).toBe('returned');
+        expect(result.root.branchWorldCarryoverRecords).toEqual([
+            expect.objectContaining({
+                id: 'carry-without-note',
+                decision: 'applied',
+                holderPersonId: 'char-return',
+                sourceMessageIds: [12],
+            }),
+        ]);
+        expect(result.root.branchWorldReturnNotes).toBeUndefined();
+
+        const stored = await DB.getStoryTheaters();
+        const storedRoot = stored.find(item => item.id === entry.id)!;
+        expect(storedRoot.branchWorldCarryoverRecords).toHaveLength(1);
+        expect(storedRoot.branchWorldReturnNotes).toBeUndefined();
+    });
+
+    it('does not partially return a branch when the root write fails', async () => {
+        const branch = await seedReturnBranch();
+        const originalPut = IDBObjectStore.prototype.put;
+        const failRootWrite = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args: any[]) {
+            const value = args[0] as { id?: string };
+            if (this.name === 'story_theaters' && value?.id === entry.id) throw new Error('simulated root write failure');
+            return originalPut.apply(this, args as [any, IDBValidKey?]);
+        });
+        try {
+            await expect(returnStoryTheaterBranchAtomic(branch.id, '不应留下半次返回')).rejects.toThrow('simulated root write failure');
+        } finally {
+            failRootWrite.mockRestore();
+        }
+        const stored = await DB.getStoryTheaters();
+        expect(stored.find(item => item.id === branch.id)?.branch?.world?.status).toBe('active');
+        expect(stored.find(item => item.id === entry.id)?.branchWorldReturnNotes).toBeUndefined();
+    });
+
+    it('rejects duplicate return attempts without adding a second root note', async () => {
+        const branch = await seedReturnBranch();
+        await returnStoryTheaterBranchAtomic(branch.id, '只记录一次。');
+        await expect(returnStoryTheaterBranchAtomic(branch.id, '重复记录。')).rejects.toThrow('已结束或不可返回');
+        const root = (await DB.getStoryTheaters()).find(item => item.id === entry.id)!;
+        expect(root.branchWorldReturnNotes).toHaveLength(1);
+    });
 });

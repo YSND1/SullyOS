@@ -129,7 +129,7 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
 
         await seedLegacyBox('legacy-orig');
         const exported = await exportMemoryPalace([{ id: 'legacy-orig', name: '小林' }], { includeVectors: true });
-        await importMemoryPalace(JSON.parse(JSON.stringify(exported)), 'legacy-imported');
+        await importMemoryPalace(JSON.parse(JSON.stringify(exported)), 'legacy-imported', { expectedEmbeddingModel: 'fixture' });
         const importedBox = (await EventBoxDB.getByCharId('legacy-imported'))[0];
         expect(importedBox.archivedMemoryIds).toHaveLength(2);
         expect(importedBox.lastCompressedAt).toBe(day(10));
@@ -187,16 +187,16 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
                     const fire = renderFirePack(pack, day(11), '打声招呼');
 
                     const checks = [
-                        { text: JSON.stringify(chat.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
-                        { text: JSON.stringify(instant.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
-                        { text: JSON.stringify(peek.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: JSON.stringify(session.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: JSON.stringify(reroll.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
-                        { text: fire, showDates: true, showDistance: false, showGloss: annotate },
+                        { name: 'chat', text: JSON.stringify(chat.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
+                        { name: 'instant', text: JSON.stringify(instant.fullMessages), showDates: true, showDistance: true, showGloss: annotate },
+                        { name: 'peek', text: JSON.stringify(peek.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'session', text: JSON.stringify(session.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'reroll', text: JSON.stringify(reroll.messages), showDates: offlineTimeOn, showDistance: offlineTimeOn, showGloss: offlineTimeOn && annotate },
+                        { name: 'fire', text: fire, showDates: true, showDistance: false, showGloss: annotate },
                     ];
 
                     for (const item of checks) {
-                        expect(item.text).toContain(originalSummary);
+                        expect(item.text, `${charId} offlineTimeOn=${offlineTimeOn} annotate=${annotate} showDates=${item.showDates}`).toContain(originalSummary);
                         expect(item.text.includes(range)).toBe(item.showDates);
                         expect(item.text.includes('距今约1～3天')).toBe(item.showDistance);
                         expect(item.text.includes('2026年12月10日（今天）] ' + originalSummary)).toBe(false);
@@ -330,7 +330,8 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         expect(recalledWithBroken).not.toContain('2026年12月10日');
 
         // 降级旧摘要被移出为独立记忆后，依然使用原事件区间而不是整理日
-        await unbindAllLiveMemories('box-primary');
+        const primaryBeforeUnbind = (await EventBoxDB.getById('box-primary'))!;
+        await unbindAllLiveMemories('box-primary', [...primaryBeforeUnbind.liveMemoryIds]);
         const standaloneDemoted = (await MemoryNodeDB.getById(oSum.id))!;
         const standaloneOut = await expandAndFormat(
             [{ node: standaloneDemoted, finalScore: 1, similarity: 1, bm25Score: 0, roomScore: 1 }],
@@ -403,7 +404,7 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         expect(afterCompRecall).not.toContain('2026年12月12日');
     });
 
-    it('复活归档成员、解绑摘要、手动改日期与系统备份/独立用户迁入都保持一致', async () => {
+    it('复活归档成员、拒绝解绑摘要、手动改日期与系统备份/独立用户迁入都保持一致', async () => {
         vi.spyOn(Date, 'now').mockReturnValue(day(10));
         const charId = 'lifecycle-char';
         const { boxId, summaryId, aId } = await seedLegacyBox(charId);
@@ -414,12 +415,14 @@ describe('事件盒摘要真实事件日期与合盒兼容', () => {
         const afterRevive = await recallBox(boxId);
         expect(afterRevive).toContain('- [2026年12月7日至9日（距今约1～3天）] 雨夜相识，后来一起归还了伞。');
 
-        // 2. 解除盒摘要绑定后仍保留真实事件区间；对降级旧摘要手动改日期后新日期生效
-        await removeMemoryFromBox(summaryId);
-        const unboundSum = (await MemoryNodeDB.getById(summaryId))!;
-        expect(unboundSum.isBoxSummary).toBe(false);
-        expect(unboundSum.summaryDateRange).toEqual({ start: day(7), end: day(9) });
-        const patched = applyPartialDatePatchToNode(unboundSum, { year: 2026, month: 12, day: 8 });
+        // 2. 盒摘要不可被单独解除关联，避免破坏事件盒的汇总边界。
+        await expect(removeMemoryFromBox(summaryId)).rejects.toThrow('事件盒摘要不能直接解除关联');
+        const stillSummary = (await MemoryNodeDB.getById(summaryId))!;
+        expect(stillSummary.isBoxSummary).toBe(true);
+        expect(stillSummary.summaryDateRange).toEqual({ start: day(7), end: day(9) });
+        // 独立旧记忆仍可按用户明确提供的日期修订。
+        const standalone = makeNode('manual-date-standalone', charId, '独立旧记忆', day(10), { summaryDateRange: { start: day(7), end: day(9) } });
+        const patched = applyPartialDatePatchToNode(standalone, { year: 2026, month: 12, day: 8 });
         expect(patched.summaryDateRange).toBeUndefined();
         expect(new Date(patched.createdAt).getDate()).toBe(8);
 

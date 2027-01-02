@@ -129,7 +129,7 @@ export async function getEmbeddings(texts: string[], config: EmbeddingConfig): P
  * bge 系列（bge-m3、bge-large 等）输出维度固定，传入 `dimensions` 会被
  * 服务端拒绝（2026-06 起返回 500）。这里只给支持的模型带上该参数。
  */
-function modelSupportsDimensions(model: string): boolean {
+export function modelSupportsDimensions(model: string): boolean {
     return /qwen3?-?embedding/i.test(model);
 }
 

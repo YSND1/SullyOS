@@ -3,6 +3,7 @@ import type { RemoteVectorConfig } from './memoryPalace/types';
 import { DB } from './db';
 import { storyTheaterMemoryRecipientIds, storyTheaterThreadId } from './storyTheater';
 import { deleteStoryVectorMemory, listStoryVectorMemories } from './storyTheaterVectorMemory';
+import { invalidateStoryTheaterSources } from './storyTheaterReply';
 
 export interface DeleteStoryTheaterResult {
     deletedMessageCount: number;
@@ -37,13 +38,18 @@ export async function deleteStoryTheaterData(
         }
     }
 
+    // Do not invalidate durable memories until the source-message deletion commits.
+    // If the source transaction fails, the original story and its derived memories must
+    // remain usable. The captured message snapshot is still sufficient for invalidation.
+    if (messageIds.size > 0) await DB.deleteMessages([...messageIds]);
+    await invalidateStoryTheaterSources(centralMessages, entry);
+
     let remoteVectorDeleteFailures = 0;
     for (const node of vectorNodes) {
         const result = await deleteStoryVectorMemory(entry.id, node.id, remoteVectorConfig);
         if (result.remoteDeleted === false) remoteVectorDeleteFailures += 1;
     }
 
-    if (messageIds.size > 0) await DB.deleteMessages([...messageIds]);
     await DB.deleteStoryTheater(entry.id);
     try { localStorage.removeItem(`mp_lastMsgId_${threadId}`); } catch { /* storage unavailable */ }
 

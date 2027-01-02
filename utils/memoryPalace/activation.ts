@@ -5,7 +5,8 @@
  * 人格风格影响不同关联类型的权重。
  */
 
-import type { MemoryNode, PersonalityStyle, ScoredMemory } from './types';
+import type { MemoryNode, MemoryStoryRecallScope, PersonalityStyle, ScoredMemory } from './types';
+import { canRecallMemoryStoryScope } from './storyScope';
 import { PERSONALITY_WEIGHTS } from './types';
 import { MemoryNodeDB, MemoryLinkDB } from './db';
 
@@ -29,6 +30,7 @@ export async function spreadActivation(
     charId: string,
     style: PersonalityStyle = 'emotional',
     maxExpand: number = 3,
+    storyScope?: MemoryStoryRecallScope,
 ): Promise<ScoredMemory[]> {
     const weights = PERSONALITY_WEIGHTS[style];
     const seedIds = new Set(seeds.map(s => s.node.id));
@@ -59,14 +61,16 @@ export async function spreadActivation(
 
     // 按激活值排序，取 topN
     const sortedActivations = [...activated.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, maxExpand);
+        .sort((a, b) => b[1] - a[1]);
 
-    // 加载被激活的 MemoryNode（跳过 archived —— 它们已被压入 box summary）
+    // Eligibility must be checked before the expansion cap. Otherwise high-scoring
+    // sibling-branch or superseded neighbors can consume every slot and hide valid
+    // lower-ranked neighbors from the current story scope.
     const expandedResults: ScoredMemory[] = [];
     for (const [nodeId, score] of sortedActivations) {
         const node = await MemoryNodeDB.getById(nodeId);
-        if (node && !node.archived) {
+        if (node && !node.archived && !node.supersededAt
+            && (!storyScope || canRecallMemoryStoryScope(storyScope, node.storyScope, node.sourceRefs))) {
             expandedResults.push({
                 node,
                 finalScore: score,
@@ -74,6 +78,7 @@ export async function spreadActivation(
                 bm25Score: 0,
                 roomScore: score,
             });
+            if (expandedResults.length >= maxExpand) break;
         }
     }
 

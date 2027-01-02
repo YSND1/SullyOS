@@ -79,6 +79,88 @@ describe('后台整理写回：期间被删 / 被改的记忆', () => {
         expect(Array.from((await MemoryVectorDB.getByMemoryId(b.id))!.vector as ArrayLike<number>).map(v => Math.round(v * 10) / 10)).toEqual([0.5, 0.5]);
     });
 
+    it('确认 AI 推断知情范围时，若 Epistemic 凭据并发变化则拒绝旧快照写回', async () => {
+        const charId = 'guard-epistemic-review';
+        const epistemic = {
+            id: 'epistemic-review-1',
+            kind: 'narrative_memory',
+            holderPersonId: 'person-a',
+            scope: { storyId: 'story-a', generationId: 'life-a', branchId: 'main' },
+            acquisition: 'inferred',
+            audience: 'holder_only',
+            recipientPersonIds: [],
+            source: {
+                kind: 'story_message',
+                sourceId: 'story-theater:main:10:r1',
+                sourceBranchId: 'main',
+                sourceFloor: 1,
+                sourceFloorBasis: 'branch_ordinal_v1',
+                authorization: { holderPersonId: 'person-a', audience: 'public_story', recipientPersonIds: [], acquisition: 'seen' },
+                createdBy: 'assistant',
+                generationRevisionId: 'revision-1',
+            },
+            reviewStatus: 'ai_inferred',
+            status: 'active',
+            createdAt: 1,
+            updatedAt: 1,
+        } as NonNullable<MemoryNode['epistemic']>;
+        const target = node(`${charId}-target`, charId, { epistemic });
+        await MemoryNodeDB.save(target);
+        const snapshot = (await MemoryNodeDB.getById(target.id))!;
+        await MemoryNodeDB.save({
+            ...snapshot,
+            epistemic: { ...epistemic, reviewStatus: 'rejected', updatedAt: 2 },
+        });
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            patch: { epistemic: { ...epistemic, reviewStatus: 'user_confirmed', updatedAt: 3 } },
+            check: 'epistemic',
+        }]);
+        expect(result.written).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(target.id))?.epistemic?.reviewStatus).toBe('rejected');
+    });
+
+    it('来源审核确认期间若来源引用或审核历史变化，拒绝旧快照写回', async () => {
+        const charId = 'guard-source-review';
+        const target = node(`${charId}-target`, charId);
+        await MemoryNodeDB.save(target);
+        const snapshot = (await MemoryNodeDB.getById(target.id))!;
+        const sourceRef = {
+            kind: 'story_theater',
+            storyId: 'story-a',
+            generationId: 'life-a',
+            branchId: 'main',
+            messageId: 7,
+            originMessageId: 7,
+            originBranchId: 'main',
+            sourceRevision: 1,
+            sourceFloor: 1,
+            sourceFloorBasis: 'branch_ordinal_v1',
+            originConfidence: 'stable',
+        } as any;
+        await MemoryNodeDB.save({
+            ...snapshot,
+            sourceRefs: [sourceRef],
+            sourceReviewHistory: [{ at: 2, decision: 'source_confirmed', basis: 'manual_candidate', scopeStatus: 'unresolved' } as any],
+            archived: true,
+        });
+
+        const result = await MemoryNodeDB.commitGuarded([{
+            snapshot,
+            patch: {
+                legacyStoryScopeStatus: 'confirmed_general',
+                legacyStoryScopeReviewFingerprint: 'stale-review-fingerprint',
+            },
+            check: 'source_review',
+        }]);
+
+        expect(result.written).toHaveLength(0);
+        expect((await MemoryNodeDB.getById(target.id))?.sourceRefs).toEqual([sourceRef]);
+        expect((await MemoryNodeDB.getById(target.id))?.sourceReviewHistory).toHaveLength(1);
+        expect((await MemoryNodeDB.getById(target.id))?.legacyStoryScopeStatus).toBeUndefined();
+        expect((await MemoryNodeDB.getById(target.id))?.archived).toBe(true);
+    });
+
     it('用户编辑正文：等向量期间后台写的字段不被盖掉，期间被删则不写回来', async () => {
         const charId = 'guard-user-edit';
         const target = node(`${charId}-target`, charId, { embedded: true, room: 'user_room' });

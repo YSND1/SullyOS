@@ -7,6 +7,7 @@ import MemoryMaintenancePanel from '../components/chat/MemoryMaintenancePanel';
 import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal';
 import { MemoryTimeText } from '../components/MemoryTimeText';
 import { relativeTimeEdit } from '../utils/memoryPalace/relativeTime';
+import { getEmbeddingConfig } from '../utils/memoryPalace/embedding';
 import { MemoryContentEditor } from '../components/MemoryContentEditor';
 import { DB } from '../utils/db';
 import { askLinkedArchiveDeletion } from '../utils/memoryPalace/linkedArchiveDeletion';
@@ -1492,7 +1493,7 @@ export default function MemoryPalaceApp() {
         });
         if (!confirmed) return;
         try {
-            await unbindAllLiveMemories(box.id);
+            await unbindAllLiveMemories(box.id, [...box.liveMemoryIds]);
             // 刷新 allBoxes + 展开态（盒可能已被整个删掉）
             const boxes = await EventBoxDB.getByCharId(char.id);
             boxes.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1513,6 +1514,7 @@ export default function MemoryPalaceApp() {
             }
             loadStats();
         } catch (e: any) {
+            console.warn(`[MemoryPalace] 一键移出事件盒失败 (${box.id}):`, e);
             addToast(`移出失败：${e?.message || e}`, 'error');
         }
     };
@@ -2641,12 +2643,18 @@ export default function MemoryPalaceApp() {
             });
             if (!confirmed) return;
 
-            const result = await importMemoryPalace(data, char.id);
+            const destinationEmbedding = getEmbeddingConfig();
+            const result = await importMemoryPalace(data, char.id, {
+                expectedEmbeddingModel: destinationEmbedding?.model,
+            });
             trackEvent('导入记忆宫殿备份');
             const vecPart = result.vectors > 0 ? `、${result.vectors} 条向量` : '';
             const platePart = result.roomPlateEntries > 0 ? `、${result.roomPlateEntries} 条门牌认知` : '';
+            const skippedPlatePart = result.skippedPlateEntries > 0
+                ? `；另跳过 ${result.skippedPlateEntries} 条缺少有效来源的门牌认知`
+                : '';
             setImportResult(
-                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}`
+                `[ok]已导入 ${result.nodes} 条记忆、${result.eventBoxes} 个事件盒、${result.anticipations} 个期盼${vecPart}${platePart}${skippedPlatePart}`
                 + (hadVectors ? '' : '（无向量，建议到「全局设置」重建向量后再用语义检索）')
             );
             await loadStats();
@@ -6714,8 +6722,13 @@ export default function MemoryPalaceApp() {
                                                             variant: 'warning',
                                                         });
                                                         if (confirmed) {
-                                                            await removeMemoryFromBox(linkedNode.id);
-                                                            await loadLinkedMemories(selectedNode!.id);
+                                                            try {
+                                                                await removeMemoryFromBox(linkedNode.id);
+                                                                await loadLinkedMemories(selectedNode!.id);
+                                                            } catch (error) {
+                                                                console.warn('[MemoryPalace] 移出事件盒失败:', error);
+                                                                addToast(error instanceof Error ? error.message : '移出失败，请刷新后重试。', 'error');
+                                                            }
                                                         }
                                                     }
                                                 }}

@@ -1,3 +1,16 @@
+import type { StoryEpistemicRecord } from '../storyEpistemic';
+
+/** Exact revision metadata for the memory organizer prompt used to create or revise a record. */
+export interface MemoryOrganizerPromptRevision {
+    /** Fingerprint of the shared, saved rules text. */
+    fingerprint: string;
+    /** Fingerprint of the complete system prompt sent to the model for this task. */
+    systemPromptFingerprint?: string;
+    algorithm: 'fnv1a32';
+    capturedAt: number;
+    purpose: 'extraction' | 'event_compression' | 'external_import' | 'room_plate';
+}
+
 /**
  * Memory Palace (记忆宫殿) — 类型定义
  *
@@ -74,6 +87,122 @@ export interface MemoryDateRange {
     end: number;
 }
 
+/** 原始剧情楼层溯源。recordedAt 永远是现实中的消息记录时间，不随剧情时间编辑改变。 */
+export interface MemoryStoryTime {
+    label: string;
+    confidence: 'explicit' | 'inherited';
+}
+
+/**
+ * 一条记忆可以对应多个原始楼层；分支复制时更新 messageId/branchId，
+ * 保留 originMessageId 与 recordedAt，以便识别共享前史且不混淆两条时间线。
+ */
+export interface MemorySourceRef {
+    kind: 'story_theater';
+    storyId: string;
+    generationId?: string;
+    branchId: string;
+    messageId: number;
+    originMessageId: number;
+    originBranchId?: string;
+    /** Stable ordinal in originBranchId; Message IDs are never used as fork-floor coordinates. */
+    sourceFloor?: number;
+    sourceFloorBasis?: 'branch_ordinal_v1';
+    originConfidence: 'stable' | 'legacy_fallback';
+    /** Stable fingerprint of the complete archived source window; identical inherited windows dedupe across branches. */
+    sourceBatchId?: string;
+    /** Revision of the source Story Theater message; rerolls supersede older revisions. */
+    sourceRevision?: number;
+    /** Real message receipt/creation time; used for real-world ordering and interaction intervals. */
+    recordedAt: number;
+    /** Versioned fictional timeline clock, stored separately from recordedAt and never used for real-world ordering. */
+    storyTimestamp?: number;
+    storyTime?: MemoryStoryTime;
+}
+
+/** Hard isolation key for narrative memories. Unclassified legacy nodes intentionally omit this field. */
+export interface MemoryStoryScope {
+    storyId: string;
+    storyLabel?: string;
+    generationId: string;
+    branchId: string;
+    generationLabel?: string;
+    confidence: 'user_confirmed' | 'source_verified';
+}
+
+/** A retrieval scope may explicitly allow ancestor branches or all branches/generations of one story continuity. */
+export interface MemoryStoryRecallScope extends MemoryStoryScope {
+    allowedBranchIds?: string[];
+    /** Exact source-origin keys proven to be inside each ancestor's inherited prefix. */
+    ancestorOriginKeys?: string[];
+    /** Current revision for each visible origin floor, keyed by JSON [originBranchId, originMessageId]. */
+    activeSourceRevisions?: Record<string, number>;
+    /**
+     * When true, recall all confirmed memories from this story continuity,
+     * regardless of generation or branch. Event-box membership remains
+     * branch-local; this only broadens recall, never merges source facts.
+     */
+    sharedWorldlines?: boolean;
+    /** Explicit non-ancestor branches admitted by shared-story mode; Epistemic limits them to public_story. */
+    sharedBranchIds?: string[];
+    /** Per-shared-branch ancestor fork cutoffs, in that branch's own floor coordinates. */
+    sharedBranchAncestorCutoffs?: Record<string, Record<string, number>>;
+}
+
+/** Immutable snapshot of a MemoryNode's previous text and provenance before a manual content edit. */
+export interface MemoryNodeRevision {
+    at: number;
+    kind: 'user_content_edit';
+    content: string;
+    sourceRefs?: MemorySourceRef[];
+    storyScope?: MemoryStoryScope;
+    epistemic?: StoryEpistemicRecord;
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
+}
+
+export type MemorySourceReviewDecision =
+    | 'source_confirmed'
+    | 'source_rejected'
+    | 'deferred'
+    | 'scope_confirmed';
+
+/**
+ * Immutable audit record for a user-reviewed legacy source candidate.
+ * Confirming a message link and confirming a Story/Generation/Branch scope
+ * are deliberately separate decisions.
+ */
+export interface MemorySourceReviewRecord {
+    at: number;
+    decision: MemorySourceReviewDecision;
+    basis: 'explicit_node_pointer' | 'exact_content_match' | 'fuzzy_similarity' | 'timestamp_proximity' | 'manual_candidate';
+    score?: number;
+    pairStatus: 'exact_pair_verified' | 'central_message_verified' | 'pair_unverified';
+    mirrorMessageId?: number;
+    centralMessageId?: number;
+    sourceTheaterId?: string;
+    /** Fingerprint of the MemoryNode content/provenance revision reviewed for this source. */
+    memorySnapshotFingerprint?: string;
+    scopeStatus: 'unresolved' | 'user_confirmed';
+    scope?: MemoryStoryScope;
+}
+
+/** Durable audit marker for a holder-private Story Theater summary revision. */
+export interface StoryHolderSealedSummaryMetadata {
+    version: 1;
+    holderCharacterId: string;
+    holderPersonId: string;
+    eventBoxId: string;
+    eventBoxSnapshot: string;
+    scope: MemoryStoryScope;
+    sourceMemoryIds: string[];
+    lineageMemoryIds: string[];
+    sourceSnapshot: string;
+    sourceSnapshotFingerprint: string;
+    promptRevisionFingerprint: string;
+    summaryRevision: number;
+    createdAt: number;
+}
+
 export interface MemoryNode {
     /** 可选补注的固定说话日期，不是 createdAt 事件日。原文始终不含系统补注。 */
     relativeTimeAnchor?: { dateKey: string; source: 'message'; messageId?: number };
@@ -96,6 +225,30 @@ export interface MemoryNode {
     accessCount: number;
     pinnedUntil?: number | null; // 便利贴置顶截止时间（timestamp ms），null/undefined = 不置顶
     sourceId?: string | null;   // 消化衍生记忆的源记忆 ID，null = 非衍生记忆
+    /** Exact source MemoryNode IDs for multi-source derived summaries; recursively verified before global reuse. */
+    derivedFromMemoryIds?: string[];
+    /** Optional holder-private Story Theater summary marker; legacy summaries are never auto-promoted. */
+    storyHolderSealedSummary?: StoryHolderSealedSummaryMetadata;
+    /** Superseded by a changed upstream source; retained for audit but excluded from recall. */
+    supersededAt?: number | null;
+    /** Latest 20 immutable content/provenance/prompt snapshots captured before manual edits. */
+    revisionHistory?: MemoryNodeRevision[];
+    /** Exact organizer rules revision used when this node was generated; absent on legacy/imported data. */
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
+    /** User decisions linking legacy nodes to original floors and separately confirming their Story scope. */
+    sourceReviewHistory?: MemorySourceReviewRecord[];
+    /** 故事记忆的原文来源；旧记忆缺省表示尚未建立可验证的楼层溯源。 */
+    sourceRefs?: MemorySourceRef[];
+    /** Derived multiEntry index keys for precise source-floor invalidation; rebuilt on every write. */
+    sourceDependencyKeys?: string[];
+    /** Explicit user review for a legacy node whose tags/content strongly mark it as Story Theater data. */
+    legacyStoryScopeStatus?: 'confirmed_general' | 'confirmed_story';
+    legacyStoryScopeReviewedAt?: number;
+    legacyStoryScopeReviewFingerprint?: string;
+    /** Story/generation/branch isolation key; absent on legacy or unclassified memories. */
+    storyScope?: MemoryStoryScope;
+    /** Explicit holder-scoped knowledge evidence; absent legacy nodes fail closed when Epistemic recall is enabled. */
+    epistemic?: StoryEpistemicRecord;
     origin?: 'extraction' | 'digestion' | 'system'; // 记忆来源：extraction=聊天提取, digestion=认知消化衍生, system=系统生成
     /**
      * 消化已消费标记：synthesize_user / internalize / self_insight / self_confuse
@@ -182,6 +335,43 @@ export interface MemoryLink {
     strength: number;           // 0–1，共同激活时 +0.05
 }
 
+/** User-editable relationship change recorded on the source EventBox for undo. */
+export interface MemoryRelationAudit {
+    id: string;
+    at: number;
+    action: 'add' | 'remove';
+    sourceBoxId: string;
+    targetBoxId: string;
+    relationType: LinkType;
+    addedLink?: MemoryLink;
+    removedLinks?: MemoryLink[];
+    undoneAt?: number;
+}
+
+export interface MemoryMembershipAudit {
+    id: string;
+    at: number;
+    action: 'move' | 'detach' | 'split' | 'attach' | 'merge';
+    /** Correlates every member moved by one atomic EventBox split operation. */
+    operationGroupId?: string;
+    sourceBoxId: string;
+    targetBoxId: string | null;
+    /** Destination member list for move/merge operations; defaults to live for legacy audits. */
+    targetCollection?: 'live' | 'archived';
+    memoryNodeId: string;
+    sourceCollection: 'live' | 'archived' | 'unboxed';
+    sourceIndex: number;
+    previousArchived?: boolean;
+    sourceWasSealed: boolean;
+    sourceLiveMemoryIdsAfterMove: string[];
+    sourceArchivedMemoryIdsAfterMove: string[];
+    targetWasSealed?: boolean;
+    targetSealedAfterMove?: boolean;
+    targetLiveMemoryIdsAfterMove?: string[];
+    targetArchivedMemoryIdsAfterMove?: string[];
+    undoneAt?: number;
+}
+
 // ─── 事件盒 (EventBox) ─────────────────────────────────
 
 /**
@@ -198,6 +388,8 @@ export interface MemoryLink {
  * 原活节点全部 archived=true 不再参与召回，box.compressionCount++
  */
 export interface EventBox {
+    /** All members of a scoped box must share the same narrative isolation key. */
+    storyScope?: MemoryStoryScope;
     id: string;                     // eb_xxx
     charId: string;
     name: string;                   // 盒名（LLM 生成，首次创建时给）
@@ -209,10 +401,22 @@ export interface EventBox {
     createdAt: number;
     updatedAt: number;
     lastCompressedAt: number | null;
+    /**
+     * Member IDs whose facts are already represented in a current or inherited summary.
+     * Kept separate from archivedMemoryIds because revived nodes may remain in a summary.
+     * Missing on legacy summarized boxes means coverage is unknown until re-summarized.
+     */
+    summaryCoveredMemoryIds?: string[];
     /** 是否已封盒。封盒后不再接收新成员，新相关记忆会另建一个盒。召回仍正常。 */
     sealed?: boolean;
     /** 封盒后若有新相关记忆，新建盒会把旧盒 id 记在这里供追溯（非召回路径使用）。 */
     predecessorBoxId?: string | null;
+    /** Original EventBox from which this box was created by a user-confirmed split. */
+    splitFromBoxId?: string;
+    /** Last 100 user edits to directed relationships originating at this event box. */
+    relationHistory?: MemoryRelationAudit[];
+    /** Last 100 user moves/unbindings of member memories, retained for safe undo. */
+    membershipHistory?: MemoryMembershipAudit[];
 }
 
 /** 活节点达到此条数时触发压缩 */
@@ -287,6 +491,23 @@ export const PLATE_ROOMS: PlateRoom[] = ['user_room', 'self_room', 'bedroom', 's
 export interface PlateEntry {
     id: string;             // pe_xxx
     text: string;           // 梗概条目，目标 ≤ PLATE_ENTRY_TARGET_CHARS 字
+    /** Exact current MemoryNode IDs supporting this fact; never a whole-room union. */
+    sourceMemoryIds?: string[];
+    /** Missing/legacy entries stay quarantined until source verification or explicit user review. */
+    provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+    /** How the current source association was established; old records without a basis are not auto-trusted. */
+    sourceAssociationBasis?: 'llm_cited' | 'user_confirmed';
+    /** Previous text/source associations, retained when a fact is manually or automatically revised. */
+    sourceHistory?: Array<{
+        at: number;
+        text: string;
+        sourceMemoryIds?: string[];
+        provenanceStatus?: 'verified_general' | 'user_confirmed' | 'legacy_unknown';
+        sourceAssociationBasis?: 'llm_cited' | 'user_confirmed';
+        organizerPromptRevision?: MemoryOrganizerPromptRevision;
+    }>;
+    /** Exact organizer rules/system prompt revision used to distill the current entry. */
+    organizerPromptRevision?: MemoryOrganizerPromptRevision;
     firstLearnedAt: number; // 首次蒸馏出这条认知的时间（"你是第三个月才跟我说家里的事"）
     updatedAt: number;      // 最近一次被合并/改写的时间
     sourceCount: number;    // 被印证的次数（提过一次 vs 反复出现）
@@ -362,6 +583,8 @@ export interface Anticipation {
     charId: string;
     content: string;
     status: AnticipationStatus;
+    /** Only explicitly general anticipations enter ordinary recall; missing values are legacy-unclassified. */
+    provenance?: 'general' | 'story' | 'legacy_unclassified';
     createdAt: number;
     anchoredAt: number | null;  // active → anchor 的时间
     resolvedAt: number | null;  // fulfilled / disappointed 的时间

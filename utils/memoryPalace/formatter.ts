@@ -12,9 +12,15 @@
  *  - 便利贴置顶不占名额
  */
 
-import type { Anticipation, EventBox, MemoryNode, ScoredMemory } from './types';
+import type { Anticipation, EventBox, MemoryNode, MemoryStoryRecallScope, ScoredMemory } from './types';
+import { canRecallMemoryStoryContainerScope, canRecallMemoryStoryScope } from './storyScope';
+import { buildStorySourceRevisionSnapshot, isMemoryNodeSourceRevisionCurrent } from './storyProvenance';
+import { getMemoryNodeStoryScopes, memoryNodeMatchesStoryScopes } from './sourceDependency';
+import { DB } from '../db';
+import type { StorySourceRevisionSnapshot } from './storyProvenance';
 import { ROOM_CONFIGS, getRoomLabel } from './types';
 import { MemoryNodeDB, EventBoxDB } from './db';
+import { isMemoryNodeSourceLineageEligibleForRecall, isStoryMemoryNodeEpistemicallyEligible, type StoryEpistemicRecallContext } from '../storyEpistemic';
 import { recordRecallReceipt } from './recallReceipts';
 import {
     effectiveNodeEventTime,
@@ -25,6 +31,20 @@ import { memoryContentWithDates } from './relativeTime';
 
 const DEFAULT_MAX_OUTPUT_ITEMS = 15;
 const MAX_LIVE_NODES_PER_BOX = 8; // 单盒最多展开多少条活节点（防止超大盒污染）
+
+/** Keeps knowledge, observation, belief and narrative memory distinct in the prompt. */
+export function formatStoryEpistemicQualifier(epistemic: MemoryNode['epistemic']): string {
+    if (!epistemic) return '';
+    switch (epistemic.kind) {
+        case 'fact': return '【亲历/确认事实】 ';
+        case 'observation': return '【角色观察】 ';
+        case 'awareness': return '【角色听闻/察觉】 ';
+        case 'knowledge': return '【转述知识】 ';
+        case 'belief': return '【角色个人信念】 ';
+        case 'narrative_memory': return '【剧情记忆】 ';
+        default: return '';
+    }
+}
 
 interface RenderItem {
     /** 精确信号命中项在普通 score 排序前保底进入。 */
@@ -61,28 +81,151 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void },
+    options?: { omitDates?: boolean; onRecallReceipt?: (ids: string[]) => void; epistemicAccess?: StoryEpistemicRecallContext; storyScope?: MemoryStoryRecallScope; sourceRevisionSnapshot?: StorySourceRevisionSnapshot },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
-    // 0. 加载便利贴置顶记忆（pinnedUntil > now，不占 15 条名额）
+    const isEpistemicallyEligibleNode = (node: MemoryNode): boolean =>
+        isStoryMemoryNodeEpistemicallyEligible(node, options?.epistemicAccess);
+    const isStoryScopeEligibleNode = (node: MemoryNode): boolean =>
+        canRecallMemoryStoryScope(options?.storyScope, node.storyScope, node.sourceRefs);
+    // The pipeline snapshot filters ranking candidates. Refresh the exact source rows
+    // immediately before prompt rendering as rerolls/edits may complete while ranking runs.
+    let activeSourceRevisionSnapshot: StorySourceRevisionSnapshot | undefined;
+    const isSourceRevisionEligibleNode = (node: MemoryNode): boolean => {
+        if (!node.storyScope && !node.sourceRefs?.length) return true;
+        return Boolean(activeSourceRevisionSnapshot
+            && isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot));
+    };
+    let blockedLineageIds = new Set<string>();
+
+    // Load once, then build a small candidate set containing hits, pinned nodes, and
+    // every member of a hit EventBox. This is the complete set that can reach the prompt.
     const now = Date.now();
     const allCharNodes = await MemoryNodeDB.getByCharId(charId);
-    const pinnedNodes = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
+    const currentNodeMap = new Map(allCharNodes.map(node => [node.id, node]));
+    const isPromptEligibleNode = (node: MemoryNode): boolean =>
+        !node.supersededAt && !blockedLineageIds.has(node.id)
+        && isEpistemicallyEligibleNode(node)
+        && isStoryScopeEligibleNode(node)
+        && isSourceRevisionEligibleNode(node)
+        && isMemoryNodeSourceLineageEligibleForRecall(node, allCharNodes, options?.epistemicAccess);
+    // A node deleted while retrieval was running must not be rendered from the stale
+    // ScoredMemory snapshot. Use the latest stored node row for every surviving hit.
+    const currentResults = results.flatMap(result => {
+        const current = currentNodeMap.get(result.node.id);
+        return current && !current.supersededAt ? [{ ...result, node: current }] : [];
+    });
+    const pinnedCandidates = allCharNodes.filter(n => !n.supersededAt && n.pinnedUntil && n.pinnedUntil > now && !n.archived);
+    const potentialHitBoxIds = new Set(currentResults
+        .filter(result => isEpistemicallyEligibleNode(result.node)
+            && isStoryScopeEligibleNode(result.node)
+            && isMemoryNodeSourceLineageEligibleForRecall(result.node, allCharNodes, options?.epistemicAccess))
+        .map(result => result.node.eventBoxId)
+        .filter((id): id is string => Boolean(id)));
+    const revisionCandidates = new Map<string, MemoryNode>();
+    const resultIds = new Set(currentResults.map(result => result.node.id));
+    const pinnedCandidateIds = new Set(pinnedCandidates.map(node => node.id));
+    for (const result of currentResults) revisionCandidates.set(result.node.id, result.node);
+    for (const node of pinnedCandidates) revisionCandidates.set(node.id, node);
+    // Prefer the latest IndexedDB row over the earlier ranking snapshot for every
+    // node that may be rendered, including every member of a hit EventBox.
+    for (const node of allCharNodes) {
+        if (resultIds.has(node.id) || pinnedCandidateIds.has(node.id)
+            || (node.eventBoxId && potentialHitBoxIds.has(node.eventBoxId))) {
+            revisionCandidates.set(node.id, node);
+        }
+    }
+    // Some legacy/imported boxes have a valid summaryNodeId but the summary row's
+    // eventBoxId was never backfilled. Load that exact current row into the candidate
+    // snapshot, then run the same final eligibility checks below (never render hit.sample).
+    const hitBoxes = await EventBoxDB.getByCharId(charId);
+    for (const box of hitBoxes) {
+        if (!potentialHitBoxIds.has(box.id) || !box.summaryNodeId) continue;
+        const summary = currentNodeMap.get(box.summaryNodeId) || await MemoryNodeDB.getById(box.summaryNodeId);
+        if (summary && summary.charId === charId) revisionCandidates.set(summary.id, summary);
+    }
+    const candidateNodes = [...revisionCandidates.values()];
+    // Include every sourceId and derivedFromMemoryIds ancestor of every possible prompt
+    // candidate. Multi-source summaries must validate every parent, not only one sourceId.
+    const lineageAncestors = new Map<string, MemoryNode>();
+    const orphanedLineageCandidates = new Set<string>();
+    for (const candidate of candidateNodes) {
+        const seen = new Set<string>([candidate.id]);
+        const candidateStoryScopes = getMemoryNodeStoryScopes(candidate);
+        const queue = [...new Set([
+            ...(candidate.derivedFromMemoryIds || []),
+            ...(candidate.sourceId ? [candidate.sourceId] : []),
+        ])];
+        while (queue.length > 0) {
+            const parentId = queue.shift()!;
+            if (seen.has(parentId)) continue;
+            seen.add(parentId);
+            const parent = currentNodeMap.get(parentId);
+            if (!parent || (candidateStoryScopes.length
+                && !memoryNodeMatchesStoryScopes(parent, candidateStoryScopes))) {
+                orphanedLineageCandidates.add(candidate.id);
+                break;
+            }
+            lineageAncestors.set(parent.id, parent);
+            if (parent.supersededAt) {
+                orphanedLineageCandidates.add(candidate.id);
+                break;
+            }
+            for (const ancestorId of [
+                ...(parent.derivedFromMemoryIds || []),
+                ...(parent.sourceId ? [parent.sourceId] : []),
+            ]) {
+                if (!seen.has(ancestorId)) queue.push(ancestorId);
+            }
+        }
+    }
+    const sourceValidationMap = new Map<string, MemoryNode>();
+    for (const node of [...candidateNodes, ...lineageAncestors.values()]) sourceValidationMap.set(node.id, node);
+    const sourceValidationNodes = [...sourceValidationMap.values()];
+    if (sourceValidationNodes.some(node => node.storyScope || node.sourceRefs?.length)) {
+        try {
+            const sourceIds = sourceValidationNodes.flatMap(node => node.sourceRefs || []).map(ref => ref.messageId);
+            const centralMessages = await DB.getMessagesByIds(sourceIds);
+            activeSourceRevisionSnapshot = buildStorySourceRevisionSnapshot(sourceValidationNodes, centralMessages);
+        } catch (error) {
+            console.warn('[MemoryPalace] final source revision refresh failed; story memories fail closed', error);
+            activeSourceRevisionSnapshot = new Map();
+        }
+    } else {
+        activeSourceRevisionSnapshot = options?.sourceRevisionSnapshot;
+    }
+    const staleStoryRoots = activeSourceRevisionSnapshot
+        ? sourceValidationNodes.filter(node => (node.storyScope || node.sourceRefs?.length)
+            && !isMemoryNodeSourceRevisionCurrent(node, activeSourceRevisionSnapshot!)).map(node => node.id)
+        : [];
+    const invalidRoots = [...new Set(staleStoryRoots)];
+    const invalidDescendants = invalidRoots.length
+        ? await MemoryNodeDB.getDescendantsBySourceIds(invalidRoots, charId)
+        : [];
+    blockedLineageIds = new Set([
+        ...orphanedLineageCandidates,
+        ...invalidRoots,
+        ...invalidDescendants.map(node => node.id),
+    ]);
+
+    const safeResults = currentResults.filter(result => isPromptEligibleNode(result.node));
+    const safeCharNodes = allCharNodes.filter(isPromptEligibleNode);
+    const pinnedNodes = safeCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
 
-    if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
+    if (safeResults.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
 
     // 1. 按 eventBoxId 去重分组（同一 box 多次命中合并；保留命中里最高分作 box 分）
     //    boxItem: { boxId, topScore, hitNodeIds[] }
     const boxHits = new Map<string, { topScore: number; hitNodeIds: Set<string>; sample: ScoredMemory; guaranteed: boolean }>();
     const standaloneItems: ScoredMemory[] = [];
 
-    for (const r of results) {
+    for (const r of safeResults) {
         if (pinnedIds.has(r.node.id)) continue; // 已置顶不再下沉到列表里
         if (r.node.archived) continue;          // 防御：理论上 archived 不会到这里
 
-        const ebId = r.node.eventBoxId;
+        const ebId = options?.epistemicAccess ? undefined : r.node.eventBoxId;
         if (ebId) {
             const cur = boxHits.get(ebId);
             if (!cur) {
@@ -104,7 +247,7 @@ export async function expandAndFormat(
 
     // 2. 加载所有 box 的完整内容
     const renderItems: RenderItem[] = [];
-    const localNodeMap = new Map(allCharNodes.map(n => [n.id, n]));
+    const localNodeMap = new Map(safeCharNodes.map(n => [n.id, n]));
 
     for (const [boxId, hit] of boxHits) {
         const box = await EventBoxDB.getById(boxId);
@@ -113,7 +256,8 @@ export async function expandAndFormat(
             renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
             continue;
         }
-        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates);
+        if (!canRecallMemoryStoryContainerScope(options?.storyScope, box.storyScope)) continue;
+        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, Boolean(options?.storyScope));
         if (item) renderItems.push(item);
     }
 
@@ -216,16 +360,16 @@ export async function expandAndFormat(
         output += `（这些是你这几天一直记着的事。记着不等于要一直说——话赶到那儿了顺口提一句就够了，没赶到就让它待在心里；同一件事不必每次聊天都追问进展，也不必替 ta 安排什么时候去做。）\n`;
         for (const node of pinnedNodes) {
             if (omitDates) {
-                output += `- ${node.content}\n`;
+                output += `- ${formatStoryEpistemicQualifier(node.epistemic)}${node.content}\n`;
             } else {
                 const daysLeft = Math.ceil((node.pinnedUntil! - now) / (24 * 60 * 60 * 1000));
-                const pinnedBox = node.isBoxSummary && node.eventBoxId
+                const pinnedBox = !options?.epistemicAccess && node.isBoxSummary && node.eventBoxId
                     ? await EventBoxDB.getById(node.eventBoxId)
                     : null;
                 const dateLabel = formatMemoryNodeDate(node, now, pinnedBox, id => localNodeMap.get(id));
-                const content = (node.isBoxSummary || node.summaryDateRange !== undefined)
+                const content = `${formatStoryEpistemicQualifier(node.epistemic)}${(node.isBoxSummary || node.summaryDateRange !== undefined)
                     ? node.content
-                    : memoryContentWithDates(node);
+                    : memoryContentWithDates(node)}`;
                 output += dateLabel
                     ? `- [${dateLabel}] ${content}（剩余 ${daysLeft} 天）\n`
                     : `- ${content}（剩余 ${daysLeft} 天）\n`;
@@ -282,7 +426,7 @@ function buildStandaloneItem(
     const node = localNodeMap.get(r.node.id) || r.node;
     const isSummaryLike = Boolean(node.isBoxSummary || node.summaryDateRange !== undefined);
     const dateLabel = omitDates ? null : formatMemoryNodeDate(node, now);
-    const text = (omitDates || isSummaryLike) ? node.content : memoryContentWithDates(node);
+    const text = `${formatStoryEpistemicQualifier(node.epistemic)}${(omitDates || isSummaryLike) ? node.content : memoryContentWithDates(node)}`;
     const body = dateLabel
         ? `(${dateLabel}, 重要性: ${node.importance})\n${text}`
         : `(重要性: ${node.importance})\n${text}`;
@@ -307,18 +451,21 @@ async function buildBoxItem(
     now: number,
     guaranteed: boolean = false,
     omitDates: boolean = false,
+    requireScopedSnapshot: boolean = false,
 ): Promise<RenderItem | null> {
     // 加载 summary（如有）
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId) {
-        const s = localNodeMap.get(box.summaryNodeId) || (await MemoryNodeDB.getById(box.summaryNodeId)) || null;
-        if (s) summary = s;
+        // localNodeMap contains only nodes that passed the final scope, epistemic,
+        // and source-revision checks. Never reload a stale member from IndexedDB here.
+        const s = localNodeMap.get(box.summaryNodeId) || null;
+        if (s && !s.supersededAt) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
-        const n = localNodeMap.get(id) || (await MemoryNodeDB.getById(id));
-        if (n && !n.archived) liveNodes.push(n);
+        const n = localNodeMap.get(id);
+        if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
@@ -339,8 +486,10 @@ async function buildBoxItem(
     const liveToShow = liveNodes.slice(0, MAX_LIVE_NODES_PER_BOX);
     const omitted = liveNodes.length - liveToShow.length;
 
-    let body = `📦 **事件盒：${box.name}**`;
-    if (box.tags.length > 0) body += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
+    // Box labels/tags summarize every historical member. Hide them in scoped
+    // recall because some members may be superseded or outside the fork prefix.
+    let body = requireScopedSnapshot ? '📦 **相关剧情片段**' : `📦 **事件盒：${box.name}**`;
+    if (!requireScopedSnapshot && box.tags.length > 0) body += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
     body += '\n';
 
     if (summary) {

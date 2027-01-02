@@ -210,7 +210,7 @@ describe('日期补注导出与可逆导入', () => {
         enabled(true);
         const exported = JSON.parse(JSON.stringify(await exportMemoryPalace([{ id: memory.charId, name: '测试' }], { includeVectors: true })));
         enabled(false);
-        const result = await importMemoryPalace(exported, 'roundtrip-target');
+        const result = await importMemoryPalace(exported, 'roundtrip-target', { expectedEmbeddingModel: 'test' });
         expect(result.vectors).toBe(1);
         const [restored] = await MemoryNodeDB.getByCharId('roundtrip-target');
         expect(restored.content).toBe('昨天休假');

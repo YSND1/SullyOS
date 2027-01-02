@@ -1,0 +1,77 @@
+name: 记忆与剧情核心回归测试
+
+on:
+  pull_request:
+    paths:
+      - 'utils/memoryPalace/**'
+      - 'utils/storyCanon*.ts'
+      - 'utils/storyPersonGraph*.ts'
+      - 'utils/storyEpistemic*.ts'
+      - 'utils/amsgPlateJob*.ts'
+      - 'components/character/RoomPlatePanel.tsx'
+      - 'utils/storyTheater*.ts'
+      - 'utils/storyBranchCarryover*.ts'
+      - 'utils/storySummaryBoxes.ts'
+      - 'components/date/story/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/memory-story-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  memory-story-regression:
+    name: 记忆与剧情核心回归测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: 安装 Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 运行记忆与剧情核心回归测试
+        run: >
+          pnpm exec vitest run
+          utils/memoryPalace/sourceDependency.test.ts
+          utils/amsgPlateJob.test.ts
+          utils/memoryPalace/roomPlates.test.ts
+          utils/memoryPalace/roomPlateCore.test.ts
+          utils/memoryPalace/roomPlateProvenance.test.ts
+          utils/memoryPalace/deleteMemoryNode.test.ts
+          utils/memoryPalace/sourceDependencyDb.test.ts
+          utils/memoryPalace/storyProvenance.test.ts
+          utils/memoryPalace/storyScope.test.ts
+          utils/memoryPalace/eventBoxSummaryDate.test.ts
+          utils/memoryPalace/eventBoxRegeneration.test.ts
+          utils/memoryPalace/eventGraph.test.ts
+          utils/memoryPalace/overwrite.test.ts
+          utils/memoryPalace/export.test.ts
+          utils/memoryPalace/pipelineDateRecall.test.ts
+          utils/storyCanon.test.ts
+          utils/storyCanonEmbedding.test.ts
+          utils/storyPersonGraph.test.ts
+          utils/storyEpistemic.test.ts
+          utils/storyTheater.test.ts
+          utils/storyTheaterDeletion.test.ts
+          utils/storyTheaterMemoryConversion.test.ts
+          utils/storyTheaterReply.test.ts
+          utils/storyTheaterArchive.test.ts
+          utils/storyTheaterBranches.test.ts
+          utils/storyTheaterCarryover.test.ts
+          utils/storyTheaterInstructionAudience.test.ts
+          utils/storyTheaterSync.test.ts
+          utils/storyTheaterImagePersistence.test.ts

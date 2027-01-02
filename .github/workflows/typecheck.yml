@@ -43,3 +43,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm typecheck
+
+      # roomPlateCore is shared by browser and amsg worker; keep the worker bundle contract in CI.
+      - name: 构建 worker bundle
+        run: pnpm build:workers

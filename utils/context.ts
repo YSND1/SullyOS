@@ -656,6 +656,8 @@ const renderCoreContext = async (
              * 只有聊天主路径（chatPrompts.buildSystemPromptParts）用；其他 App 不传，行为不变。
              */
             deferVolatile?: boolean;
+            /** Story Theater supplies its own holder-scoped memory and must not receive global RoomPlates. */
+            skipRoomPlates?: boolean;
             emotion?: EmotionContextOptions;
         },
     ): Promise<string> => {
@@ -731,11 +733,16 @@ const renderCoreContext = async (
         }
 
         // 4b. 底色认知（记忆宫殿门牌）— 常驻语义层
-        // 与召回记忆不同：这是每轮都在的"你早已知道的背景"，不走相似度抽取。
-        // 必须用 memoryPalaceEnabled 把关，理由同下方 5b：注入字段会被 saveCharacter
-        // 持久化，宫殿关闭后 injectMemoryPalace 不再刷新它，不校验就会注入残留。
-        if (char.memoryPalaceEnabled && char.roomPlatesInjection && char.roomPlatesInjection.trim()) {
-            context += `${char.roomPlatesInjection}\n`;
+        // Never trust the persisted character.roomPlatesInjection snapshot: legacy entries may
+        // predate source lineage. Rebuild from RoomPlateDB and verify every source chain now.
+        if (char.memoryPalaceEnabled && !layout?.skipRoomPlates) {
+            try {
+                const { buildRoomPlatesInjection } = await import('./memoryPalace/roomPlates');
+                const safeRoomPlates = await buildRoomPlatesInjection(char.id, user.name);
+                if (safeRoomPlates.trim()) context += `${safeRoomPlates}\n`;
+            } catch (error) {
+                console.warn('[Context] RoomPlate provenance validation failed closed', error);
+            }
         }
 
         // 5. 记忆库 (Memory Bank)

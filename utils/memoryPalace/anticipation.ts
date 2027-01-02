@@ -22,6 +22,10 @@ function generateId(): string {
  * 定期调用（建议每次聊天后或每小时调用一次）
  * - active 且 age > 7 天 → 变为 anchor
  */
+export function isGeneralMemoryAnticipation(anticipation: Pick<Anticipation, 'provenance'>): boolean {
+    return anticipation.provenance === 'general';
+}
+
 export async function processAnticipationLifecycle(charId: string): Promise<void> {
     const now = Date.now();
     const activeAnts = await AnticipationDB.getByStatus(charId, 'active');
@@ -46,6 +50,7 @@ export async function fulfillAnticipation(id: string): Promise<void> {
     ant.status = 'fulfilled';
     ant.resolvedAt = Date.now();
     await AnticipationDB.save(ant);
+    if (!isGeneralMemoryAnticipation(ant)) return;
 
     // 创建一条温暖的卧室记忆
     const warmMemory: MemoryNode = {
@@ -78,6 +83,7 @@ export async function disappointAnticipation(id: string): Promise<void> {
     ant.status = 'disappointed';
     ant.resolvedAt = Date.now();
     await AnticipationDB.save(ant);
+    if (!isGeneralMemoryAnticipation(ant)) return;
 
     // 创建一条阁楼记忆（未解心结）
     const heartknot: MemoryNode = {
@@ -109,6 +115,7 @@ export async function createAnticipation(charId: string, content: string): Promi
         charId,
         content,
         status: 'active',
+        provenance: 'general',
         createdAt: Date.now(),
         anchoredAt: null,
         resolvedAt: null,

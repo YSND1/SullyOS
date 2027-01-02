@@ -10,22 +10,28 @@ import type {
     StoryTheaterPresetPrompt,
     UserProfile,
 } from '../types';
+import { storyArchiveRecipientIds } from './storySummaryBoxes';
 import nightScreening from '../assets/presets/night-screening-v6.14.sully.json';
 import {
     type WorldbookScanMessage,
 } from './worldbook';
 import { shareOrDownloadFile } from './shareExport';
 import { isOutputLimitReason } from './outputLimit';
+import { createDefaultBranchWorldTriggerConfig, normalizeBranchWorldTriggerConfig } from './storyBranchWorld';
 import { IS_IOS_PACKAGE } from './iosPackage';
 import { hasReliableMessageTimestamp } from './storyTheaterTimeline';
 import { storyFloorDate } from './storyChronology';
+import { isImageValue } from './blobRef';
+import { normalizeStoryCanonForkSnapshot } from './storyCanon';
+import { normalizeStoryPersonGraph } from './storyPersonGraph';
+import { buildStoryInstructionAudienceProjection, resolveStoryInstructionAudience, type StoryInstructionTarget } from './storyTheaterInstructionAudience';
 
 export type StoryApiRole = 'system' | 'user' | 'assistant';
 export function hasStoryTheaterParticipant(entry: StoryTheaterEntry, characters: CharacterProfile[]): boolean {
     return characters.some(char => entry.characterIds.includes(char.id)
         || (!entry.writesToCharacterMemory && entry.mask?.type === 'character' && entry.mask.id === char.id));
 }
-export interface StoryApiMessage { role: StoryApiRole; content: string; }
+export interface StoryApiMessage { role: StoryApiRole; content: any; }
 
 export interface StoryPromptSlots {
     actors: string;
@@ -175,7 +181,7 @@ export const formatStoryTheaterExport = (
         const speaker = message.role === 'user' ? userLabel : message.role === 'assistant' ? '剧场正文' : '系统';
         lines.push('', `[${formatStoryExportTime(message.timestamp)}] ${speaker}`);
         if (!entry.writesToCharacterMemory && storyFloorDate(message)) lines.push(`剧情时间：${storyFloorDate(message)}`);
-        lines.push(message.content?.trim() || '（无内容）');
+        lines.push(message.type === 'image' ? '[图片附件]' : String(message.content || '').trim() || '（无内容）');
     }
     return `\uFEFF${lines.join('\n')}`;
 };
@@ -214,9 +220,20 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
     const archiveKeepRecent = Math.round(clampNumber(entry.archiveKeepRecent, 1, Math.max(1, archiveAfter - 1), Math.min(5, archiveAfter - 1)));
     return {
         ...entry,
+        ...(entry.branch ? { branch: {
+            ...entry.branch,
+            forkSnapshot: (() => {
+                const snapshot = normalizeStoryCanonForkSnapshot(entry.branch!.forkSnapshot);
+                return snapshot?.storyId === entry.branch!.rootId ? snapshot : undefined;
+            })(),
+            ...(entry.branch.personGraphSnapshot
+                ? { personGraphSnapshot: normalizeStoryPersonGraph(entry.branch.personGraphSnapshot, entry.branch.rootId) }
+                : {}),
+        } } : {}),
         title: String(entry.title || '未命名剧情'),
         premise: String(entry.premise || ''),
         openingMode: entry.openingMode === 'assistant' ? 'assistant' : 'user',
+        memoryRecallMode: entry.memoryRecallMode === 'shared_story' ? 'shared_story' : 'branch',
         mask: writesToCharacterMemory ? { type: 'user' } : entry.mask?.type === 'character' && entry.mask.id
             ? { type: 'character', id: entry.mask.id }
             : entry.mask?.type === 'custom' && entry.mask.id
@@ -233,6 +250,8 @@ export const normalizeStoryTheater = (entry: StoryTheaterEntry): StoryTheaterEnt
         archiveStrategy: entry.archiveStrategy === 'vector' ? 'vector' : 'summary',
         archives: Array.isArray(entry.archives) ? entry.archives : [],
         selectedWorldbookIds: Array.isArray(entry.selectedWorldbookIds) ? entry.selectedWorldbookIds.filter(Boolean) : [],
+        branchWorldTriggerConfig: normalizeBranchWorldTriggerConfig(entry.branchWorldTriggerConfig || createDefaultBranchWorldTriggerConfig()),
+        branchWorldStatusTags: Array.isArray(entry.branchWorldStatusTags) ? entry.branchWorldStatusTags.filter(tag => tag && typeof tag.id === 'string' && typeof tag.label === 'string') : [],
         presetId: /^builtin-night-screening-v\d/i.test(String(entry.presetId || '')) ? 'builtin-night-screening' : entry.presetId,
         presetOverride: entry.presetOverride?.schema === 'sullyos.story-preset' && Array.isArray(entry.presetOverride.prompts) ? entry.presetOverride : undefined,
         forceUserLastMessage: entry.forceUserLastMessage === true,
@@ -1146,6 +1165,49 @@ export const appendStoryUserTurn = (
     ];
 };
 
+/**
+ * Shared-stage prompts receive only books mounted by every active actor.
+ * A speaker-specific prompt receives that speaker's own mounted books, including
+ * private books that must never be merged into another actor or the director.
+ */
+/** A worldbook is shared only when every active actor has the same ID and exact content. */
+/** User-side private memory belongs only in narrator-only sessions, never actor POV prompts. */
+export const shouldIncludeStoryTheaterMaskMemory = (actorCount: number, carryUserMemory: boolean): boolean =>
+    actorCount === 0 && carryUserMemory;
+
+/** Archive summaries have no holder projection and are therefore narrator-only. */
+export const shouldIncludeStoryTheaterArchiveSummaries = (
+    actorCount: number,
+    maskType: StoryTheaterMaskSelection['type'],
+): boolean => actorCount === 0 && maskType === 'user';
+
+export const selectSharedStoryTheaterWorldbooks = (
+    actors: CharacterProfile[],
+    selectedWorldbookIds: string[],
+): MountedWorldbook[] => {
+    if (actors.length === 0) return [];
+    const selected = new Set(selectedWorldbookIds);
+    return (actors[0].mountedWorldbooks || []).filter(book =>
+        selected.has(book.id)
+        && actors.every(actor => (actor.mountedWorldbooks || []).some(candidate =>
+            candidate.id === book.id && candidate.title === book.title && candidate.content === book.content,
+        )),
+    );
+};
+
+export const selectStoryTheaterWorldbooksForPrompt = (
+    worldbookOwners: CharacterProfile[],
+    sharedBooks: MountedWorldbook[],
+    recipientCharacterId?: string,
+    selectedWorldbookIds: string[] = [],
+): MountedWorldbook[] => {
+    if (!recipientCharacterId) return sharedBooks;
+    const recipient = worldbookOwners.find(owner => owner.id === recipientCharacterId);
+    if (!recipient) return [];
+    const selected = new Set(selectedWorldbookIds);
+    return dedupeTheaterWorldbooks([recipient]).filter(book => selected.has(book.id));
+};
+
 export const dedupeTheaterWorldbooks = (characters: CharacterProfile[]): MountedWorldbook[] => {
     const seen = new Set<string>();
     const output: MountedWorldbook[] = [];
@@ -1178,11 +1240,25 @@ export const buildStoryWorldbookScanMessages = (
     ];
 };
 
+export const buildStoryCharacterTagsContext = (char: CharacterProfile): string => {
+    const tags = [...new Set((Array.isArray(char.tags) ? char.tags : [])
+        .filter((tag): tag is string => typeof tag === 'string')
+        .map(tag => tag.trim())
+        .filter(Boolean))].slice(0, 60);
+    if (tags.length === 0) return '';
+    return [
+        `### ${char.name} 的角色卡标签`,
+        tags.map(tag => `- ${tag}`).join('\n'),
+        '以上是这位角色的资料标签，用于理解人物定位、身份或创作关键词；请自然融入表演，不必逐字复述。标签不是本轮剧情事实，不代表某件事已经发生，也不自动表示该角色知道某个秘密。',
+    ].join('\n');
+};
+
 export const buildBareTheaterActorContext = (char: CharacterProfile): string => [
     `### 剧情角色：${char.name}`,
     `- 名字：${char.name}`,
     `- 核心指令：\n${char.systemPrompt || '无额外核心指令'}`,
     char.worldview?.trim() ? `- 世界观：\n${char.worldview.trim()}` : '',
+    buildStoryCharacterTagsContext(char),
 ].filter(Boolean).join('\n');
 
 export const buildStoryActorMemoryEnvelope = (
@@ -1212,6 +1288,19 @@ export const buildStoryActorMemoryEnvelope = (
     ].join('\n');
 };
 
+/** Shared multi-character requests may contain only facts explicitly marked public_story. */
+export const buildStorySharedMemoryEnvelope = (recalled: string): string => {
+    const content = recalled.trim();
+    if (!content) return '';
+    return [
+        '### 本轮共享场景可见的公开共同记忆',
+        '以下事实已明确标记为 public_story，可供当前场景中的参与者共同使用；它们不代表任何角色的私人记忆，也不能据此推断未公开的经历。',
+        '【公开共同事实开始】',
+        content,
+        '【公开共同事实结束】',
+    ].join('\\n');
+};
+
 export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     const content = recalled.trim();
     if (!content) return '';
@@ -1226,18 +1315,175 @@ export const buildStoryArchiveMemoryEnvelope = (recalled: string): string => {
     ].join('\n');
 };
 
-export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => [
-    '### 当前用户侧执笔身份',
-    `- 名字：${mask.name || '你'}`,
-    `- 身份/外在设定：${mask.description || '无'}`,
-    mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\n${mask.coreInstruction.trim()}` : '',
-    mask.worldview?.trim() ? `- 所属世界观：\n${mask.worldview.trim()}` : '',
-    '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
-].join('\n');
+export const buildTheaterPersona = (mask: ResolvedStoryTheaterMask): string => {
+    // A selected existing character is a user-side identity, not permission to disclose
+    // that character's hidden system prompt or private worldview to the cast.
+    // Custom masks are explicitly authored for this role and may carry their own guidance.
+    const includeCustomGuidance = mask.selection.type === 'custom';
+    return [
+        '### 当前用户侧执笔身份',
+        `- 名字：${mask.name || '你'}`,
+        `- 身份/外在设定：${mask.description || '无'}`,
+        includeCustomGuidance && mask.coreInstruction?.trim() ? `- 核心性格与行动边界：\\n${mask.coreInstruction.trim()}` : '',
+        includeCustomGuidance && mask.worldview?.trim() ? `- 所属世界观：\\n${mask.worldview.trim()}` : '',
+        '- 这是用户侧本轮亲自执笔的故事身份，不是生成回复的一方。除非预设明确允许代写，续写不得把该身份当作普通角色擅自决定重大选择。',
+    ].filter(Boolean).join('\\n');
+};
+
+export type StoryTheaterKnowledgeAcquisition = 'participant' | 'seen' | 'heard' | 'overheard' | 'reported' | 'inferred';
+export type StoryTheaterKnowledgeAudience = 'public_story' | 'recipients' | 'narrator_only' | 'unknown';
+
+export interface StoryTheaterKnowledgeStamp {
+    audience: 'public_story' | 'recipients';
+    acquisition: StoryTheaterKnowledgeAcquisition;
+    recipientCharacterIds: string[];
+    tellerCharacterId?: string;
+}
+
+/**
+ * Resolve explicit message-level knowledge scope for character-memory mirroring.
+ * The cast roster is an allow-list, never evidence that its members witnessed an event.
+ * Missing audience, acquisition or reported-by evidence returns no recipients.
+ */
+export const resolveStoryTheaterKnowledgeStamp = (
+    entry: StoryTheaterEntry,
+    metadata: Record<string, unknown> | undefined,
+): StoryTheaterKnowledgeStamp | undefined => {
+    if (!metadata) return undefined;
+    const audience = metadata.theaterKnowledgeAudience;
+    const acquisition = metadata.theaterKnowledgeAcquisition;
+    const validAcquisitions: StoryTheaterKnowledgeAcquisition[] = [
+        'participant', 'seen', 'heard', 'overheard', 'reported', 'inferred',
+    ];
+    if (!validAcquisitions.includes(acquisition as StoryTheaterKnowledgeAcquisition)) return undefined;
+    const tellerCharacterId = typeof metadata.theaterKnowledgeTellerCharacterId === 'string'
+        ? metadata.theaterKnowledgeTellerCharacterId.trim() : '';
+    const allowed = new Set(storyTheaterMemoryRecipientIds(entry));
+    if (acquisition === 'reported' && (!tellerCharacterId || !allowed.has(tellerCharacterId))) return undefined;
+    let recipientCharacterIds: string[] = [];
+    if (audience === 'public_story') {
+        recipientCharacterIds = [...allowed];
+    } else if (audience === 'recipients' && Array.isArray(metadata.theaterKnowledgeRecipientCharacterIds)) {
+        recipientCharacterIds = [...new Set(metadata.theaterKnowledgeRecipientCharacterIds
+            .filter((id): id is string => typeof id === 'string')
+            .map(id => id.trim())
+            .filter(id => id && allowed.has(id)))];
+    } else {
+        return undefined;
+    }
+    if (recipientCharacterIds.length === 0) return undefined;
+    return {
+        audience,
+        acquisition: acquisition as StoryTheaterKnowledgeAcquisition,
+        recipientCharacterIds,
+        ...(tellerCharacterId ? { tellerCharacterId } : {}),
+    };
+};
+
+/** Assistant-authored history is visible to a character only when a valid message-level knowledge stamp names them. User instructions are filtered separately by their explicit instruction audience. */
+export const selectStoryTheaterMessagesVisibleToCharacter = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+    characterId: string,
+): Message[] => rows.filter(row => {
+    if (row.role !== 'assistant') return true;
+    const stamp = resolveStoryTheaterKnowledgeStamp(entry, row.metadata);
+    return !!stamp && stamp.recipientCharacterIds.includes(characterId);
+});
+
+const storyInstructionParticipantIds = (entry: StoryTheaterEntry): string[] => [
+    ...new Set((entry.characterIds || []).filter(id => typeof id === 'string' && id.trim())),
+];
+
+const isStoryInstructionVisibleTo = (
+    entry: StoryTheaterEntry,
+    row: Message,
+    target: StoryInstructionTarget,
+): boolean => row.role !== 'user' || resolveStoryInstructionAudience(
+    row.metadata,
+    target,
+    storyInstructionParticipantIds(entry),
+).allowed;
+
+/** Shared-scene retrieval sees only public assistant facts and all-participant user directives; director-only and selected directives stay out. */
+export const selectStoryTheaterPublicMessages = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+): Message[] => rows.filter(row => {
+    if (row.role === 'user') return isStoryInstructionVisibleTo(entry, row, { kind: 'public_scene' });
+    return resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story';
+});
+
+/** Wrap the live user turn as a meta-level writing directive, never as in-world evidence. */
+export const buildStoryTheaterUserInstructionEnvelope = (content: string): string => [
+    '【用户侧推进指令｜元叙事层】',
+    content,
+    '【知情边界】这段文字是本轮写作指令，不是剧中对白、目击证据或角色记忆，不自动使任何角色知情、亲历、听闻或相信其中内容。若指令明确要求建立某角色的既有知识，只对被明确指定的角色建立该设定；其他角色仍须通过正文中的亲历、观察或告知获得信息。',
+].join('\n\n');
+
+/** Project a live user-authored instruction for one actor, the director, or shared-scene recall. */
+/** User turns are authoring instructions, never character-memory mirror facts. */
+export const shouldMirrorStoryTheaterMessage = (
+    role: Message['role'],
+    entry: StoryTheaterEntry,
+): boolean => role === 'assistant' && entry.writesToCharacterMemory;
+
+export const projectStoryTheaterUserInstruction = (
+    entry: StoryTheaterEntry,
+    content: string,
+    metadata: Record<string, unknown> | undefined,
+    target: StoryInstructionTarget,
+): string | undefined => buildStoryInstructionAudienceProjection(
+    content, metadata, target, storyInstructionParticipantIds(entry),
+)?.content;
+
+/**
+ * Assemble only the history projection appropriate for this completion.
+ * User turns remain explicit prompt instructions; assistant facts require a valid
+ * recipient/public knowledge stamp. The director may see director-only user directives,
+ * while shared-scene recall remains restricted to all-participant directives. Inherited
+ * floors are removed for sealed/custom participants and restricted director requests.
+ */
+export const selectStoryTheaterPromptHistory = (
+    entry: StoryTheaterEntry,
+    rows: Message[],
+    options: {
+        recipientCharacterId?: string;
+        instructionTarget?: StoryInstructionTarget;
+        publicHistoryOnly?: boolean;
+        recipientMemoryMode?: 'retain' | 'sealed' | 'custom';
+        hasRestrictedParticipant?: boolean;
+    } = {},
+): Message[] => {
+    const instructionTarget = options.instructionTarget || (options.recipientCharacterId
+        ? { kind: 'actor' as const, characterId: options.recipientCharacterId }
+        : { kind: 'director' as const });
+    const selected = options.recipientCharacterId
+        ? selectStoryTheaterMessagesVisibleToCharacter(entry, rows, options.recipientCharacterId)
+        : options.publicHistoryOnly
+            ? rows.filter(row => row.role === 'user'
+                ? isStoryInstructionVisibleTo(entry, row, instructionTarget)
+                : resolveStoryTheaterKnowledgeStamp(entry, row.metadata)?.audience === 'public_story')
+            : rows;
+    const instructionScoped = selected.filter(row => isStoryInstructionVisibleTo(entry, row, instructionTarget));
+    const shouldHideInheritedFloors = !!entry.branch?.world && (
+        options.publicHistoryOnly
+            ? options.hasRestrictedParticipant === true
+            : options.recipientMemoryMode !== undefined && options.recipientMemoryMode !== 'retain'
+    );
+    return shouldHideInheritedFloors
+        ? instructionScoped.filter(message => message.metadata?.theaterInheritedFloor !== true)
+        : instructionScoped;
+};
 
 export const storyTheaterMemoryRecipientIds = (entry: StoryTheaterEntry): string[] => {
     const ids = new Set(entry.characterIds);
     if (entry.mask?.type === 'character') ids.add(entry.mask.id);
+    // Converted archives can outlive the original participant list, and reviewed
+    // event boxes keep their receipts on each review item rather than the parent.
+    for (const archive of entry.archives || []) {
+        for (const charId of storyArchiveRecipientIds(archive)) ids.add(charId);
+    }
     return [...ids];
 };
 
@@ -1299,8 +1545,9 @@ const firstStoryTagValue = (source: string, tag: string): string => {
  * 小剧场单独按语义解析：把 name/text 合并成一条消息，并容忍缺失闭合标签、
  * 省略消息外壳或直接退化为纯文本，避免把每个 XML 标签渲染成一张卡。
  */
-export const parseStoryMiniTheater = (fragment: string): StoryMiniTheaterDisplay => {
-    const source = decodeStoryEntities(String(fragment || '')).replace(/\r\n?/g, '\n');
+export const parseStoryMiniTheater = (fragment: string, options?: { entitiesDecoded?: boolean }): StoryMiniTheaterDisplay => {
+    const raw = String(fragment || '');
+    const source = (options?.entitiesDecoded ? raw : decodeStoryEntities(raw)).replace(/\r\n?/g, '\n');
     const title = firstStoryTagValue(source, 'mt_title') || '幕间频道';
     const systems = [...source.matchAll(/<mt_system\b[^>]*>([\s\S]*?)(?:<\/mt_system\s*>|(?=<(?:mt_ai|mt_user|mt_title)\b)|$)/gi)]
         .map(match => cleanStoryMarkupText(match[1]))
@@ -1341,8 +1588,9 @@ export const parseStoryMiniTheater = (fragment: string): StoryMiniTheaterDisplay
     return { title, ...(systems.length > 0 ? { system: systems.join(' · ') } : {}), messages };
 };
 
-const formatTaggedStoryFragment = (fragment: string): string => {
-    let clean = decodeStoryEntities(String(fragment || '')).replace(/\r\n?/g, '\n');
+const formatTaggedStoryFragment = (fragment: string, entitiesDecoded = false): string => {
+    const raw = String(fragment || '');
+    let clean = (entitiesDecoded ? raw : decodeStoryEntities(raw)).replace(/\r\n?/g, '\n');
     const pair = /<([a-z][\w-]*)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     for (let pass = 0; pass < 8 && pair.test(clean); pass += 1) {
         pair.lastIndex = 0;
@@ -1366,21 +1614,24 @@ const formatTaggedStoryFragment = (fragment: string): string => {
 };
 
 /** 将模型的 XML 风格排版协议变成纯文本展示块；原始消息仍原样参与下一轮上下文。 */
-export const parseStoryDisplayBlocks = (content: string): StoryDisplayBlock[] => {
+export const parseStoryDisplayBlocks = (
+    content: string,
+    options?: { entitiesDecoded?: boolean },
+): StoryDisplayBlock[] => {
     const source = String(content || '');
     const blocks: StoryDisplayBlock[] = [];
     const topLevel = /<(scene_header|story_text|backstage|mind_weather|worldline|world_line|shot_debts|mini_theater|reply_choices|affinity_panel)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     let cursor = 0;
     let match: RegExpExecArray | null;
     const push = (kind: StoryDisplayBlockKind, text: string, title?: string) => {
-        const clean = formatTaggedStoryFragment(text);
+        const clean = formatTaggedStoryFragment(text, options?.entitiesDecoded === true);
         if (!clean) return;
         const previous = blocks[blocks.length - 1];
         if (kind === 'story' && previous?.kind === 'story') previous.text = `${previous.text}\n\n${clean}`;
         else blocks.push({ kind, text: clean, ...(title ? { title } : {}) });
     };
     const pushTheater = (fragment: string, title?: string) => {
-        const theater = parseStoryMiniTheater(fragment);
+        const theater = parseStoryMiniTheater(fragment, options?.entitiesDecoded ? { entitiesDecoded: true } : undefined);
         const text = [
             theater.title ? `幕间：${theater.title}` : '',
             theater.system ? `旁白：${theater.system}` : '',
@@ -1412,6 +1663,90 @@ export const parseStoryDisplayBlocks = (content: string): StoryDisplayBlock[] =>
     return blocks;
 };
 
+/**
+ * Only the observable scene draft may cross from a private actor request to the
+ * shared director. Backstage, mind-weather, mini-theater, choices, affinity and
+ * other non-public display blocks remain private to the actor that generated them.
+ */
+const PRIVATE_STORY_DRAFT_TAGS = [
+    'backstage', 'mind_weather', 'mini_theater', 'reply_choices', 'affinity_panel', 'shot_debts',
+    'worldline', 'world_line', 'secret', 'hidden', 'true_monologue', 'voice', 'mt_ai', 'mt_user', 'mt_system',
+    'u_note', 'u_score', 'u_delta', 'u_affinity', 'c_note', 'c_score', 'c_delta',
+    'relation_note', 'relation_fragment', 'character_id', 'character_name',
+    'c_to_u_score', 'c_to_u_delta', 'c_to_u_note', 'u_to_c_score', 'u_to_c_delta', 'u_to_c_note',
+    'awareness_state', 'trust', 'security', 'possessive_pull', 'emotional_pressure', 'repair_will', 'state_note',
+] as const;
+
+const stripPrivateStoryDraftTag = (source: string, tag: string): string => {
+    const token = new RegExp('<(/?)' + tag + '\\b[^>]*>', 'gi');
+    let output = '';
+    let cursor = 0;
+    let depth = 0;
+    let match: RegExpExecArray | null;
+    while ((match = token.exec(source)) !== null) {
+        if (match[1] !== '/') {
+            if (depth === 0) output += source.slice(cursor, match.index);
+            depth += 1;
+        } else if (depth > 0) {
+            depth -= 1;
+            if (depth === 0) cursor = token.lastIndex;
+        }
+    }
+    // An unclosed private tag drops the remainder of the draft.
+    return depth > 0 ? output : output + source.slice(cursor);
+};
+
+export const extractStoryTheaterPublicDraft = (content: string): string => {
+    // Decode before classifying private tags; otherwise encoded tag delimiters can
+    // bypass stripping and become visible only in the later display parser.
+    let source = decodeStoryEntities(String(content || ''));
+    for (const tag of PRIVATE_STORY_DRAFT_TAGS) source = stripPrivateStoryDraftTag(source, tag);
+    return parseStoryDisplayBlocks(source, { entitiesDecoded: true })
+        .filter(block => block.kind === 'story' || block.kind === 'scene')
+        .map(block => block.text.trim())
+        .filter(Boolean)
+        .join('\n\n')
+        .trim();
+};
+/**
+ * Unscoped real-companion Story Theater turns may use ordinary chat history,
+ * but prior Story Theater mirrors must pass through the holder/generation gate
+ * in Memory Palace. Leaving them in this raw recent-history block bypasses that
+ * gate and can carry an older generation straight into the current prompt.
+ */
+export const filterStoryTheaterMirrorsFromUnscopedRecentContext = (
+    messages: Message[],
+): Message[] => messages.filter(message => {
+    const metadata = message.metadata || {};
+    return metadata.source !== 'story_theater_memory'
+        && metadata.source !== 'story_theater'
+        && metadata.memoryStoryScope === undefined
+        && !(Number.isSafeInteger(metadata.theaterCentralId) && Number(metadata.theaterCentralId) > 0);
+});
+
+/**
+ * CharacterProfile daily and monthly summaries are not a second authorization
+ * system. Keep ordinary, unscoped daily memories, but remove Story-derived or
+ * provenance-opaque summaries here; approved Story memories are injected via
+ * the Epistemic-filtered Memory Palace retrieval path instead.
+ */
+export const buildStoryTheaterCharacterMemoryProjection = (
+    character: Pick<CharacterProfile, 'memories' | 'refinedMemories'>,
+    storyMemoryNodeIds: ReadonlySet<string> = new Set<string>(),
+): Pick<CharacterProfile, 'memories' | 'refinedMemories'> => ({
+    memories: (character.memories || []).filter(memory => (
+        String(memory.mood || '').toLowerCase() !== 'story'
+        && !(Array.isArray(memory.storySourceRefs) && memory.storySourceRefs.length > 0)
+        && !memory.storySourceGroupId
+        && !(memory.palaceMemoryId && storyMemoryNodeIds.has(memory.palaceMemoryId))
+    )),
+    // Monthly summaries currently do not retain source-level Story lineage. An
+    // opaque summary cannot prove its holder/generation/branch, so it is omitted
+    // from Story Theater and the authorized source-backed memories are retrieved
+    // separately through the Epistemic gate.
+    refinedMemories: {},
+});
+
 export const formatActorRecentMessages = (
     char: CharacterProfile,
     messages: Message[],
@@ -1425,7 +1760,7 @@ export const formatActorRecentMessages = (
     const withTimestamps = options?.includeTimestamps === true && char.timeAwarenessEnabled !== false;
     const rows = messages.map(message => {
         const speaker = message.role === 'user' ? `记忆中的你（${originalUser}）` : message.role === 'assistant' ? char.name : '系统';
-        const clean = String(message.content || '')
+        const clean = message.type === 'image' ? '[发送了一张图片]' : String(message.content || '')
             .replace(/<scene_header\b[^>]*>[\s\S]*?<\/scene_header\s*>/gi, '')
             .replace(/data:[^\s]+/gi, '[媒体]')
             .trim()
@@ -1441,20 +1776,49 @@ export const formatActorRecentMessages = (
     return `### ${char.name} 最近携带的专属原文上下文（${messages.length} 条）\n以下记录只属于「${char.name}」与原互动对象「${originalUser}」，不得并入其他角色的经历。${identityReminder}\n${rows.join('\n')}`;
 };
 
-export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
+export const buildStoryUserTurnContent = (text: string, imageRefs: string[] = []): any => {
+    const images = imageRefs.filter(isImageValue);
+    if (images.length === 0) return text;
+    return [
+        ...(text ? [{ type: 'text', text }] : []),
+        ...images.map(url => ({ type: 'image_url', image_url: { url } })),
+    ];
+};
+
+export const storyApiContentText = (content: any): string => Array.isArray(content)
+    ? content.filter(part => part?.type === 'text').map(part => String(part.text || '')).join('\n')
+    : String(content ?? '');
+
+export const buildStoryHistory = (
+    messages: Message[],
+    includeStoryDates = false,
+    messagePrefix?: (message: Message) => string,
+): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && message.role !== 'system')
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(message => {
         const date = includeStoryDates && storyFloorDate(message);
-        const text = String(message.content || '');
-        return { role: message.role as StoryApiRole, content: date ? `【剧情时间：${date}】\n${text}` : text };
+        const prefix = (date ? '【剧情时间：' + date + '】\n' : '') + (messagePrefix?.(message) || '');
+        if (message.type === 'image') {
+            const image = String(message.content || '');
+            const label = prefix + (isImageValue(image) ? '[用户在剧情中发送了一张图片]' : '[图片数据已不可用]');
+            return { role: message.role as StoryApiRole, content: isImageValue(image)
+                ? [{ type: 'text', text: label }, { type: 'image_url', image_url: { url: image } }]
+                : label };
+        }
+        return { role: message.role as StoryApiRole, content: prefix + String(message.content || '') };
     });
 
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
     const latest = messages[messages.length - 1];
     if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived) return '';
-    return String(latest.content || '').trim();
+    let start = messages.length - 1;
+    while (start > 0 && messages[start - 1].role === 'user') start -= 1;
+    const userTurn = messages.slice(start).filter(message => !message.metadata?.theaterArchived);
+    const text = [...userTurn].reverse().find(message => message.type !== 'image');
+    return text ? String(text.content || '').trim()
+        : userTurn.some(message => message.type === 'image') ? '请结合上次发送的图片继续剧情。' : '';
 };
 
 export const estimateStoryTokens = (text: string): number => {
@@ -1512,15 +1876,55 @@ export const storyTimelineTimestampForCharacter = (entry: StoryTheaterEntry, cha
 export const createStoryTheaterMirrorMessage = (
     entry: StoryTheaterEntry,
     charId: string,
-    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'>,
-): Omit<Message, 'id'> => ({
-    charId, role: central.role, type: 'text', content: central.content, timestamp: central.timestamp,
-    metadata: {
-        source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
-        theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
-        theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
-    },
-});
+    central: Pick<Message, 'id' | 'role' | 'content' | 'timestamp'> & { type?: Message['type']; metadata?: Record<string, unknown> },
+): Omit<Message, 'id'> => {
+    const memoryStoryScope = entry.memoryIdentity ? {
+        storyId: entry.memoryIdentity.storyId,
+        storyLabel: entry.memoryIdentity.storyLabel,
+        generationId: entry.memoryIdentity.generationId,
+        generationLabel: entry.memoryIdentity.generationLabel,
+        branchId: entry.id,
+        confidence: 'user_confirmed' as const,
+    } : undefined;
+    return {
+        charId, role: central.role, type: central.type || 'text', content: central.content, timestamp: central.timestamp,
+        metadata: {
+            source: 'story_theater_memory', theaterId: entry.id, theaterTitle: entry.title,
+            theaterCentralId: central.id, theaterTimestampVersion: 1, theaterReceivedAt: central.timestamp,
+            theaterTimelineTimestamp: storyTimelineTimestampForCharacter(entry, charId, central.timestamp),
+            ...(memoryStoryScope ? { memoryStoryScope } : {}),
+            ...(typeof central.metadata?.theaterStoryDate === 'string'
+                ? { theaterStoryDate: central.metadata.theaterStoryDate } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginMessageId)
+                ? { theaterOriginMessageId: central.metadata?.theaterOriginMessageId } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterRevision) && Number(central.metadata?.theaterRevision) > 0
+                ? { theaterRevision: Number(central.metadata?.theaterRevision) } : {}),
+            ...(Number.isSafeInteger(central.metadata?.theaterOriginFloor) && Number(central.metadata?.theaterOriginFloor) > 0
+                ? { theaterOriginFloor: Number(central.metadata?.theaterOriginFloor) } : {}),
+            ...(typeof central.metadata?.theaterOriginBranchId === 'string'
+                ? { theaterOriginBranchId: central.metadata.theaterOriginBranchId } : {}),
+            ...(central.metadata?.theaterOriginConfidence === 'stable' || central.metadata?.theaterOriginConfidence === 'legacy_fallback'
+                ? { theaterOriginConfidence: central.metadata.theaterOriginConfidence } : {}),
+            // Copy only explicit message-level knowledge metadata; the mirror recipient
+            // itself is not evidence unless resolveStoryTheaterKnowledgeStamp approved it.
+            theaterKnowledgeHolderCharacterId: charId,
+            ...(central.metadata?.theaterKnowledgeAudience === 'public_story' || central.metadata?.theaterKnowledgeAudience === 'recipients'
+                ? { theaterKnowledgeAudience: central.metadata.theaterKnowledgeAudience } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeAcquisition === 'string'
+                ? { theaterKnowledgeAcquisition: central.metadata.theaterKnowledgeAcquisition } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientCharacterIds)
+                ? { theaterKnowledgeRecipientCharacterIds: central.metadata.theaterKnowledgeRecipientCharacterIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerCharacterId === 'string'
+                ? { theaterKnowledgeTellerCharacterId: central.metadata.theaterKnowledgeTellerCharacterId } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeHolderPersonId === 'string'
+                ? { theaterKnowledgeHolderPersonId: central.metadata.theaterKnowledgeHolderPersonId } : {}),
+            ...(Array.isArray(central.metadata?.theaterKnowledgeRecipientPersonIds)
+                ? { theaterKnowledgeRecipientPersonIds: central.metadata.theaterKnowledgeRecipientPersonIds.filter((id): id is string => typeof id === 'string') } : {}),
+            ...(typeof central.metadata?.theaterKnowledgeTellerPersonId === 'string'
+                ? { theaterKnowledgeTellerPersonId: central.metadata.theaterKnowledgeTellerPersonId } : {}),
+        },
+    };
+};
 
 export const makeStoryPresetFileName = (name: string): string => {
     const safeName = name.replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 80) || '剧情预设';

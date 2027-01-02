@@ -31,7 +31,13 @@ import { safeFetchJson, extractContent, extractJson } from '../safeApi';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { enforceSummaryLengthBudget } from './summaryLengthBudget';
 import { buildSARMemoryBoundaryInstruction } from '../messageFormat';
+import { fingerprintMemoryOrganizerPrompt, readMemoryOrganizerPromptSnapshot } from './organizerRules';
+import type { MemoryOrganizerPromptSnapshot } from './organizerRules';
 import { hasSummaryReasoningLeak } from '../summaryReasoning';
+import { buildHolderOnlyDerivedStoryEpistemicRecord, hasCompleteStoryEpistemicSourceLineage } from './sourceDependency';
+import { canRecallMemoryStoryScope } from './storyScope';
+import { isLegacyStoryScopeUnverified } from './storyProvenance';
+import { isStoryMemoryNodeEpistemicallyEligible } from '../storyEpistemic';
 import {
     computeBoxArchivedDateRange,
     computeNodesDateRange,
@@ -70,6 +76,37 @@ function generateNodeId(): string {
     return `mn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * Carry the complete source-revision set into a derived EventBox summary.
+ * Conflicting revisions are deliberately retained so the recall gate rejects
+ * a blended/stale summary rather than silently choosing one version.
+ */
+function mergeSummarySourceRefs(
+    sourceNodes: MemoryNode[],
+    requireCompleteProvenance = false,
+): NonNullable<MemoryNode['sourceRefs']> {
+    // A summary must not gain a partial allow-list: one untracked member could
+    // contain facts whose source revision cannot be checked at recall time.
+    if (requireCompleteProvenance && sourceNodes.some(node =>
+        !Array.isArray(node.sourceRefs) || node.sourceRefs.length === 0,
+    )) return [];
+    const refs = new Map<string, NonNullable<MemoryNode['sourceRefs']>[number]>();
+    for (const node of sourceNodes) {
+        for (const ref of node.sourceRefs || []) {
+            const key = JSON.stringify([
+                ref.kind, ref.storyId, ref.generationId || '', ref.originBranchId || '',
+                ref.originMessageId, ref.sourceRevision ?? null,
+            ]);
+            if (!refs.has(key)) refs.set(key, { ...ref });
+        }
+    }
+    return [...refs.values()].sort((a, b) =>
+        a.recordedAt - b.recordedAt
+        || a.originMessageId - b.originMessageId
+        || (a.sourceRevision || 0) - (b.sourceRevision || 0),
+    );
+}
+
 function getRemoteVectorConfig(): RemoteVectorConfig | undefined {
     try {
         const raw = localStorage.getItem('os_remote_vector_config');
@@ -86,6 +123,7 @@ interface CompressionLLMResult {
     room: MemoryRoom;
     importance: number;
     mood: string;
+    organizerPromptRevision: import('./organizerRules').MemoryOrganizerPromptRevision;
 }
 
 /**
@@ -158,6 +196,7 @@ async function callCompressionLLM(
     llmConfig: LightLLMConfig,
     charName: string,
     userName: string | undefined,
+    organizerPromptSnapshot: MemoryOrganizerPromptSnapshot = readMemoryOrganizerPromptSnapshot(),
 ): Promise<CompressionLLMResult | null> {
     const userLabel = userName || '用户';
 
@@ -186,7 +225,8 @@ async function callCompressionLLM(
         : `\n## 关于这件事的零散记忆碎片：\n`;
     const sarMemoryBoundary = buildSARMemoryBoundaryInstruction(`${oldSummaryContent || ''}\n${livesText}`);
 
-    const systemPrompt = `你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
+    const organizerRulesBlock = organizerPromptSnapshot.prompt;
+    const systemPrompt = `${organizerRulesBlock}\n\n你是 ${charName}。下面这些记忆都属于一件事：「${box.name}」。
 请把它们整合成一段连贯的、第一人称（「我」）的回忆。
 
 **要求（严格遵守）**：
@@ -274,7 +314,7 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             console.warn(`🗜️ [Compression] LLM summary ${content.length} 字，尝试精简一次；不达标时保留完整正文`);
             content = await enforceSummaryLengthBudget(
                 content,
-                (t) => recompressSummary(t, EVENT_BOX_SUMMARY_TARGET_MAX_CHARS, llmConfig, charName, box.charId),
+                (t) => recompressSummary(t, EVENT_BOX_SUMMARY_TARGET_MAX_CHARS, llmConfig, charName, box.charId, organizerPromptSnapshot),
                 EVENT_BOX_SUMMARY_HARD_MAX_CHARS,
             );
         }
@@ -292,6 +332,11 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
             room: VALID_ROOMS.includes(parsed.room) ? parsed.room : 'living_room',
             importance: Math.max(1, Math.min(10, Math.round(Number(parsed.importance) || 5))),
             mood: typeof parsed.mood === 'string' && parsed.mood.trim() ? parsed.mood.trim() : 'neutral',
+            organizerPromptRevision: {
+                ...organizerPromptSnapshot.revision,
+                systemPromptFingerprint: fingerprintMemoryOrganizerPrompt(systemPrompt),
+                purpose: 'event_compression',
+            },
         };
     } catch (err: any) {
         console.error(`🗜️ [Compression] LLM 调用失败: ${err?.message || err}`);
@@ -311,8 +356,9 @@ async function recompressSummary(
     llmConfig: LightLLMConfig,
     charName: string,
     charId: string,
+    organizerPromptSnapshot: MemoryOrganizerPromptSnapshot,
 ): Promise<string | null> {
-    const systemPrompt = `你是 ${charName}。下面这段第一人称回忆写得太长了。请在**不丢关键信息**（具体人物、地点、事件、转折、情绪）的前提下，把它压缩到 ${targetMaxChars} 字以内。
+    const systemPrompt = `${organizerPromptSnapshot.prompt}\n\n你是 ${charName}。下面这段第一人称回忆写得太长了。请在**不丢关键信息**（具体人物、地点、事件、转折、情绪）的前提下，把它压缩到 ${targetMaxChars} 字以内。
 要求：保持第一人称（「我」）、连贯通顺；只删语气填充和重复铺陈，不删事实；引用一律用「」《》或单引号，不要用半角双引号。
 直接输出压缩后的回忆正文，不要解释、不要 JSON、不要 markdown 包裹。`;
     try {
@@ -352,6 +398,56 @@ async function recompressSummary(
 
 // ─── 单 box 压缩主流程 ──────────────────────────────────
 
+function hasStoryCompressionProvenance(node: MemoryNode | undefined): boolean {
+    return Boolean(node && (
+        node.storyScope
+        || node.epistemic
+        || (Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0)
+        || isLegacyStoryScopeUnverified(node)
+    ));
+}
+
+/** No EventBox summary model may see a Story source set without complete, same-holder authorization. */
+function hasAuthorizedStoryCompressionSourceSet(box: EventBox, sourceNodes: MemoryNode[]): boolean {
+    const hasStoryProvenance = Boolean(box.storyScope) || sourceNodes.some(hasStoryCompressionProvenance);
+    if (!hasStoryProvenance) return true;
+    if (!box.storyScope || sourceNodes.length === 0) return false;
+    if (sourceNodes.some(node =>
+        !node.storyScope
+        || !node.epistemic
+        || !Array.isArray(node.sourceRefs)
+        || node.sourceRefs.length === 0
+        || !hasCompleteStoryEpistemicSourceLineage(node)
+        || !canRecallMemoryStoryScope(box.storyScope!, node.storyScope, node.sourceRefs),
+    )) return false;
+    return Boolean(buildHolderOnlyDerivedStoryEpistemicRecord(
+        sourceNodes, box.storyScope, `event-box-preflight:${box.id}`, 0,
+    ));
+}
+
+/** An existing summary is reusable only if its own source projection matches the current source holder. */
+function canReuseEventBoxSummary(
+    box: EventBox,
+    sourceNodes: MemoryNode[],
+    summary: MemoryNode | undefined,
+    currentPromptFingerprint: string,
+): boolean {
+    if (!summary || summary.organizerPromptRevision?.fingerprint !== currentPromptFingerprint) return false;
+    if (!hasStoryCompressionProvenance(summary)) return !box.storyScope;
+    if (!box.storyScope || !summary.storyScope || !summary.epistemic
+        || !Array.isArray(summary.sourceRefs) || summary.sourceRefs.length === 0
+        || !hasCompleteStoryEpistemicSourceLineage(summary)
+        || !canRecallMemoryStoryScope(box.storyScope, summary.storyScope, summary.sourceRefs)) return false;
+    const sourceProjection = buildHolderOnlyDerivedStoryEpistemicRecord(
+        sourceNodes, box.storyScope, `event-box-source-preflight:${box.id}`, 0,
+    );
+    const summaryProjection = buildHolderOnlyDerivedStoryEpistemicRecord(
+        [summary], box.storyScope, `event-box-summary-preflight:${box.id}`, 0,
+    );
+    return Boolean(sourceProjection && summaryProjection
+        && sourceProjection.holderPersonId === summaryProjection.holderPersonId);
+}
+
 async function compressEventBox(
     box: EventBox,
     llmConfig: LightLLMConfig,
@@ -363,19 +459,51 @@ async function compressEventBox(
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = await MemoryNodeDB.getById(id);
-        if (n && !n.archived) liveNodes.push(n);
+        if (n && !n.archived && !n.supersededAt) liveNodes.push(n);
     }
     if (liveNodes.length === 0) return false;
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
     // 2. 加载旧 summary（如有）。它也是这次整合的原料，提交时要核对它没被改
-    const previousSummary = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
-    const oldSummaryContent = previousSummary?.content ?? null;
+    const previousSummaryRow = box.summaryNodeId ? await MemoryNodeDB.getById(box.summaryNodeId) : undefined;
+    const previousSummary = previousSummaryRow && !previousSummaryRow.supersededAt ? previousSummaryRow : undefined;
+    // The previous summary is selected only after its holder provenance is checked below.
+    // If the previous summary was invalidated, its surviving archived members are
+    // still valid source material. Feed those nodes back into the replacement summary
+    // rather than silently keeping them archived but omitting their content.
+    const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
+    const archivedNodeMap = new Map<string, MemoryNode>();
+    for (const node of archivedNodeList) {
+        if (node && !node.supersededAt) archivedNodeMap.set(node.id, node);
+    }
+    const archivedNodes = [...archivedNodeMap.values()]
+        .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
+    const allSourceNodes = [...archivedNodes, ...liveNodes]
+        .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
+    const isStoryCompression = Boolean(box.storyScope)
+        || allSourceNodes.some(hasStoryCompressionProvenance)
+        || hasStoryCompressionProvenance(previousSummary);
+    if (isStoryCompression && (
+        archivedNodeList.some(node => !node)
+        || liveNodes.length !== box.liveMemoryIds.length
+        || !hasAuthorizedStoryCompressionSourceSet(box, allSourceNodes)
+    )) {
+        console.warn(`🗜️ [Compression] ${box.id} 来源缺少完整且同一持有人的授权，拒绝向摘要模型发送内容`);
+        return false;
+    }
+    const reusePreviousSummary = canReuseEventBoxSummary(
+        box, allSourceNodes, previousSummary, organizerPromptSnapshot.revision.fingerprint,
+    );
+    const oldSummaryContent = reusePreviousSummary ? previousSummary!.content : null;
+    const compressionInputNodes = reusePreviousSummary ? liveNodes : allSourceNodes;
 
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
 
     // 3. LLM 整合
-    const result = await callCompressionLLM(box, oldSummaryContent, liveNodes, llmConfig, charName, userName);
+    const result = await callCompressionLLM(
+        box, oldSummaryContent, compressionInputNodes, llmConfig, charName, userName, organizerPromptSnapshot,
+    );
     if (!result) {
         console.error(`🗜️ [Compression] ${box.id} "${box.name}" LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
         return false;
@@ -385,11 +513,6 @@ async function compressEventBox(
     const now = Date.now();
     const liveIds = box.liveMemoryIds.slice();
     const liveRange = computeNodesDateRange(liveNodes);
-    const archivedNodeList = await Promise.all(box.archivedMemoryIds.map(id => MemoryNodeDB.getById(id)));
-    const archivedNodeMap = new Map<string, MemoryNode>();
-    for (const node of archivedNodeList) {
-        if (node) archivedNodeMap.set(node.id, node);
-    }
     const postArchiveMap = new Map(archivedNodeMap);
     for (const node of liveNodes) postArchiveMap.set(node.id, node);
     const nextArchivedIds = [...new Set([...box.archivedMemoryIds, ...liveIds])];
@@ -408,15 +531,19 @@ async function compressEventBox(
         const combinedRange = mergeDateRanges(oldRange, liveRange);
         summaryNode = {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(allSourceNodes, Boolean(box.storyScope)),
             content: result.content,
             room: result.room,
             importance: result.importance,
             mood: result.mood,
             tags: result.tags,
+            organizerPromptRevision: { ...result.organizerPromptRevision },
             lastAccessedAt: now,
             embedded: false,  // 重新向量化
             eventBoxId: box.id,
             isBoxSummary: true,
+            derivedFromMemoryIds: allSourceNodes.map(node => node.id),
             archived: false,
             origin: 'system',
         };
@@ -429,10 +556,31 @@ async function compressEventBox(
     } else {
         // 没有旧总结，或 summaryNodeId 指向的节点丢失：新建
         summaryNode = createSummaryNode(box, result, now);
+        summaryNode.sourceRefs = mergeSummarySourceRefs(
+            [...archivedNodeMap.values(), ...liveNodes],
+            Boolean(box.storyScope),
+        );
+        summaryNode.derivedFromMemoryIds = [...new Set([
+            ...archivedNodeMap.keys(),
+            ...liveNodes.map(node => node.id),
+        ])];
         if (!liveRange || !isSameDateRange(liveRange, dynamicAfterRange)) {
             summaryNode.summaryDateRange = liveRange;
         }
     }
+
+    const completeEpistemicSourceMembers = archivedNodeList.every(node => Boolean(node))
+        && liveNodes.length === box.liveMemoryIds.length;
+    const epistemicSourceNodes = completeEpistemicSourceMembers
+        ? [...archivedNodes, ...liveNodes]
+        : [];
+    const completeEpistemicSourceRefs = epistemicSourceNodes.length > 0
+        && epistemicSourceNodes.every(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0);
+    const derivedEpistemic = box.storyScope && completeEpistemicSourceRefs
+        ? buildHolderOnlyDerivedStoryEpistemicRecord(epistemicSourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
+        : undefined;
+    if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;
+    else delete summaryNode.epistemic;
 
     // 5~8. 先生成向量；总结、向量、活节点归档标记和盒子成员列表在同一个事务里提交。
     // 提交时重读盒子和每条活节点：期间被删/被改/移出盒的、盒子被删或被合并、旧总结被改，
@@ -444,9 +592,11 @@ async function compressEventBox(
         skipDedup: true,
         commit: async entries => {
             if (entries.length !== 1) throw new Error('摘要向量不完整，事件盒仍保留原始记忆');
+            const includedIds = new Set(allSourceNodes.map(node => node.id));
             committed = await EventBoxDB.commitRegeneration(
-                box, liveNodes, entries[0], result.name, now, previousSummary,
-                box.liveMemoryIds.filter(id => !liveNodes.some(node => node.id === id)),
+                box, allSourceNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !includedIds.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId && !includedIds.has(id)),
             );
         },
     });
@@ -466,9 +616,10 @@ async function compressEventBox(
     //    封盒的沉淀物就是语义事实——这是"情景→语义"固化的即时触发点。
     try {
         const { isPlateRoom, updatePlateFromBoxSummary } = await import('./roomPlates');
-        if (!llmConfig.deferPlateMaintenance && isPlateRoom(summaryNode.room)) {
+        if (!llmConfig.deferPlateMaintenance && isPlateRoom(summaryNode.room)
+            && isStoryMemoryNodeEpistemicallyEligible(summaryNode)) {
             await updatePlateFromBoxSummary(
-                box.charId, summaryNode.room, summaryNode.content,
+                box.charId, summaryNode.room, summaryNode.content, summaryNode,
                 llmConfig, charName, userName,
             );
         }
@@ -493,9 +644,11 @@ function createSummaryNode(box: EventBox, result: CompressionLLMResult, now: num
         lastAccessedAt: now,
         accessCount: 0,
         eventBoxId: box.id,
+        ...(box.storyScope ? { storyScope: { ...box.storyScope } } : {}),
         isBoxSummary: true,
         archived: false,
         origin: 'system',
+        organizerPromptRevision: { ...result.organizerPromptRevision },
     };
 }
 
@@ -523,7 +676,29 @@ export async function regenerateEventBoxSummary(
     remoteVectorConfig?: RemoteVectorConfig,
 ): Promise<RegenerateEventBoxSummaryResult> {
     return withEventBoxCompressionLock(boxId, () => regenerateEventBoxSummaryUnlocked(
-        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig,
+        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig, [],
+    ));
+}
+
+/**
+ * Rebuild the EventBox summary without selected members that were previously covered
+ * by the summary. The originals remain archived but become eligible for a reviewed split.
+ */
+export async function regenerateEventBoxSummaryExcludingMembers(
+    boxId: string,
+    excludedMemoryIds: string[],
+    llmConfig: LightLLMConfig,
+    embeddingConfig: EmbeddingConfig,
+    charName: string,
+    userName?: string,
+    remoteVectorConfig?: RemoteVectorConfig,
+): Promise<RegenerateEventBoxSummaryResult> {
+    const ids = [...new Set((excludedMemoryIds || []).filter(id => typeof id === 'string' && id.trim()))];
+    if (ids.length === 0 || ids.length !== excludedMemoryIds.length) {
+        throw new Error('请选择不重复的摘要覆盖成员');
+    }
+    return withEventBoxCompressionLock(boxId, () => regenerateEventBoxSummaryUnlocked(
+        boxId, llmConfig, embeddingConfig, charName, userName, remoteVectorConfig, ids,
     ));
 }
 
@@ -534,25 +709,60 @@ async function regenerateEventBoxSummaryUnlocked(
     charName: string,
     userName?: string,
     remoteVectorConfig?: RemoteVectorConfig,
+    excludedMemoryIds: string[] = [],
 ): Promise<RegenerateEventBoxSummaryResult> {
     const box = await EventBoxDB.getById(boxId);
     if (!box) throw new Error('这个事件盒已经不存在了');
+    const organizerPromptSnapshot = readMemoryOrganizerPromptSnapshot();
+    const existingRowAtStart = box.summaryNodeId
+        ? await MemoryNodeDB.getById(box.summaryNodeId)
+        : undefined;
+    const previousSummary = existingRowAtStart && !existingRowAtStart.supersededAt
+        ? existingRowAtStart : undefined;
 
-    const sourceIds = [...new Set([
+    const excludedIds = new Set(excludedMemoryIds);
+    const allMemberIds = [...new Set([
         ...box.archivedMemoryIds,
         ...box.liveMemoryIds,
     ])].filter(id => id !== box.summaryNodeId);
+    if (excludedIds.size !== excludedMemoryIds.length
+        || [...excludedIds].some(id => !allMemberIds.includes(id))) {
+        throw new Error('待恢复成员已不属于当前事件盒，请刷新后重新选择');
+    }
+    if (excludedIds.size > 0 && (!box.summaryNodeId || box.summaryCoveredMemoryIds === undefined
+        || [...excludedIds].some(id => !box.summaryCoveredMemoryIds!.includes(id)))) {
+        throw new Error('只能从明确记录在当前摘要覆盖范围内的成员中恢复；旧摘要覆盖范围未知时必须先人工核验');
+    }
+    const sourceIds = allMemberIds;
     const loaded = await Promise.all(sourceIds.map(id => MemoryNodeDB.getById(id)));
+    const excludedNodes = loaded.filter((node): node is MemoryNode => Boolean(
+        node && excludedIds.has(node.id) && node.charId === box.charId
+        && (!node.eventBoxId || node.eventBoxId === box.id)
+        && node.id !== box.summaryNodeId && !node.isBoxSummary && !node.supersededAt,
+    ));
+    if (excludedNodes.length !== excludedIds.size) {
+        throw new Error('待恢复成员缺失、失效或归属已变化，不能重建摘要');
+    }
     const sourceNodes = loaded
         .filter((node): node is MemoryNode => Boolean(
             node
+            && !excludedIds.has(node.id)
             && node.charId === box.charId
             && (!node.eventBoxId || node.eventBoxId === box.id)
             && node.id !== box.summaryNodeId
-            && !node.isBoxSummary,
+            && !node.isBoxSummary
+            && !node.supersededAt,
         ))
         .sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
-    if (sourceNodes.length === 0) throw new Error('盒内没有可用于重新整合的原始记忆');
+    if (sourceNodes.length === 0) throw new Error('不能把事件盒内全部原始成员都排除；至少保留一条用于新摘要');
+    const completeSourceSet = [...sourceNodes, ...excludedNodes];
+    const hasStorySource = Boolean(box.storyScope) || completeSourceSet.some(hasStoryCompressionProvenance);
+    if (hasStorySource && (
+        loaded.some(node => !node)
+        || !hasAuthorizedStoryCompressionSourceSet(box, completeSourceSet)
+    )) {
+        throw new Error('事件盒来源授权不完整或跨人物，拒绝向摘要模型发送内容');
+    }
 
     // 输出结构失败或出现典型推理泄漏时自动重试一次。两次都失败则保持旧总结不动。
     let result: CompressionLLMResult | null = null;
@@ -564,6 +774,7 @@ async function regenerateEventBoxSummaryUnlocked(
             llmConfig,
             charName,
             userName,
+            organizerPromptSnapshot,
         );
         if (candidate && !hasSummaryReasoningLeak(candidate.content)) {
             result = candidate;
@@ -588,29 +799,43 @@ async function regenerateEventBoxSummaryUnlocked(
         : hasDanglingArchived
             ? sourceRange
             : undefined;
-    const existing = box.summaryNodeId
-        ? await MemoryNodeDB.getById(box.summaryNodeId)
-        : undefined;
+    // A superseded summary is audit history, not a reusable summary identity.
+    // Build a fresh node from the surviving source members instead of carrying its marker forward.
+    const existing = previousSummary;
     const summaryNode: MemoryNode = existing
         ? {
             ...existing,
+            storyScope: box.storyScope || existing.storyScope,
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
             content: result.content,
             room: result.room,
             importance: result.importance,
             mood: result.mood,
             tags: result.tags,
+            organizerPromptRevision: { ...result.organizerPromptRevision },
             lastAccessedAt: now,
             embedded: false,
             eventBoxId: box.id,
             isBoxSummary: true,
+            derivedFromMemoryIds: sourceNodes.map(node => node.id),
             archived: false,
             origin: 'system',
             summaryDateRange: explicitRange,
         }
         : {
             ...createSummaryNode(box, result, now),
+            sourceRefs: mergeSummarySourceRefs(sourceNodes, Boolean(box.storyScope)),
+            derivedFromMemoryIds: sourceNodes.map(node => node.id),
             ...(explicitRange !== undefined ? { summaryDateRange: explicitRange } : {}),
         };
+    const completeEpistemicSourceMembers = sourceNodes.length + excludedNodes.length === sourceIds.length;
+    const completeEpistemicSourceRefs = sourceNodes.length > 0
+        && sourceNodes.every(node => Array.isArray(node.sourceRefs) && node.sourceRefs.length > 0);
+    const derivedEpistemic = box.storyScope && completeEpistemicSourceMembers && completeEpistemicSourceRefs
+        ? buildHolderOnlyDerivedStoryEpistemicRecord(sourceNodes, box.storyScope, `event-box:${box.id}:${now}`, now)
+        : undefined;
+    if (derivedEpistemic) summaryNode.epistemic = derivedEpistemic;
+    else delete summaryNode.epistemic;
     if (summaryNode.summaryDateRange === undefined) {
         delete summaryNode.summaryDateRange;
     }
@@ -628,8 +853,11 @@ async function regenerateEventBoxSummaryUnlocked(
         { skipDedup: true, commit: async entries => {
             if (entries.length !== 1) throw new Error('整合回忆向量不完整，原内容已保留');
             committed = await EventBoxDB.commitRegeneration(
-                box, sourceNodes, entries[0], result.name, now, undefined,
-                box.liveMemoryIds.filter(id => !sourceIdSet.has(id)),
+                box, sourceNodes, entries[0], result.name, now, previousSummary,
+                box.liveMemoryIds.filter(id => !sourceIdSet.has(id) && !excludedIds.has(id)),
+                box.archivedMemoryIds.filter(id => id !== box.summaryNodeId
+                    && !sourceIdSet.has(id) && !excludedIds.has(id)),
+                excludedNodes,
             );
         } },
     );
@@ -644,11 +872,12 @@ async function regenerateEventBoxSummaryUnlocked(
     // 门牌失败不影响已经成功落库的总结与向量。
     try {
         const { isPlateRoom, updatePlateFromBoxSummary } = await import('./roomPlates');
-        if (isPlateRoom(summaryNode.room)) {
+        if (isPlateRoom(summaryNode.room) && isStoryMemoryNodeEpistemicallyEligible(summaryNode)) {
             await updatePlateFromBoxSummary(
                 freshBox.charId,
                 summaryNode.room,
                 summaryNode.content,
+                summaryNode,
                 llmConfig,
                 charName,
                 userName,

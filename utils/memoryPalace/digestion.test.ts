@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as safeApi from '../safeApi';
 import { DigestReportDB, MemoryNodeDB } from './db';
-import { runCognitiveDigestion, incrementDigestRound, getDigestRoundCount, getLastDigestTs } from './digestion';
+import { runCognitiveDigestion, detectPersonalityStyle, incrementDigestRound, getDigestRoundCount, getLastDigestTs } from './digestion';
 
 // fake-indexeddb + localStorage stub 由 test-setup.ts 注入。
 // 回归守卫：消化的"无材料早退"分支必须归零轮数计数器。
@@ -11,6 +11,46 @@ import { runCognitiveDigestion, incrementDigestRound, getDigestRoundCount, getLa
 
 describe('认知消化 — 轮数计数器', () => {
     const llm = { baseUrl: 'https://invalid.test', apiKey: 'k', model: 'm' };
+
+    it('人格风格推断不把 Story 私密经历送入全局角色画像模型', async () => {
+        const charId = 'digest-personality-story-isolation';
+        await MemoryNodeDB.save({
+            id: 'ordinary-personality-sample', charId, content: '普通长期记忆样本',
+            room: 'bedroom', tags: [], importance: 5, mood: 'peaceful',
+            embedded: true, createdAt: 1, lastAccessedAt: 1, accessCount: 0,
+        });
+        await MemoryNodeDB.save({
+            id: 'story-private-personality-sample', charId, content: '某条分支中的私密经历样本',
+            room: 'bedroom', tags: [], importance: 10, mood: 'peaceful',
+            embedded: true, createdAt: 2, lastAccessedAt: 2, accessCount: 0,
+            storyScope: { storyId: 'story-1', generationId: 'life-1', branchId: 'branch-a' },
+            sourceRefs: [{
+                kind: 'story_theater', storyId: 'story-1', generationId: 'life-1',
+                branchId: 'branch-a', messageId: 2, originMessageId: 2,
+                originBranchId: 'branch-a', originConfidence: 'stable', sourceRevision: 1,
+                recordedAt: 2,
+            }],
+        } as any);
+        await MemoryNodeDB.save({
+            id: 'legacy-story-summary', charId, content: '由旧剧情记忆压缩而来的摘要',
+            room: 'bedroom', tags: [], importance: 9, mood: 'peaceful',
+            embedded: true, createdAt: 3, lastAccessedAt: 3, accessCount: 0,
+            isBoxSummary: true, derivedFromMemoryIds: ['story-private-personality-sample'],
+        } as any);
+        const request = vi.spyOn(safeApi, 'safeFetchJson').mockResolvedValue({
+            choices: [{ message: { content: '{"style":"narrative","ruminationTendency":0.5,"reasoning":"测试"}' } }],
+        } as any);
+        try {
+            await detectPersonalityStyle(charId, '测试角色', '稳定的人设', llm);
+            const body = JSON.parse(String(request.mock.calls[0][1]?.body));
+            const prompt = body.messages[0].content as string;
+            expect(prompt).toContain('普通长期记忆样本');
+            expect(prompt).not.toContain('某条分支中的私密经历样本');
+            expect(prompt).not.toContain('由旧剧情记忆压缩而来的摘要');
+        } finally {
+            request.mockRestore();
+        }
+    });
 
     it('低频维护时保留已满的轮数，关闭后下一轮可触发', async () => {
         const charId = 'digest-maintenance';

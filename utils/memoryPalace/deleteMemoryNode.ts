@@ -10,7 +10,8 @@
  */
 
 import type { CharacterProfile } from '../../types';
-import { MemoryNodeDB, runMemoryTransaction, txRequest } from './db';
+import { MemoryNodeDB, runMemoryTransaction, txRequest, ROOM_PLATES_UPDATED_EVENT } from './db';
+import { reconcileRoomPlateProvenance } from './roomPlateProvenance';
 import { bm25Index } from './bm25Index';
 import { detachFromEventBoxInTx } from './eventBox';
 import {
@@ -20,7 +21,7 @@ import {
     type LinkedArchiveDeletionDetail,
 } from './linkedArchiveDeletion';
 import { notifyMemoryNodesChanged } from './nodeChanges';
-import type { MemoryNode, RemoteVectorConfig } from './types';
+import type { MemoryNode, RemoteVectorConfig, RoomPlate } from './types';
 
 export interface DeleteMemoryNodeOptions {
     /**
@@ -43,9 +44,10 @@ export async function deleteMemoryNode(
     let deleted = null as MemoryNode | null;
     let summary = null as MemoryNode | null;
     let archiveChanged = false;
+    const changedPlateRooms = new Set<string>();
 
     await runMemoryTransaction(
-        ['memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes', 'characters'],
+        ['memory_nodes', 'memory_vectors', 'memory_links', 'event_boxes', 'characters', 'room_plates'],
         async tx => {
             const nodes = tx.objectStore('memory_nodes');
             const node = await txRequest<MemoryNode | undefined>(nodes.get(nodeId));
@@ -69,6 +71,20 @@ export async function deleteMemoryNode(
             for (const key of new Set([...asSource, ...asTarget])) links.delete(key);
 
             tx.objectStore('memory_vectors').delete(nodeId);
+            // A deleted source must not remain as a durable RoomPlate fact.
+            // Keep provenance reconciliation atomic with the source-node deletion.
+            const plates = tx.objectStore('room_plates');
+            const allPlates = await txRequest<RoomPlate[]>(plates.getAll());
+            for (const plate of allPlates) {
+                if (plate.charId !== node.charId) continue;
+                const reconciled = reconcileRoomPlateProvenance(plate.entries, {
+                    invalidatedSourceIds: new Set([nodeId]),
+                });
+                if (reconciled.changed) {
+                    plates.put({ ...plate, entries: reconciled.entries, updatedAt: Date.now(), version: plate.version + 1 });
+                    changedPlateRooms.add(plate.room);
+                }
+            }
             nodes.delete(nodeId);
             deleted = node;
         },
@@ -83,6 +99,11 @@ export async function deleteMemoryNode(
         }));
     }
     notifyMemoryNodesChanged(deleted.charId);
+    if (changedPlateRooms.size && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
+            detail: { charId: deleted.charId, rooms: [...changedPlateRooms] },
+        }));
+    }
     if (remoteVectorConfig?.enabled && remoteVectorConfig.initialized) {
         import('./supabaseVector')
             .then(({ deleteVector }) => deleteVector(remoteVectorConfig, nodeId))
