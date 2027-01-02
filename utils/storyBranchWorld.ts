@@ -34,8 +34,11 @@ export function getStoryBranchDepth(
         if (byId.has(item.id)) ambiguousIds.add(item.id);
         else byId.set(item.id, item);
     }
-    // The requested entry must also be unique; otherwise its own ancestry is ambiguous.
-    if (ambiguousIds.has(entry.id)) return 0;
+    // Both the requested entry and its root anchor must be unique. A duplicated
+    // root ID makes even a direct child ambiguous, so never trust that shortcut.
+    if (ambiguousIds.has(entry.id) || ambiguousIds.has(expectedRootId)) return 0;
+    const root = byId.get(expectedRootId);
+    if (!root || root.branch) return 0;
     const visited = new Set<string>([entry.id]);
     let current = entry;
     let depth = 0;

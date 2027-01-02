@@ -277,6 +277,13 @@ describe('nested branch tree depth', () => {
         expect(getStoryBranchDepth(first, [root, first, conflicting], 'root')).toBe(0);
     });
 
+    it('fails closed when the root anchor ID is duplicated', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const conflictingRoot = { id: 'root', title: 'duplicate root' } as import('../types').StoryTheaterEntry;
+        const child = branch('child-of-ambiguous-root', 'root');
+        expect(getStoryBranchDepth(child, [root, conflictingRoot, child], 'root')).toBe(0);
+    });
+
     it('rejects a parent chain that crosses into another root world', () => {
         const root = { id: 'root' } as import('../types').StoryTheaterEntry;
         const foreignRoot = { id: 'foreign-root' } as import('../types').StoryTheaterEntry;
