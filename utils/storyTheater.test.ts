@@ -694,6 +694,42 @@ describe('Story Theater 真实陪伴记忆的来源隔离', () => {
         expect(projection.memories?.map(memory => memory.id)).toEqual(['ordinary-a', 'ordinary-b']);
         expect(projection.refinedMemories).toEqual({});
     });
+
+    it('经 ContextBuilder 组装后的角色提示词仍保留普通记忆并排除 Story 派生旁路', async () => {
+        const month = new Date();
+        const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`;
+        const profile = {
+            id: 'story-memory-context-isolation',
+            name: '隔离验收角色',
+            systemPrompt: '角色核心设定',
+            memoryPalaceEnabled: false,
+            activeMemoryMonths: [monthKey],
+            memories: [
+                { id: 'ordinary-context', date: monthKey + '-01', summary: '普通日度记忆应保留-P3', mood: 'palace' },
+                { id: 'story-context', date: monthKey + '-01', summary: '来源引用的旧世记忆不得注入-P3', mood: 'palace', storySourceRefs: [{ storyId: 'story-a', generationId: 'life-old', branchId: 'branch-a', messageId: 11 }] },
+                { id: 'legacy-context', date: monthKey + '-01', summary: '旧版剧情记忆不得注入-P3', mood: 'story' },
+                { id: 'linked-context', date: monthKey + '-01', summary: '链接 Story 节点的记忆不得注入-P3', mood: 'palace', palaceMemoryId: 'story-node-context' },
+            ],
+            refinedMemories: { [monthKey]: '不透明月度剧情总结不得注入-P3' },
+            mountedWorldbooks: [],
+        } as CharacterProfile;
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile, new Set(['story-node-context']));
+        const context = await ContextBuilder.buildCoreContext(
+            { ...profile, ...projection },
+            { id: 'story-memory-context-user', name: '验收用户', bio: '' } as UserProfile,
+            true,
+            undefined,
+            { skipUserProfile: true },
+            { skipTimeAwareness: true },
+            { skipRoomPlates: true },
+        );
+
+        expect(context).toContain('普通日度记忆应保留-P3');
+        expect(context).not.toContain('来源引用的旧世记忆不得注入-P3');
+        expect(context).not.toContain('旧版剧情记忆不得注入-P3');
+        expect(context).not.toContain('链接 Story 节点的记忆不得注入-P3');
+        expect(context).not.toContain('不透明月度剧情总结不得注入-P3');
+    });
 });
 
 describe('多人剧情记忆的人称与归属', () => {

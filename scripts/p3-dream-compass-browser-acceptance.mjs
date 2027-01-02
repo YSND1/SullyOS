@@ -1057,6 +1057,63 @@ try {
   );
   recordStep('真实 UI 删除主线时，5 条剧情记录均从应用数据库和原生 IndexedDB 删除；关联日度记忆快照不被误删');
 
+  const storyMemoryIsolationAudit = await page.evaluate(async () => {
+    const [story, contextModule] = await Promise.all([
+      import(new URL('/utils/storyTheater.ts', window.location.href).href),
+      import(new URL('/utils/context.ts', window.location.href).href),
+    ]);
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const profile = {
+      id: 'p3-browser-story-memory-isolation',
+      name: 'P3隔离验收角色',
+      systemPrompt: '仅用于验证 ContextBuilder 来源隔离。',
+      memoryPalaceEnabled: false,
+      activeMemoryMonths: [monthKey],
+      mountedWorldbooks: [],
+      memories: [
+        { id: 'p3-ordinary-daily', date: monthKey + '-01', summary: 'P3普通日常记忆保留', mood: 'palace' },
+        { id: 'p3-story-source', date: monthKey + '-01', summary: 'P3旧世来源引用记忆不得进入提示词', mood: 'palace', storySourceRefs: [{ storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch', messageId: 501 }] },
+        { id: 'p3-legacy-story', date: monthKey + '-01', summary: 'P3旧版story mood记忆不得进入提示词', mood: 'story' },
+        { id: 'p3-linked-story', date: monthKey + '-01', summary: 'P3链接Story节点记忆不得进入提示词', mood: 'palace', palaceMemoryId: 'p3-story-node' },
+      ],
+      refinedMemories: { [monthKey]: 'P3不透明月度故事摘要不得进入提示词' },
+    };
+    const memoryProjection = story.buildStoryTheaterCharacterMemoryProjection(profile, new Set(['p3-story-node']));
+    const actor = { ...profile, ...memoryProjection };
+    const core = await contextModule.ContextBuilder.buildCoreContext(
+      actor,
+      { id: 'p3-browser-memory-user', name: 'P3验收用户', bio: '' },
+      true,
+      undefined,
+      { skipUserProfile: true },
+      { skipTimeAwareness: true },
+      { skipRoomPlates: true },
+    );
+    const recentMessages = story.filterStoryTheaterMirrorsFromUnscopedRecentContext([
+      { id: 1, role: 'assistant', content: 'P3普通最近聊天', timestamp: 1, metadata: { source: 'chat' } },
+      { id: 2, role: 'assistant', content: 'P3旧世镜像不得进入最近历史', timestamp: 2, metadata: { source: 'story_theater_memory', theaterId: 'old-life', theaterCentralId: 900 } },
+      { id: 3, role: 'assistant', content: 'P3旧版镜像不得进入最近历史', timestamp: 3, metadata: { memoryStoryScope: { storyId: 'story-p3', generationId: 'old-life', branchId: 'old-branch' }, theaterCentralId: 901 } },
+    ]);
+    return {
+      ordinaryDailyMemoryVisible: core.includes('P3普通日常记忆保留'),
+      sourceBackedStoryHidden: !core.includes('P3旧世来源引用记忆不得进入提示词'),
+      legacyStoryMoodHidden: !core.includes('P3旧版story mood记忆不得进入提示词'),
+      palaceLinkedStoryHidden: !core.includes('P3链接Story节点记忆不得进入提示词'),
+      opaqueMonthlySummaryHidden: !core.includes('P3不透明月度故事摘要不得进入提示词'),
+      filteredRecentIds: recentMessages.map(message => message.id),
+    };
+  });
+  evidence.storyMemoryIsolation = storyMemoryIsolationAudit;
+  recordStep('真实 ContextBuilder 提示词核对：保留普通日常记忆并隔离 Story 日志、旧版剧情摘要及旧世镜像', storyMemoryIsolationAudit);
+  assert.equal(storyMemoryIsolationAudit.ordinaryDailyMemoryVisible, true, '普通日常记忆被意外清空');
+  assert.equal(storyMemoryIsolationAudit.sourceBackedStoryHidden, true, 'Story 来源引用日度记忆仍绕过 Epistemic 过滤');
+  assert.equal(storyMemoryIsolationAudit.legacyStoryMoodHidden, true, '旧版 Story mood 日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.palaceLinkedStoryHidden, true, '关联 Story MemoryNode 的日度记忆仍进入提示词');
+  assert.equal(storyMemoryIsolationAudit.opaqueMonthlySummaryHidden, true, '不透明月度总结仍绕过来源授权进入提示词');
+  assert.deepEqual(storyMemoryIsolationAudit.filteredRecentIds, [1], '旧世 Story 镜像仍留在未限定范围的最近历史');
+  await capture(page, '15-story-memory-epistemic-context-isolation.png');
+
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
   }
