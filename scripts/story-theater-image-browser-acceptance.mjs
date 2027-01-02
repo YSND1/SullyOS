@@ -18,7 +18,7 @@ const evidence = {
   commit: process.env.STORY_IMAGE_TEST_COMMIT || 'unknown',
   baseURL, fixtureId, fixtureTitle,
   startedAt: new Date().toISOString(),
-  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], database: {},
+  browser: {}, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], cdp: [], database: {},
 };
 function record(name, detail = {}) {
   evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
@@ -259,15 +259,26 @@ try {
   });
   page.on('crash', () => evidence.lifecycle.push({ at: new Date().toISOString(), event: 'page-crash' }));
   page.on('close', () => evidence.lifecycle.push({ at: new Date().toISOString(), event: 'page-close' }));
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  await cdp.send('Network.enable');
+  for (const event of ['Page.frameRequestedNavigation', 'Page.frameNavigated', 'Inspector.targetCrashed', 'Runtime.exceptionThrown']) {
+    cdp.on(event, payload => evidence.cdp.push({ at: new Date().toISOString(), event, payload: JSON.parse(JSON.stringify(payload)).slice?.(0, 2000) ?? payload }));
+  }
+  cdp.on('Network.requestWillBeSent', payload => {
+    if (payload.type === 'Document' || payload.request.url === 'about:blank') evidence.cdp.push({ at: new Date().toISOString(), event: 'Network.requestWillBeSent', url: payload.request.url, type: payload.type, initiator: payload.initiator });
+  });
   await page.addInitScript(() => {
     const record = (event) => {
       try {
-        const key = '__storyImageLifecycle';
-        const entries = JSON.parse(sessionStorage.getItem(key) || '[]');
-        entries.push({ event, at: Date.now(), href: location.href, visibility: document.visibilityState });
-        sessionStorage.setItem(key, JSON.stringify(entries.slice(-30)));
+        const entries = JSON.parse(window.name || '[]');
+        entries.push({ event, at: Date.now(), href: location.href, visibility: document.visibilityState, stack: event === 'window.close' ? new Error().stack : undefined });
+        window.name = JSON.stringify(entries.slice(-30));
       } catch {}
     };
+    const originalClose = window.close.bind(window);
+    window.close = function () { record('window.close'); return originalClose(); };
     addEventListener('beforeunload', () => record('beforeunload'));
     addEventListener('pagehide', event => record('pagehide:' + event.persisted));
     addEventListener('pageshow', event => record('pageshow:' + event.persisted));
@@ -446,8 +457,7 @@ try {
         rootChildren: Array.from(document.body?.children || []).map(node => ({ tag: node.tagName, id: node.id, className: String(node.className || '').slice(0, 200), text: (node.innerText || '').slice(0, 500) })),
         scriptCount: document.scripts.length, stylesheetCount: document.styleSheets.length,
         localStorage: safeStorage(() => localStorage), sessionStorage: safeStorage(() => sessionStorage),
-        lifecycle: safeStorage(() => ({ get length() { return 1; }, key: () => '__storyImageLifecycle', getItem: key => sessionStorage.getItem(key) })),
-        lifecycleEvents: (() => { try { return JSON.parse(sessionStorage.getItem('__storyImageLifecycle') || '[]'); } catch (error) { return { error: String(error) }; } })(),
+        lifecycleEvents: (() => { try { return JSON.parse(window.name || '[]'); } catch (error) { return { error: String(error) }; } })(),
         serviceWorker: { supported: 'serviceWorker' in navigator, controller: Boolean(navigator.serviceWorker?.controller) },
       };
     }).catch(diagnosticError => ({ captureError: String(diagnosticError) }));
