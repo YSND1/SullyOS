@@ -237,11 +237,15 @@ describe('nested branch tree depth', () => {
         const first = branch('first', 'root');
         const sibling = branch('sibling', 'root');
         const nested = branch('nested', 'first');
-        const entries = [root, first, sibling, nested];
+        const third = branch('third', 'nested');
+        const fourth = branch('fourth', 'third');
+        const entries = [root, first, sibling, nested, third, fourth];
 
         expect(getStoryBranchDepth(first, entries, 'root')).toBe(1);
         expect(getStoryBranchDepth(sibling, entries, 'root')).toBe(1);
         expect(getStoryBranchDepth(nested, entries, 'root')).toBe(2);
+        expect(getStoryBranchDepth(third, entries, 'root')).toBe(3);
+        expect(getStoryBranchDepth(fourth, entries, 'root')).toBe(4);
         expect(getStoryBranchDepth(root, entries, 'root')).toBe(0);
     });
 

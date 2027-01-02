@@ -670,6 +670,30 @@ try {
   const nestedStored = (await readFixtureDatabase(page)).find(item => item.id === 'p3-e2e-nested');
   assert.equal(nestedStored?.parentId, branchEntry.id, '嵌套世界 fixture 未持久化正确的父级 ID');
   assert.equal(nestedStored?.categoryId, nestedSeed.categoryId, '嵌套世界 fixture 未归入当前可见分类');
+  const thirdLevelSeed = await page.evaluate(async (parentId) => {
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const records = await DB.getStoryTheaters();
+    const parent = records.find(entry => entry.id === parentId);
+    if (!parent?.branch?.world) throw new Error('无法为三级嵌套 fixture 找到二级父分支。');
+    const now = Date.now();
+    const nested = {
+      ...parent,
+      id: 'p3-e2e-nested-third',
+      createdAt: now,
+      updatedAt: now,
+      branch: {
+        ...parent.branch,
+        rootId: 'p3-e2e-root',
+        parentId: parent.id,
+        name: 'P3三级嵌套世界分支',
+        world: { ...parent.branch.world, worldName: 'P3三级嵌套世界', status: 'active' },
+      },
+    };
+    await DB.saveStoryTheater(nested);
+    return { id: nested.id, parentId: nested.branch.parentId, rootId: nested.branch.rootId };
+  }, nestedSeed.id);
+  assert.equal(thirdLevelSeed.parentId, nestedSeed.id);
+  assert.equal(thirdLevelSeed.rootId, 'p3-e2e-root');
   // This is a direct synthetic IndexedDB fixture, not a UI-created branch.
   // Reload the application so its owning story-list state re-reads the database;
   // merely closing and reopening the panel would reuse the parent's stale snapshot.
@@ -724,13 +748,21 @@ try {
   await nestedRow.waitFor({ state: 'visible', timeout: 12000 });
   const nestedMargin = await nestedRow.evaluate(element => getComputedStyle(element).marginLeft);
   assert.equal(nestedMargin, '28px', '二级嵌套世界应相对父级缩进两个层级');
+  const thirdLevelRow = page.locator('button').filter({ hasText: 'P3三级嵌套世界' });
+  await thirdLevelRow.waitFor({ state: 'visible', timeout: 12000 });
+  const thirdLevelMargin = await thirdLevelRow.evaluate(element => getComputedStyle(element).marginLeft);
+  assert.equal(thirdLevelMargin, '42px', '三级嵌套世界应相对父级缩进三个层级');
   const nestedSnapshot = await readFixtureDatabase(page);
   assert.equal(nestedSnapshot.find(item => item.id === 'p3-e2e-nested')?.parentId, branchEntry.id);
+  assert.equal(nestedSnapshot.find(item => item.id === 'p3-e2e-nested-third')?.parentId, nestedSeed.id);
   evidence.database.afterNestedWorld = nestedSnapshot;
-  recordStep('真实 Dream Compass UI 将二级嵌套世界按父子关系缩进显示', {
+  recordStep('真实 Dream Compass UI 将二级与三级嵌套世界按父子关系分别缩进 28px、42px 显示', {
     nestedId: nestedSeed.id,
     parentId: nestedSeed.parentId,
     marginLeft: nestedMargin,
+    thirdLevelId: thirdLevelSeed.id,
+    thirdLevelParentId: thirdLevelSeed.parentId,
+    thirdLevelMarginLeft: thirdLevelMargin,
   });
   await capture(page, '11-nested-world-tree.png');
 
@@ -775,17 +807,20 @@ try {
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
   const reloadedRoot = afterReload.find(entry => entry.id === 'p3-e2e-root');
-  assert.equal(afterReload.length, 4, '刷新后数据库记录数量变化，疑似持久化污染');
+  assert.equal(afterReload.length, 5, '刷新后数据库记录数量变化，疑似持久化污染');
   const reloadedIds = afterReload.map(entry => entry.id).sort();
   assert.deepEqual(
     reloadedIds,
-    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested'].sort(),
+    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested', 'p3-e2e-nested-third'].sort(),
     '刷新后出现缺失或非预期的剧情记录',
   );
   const reloadedNestedBranch = afterReload.find(entry => entry.id === 'p3-e2e-nested');
   assert.equal(reloadedNestedBranch?.parentId, branchEntry.id, '嵌套世界父级关系未跨页面持久化');
   assert.equal(reloadedNestedBranch?.rootId, 'p3-e2e-root', '嵌套世界主线归属未跨页面持久化');
   assert.equal(reloadedNestedBranch?.categoryId, expectedCategory.id, '嵌套世界分类未跨页面持久化');
+  const reloadedThirdLevel = afterReload.find(entry => entry.id === 'p3-e2e-nested-third');
+  assert.equal(reloadedThirdLevel?.parentId, 'p3-e2e-nested', '三级嵌套父级关系未跨页面持久化');
+  assert.equal(reloadedThirdLevel?.rootId, 'p3-e2e-root', '三级嵌套主线归属未跨页面持久化');
   const reloadedApprovedBranch = afterReload.find(entry => entry.id === branchEntry.id);
   const reloadedOptOutBranch = afterReload.find(entry => entry.id === secondBranchEntry.id);
   assert.equal(reloadedApprovedBranch?.worldStatus, 'returned');
