@@ -1,0 +1,22 @@
+{
+  "appId": "com.aetheros.simulator",
+  "appName": "SullyOS·糯米机",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["alert"]
+    },
+    "SplashScreen": {
+      "launchShowDuration": 0
+    },
+    "Keyboard": {
+      "resize": "native",
+      "style": "light",
+      "resizeOnFullScreen": true
+    }
+  }
+}
