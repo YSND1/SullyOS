@@ -23,8 +23,14 @@ export function buildStoryTheaterDeletionOrder(
     }
 
     const selectedMatches = entries.filter(entry => entry.id === selected.id);
-    if (selectedMatches.length > 1) {
-        throw new Error('目标剧情 ID 不唯一，已拒绝删除');
+    if (selectedMatches.length !== 1) {
+        throw new Error('目标剧情记录已不存在或 ID 不唯一，已拒绝删除');
+    }
+    const currentSelected = selectedMatches[0];
+    if ((currentSelected.branch?.rootId || currentSelected.id) !== rootId
+        || Boolean(currentSelected.branch) !== Boolean(selected.branch)
+        || (currentSelected.branch?.parentId || '') !== (selected.branch?.parentId || '')) {
+        throw new Error('目标剧情记录已变化，请刷新后重新确认删除范围');
     }
 
     const familyBranches = entries.filter(entry => entry.branch?.rootId === rootId);

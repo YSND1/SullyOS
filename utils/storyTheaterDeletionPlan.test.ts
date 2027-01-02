@@ -65,6 +65,21 @@ describe('Story Theater branch-family deletion planning', () => {
             .toThrow('重复');
     });
 
+    it('rejects a stale selected branch that is no longer present in the current entry snapshot', () => {
+        const staleSelection = branch('selected', 'root', 'root');
+        const remaining = [root('root'), branch('survivor', 'root', 'root')];
+        expect(() => buildStoryTheaterDeletionOrder(staleSelection, remaining))
+            .toThrow('已不存在');
+    });
+
+    it('rejects a selected branch whose parent changed after the selection snapshot', () => {
+        const selectedSnapshot = branch('selected', 'root', 'old-parent');
+        const currentSelected = branch('selected', 'root', 'new-parent');
+        expect(() => buildStoryTheaterDeletionOrder(selectedSnapshot, [
+            root('root'), branch('old-parent', 'root', 'root'), currentSelected,
+        ])).toThrow('已变化');
+    });
+
     it('can plan a remaining root family after a prior leaf was already deleted', () => {
         const main = root('root');
         const parent = branch('parent', 'root', 'root');
