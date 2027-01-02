@@ -513,12 +513,12 @@ try {
   await capture(page, '06-nested-world-wizard.png');
   await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '通过真实造梦罗盘创建二级嵌套世界');
   await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
-  let nestedSnapshot = await readFixtureDatabase(page);
-  const nestedEntry = nestedSnapshot.find(entry => entry.parentId === branchEntry.id);
+  let uiCreatedSnapshot = await readFixtureDatabase(page);
+  const nestedEntry = uiCreatedSnapshot.find(entry => entry.parentId === branchEntry.id);
   assert.ok(nestedEntry, '真实 UI 创建的二级世界没有写入父级分支 ID');
   assert.equal(nestedEntry.rootId, 'p3-e2e-root');
   assert.equal(nestedEntry.worldName, 'P3真实二级嵌套世界');
-  assert.equal(nestedSnapshot.length, 3);
+  assert.equal(uiCreatedSnapshot.length, 3);
   recordStep('通过一级分支会话中的真实触发词与造梦罗盘创建二级世界', {
     nestedId: nestedEntry.id, parentId: nestedEntry.parentId, rootId: nestedEntry.rootId,
   });
@@ -532,12 +532,12 @@ try {
   await page.locator('label').filter({ hasText: '身份由谁设定？' }).locator('select').first().selectOption('preserve');
   await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '通过真实造梦罗盘创建三级嵌套世界');
   await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
-  nestedSnapshot = await readFixtureDatabase(page);
-  const thirdLevelEntry = nestedSnapshot.find(entry => entry.parentId === nestedEntry.id);
+  uiCreatedSnapshot = await readFixtureDatabase(page);
+  const thirdLevelEntry = uiCreatedSnapshot.find(entry => entry.parentId === nestedEntry.id);
   assert.ok(thirdLevelEntry, '真实 UI 创建的三级世界没有写入二级父级 ID');
   assert.equal(thirdLevelEntry.rootId, 'p3-e2e-root');
   assert.equal(thirdLevelEntry.worldName, 'P3真实三级嵌套世界');
-  assert.equal(nestedSnapshot.length, 4);
+  assert.equal(uiCreatedSnapshot.length, 4);
   recordStep('通过二级分支会话中的真实触发词与造梦罗盘创建三级世界', {
     thirdLevelId: thirdLevelEntry.id, parentId: thirdLevelEntry.parentId, rootId: thirdLevelEntry.rootId,
   });
