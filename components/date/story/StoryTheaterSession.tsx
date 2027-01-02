@@ -1456,7 +1456,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false) => {
         if (sendLock.current || !canStart) return;
         const preflightText = input.trim();
-        if (!rerollTarget && !continueRequested && preflightText && !compassTrigger && preflightText !== ignoredCompassTriggerText) {
+        if (!rerollTarget && !continueRequested && selectedImages.length === 0 && preflightText && !compassTrigger && preflightText !== ignoredCompassTriggerText) {
             const trigger = matchBranchWorldTrigger(
                 preflightText,
                 worldTriggerConfig || entry.branchWorldTriggerConfig,
@@ -1581,7 +1581,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                         },
                         retryImageTurn,
                         pendingImageTurnId,
-                        createTurnId: makeStoryTheaterId,
+                        createTurnId: () => `story-image:${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
                         processImage: file => processImageToBlob(file, { maxWidth: 600, quality: 0.6, forceJpeg: true }),
                         putBlob: putImageBlobDeduped,
                         saveMessage: saveCentralAndMirrors,
