@@ -50,6 +50,8 @@ jobs:
           utils/amsgPlateJob.test.ts
           utils/memoryPalace/roomPlates.test.ts
           utils/memoryPalace/roomPlateCore.test.ts
+          utils/memoryPalace/roomPlateProvenance.test.ts
+          utils/memoryPalace/deleteMemoryNode.test.ts
           utils/memoryPalace/sourceDependencyDb.test.ts
           utils/memoryPalace/storyProvenance.test.ts
           utils/memoryPalace/storyScope.test.ts
