@@ -226,7 +226,7 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                             const world = item.branch?.world;
                             const branchDepth = getStoryBranchDepth(item, entries, root?.id);
                             const statusTags = (item.branchWorldStatusTags || []).filter(tag => tag.active);
-                            return <div key={item.id} style={{ marginLeft: `${Math.min(branchDepth, 6) * 14}px` }}>
+                            return <div key={item.id} data-testid="branch-world-row" data-branch-depth={branchDepth} style={{ marginLeft: `${Math.min(branchDepth, 6) * 14}px` }}>
                                 <div className='flex items-stretch gap-2'>
                                 <button type='button' onClick={() => onOpen(item)} className='min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm active:scale-[.995]'>
                                     <div className='flex items-start gap-2'><span className='mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600'><Compass size={17} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs text-slate-800'>{world?.worldName || item.branch?.name || item.title}</strong><span className='mt-1 block truncate text-[9px] text-slate-400'>{item.title} · {branchDepth > 1 ? `嵌套第 ${branchDepth} 层 · ` : ''}分支「{item.branch?.name}」· {world ? `创建者：${world.creator === 'user' ? '用户' : world.creator === 'character' ? '角色' : '双方'}` : '旧分支，尚未分类'}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${statusText(item) === '已返回主线' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>{statusText(item)}</span></div>
