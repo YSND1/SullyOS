@@ -43,6 +43,7 @@ async function waitForDateAppEntry(page) {
   // legal consent -> welcome -> unofficial-source notice -> app.
   // Re-check until the home tile is visible instead of checking each overlay once.
   const deadline = Date.now() + 30000;
+  let tappedSimulatorUnlock = false;
   while (Date.now() < deadline) {
     const sourceNotice = page.getByText('版本来源提醒', { exact: true });
     if (await sourceNotice.isVisible().catch(() => false)) {
@@ -55,7 +56,13 @@ async function waitForDateAppEntry(page) {
       ), null, { timeout: 20000 });
       await acknowledgeSource.first().click({ timeout: 8000 });
       record('等待来源提醒倒计时结束并通过真实确认控件');
-      await page.waitForTimeout(250);
+      // The simulator lock screen is drawn outside the app DOM. Its visible unlock
+      // handle is centered at x=215,y=844 in the dedicated 430x932 mobile viewport.
+      await page.waitForTimeout(700);
+      await page.mouse.click(215, 844);
+      tappedSimulatorUnlock = true;
+      record('通过触屏点击模拟器底部解锁手柄');
+      await page.waitForTimeout(600);
       continue;
     }
 
@@ -67,13 +74,6 @@ async function waitForDateAppEntry(page) {
       continue;
     }
 
-    const unlockPrompt = page.getByText('TAP TO UNLOCK', { exact: true });
-    if (await unlockPrompt.isVisible().catch(() => false)) {
-      await clickVisible(unlockPrompt, '解锁模拟手机');
-      record('通过锁屏的 TAP TO UNLOCK 进入模拟手机');
-      await page.waitForTimeout(500);
-      continue;
-    }
 
     const candidates = [
       page.getByRole('button', { name: /见面/ }),
