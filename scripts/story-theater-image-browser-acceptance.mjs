@@ -148,7 +148,23 @@ try {
   evidence.browser.version = browser.version();
   await page.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(1800);
+  // First-use devices must complete the actual consent UI before App mounts.
+  // Exercise the same checkbox/button path as a real new user; do not bypass the gate.
+  const consentHeading = page.getByRole('heading', { name: '使用前请确认', exact: true });
+  if (await consentHeading.count()) {
+    const consentCheckbox = page.getByRole('checkbox', {
+      name: '我已年满 18 周岁，并已阅读并同意《用户协议》和《隐私政策》',
+    });
+    await consentCheckbox.waitFor({ state: 'visible', timeout: 10000 });
+    await consentCheckbox.click();
+    const acceptButton = page.getByRole('button', { name: '同意并继续', exact: true });
+    await acceptButton.waitFor({ state: 'enabled', timeout: 5000 });
+    await acceptButton.click();
+    await consentHeading.waitFor({ state: 'detached', timeout: 10000 });
+    record('通过首次启动确认页面的真实勾选和同意按钮进入应用');
+  }
+  await page.waitForTimeout(1200);
   await capture(page, '01-home-fresh-profile.png');
   record('在全新 Chromium profile 中打开 SullyOS');
 
