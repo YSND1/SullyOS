@@ -437,12 +437,12 @@ describe('Story Theater 人物知情镜像边界', () => {
         expect(selectStoryTheaterPublicMessages(entry, rows).map(row => row.id)).toEqual([1, 2]);
     });
 
-    it('只有明确 recipients 才镜像给被点名的角色，不把整份 cast 自动扩展为收件人', () => {
+    it('只有全部收件人都在允许名单内时才创建角色知情记录', () => {
         const stamp = resolveStoryTheaterKnowledgeStamp(entry, {
             theaterKnowledgeAudience: 'recipients',
             theaterKnowledgeAcquisition: 'reported',
             theaterKnowledgeTellerCharacterId: 'actor-a',
-            theaterKnowledgeRecipientCharacterIds: ['actor-b', 'actor-b', 'not-in-cast'],
+            theaterKnowledgeRecipientCharacterIds: ['actor-b', 'actor-b'],
         });
         expect(stamp).toEqual({
             audience: 'recipients',
@@ -450,6 +450,22 @@ describe('Story Theater 人物知情镜像边界', () => {
             recipientCharacterIds: ['actor-b'],
             tellerCharacterId: 'actor-a',
         });
+    });
+
+    it('收件人列表混入名单外角色、空值或非字符串时整条授权失败关闭', () => {
+        for (const recipients of [
+            ['actor-b', 'not-in-cast'],
+            ['actor-b', ''],
+            ['actor-b', null],
+            [],
+            undefined,
+        ]) {
+            expect(resolveStoryTheaterKnowledgeStamp(entry, {
+                theaterKnowledgeAudience: 'recipients',
+                theaterKnowledgeAcquisition: 'heard',
+                theaterKnowledgeRecipientCharacterIds: recipients,
+            })).toBeUndefined();
+        }
     });
 
     it('把经过明确范围判定的知情元数据写入各自角色的镜像，而不自行扩大受众', () => {
