@@ -18,7 +18,7 @@ const evidence = {
   commit: process.env.STORY_IMAGE_TEST_COMMIT || 'unknown',
   baseURL, fixtureId, fixtureTitle,
   startedAt: new Date().toISOString(),
-  browser: { serviceWorkers: process.env.STORY_IMAGE_SERVICE_WORKERS || 'allow' }, steps: [], requests: [], console: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], cdp: [], database: {},
+  browser: { serviceWorkers: process.env.STORY_IMAGE_SERVICE_WORKERS || 'allow' }, steps: [], requests: [], console: [], expectedConsoleErrors: [], pageErrors: [], failedRequests: [], navigations: [], lifecycle: [], cdp: [], database: {},
 };
 function record(name, detail = {}) {
   evidence.steps.push({ name, at: new Date().toISOString(), ...detail });
@@ -254,7 +254,15 @@ try {
   });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   page = await context.newPage();
-  page.on('console', message => { if (message.type() === 'error') evidence.console.push(message.text().slice(0, 1000)); });
+  page.on('console', message => {
+    if (message.type() !== 'error') return;
+    const value = message.text().slice(0, 1000);
+    if (value.includes('E2E injected second-image IndexedDB write failure')) {
+      evidence.expectedConsoleErrors.push(value);
+      return;
+    }
+    evidence.console.push(value);
+  });
   page.on('framenavigated', frame => {
     if (frame === page.mainFrame()) evidence.navigations.push({ at: new Date().toISOString(), url: frame.url() });
   });
@@ -408,6 +416,7 @@ try {
   });
   await page.getByTitle('发送图片并推进剧情').click();
   await page.waitForFunction(() => window.__storyImageInjectedFailure === true, { timeout: 15000 });
+  assert.ok(evidence.expectedConsoleErrors.some(value => value.includes('E2E injected second-image IndexedDB write failure')), '必须观察到预期的第二张图片写入故障注入');
   const interrupted = await readStoryRows(page);
   const interruptedText = interrupted.find(row => row.type === 'text' && row.role === 'user');
   const interruptedImages = interrupted.filter(row => row.type === 'image' && row.role === 'user');
