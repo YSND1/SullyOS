@@ -26,6 +26,12 @@ describe('虚构剧场的叙事日期', () => {
         expect(formatStoryTheaterExport(real, '我', ['角色'], rows)).not.toContain('登基前夜');
     });
 
+    it('never treats a real message timestamp as an inferred fictional date', () => {
+        const row = floor(1798807378589, '');
+        expect(row.timestamp).toBe(1798807378589);
+        expect(currentStoryAnchor(entry, [row])).toBe('');
+    });
+
     it('uses the branch date at the fork, then accepts later marks without reading the parent future', () => {
         const child = { ...entry, branch: { rootId: 'root', parentId: 'root', name: '梦境线', forkFloor: 2, storyDate: '梦境第一天' } };
         const shared = [floor(1, '去年冬天', true), floor(2, '', true)];

@@ -19,6 +19,46 @@ export function filterStoryBranchesByRoot(
     return entries.filter(entry => entry.branch?.rootId === rootId);
 }
 
+/** Resolve a branch's visual depth inside its own root. Invalid, orphaned or cyclic
+ * parent chains fail closed to depth 0 instead of being displayed as trusted nesting. */
+export function getStoryBranchDepth(
+    entry: StoryTheaterEntry,
+    entries: StoryTheaterEntry[],
+    rootId?: string,
+): number {
+    const expectedRootId = rootId || entry.branch?.rootId;
+    if (!expectedRootId || entry.id === expectedRootId || entry.branch?.rootId !== expectedRootId) return 0;
+    const byId = new Map<string, StoryTheaterEntry>();
+    const ambiguousIds = new Set<string>();
+    for (const item of entries) {
+        if (byId.has(item.id)) ambiguousIds.add(item.id);
+        else byId.set(item.id, item);
+    }
+    // Both the requested entry and its root anchor must be unique. A duplicated
+    // root ID makes even a direct child ambiguous, so never trust that shortcut.
+    if (ambiguousIds.has(entry.id) || ambiguousIds.has(expectedRootId)) return 0;
+    const root = byId.get(expectedRootId);
+    if (!root || root.branch) return 0;
+    const visited = new Set<string>([entry.id]);
+    let current = entry;
+    let depth = 0;
+
+    while (current.branch) {
+        if (current.branch.rootId !== expectedRootId) return 0;
+        const parentId: string = String(current.branch.parentId || current.branch.rootId);
+        if (parentId === expectedRootId) return depth + 1;
+        if (visited.has(parentId) || ambiguousIds.has(parentId)) return 0;
+        visited.add(parentId);
+        const parent = byId.get(parentId);
+        if (!parent) return 0;
+        if (!parent.branch) return parent.id === expectedRootId ? depth + 1 : 0;
+        if (parent.branch.rootId !== expectedRootId) return 0;
+        depth += 1;
+        current = parent;
+    }
+    return 0;
+}
+
 export const DEFAULT_BRANCH_WORLD_CATEGORIES: StoryBranchWorldCategory[] = [
     { id: 'compass', label: '造梦罗盘世界' },
     { id: 'natural_dream', label: '自然梦境' },
@@ -218,7 +258,8 @@ export function buildBranchWorldPrompt(
     tags: StoryBranchWorldTag[] = [],
 ): string {
     if (!world) return '';
-    const categoryId = world.categoryId || world.kind;
+    // A missing user-managed category is unknown; world.kind is behavior metadata, not a category.
+    const categoryId = world.categoryId || 'unclassified';
     const categoryLabel = categoryId === 'unclassified'
         ? '未分类'
         : categories.find(category => category.id === categoryId)?.label || '未分类';
@@ -332,24 +373,64 @@ export function extractBranchStateUpdates(content: string): { content: string; u
     return { content: clean, updates };
 }
 
+export interface BranchStateRevisionContext {
+    messageId: number;
+    revision: number;
+    /** Previous revision of the same logical reply, when this is a reroll/edit. */
+    supersedesRevision?: number;
+}
+
 export function applyBranchStateUpdates(
     existing: StoryBranchStatusTag[] = [],
     updates: ParsedBranchStateUpdates,
     participants: { id: string; name: string }[],
     now = Date.now(),
+    revision?: BranchStateRevisionContext,
 ): StoryBranchStatusTag[] {
     const allowed = new Map(participants.map(person => [person.id, person.name]));
     const next = existing.map(item => ({ ...item }));
+
+    // Roll back only effects produced by the exact prior revision of this reply.
+    // User-authored tags and effects from other replies remain untouched.
+    if (revision && Number.isSafeInteger(revision.messageId) && revision.messageId > 0
+        && Number.isSafeInteger(revision.revision) && revision.revision > 0
+        && Number.isSafeInteger(revision.supersedesRevision) && (revision.supersedesRevision || 0) > 0) {
+        for (const item of next) {
+            if (item.source === 'ai'
+                && item.resolvedByMessageId === revision.messageId
+                && item.resolvedByRevision === revision.supersedesRevision) {
+                item.active = true;
+                item.updatedAt = now;
+                delete item.resolvedByMessageId;
+                delete item.resolvedByRevision;
+            }
+        }
+        for (const item of next) {
+            if (item.source === 'ai'
+                && item.sourceMessageId === revision.messageId
+                && item.sourceRevision === revision.supersedesRevision) {
+                item.active = false;
+                item.updatedAt = now;
+            }
+        }
+    }
+
     for (const update of updates.add) {
         const participantName = allowed.get(update.participantId);
         if (!participantName) continue;
         const current = next.find(item => item.active && item.participantId === update.participantId
             && item.label.toLocaleLowerCase() === update.label.toLocaleLowerCase());
         if (current) {
-            // Manual labels remain user-owned; the AI may update its supporting detail but not remove or rename them.
-            if (current.source === 'ai') {
+            // Manual labels remain user-owned. Do not let a later reply rewrite
+            // the detail or provenance of a state established by another reply.
+            if (current.source === 'ai'
+                && (!revision || current.sourceMessageId === revision.messageId)) {
                 current.detail = update.detail || current.detail;
                 current.updatedAt = now;
+                if (revision) {
+                    current.sourceMessageId = revision.messageId;
+                    current.sourceRevision = revision.revision;
+                }
             }
             continue;
         }
@@ -360,6 +441,7 @@ export function applyBranchStateUpdates(
             label: update.label,
             ...(update.detail ? { detail: update.detail } : {}),
             source: 'ai',
+            ...(revision ? { sourceMessageId: revision.messageId, sourceRevision: revision.revision } : {}),
             active: true,
             createdAt: now,
             updatedAt: now,
@@ -372,6 +454,10 @@ export function applyBranchStateUpdates(
         if (existingTag) {
             existingTag.active = false;
             existingTag.updatedAt = now;
+            if (revision) {
+                existingTag.resolvedByMessageId = revision.messageId;
+                existingTag.resolvedByRevision = revision.revision;
+            }
         }
     }
     return next.slice(-100);

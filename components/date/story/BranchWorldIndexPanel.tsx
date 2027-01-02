@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Compass, GitBranch, GearSix, MagnifyingGlass, Plus, Sparkle, Trash } from '@phosphor-icons/react';
 import type { StoryBranchTriggerConfig, StoryBranchWorldKind, StoryBranchWorldTag, StoryTheaterEntry } from '../../../types';
-import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, filterStoryBranchesByRoot, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
+import { BRANCH_WORLD_KIND_LABELS, createDefaultBranchWorldTriggerConfig, createLegacyBranchWorldConfig, filterStoryBranchesByRoot, getStoryBranchDepth, normalizeBranchWorldTriggerConfig } from '../../../utils/storyBranchWorld';
 import { matchesWorldPrimaryCategory, resolveWorldPrimaryCategoryId } from '../../../utils/storyWorldClassification';
 
 interface Props {
@@ -224,11 +224,12 @@ export default function BranchWorldIndexPanel({ entries, activeEntryId, onBack, 
                     <div className='space-y-2'>
                         {group.items.map(item => {
                             const world = item.branch?.world;
+                            const branchDepth = getStoryBranchDepth(item, entries, root?.id);
                             const statusTags = (item.branchWorldStatusTags || []).filter(tag => tag.active);
-                            return <div key={item.id}>
+                            return <div key={item.id} data-testid="branch-world-row" data-branch-depth={branchDepth} style={{ marginLeft: `${Math.min(branchDepth, 6) * 14}px` }}>
                                 <div className='flex items-stretch gap-2'>
                                 <button type='button' onClick={() => onOpen(item)} className='min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-sm active:scale-[.995]'>
-                                    <div className='flex items-start gap-2'><span className='mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600'><Compass size={17} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs text-slate-800'>{world?.worldName || item.branch?.name || item.title}</strong><span className='mt-1 block truncate text-[9px] text-slate-400'>{item.title} · 分支「{item.branch?.name}」· {world ? `创建者：${world.creator === 'user' ? '用户' : world.creator === 'character' ? '角色' : '双方'}` : '旧分支，尚未分类'}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${statusText(item) === '已返回主线' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>{statusText(item)}</span></div>
+                                    <div className='flex items-start gap-2'><span className='mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-600'><Compass size={17} /></span><span className='min-w-0 flex-1'><strong className='block truncate text-xs text-slate-800'>{world?.worldName || item.branch?.name || item.title}</strong><span className='mt-1 block truncate text-[9px] text-slate-400'>{item.title} · {branchDepth > 1 ? `嵌套第 ${branchDepth} 层 · ` : ''}分支「{item.branch?.name}」· {world ? `创建者：${world.creator === 'user' ? '用户' : world.creator === 'character' ? '角色' : '双方'}` : '旧分支，尚未分类'}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[9px] ${statusText(item) === '已返回主线' ? 'bg-slate-100 text-slate-500' : 'bg-emerald-50 text-emerald-700'}`}>{statusText(item)}</span></div>
                                     {world?.setting && <p className='mt-2 line-clamp-2 text-[10px] leading-5 text-slate-500'>{world.setting}</p>}
                                     {(world?.tagIds || []).length > 0 && <div className='mt-2 flex flex-wrap gap-1.5'>{worldTags.filter(tag => (world?.tagIds || []).includes(tag.id)).slice(0,8).map(tag => <span key={tag.id} className='rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-800'>{tag.label}</span>)}</div>}
                                     {statusTags.length > 0 && <div className='mt-2 flex flex-wrap gap-1.5'>{statusTags.slice(0,5).map(tag => <span key={tag.id} className='rounded-full bg-violet-50 px-2 py-1 text-[9px] text-violet-700'>{tag.participantName}：{tag.label}</span>)}</div>}
