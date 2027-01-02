@@ -284,6 +284,12 @@ describe('nested branch tree depth', () => {
         expect(getStoryBranchDepth(child, [root, conflictingRoot, child], 'root')).toBe(0);
     });
 
+    it('rejects a branch that names itself as its parent', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const selfParent = branch('self-parent', 'self-parent');
+        expect(getStoryBranchDepth(selfParent, [root, selfParent], 'root')).toBe(0);
+    });
+
     it('rejects a parent chain that crosses into another root world', () => {
         const root = { id: 'root' } as import('../types').StoryTheaterEntry;
         const foreignRoot = { id: 'foreign-root' } as import('../types').StoryTheaterEntry;
