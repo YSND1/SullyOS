@@ -39,28 +39,26 @@ async function clickVisible(locator, label) {
   throw new Error('找不到可见控件：' + label + '（匹配数 ' + count + '）');
 }
 async function waitForDateAppEntry(page) {
-  // First-run overlays can appear asynchronously in this order:
-  // legal consent -> welcome -> unofficial-source notice -> app.
-  // Re-check until the home tile is visible instead of checking each overlay once.
-  const deadline = Date.now() + 30000;
+  // Startup gates may arrive asynchronously. Handle them in their real UI
+  // order, and unlock through the app's actual clickable surface rather than
+  // a hard-coded simulator coordinate.
+  const deadline = Date.now() + 45000;
+  const dateApp = page.locator('[data-launcher-item="date"]');
+
   while (Date.now() < deadline) {
     const sourceNotice = page.getByText('版本来源提醒', { exact: true });
-    if (await sourceNotice.isVisible().catch(() => false)) {
-      // The notice enforces a visible countdown (e.g. "确定（2秒）").
-      const acknowledgeSource = page.getByRole('button').filter({ hasText: '确定' });
-      await acknowledgeSource.first().waitFor({ state: 'visible', timeout: 8000 });
+    const sourceBody = page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true });
+    if (await sourceNotice.isVisible().catch(() => false) ||
+        await sourceBody.isVisible().catch(() => false)) {
+      const confirmation = page.getByRole('button').filter({ hasText: /^确定/ });
+      await confirmation.first().waitFor({ state: 'visible', timeout: 8000 });
       await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button =>
         /确定/.test(button.innerText || '') && !button.disabled &&
         button.getBoundingClientRect().width > 0 && button.getBoundingClientRect().height > 0
       ), null, { timeout: 20000 });
-      await acknowledgeSource.first().click({ timeout: 8000 });
+      await clickVisible(confirmation, '等待倒计时后确认版本来源提醒');
       record('等待来源提醒倒计时结束并通过真实确认控件');
-      // The simulator lock screen is drawn outside the app DOM. Its visible unlock
-      // handle is centered at x=215,y=844 in the dedicated 430x932 mobile viewport.
-      await page.waitForTimeout(700);
-      await page.touchscreen.tap(215, 844);
-      record('通过移动端原生触摸事件点击模拟器底部解锁手柄');
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(350);
       continue;
     }
 
@@ -68,27 +66,91 @@ async function waitForDateAppEntry(page) {
     if (await welcomeEntry.isVisible().catch(() => false)) {
       await clickVisible(welcomeEntry, '进入 SullyOS 欢迎页');
       record('通过真实按钮进入欢迎页');
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(500);
       continue;
     }
 
-
-    const candidates = [
-      page.getByRole('button', { name: /见面/ }),
-      page.getByRole('button', { name: /约会/ }),
-      page.getByText('见面', { exact: true }),
-    ];
-    for (const candidate of candidates) {
-      const count = await candidate.count().catch(() => 0);
-      for (let index = 0; index < count; index += 1) {
-        if (await candidate.nth(index).isVisible().catch(() => false)) return;
+    const pageText = await page.locator('body').innerText().catch(() => '');
+    if (pageText.toLowerCase().includes('tap to unlock')) {
+      const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+        hasText: /tap to unlock/i,
+      });
+      const matchingRoots = await lockScreenRoot.count();
+      record('检测到锁屏，定位真实解锁点击容器', { matchingRoots });
+      if (matchingRoots === 0) {
+        throw new Error('页面显示 Tap to Unlock，但没有找到真实解锁点击容器。');
       }
+      await clickVisible(lockScreenRoot, '点击真实锁屏容器触发 unlock()');
+      await page.waitForFunction(
+        () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+        null,
+        { timeout: 12000 },
+      );
+      record('真实锁屏容器已触发解锁，Tap to Unlock 文案消失');
+      await page.waitForTimeout(300);
+      continue;
+    }
+
+    const usageAccept = page.getByRole('button', { name: '我已知悉，继续使用', exact: true });
+    if (await usageAccept.isVisible().catch(() => false)) {
+      await clickVisible(usageAccept, '确认使用与授权说明（仅隔离测试会话）');
+      await page.getByText('使用与授权说明', { exact: true }).waitFor({ state: 'hidden', timeout: 10000 });
+      record('通过桌面启动后的使用与授权说明');
+      continue;
+    }
+
+    const tutorialSkip = page.getByRole('button', { name: '直接跳过引导', exact: true });
+    if (await tutorialSkip.isVisible().catch(() => false)) {
+      await clickVisible(tutorialSkip, '在隔离测试会话中跳过首次使用引导');
+      await page.getByText(/为了您的使用体验/i).waitFor({ state: 'hidden', timeout: 10000 });
+      record('通过真实 UI 跳过首次使用引导');
+      continue;
+    }
+
+    const receiptNotice = page.getByRole('dialog').filter({
+      hasText: '11月打赏报告已出，快来看看吧！',
+    });
+    if (await receiptNotice.isVisible().catch(() => false)) {
+      const close = receiptNotice.getByRole('button', {
+        name: '关闭11月打赏报告已出，快来看看吧！', exact: true,
+      });
+      await clickVisible(close, '关闭启动阶段的打赏报告说明，不触发其他操作');
+      await receiptNotice.waitFor({ state: 'hidden', timeout: 10000 });
+      record('关闭启动阶段的打赏报告说明', { donationActionInvoked: false });
+      continue;
+    }
+
+    const queuedNotice = page.locator('dialog.november-notice[open]').first();
+    if (await queuedNotice.isVisible().catch(() => false)) {
+      const close = queuedNotice.locator('button[aria-label^="关闭"]').first();
+      if (!(await close.count())) {
+        throw new Error('发现启动公告，但没有明确关闭按钮，拒绝触发其他公告操作。');
+      }
+      await clickVisible(close, '关闭排队的启动公告');
+      await queuedNotice.waitFor({ state: 'hidden', timeout: 10000 });
+      record('关闭一条排队的启动公告');
+      continue;
+    }
+
+    if (await dateApp.isVisible().catch(() => false)) {
+      record('见面桌面图标已可见');
+      return;
     }
     await page.waitForTimeout(300);
   }
 
-  const pageText = await page.locator('body').innerText().catch(() => '');
-  throw new Error('应用在等待 30 秒后仍没有显示“见面/约会”入口。当前页面文本：' + pageText.slice(0, 3000));
+  const diagnostics = await page.evaluate(() => ({
+    bodyText: (document.body?.innerText || '').slice(0, 3000),
+    dialogs: Array.from(document.querySelectorAll('dialog')).map(dialog => ({
+      open: dialog.open, text: (dialog.innerText || '').slice(0, 500),
+    })),
+    launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+      id: element.getAttribute('data-launcher-item'),
+      visible: Boolean(element.getClientRects().length),
+      text: (element.innerText || '').trim().slice(0, 100),
+    })).slice(0, 40),
+  }));
+  throw new Error('应用在等待 45 秒后仍没有显示“见面/约会”入口：' + JSON.stringify(diagnostics));
 }
 async function enterStory(page) {
   await clickVisible(page.getByRole('button').filter({ hasText: fixtureTitle }).first(), '打开图片验收剧情');
