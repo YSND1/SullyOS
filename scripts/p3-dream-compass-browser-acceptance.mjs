@@ -934,7 +934,8 @@ try {
   await subtreeDialog.getByRole('heading', { name: '删除这个分支及其后代？' }).waitFor({ state: 'visible' });
   assert.match(await subtreeDialog.innerText(), /2 条剧情记录/);
   await clickVisible(subtreeDialog.getByRole('button', { name: '删除分支及后代' }), '确认仅删除二级分支与三级后代');
-  await page.getByRole('button', { name: '删除剧情 P3隔离验收主线' }).waitFor({ state: 'visible', timeout: 12000 });
+  const rootStoryRow = page.locator('[data-testid="story-entry-row"][data-story-entry-id="p3-e2e-root"]');
+  await rootStoryRow.waitFor({ state: 'visible', timeout: 12000 });
   let afterSubtreeDelete = await readFixtureDatabase(page);
   assert.equal(afterSubtreeDelete.length, 5, '删除二级分支子树后剧情记录数量不符合预期');
   assert.deepEqual(
@@ -948,7 +949,7 @@ try {
   await capture(page, '13-nested-subtree-deleted-siblings-preserved.png');
   recordStep('真实 UI 删除二级分支时同步删除三级后代，并保留主线、上级、兄弟分支及其他嵌套树');
 
-  await clickVisible(page.getByRole('button', { name: '删除剧情 P3隔离验收主线' }), '打开主线及其全部分支树删除确认');
+  await clickVisible(rootStoryRow.getByRole('button', { name: /删除剧情/ }), '打开主线及其全部分支树删除确认');
   const rootDeleteDialog = page.getByRole('dialog');
   await rootDeleteDialog.getByRole('heading', { name: '删除这条主线及全部分支？' }).waitFor({ state: 'visible' });
   assert.match(await rootDeleteDialog.innerText(), /5 条剧情记录/);
