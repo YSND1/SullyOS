@@ -70,3 +70,4 @@ jobs:
           utils/storyTheaterArchive.test.ts
           utils/storyTheaterBranches.test.ts
           utils/storyTheaterCarryover.test.ts
+          utils/storyTheaterInstructionAudience.test.ts
