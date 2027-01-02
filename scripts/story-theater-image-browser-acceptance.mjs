@@ -290,6 +290,14 @@ try {
     document.open = function (...args) { record('document.open'); return originalDocumentOpen(...args); };
     document.write = function (...args) { record('document.write'); return originalDocumentWrite(...args); };
     document.close = function (...args) { record('document.close'); return originalDocumentClose(...args); };
+    try {
+      const hrefDescriptor = Object.getOwnPropertyDescriptor(Location.prototype, 'href');
+      if (hrefDescriptor?.get && hrefDescriptor?.set) Object.defineProperty(Location.prototype, 'href', {
+        configurable: hrefDescriptor.configurable, enumerable: hrefDescriptor.enumerable,
+        get: hrefDescriptor.get,
+        set(value) { record('location.href:' + String(value).slice(0, 200)); return hrefDescriptor.set.call(this, value); },
+      });
+    } catch {}
     for (const method of ['assign', 'replace', 'reload']) {
       const original = Location.prototype[method];
       if (typeof original === 'function') {
@@ -305,7 +313,7 @@ try {
       for (const mutation of records) for (const node of mutation.addedNodes || []) {
         if (node.nodeType === 1 && node.matches?.('meta[http-equiv="refresh" i]')) record('meta-refresh:' + node.content);
       }
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    }).observe(document, { childList: true, subtree: true });
     addEventListener('beforeunload', () => record('beforeunload'));
     addEventListener('pagehide', event => record('pagehide:' + event.persisted));
     addEventListener('pageshow', event => record('pageshow:' + event.persisted));
