@@ -652,6 +652,12 @@ try {
   }, branchEntry.id);
   assert.equal(nestedSeed.parentId, branchEntry.id);
   assert.equal(nestedSeed.rootId, 'p3-e2e-root');
+  // The Compass panel receives a snapshot of entries when it mounts. Re-open it
+  // after writing the synthetic IndexedDB record so the assertion exercises the
+  // normal UI refresh path instead of querying stale React props.
+  await clickVisible(page.getByRole('button', { name: '返回剧情列表' }), '返回剧情列表以刷新嵌套世界目录');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({ state: 'visible', timeout: 20000 });
+  await openCompass(page);
   await page.waitForTimeout(500);
   const nestedRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="2"]')
     .filter({ hasText: 'P3嵌套世界' });
