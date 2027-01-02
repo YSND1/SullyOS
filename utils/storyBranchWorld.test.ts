@@ -10,6 +10,7 @@ import {
     normalizeBranchWorldTagIds,
     resolveBranchParticipantMemoryMode,
     extractBranchStateUpdates,
+    getStoryBranchDepth,
     matchBranchWorldTrigger,
 } from './storyBranchWorld';
 
@@ -108,6 +109,16 @@ describe('branch world creation and status protocol', () => {
         const prompt = buildBranchWorldPrompt(customWorld, [], config.categories);
         expect(prompt).toContain('世界主要分类：赛博都市');
         expect(prompt).not.toContain('造梦罗盘的设定');
+    });
+
+    it('does not infer a user category from the internal world kind for legacy worlds', () => {
+        const legacyWorld = { ...world(), kind: 'compass' as const };
+        delete (legacyWorld as Partial<StoryBranchWorldConfig>).categoryId;
+        const prompt = buildBranchWorldPrompt(legacyWorld, [], [
+            { id: 'compass', label: '造梦罗盘世界' },
+        ]);
+        expect(prompt).toContain('世界主要分类：未分类');
+        expect(prompt).not.toContain('世界主要分类：造梦罗盘世界');
     });
 
     it('respects negation and nested-world settings', () => {
@@ -212,4 +223,126 @@ describe('branch world creation and status protocol', () => {
         expect(prompt).not.toContain('只记得白塔的钟声');
     });
 
+});
+
+
+describe('nested branch tree depth', () => {
+    const branch = (id: string, parentId: string) => ({
+        id,
+        branch: { rootId: 'root', parentId, name: id, forkFloor: 1 },
+    } as unknown as import('../types').StoryTheaterEntry);
+
+    it('distinguishes root children, nested children and sibling branches', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const first = branch('first', 'root');
+        const sibling = branch('sibling', 'root');
+        const nested = branch('nested', 'first');
+        const third = branch('third', 'nested');
+        const fourth = branch('fourth', 'third');
+        const entries = [root, first, sibling, nested, third, fourth];
+
+        expect(getStoryBranchDepth(first, entries, 'root')).toBe(1);
+        expect(getStoryBranchDepth(sibling, entries, 'root')).toBe(1);
+        expect(getStoryBranchDepth(nested, entries, 'root')).toBe(2);
+        expect(getStoryBranchDepth(third, entries, 'root')).toBe(3);
+        expect(getStoryBranchDepth(fourth, entries, 'root')).toBe(4);
+        expect(getStoryBranchDepth(root, entries, 'root')).toBe(0);
+    });
+
+    it('does not trust orphaned or cyclic parent chains', () => {
+        const orphan = branch('orphan', 'missing-parent');
+        const cycleA = branch('cycle-a', 'cycle-b');
+        const cycleB = branch('cycle-b', 'cycle-a');
+        const entries = [orphan, cycleA, cycleB];
+
+        expect(getStoryBranchDepth(orphan, entries, 'root')).toBe(0);
+        expect(getStoryBranchDepth(cycleA, entries, 'root')).toBe(0);
+        expect(getStoryBranchDepth(cycleB, entries, 'root')).toBe(0);
+    });
+
+    it('fails closed when a parent ID is duplicated and ancestry is ambiguous', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const validParent = branch('shared-parent', 'root');
+        const conflictingParent = branch('shared-parent', 'missing-root');
+        const child = branch('child-with-ambiguous-parent', 'shared-parent');
+        const entries = [root, validParent, conflictingParent, child];
+
+        expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
+    });
+
+    it('fails closed when the requested branch ID itself is duplicated', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const first = branch('duplicate-child', 'root');
+        const conflicting = branch('duplicate-child', 'missing-root');
+        expect(getStoryBranchDepth(first, [root, first, conflicting], 'root')).toBe(0);
+    });
+
+    it('fails closed when the root anchor ID is duplicated', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const conflictingRoot = { id: 'root', title: 'duplicate root' } as import('../types').StoryTheaterEntry;
+        const child = branch('child-of-ambiguous-root', 'root');
+        expect(getStoryBranchDepth(child, [root, conflictingRoot, child], 'root')).toBe(0);
+    });
+
+    it('rejects a parent chain that crosses into another root world', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const foreignRoot = { id: 'foreign-root' } as import('../types').StoryTheaterEntry;
+        const foreignParent = {
+            id: 'foreign-parent',
+            branch: { rootId: 'foreign-root', parentId: 'foreign-root', name: 'foreign', forkFloor: 1 },
+        } as unknown as import('../types').StoryTheaterEntry;
+        const child = branch('cross-root-child', 'foreign-parent');
+        const entries = [root, foreignRoot, foreignParent, child];
+
+        expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
+    });
+});
+
+
+describe('branch state update revision provenance', () => {
+    const participants = [{ id: 'char-1', name: '苏予' }];
+    const empty = { add: [], resolve: [] };
+
+    it('reverses only the rerolled reply revision and preserves unrelated and user-authored state', () => {
+        const manual: StoryBranchStatusTag = {
+            id: 'manual', participantId: 'char-1', participantName: '苏予',
+            label: '用户确认状态', source: 'user', active: true, createdAt: 1, updatedAt: 1,
+        };
+        const unrelated = applyBranchStateUpdates([], {
+            add: [{ participantId: 'char-1', label: '旧有状态' }], resolve: [],
+        }, participants, 10, { messageId: 20, revision: 1 });
+        const originalReply = applyBranchStateUpdates([manual, ...unrelated], {
+            add: [{ participantId: 'char-1', label: '本轮新增状态' }],
+            resolve: [{ participantId: 'char-1', label: '旧有状态' }],
+        }, participants, 30, { messageId: 30, revision: 1 });
+
+        const rerolled = applyBranchStateUpdates(originalReply, empty, participants, 40, {
+            messageId: 30, revision: 2, supersedesRevision: 1,
+        });
+
+        expect(rerolled.find(tag => tag.id === 'manual')).toMatchObject({ source: 'user', active: true });
+        expect(rerolled.find(tag => tag.label === '旧有状态')).toMatchObject({ sourceMessageId: 20, active: true });
+        expect(rerolled.find(tag => tag.label === '本轮新增状态')).toMatchObject({ sourceMessageId: 30, sourceRevision: 1, active: false });
+    });
+
+    it('attributes new state to the replacement revision and can later reverse its resolution', () => {
+        const first = applyBranchStateUpdates([], {
+            add: [{ participantId: 'char-1', label: '失忆' }], resolve: [],
+        }, participants, 100, { messageId: 50, revision: 1 });
+        const second = applyBranchStateUpdates(first, {
+            add: [], resolve: [{ participantId: 'char-1', label: '失忆' }],
+        }, participants, 200, { messageId: 51, revision: 1 });
+        const secondRerolled = applyBranchStateUpdates(second, empty, participants, 300, {
+            messageId: 51, revision: 2, supersedesRevision: 1,
+        });
+        expect(secondRerolled.find(tag => tag.label === '失忆')).toMatchObject({
+            sourceMessageId: 50, sourceRevision: 1, active: true,
+        });
+        const replacement = applyBranchStateUpdates(secondRerolled, {
+            add: [{ participantId: 'char-1', label: '失忆', detail: '新版本重新确立' }], resolve: [],
+        }, participants, 400, { messageId: 51, revision: 2 });
+        expect(replacement.find(tag => tag.label === '失忆')).toMatchObject({
+            sourceMessageId: 50, active: true,
+        });
+    });
 });
