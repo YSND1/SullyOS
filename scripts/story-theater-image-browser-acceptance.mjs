@@ -38,11 +38,25 @@ async function clickVisible(locator, label) {
   }
   throw new Error('找不到可见控件：' + label + '（匹配数 ' + count + '）');
 }
+async function waitForDateAppEntry(page) {
+  try {
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(button => {
+      const rect = button.getBoundingClientRect();
+      const style = window.getComputedStyle(button);
+      const label = [button.innerText, button.getAttribute('aria-label'), button.getAttribute('title')].filter(Boolean).join(' ');
+      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && /见面|约会/.test(label);
+    }), null, { timeout: 30000 });
+  } catch {
+    const pageText = await page.locator('body').innerText().catch(() => '');
+    throw new Error('应用在等待 30 秒后仍没有显示“见面/约会”入口。当前页面文本：' + pageText.slice(0, 3000));
+  }
+}
 async function enterStory(page) {
   await clickVisible(page.getByRole('button').filter({ hasText: fixtureTitle }).first(), '打开图片验收剧情');
   await page.locator('textarea.meeting-story-input').waitFor({ state: 'visible', timeout: 20000 });
 }
 async function enterDateStorySurface(page) {
+  await waitForDateAppEntry(page);
   const choices = [
     page.getByRole('button', { name: /^见面$/ }),
     page.getByRole('button', { name: /见面/ }),
@@ -164,7 +178,7 @@ try {
     await consentHeading.waitFor({ state: 'detached', timeout: 10000 });
     record('通过首次启动确认页面的真实勾选和同意按钮进入应用');
   }
-  await page.waitForTimeout(1200);
+  await waitForDateAppEntry(page);
   await capture(page, '01-home-fresh-profile.png');
   record('在全新 Chromium profile 中打开 SullyOS');
 
