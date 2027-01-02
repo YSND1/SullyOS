@@ -62,6 +62,8 @@ import {
     shouldMirrorStoryTheaterMessage,
     buildStoryTheaterUserInstructionEnvelope,
     storyTheaterMemoryRecipientIds,
+    filterStoryTheaterMirrorsFromUnscopedRecentContext,
+    buildStoryTheaterCharacterMemoryProjection,
     formatActorRecentMessages,
     formatStoryTheaterExport,
     makeStoryPresetFileName,
@@ -645,6 +647,52 @@ describe('Story Theater 角色卡标签识别', () => {
         expect(prompt).toContain('苏予 的角色卡标签');
         expect(prompt).toContain('- 探花');
         expect(prompt).toContain('- 书生');
+    });
+});
+
+describe('Story Theater 真实陪伴记忆的来源隔离', () => {
+    it('从普通最近原文历史中剔除所有 Story 镜像，不论其世代或原分支', () => {
+        const messages = [
+            { id: 1, role: 'assistant', content: '普通聊天记忆', timestamp: 1, metadata: { source: 'chat' } },
+            { id: 2, role: 'assistant', content: '当前世 Story 镜像', timestamp: 2, metadata: { source: 'story_theater_memory', theaterId: 'current-life', theaterCentralId: 20 } },
+            { id: 3, role: 'assistant', content: '旧世 Story 镜像', timestamp: 3, metadata: { source: 'story_theater_memory', theaterId: 'old-life', theaterCentralId: 30 } },
+            { id: 4, role: 'assistant', content: '旧版本缺少 source 的 Story 镜像', timestamp: 4, metadata: { theaterCentralId: 40, memoryStoryScope: { storyId: 'story-a', generationId: 'life-a', branchId: 'branch-a' } } },
+            { id: 5, role: 'user', content: '普通用户消息', timestamp: 5, metadata: { source: 'chat' } },
+        ] as Message[];
+
+        expect(filterStoryTheaterMirrorsFromUnscopedRecentContext(messages).map(message => message.id))
+            .toEqual([1, 5]);
+    });
+
+    it('保留普通日度记忆，剔除带来源引用、旧 story mood、关联 Story 节点的摘要', () => {
+        const profile = {
+            memories: [
+                { id: 'ordinary', date: '2027-01-01', summary: '普通生活记忆', mood: 'palace' },
+                { id: 'source-backed', date: '2027-01-01', summary: '有 Story 来源的日度摘要', mood: 'palace', storySourceRefs: [{ storyId: 'story-a', generationId: 'life-a', branchId: 'branch-a', messageId: 9 }], storySourceGroupId: 'node-a' },
+                { id: 'legacy-story', date: '2026-12-31', summary: '旧版剧情摘要', mood: 'story' },
+                { id: 'linked-story', date: '2026-12-30', summary: '通过 palaceMemoryId 关联到 Story 节点', mood: 'palace', palaceMemoryId: 'node-b' },
+            ],
+            refinedMemories: {
+                '2026-12': '混合月度摘要：可能包含已经失去来源血缘的剧情事实',
+            },
+        } as CharacterProfile;
+
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile, new Set(['node-b']));
+        expect(projection.memories?.map(memory => memory.id)).toEqual(['ordinary']);
+        expect(projection.refinedMemories).toEqual({});
+    });
+
+    it('没有可证明的 Story 来源时仍保留普通日度记忆，但不把月度汇总当作授权证据', () => {
+        const profile = {
+            memories: [
+                { id: 'ordinary-a', date: '2027-01-01', summary: '普通记忆 A', mood: 'palace' },
+                { id: 'ordinary-b', date: '2027-01-02', summary: '普通记忆 B', mood: 'archive' },
+            ],
+            refinedMemories: { '2026-12': '未经来源分解的月度摘要' },
+        } as CharacterProfile;
+        const projection = buildStoryTheaterCharacterMemoryProjection(profile);
+        expect(projection.memories?.map(memory => memory.id)).toEqual(['ordinary-a', 'ordinary-b']);
+        expect(projection.refinedMemories).toEqual({});
     });
 });
 
