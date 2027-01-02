@@ -433,8 +433,9 @@ try {
   const tagInput = page.getByPlaceholder('新标签名称');
   await tagInput.fill('P3验收标签');
   await clickVisible(tagInput.locator('xpath=..').getByRole('button'), '添加世界标签');
+  await page.getByRole('checkbox', { name: '允许在分支世界里继续开启嵌套世界' }).check();
 
-  await clickVisible(page.getByRole('button', { name: '保存主线设置' }), '保存主线分类和标签');
+  await clickVisible(page.getByRole('button', { name: '保存主线设置' }), '保存主线分类、标签与嵌套权限');
   await page.waitForTimeout(700);
 
   const rootAfterCatalog = await page.evaluate(async () => {
@@ -444,7 +445,8 @@ try {
   });
   assert.ok(rootAfterCatalog?.categories?.some(item => item.label === 'P3验收分类'));
   assert.ok(rootAfterCatalog?.tags?.some(item => item.label === 'P3验收标签'));
-  recordStep('自定义主分类与多标签目录已保存到 IndexedDB');
+  assert.equal(rootAfterCatalog?.allowNestedWorlds, true, '主线嵌套世界权限没有持久化');
+  recordStep('自定义主分类、多标签目录与允许嵌套世界的权限已保存到 IndexedDB');
 
   await clickVisible(page.getByRole('button', { name: '新建世界' }), '新建分支世界');
   await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({
@@ -499,6 +501,62 @@ try {
     databaseEntries: dbSnapshot.length,
   });
 
+  // Exercise nested creation through the actual session trigger and CompassWizard.
+  // The parent is the active branch session; no direct IndexedDB fixture writes are used.
+  await page.locator('textarea.meeting-story-input').fill('打开造梦罗盘');
+  await clickVisible(page.locator('button.story-send-button'), '从一级分支会话触发嵌套造梦罗盘');
+  await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({ state: 'visible', timeout: 12000 });
+  await page.locator('label').filter({ hasText: '造世主导者' }).locator('select').selectOption('user');
+  await page.locator('label').filter({ hasText: '世界名称由谁决定？' }).locator('select').selectOption('user');
+  await page.getByPlaceholder('例如：白塔与恶魔').fill('P3真实二级嵌套世界');
+  await page.locator('label').filter({ hasText: '身份由谁设定？' }).locator('select').first().selectOption('preserve');
+  await capture(page, '06-nested-world-wizard.png');
+  await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '通过真实造梦罗盘创建二级嵌套世界');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
+  let nestedSnapshot = await readFixtureDatabase(page);
+  const nestedEntry = nestedSnapshot.find(entry => entry.parentId === branchEntry.id);
+  assert.ok(nestedEntry, '真实 UI 创建的二级世界没有写入父级分支 ID');
+  assert.equal(nestedEntry.rootId, 'p3-e2e-root');
+  assert.equal(nestedEntry.worldName, 'P3真实二级嵌套世界');
+  assert.equal(nestedSnapshot.length, 3);
+  recordStep('通过一级分支会话中的真实触发词与造梦罗盘创建二级世界', {
+    nestedId: nestedEntry.id, parentId: nestedEntry.parentId, rootId: nestedEntry.rootId,
+  });
+
+  await page.locator('textarea.meeting-story-input').fill('打开造梦罗盘');
+  await clickVisible(page.locator('button.story-send-button'), '从二级分支会话触发三级造梦罗盘');
+  await page.getByRole('heading', { name: '造梦罗盘' }).waitFor({ state: 'visible', timeout: 12000 });
+  await page.locator('label').filter({ hasText: '造世主导者' }).locator('select').selectOption('user');
+  await page.locator('label').filter({ hasText: '世界名称由谁决定？' }).locator('select').selectOption('user');
+  await page.getByPlaceholder('例如：白塔与恶魔').fill('P3真实三级嵌套世界');
+  await page.locator('label').filter({ hasText: '身份由谁设定？' }).locator('select').first().selectOption('preserve');
+  await clickVisible(page.getByRole('button', { name: '创建并进入分支世界' }), '通过真实造梦罗盘创建三级嵌套世界');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 30000 });
+  nestedSnapshot = await readFixtureDatabase(page);
+  const thirdLevelEntry = nestedSnapshot.find(entry => entry.parentId === nestedEntry.id);
+  assert.ok(thirdLevelEntry, '真实 UI 创建的三级世界没有写入二级父级 ID');
+  assert.equal(thirdLevelEntry.rootId, 'p3-e2e-root');
+  assert.equal(thirdLevelEntry.worldName, 'P3真实三级嵌套世界');
+  assert.equal(nestedSnapshot.length, 4);
+  recordStep('通过二级分支会话中的真实触发词与造梦罗盘创建三级世界', {
+    thirdLevelId: thirdLevelEntry.id, parentId: thirdLevelEntry.parentId, rootId: thirdLevelEntry.rootId,
+  });
+
+  // Re-open the world index and prove the actual UI-created descendants render
+  // at their persisted ancestry depth, then return to the first-level branch.
+  await clickVisible(page.locator('header.meeting-story-header button').first(), '从三级分支会话返回剧情列表');
+  await page.getByRole('button', { name: '分支世界索引' }).waitFor({ state: 'visible', timeout: 12000 });
+  await openCompass(page);
+  const uiNestedRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="2"]').filter({ hasText: 'P3真实二级嵌套世界' });
+  await uiNestedRow.waitFor({ state: 'visible', timeout: 12000 });
+  assert.equal(await uiNestedRow.evaluate(element => getComputedStyle(element).marginLeft), '28px');
+  const uiThirdLevelRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="3"]').filter({ hasText: 'P3真实三级嵌套世界' });
+  await uiThirdLevelRow.waitFor({ state: 'visible', timeout: 12000 });
+  assert.equal(await uiThirdLevelRow.evaluate(element => getComputedStyle(element).marginLeft), '42px');
+  await clickVisible(page.locator('[data-testid="branch-world-row"]').filter({ hasText: 'P3浏览器验收分支' }).getByRole('button').first(), '重新打开一级父分支继续验收');
+  await page.getByRole('button', { name: '结束分支并返回主线' }).waitFor({ state: 'visible', timeout: 12000 });
+  recordStep('真实 UI 创建的二级、三级世界分别按 28px、42px 缩进；成功重新进入一级父分支');
+
   const timelineButton = page.getByRole('navigation', { name: '剧情分支' }).getByRole('button');
   await clickVisible(timelineButton, '打开分支时间轴');
   await page.getByRole('heading', { name: '分支时间轴' }).waitFor({
@@ -536,7 +594,7 @@ try {
 
   dbSnapshot = await readFixtureDatabase(page);
   const rootAfterReturn = dbSnapshot.find(entry => entry.id === 'p3-e2e-root');
-  const branchAfterReturn = dbSnapshot.find(entry => entry.isBranch);
+  const branchAfterReturn = dbSnapshot.find(entry => entry.id === branchEntry.id);
   assert.equal(branchAfterReturn?.worldStatus, 'returned');
   assert.ok(rootAfterReturn?.returnNotes?.some(note =>
     note.sourceBranchId === branchAfterReturn.id &&
@@ -808,13 +866,19 @@ try {
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
   const reloadedRoot = afterReload.find(entry => entry.id === 'p3-e2e-root');
-  assert.equal(afterReload.length, 5, '刷新后数据库记录数量变化，疑似持久化污染');
+  assert.equal(afterReload.length, 7, '刷新后数据库记录数量变化，疑似持久化污染');
   const reloadedIds = afterReload.map(entry => entry.id).sort();
   assert.deepEqual(
     reloadedIds,
-    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested', 'p3-e2e-nested-third'].sort(),
+    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, nestedEntry.id, thirdLevelEntry.id, 'p3-e2e-nested', 'p3-e2e-nested-third'].sort(),
     '刷新后出现缺失或非预期的剧情记录',
   );
+  const reloadedUiNestedBranch = afterReload.find(entry => entry.id === nestedEntry.id);
+  assert.equal(reloadedUiNestedBranch?.parentId, branchEntry.id, '真实 UI 创建的二级世界父级关系未跨页面持久化');
+  assert.equal(reloadedUiNestedBranch?.rootId, 'p3-e2e-root', '真实 UI 创建的二级世界主线归属未跨页面持久化');
+  const reloadedUiThirdLevel = afterReload.find(entry => entry.id === thirdLevelEntry.id);
+  assert.equal(reloadedUiThirdLevel?.parentId, nestedEntry.id, '真实 UI 创建的三级世界父级关系未跨页面持久化');
+  assert.equal(reloadedUiThirdLevel?.rootId, 'p3-e2e-root', '真实 UI 创建的三级世界主线归属未跨页面持久化');
   const reloadedNestedBranch = afterReload.find(entry => entry.id === 'p3-e2e-nested');
   assert.equal(reloadedNestedBranch?.parentId, branchEntry.id, '嵌套世界父级关系未跨页面持久化');
   assert.equal(reloadedNestedBranch?.rootId, 'p3-e2e-root', '嵌套世界主线归属未跨页面持久化');
