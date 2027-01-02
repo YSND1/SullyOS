@@ -79,8 +79,22 @@ async function seedFixture(page) {
     const { createStoryTheaterDraft } = await import('/utils/storyTheater.ts');
     const before = await DB.getStoryTheaters();
     if (before.length !== 0) throw new Error('隔离浏览器剧情库非空，拒绝污染已有 fixture。');
-    const characters = await DB.getAllCharacters();
-    if (characters.length === 0) throw new Error('隔离应用未生成可用验收角色，不能打开剧情会话。');
+    let characters = await DB.getAllCharacters();
+    if (characters.length === 0) {
+      const testCharacter = {
+        id: 'e2e-story-image-character',
+        name: '浏览器验收角色',
+        avatar: '',
+        description: '仅用于隔离 Chromium 验收，不代表真实角色。',
+        systemPrompt: '你是浏览器验收中的虚构角色。请用简短文字回应用户提供的图片。',
+        memories: [],
+        lipSyncParameterIds: [],
+        actions: [],
+      };
+      await DB.saveCharacter(testCharacter);
+      characters = await DB.getAllCharacters();
+    }
+    if (characters.length === 0) throw new Error('无法在隔离 IndexedDB 中保存验收角色。');
     const character = characters[0];
     const now = Date.now();
     const entry = createStoryTheaterDraft(now);
