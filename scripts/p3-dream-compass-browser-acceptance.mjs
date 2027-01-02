@@ -152,6 +152,53 @@ async function passSupportReceiptGate(page) {
   }
 }
 
+/**
+ * The simulation can relock the phone while asynchronous startup notices are
+ * being checked. Treat a visible lock screen as a real UI state, tap the
+ * original unlock surface, and wait for the launcher before opening an app.
+ */
+async function ensureLauncherUnlocked(page) {
+  const dateApp = page.locator('[data-launcher-item="date"]');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await dateApp.isVisible().catch(() => false)) {
+      recordStep('见面桌面图标已可见，无需额外解锁', { attempt });
+      return;
+    }
+
+    const bodyText = await page.locator('body').innerText().catch(() => '');
+    if (!bodyText.toLowerCase().includes('tap to unlock')) break;
+
+    const lockScreenRoot = page.locator('div.cursor-pointer').filter({
+      hasText: /tap to unlock/i,
+    });
+    if (!(await lockScreenRoot.count())) {
+      throw new Error('检测到自动锁屏，但没有找到真实的解锁点击容器。');
+    }
+    await capture(page, `05-relock-before-launcher-${attempt + 1}.png`);
+    await clickVisible(lockScreenRoot, '自动锁屏后重新点击真实解锁容器');
+    await page.waitForFunction(
+      () => !(document.body?.innerText || '').toLowerCase().includes('tap to unlock'),
+      null,
+      { timeout: 12000 },
+    );
+    await dateApp.waitFor({ state: 'visible', timeout: 12000 });
+    recordStep('检测到启动公告处理期间自动锁屏，并通过真实 UI 重新解锁', { attempt: attempt + 1 });
+  }
+
+  if (!(await dateApp.isVisible().catch(() => false))) {
+    const diagnostics = await page.evaluate(() => ({
+      bodyText: (document.body?.innerText || '').slice(0, 2500),
+      launcherItems: Array.from(document.querySelectorAll('[data-launcher-item]')).map(element => ({
+        id: element.getAttribute('data-launcher-item'),
+        visible: Boolean(element.getClientRects().length),
+        text: (element.innerText || '').trim().slice(0, 120),
+      })).slice(0, 40),
+    }));
+    recordStep('自动锁屏恢复后桌面仍未可见', diagnostics);
+    throw new Error('启动公告处理结束后未能恢复到已解锁桌面。');
+  }
+}
+
 async function clickAppEntry(page) {
   // The source acknowledgement dialog can appear after the home splash has
   // rendered. Dismiss that gate first; otherwise the splash button may be
@@ -211,7 +258,8 @@ async function clickAppEntry(page) {
   await passUsageLicenseGate(page);
   await passFirstUseTutorial(page);
   await passSupportReceiptGate(page);
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(300);
+  await ensureLauncherUnlocked(page);
 
   const startupDiagnostics = await page.evaluate(() => ({
     bodyText: (document.body?.innerText || '').slice(0, 2500),
