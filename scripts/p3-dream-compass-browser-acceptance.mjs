@@ -80,7 +80,8 @@ async function passFirstRunGate(page) {
 async function passUnofficialSourceGate(page) {
   const sourceWarning = page.getByText('无法确认当前使用的糯米机是否为官方版本。', { exact: true });
   if (!(await sourceWarning.count())) return;
-  const confirmation = page.getByRole('button', { name: '确定', exact: true });
+  // The button appends its live countdown (e.g. "确定（10 秒）") to the accessible name.
+  const confirmation = page.getByRole('button', { name: /^确定/ });
   if (!(await confirmation.count())) {
     throw new Error('检测到版本来源提醒正文，但没有找到对应的确定按钮。');
   }
