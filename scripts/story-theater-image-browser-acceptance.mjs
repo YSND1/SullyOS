@@ -271,15 +271,25 @@ try {
     if (payload.type === 'Document' || payload.request.url === 'about:blank') evidence.cdp.push({ at: new Date().toISOString(), event: 'Network.requestWillBeSent', url: payload.request.url, type: payload.type, initiator: payload.initiator });
   });
   await page.addInitScript(() => {
+    const lifecycleKey = '__storyImageLifecycle_v2';
     const record = (event) => {
       try {
-        const entries = JSON.parse(window.name || '[]');
-        entries.push({ event, at: Date.now(), href: location.href, visibility: document.visibilityState, stack: event === 'window.close' ? new Error().stack : undefined });
-        window.name = JSON.stringify(entries.slice(-30));
+        const entries = JSON.parse(localStorage.getItem(lifecycleKey) || '[]');
+        entries.push({ event, at: Date.now(), href: location.href, visibility: document.visibilityState,
+          stack: /^(window\\.(?:open|close)|document\\.(?:open|write|close))/.test(event) ? new Error().stack : undefined });
+        localStorage.setItem(lifecycleKey, JSON.stringify(entries.slice(-40)));
       } catch {}
     };
     const originalClose = window.close.bind(window);
+    const originalOpen = window.open.bind(window);
+    const originalDocumentOpen = document.open.bind(document);
+    const originalDocumentWrite = document.write.bind(document);
+    const originalDocumentClose = document.close.bind(document);
     window.close = function () { record('window.close'); return originalClose(); };
+    window.open = function (...args) { record('window.open:' + String(args[0] || '').slice(0, 200)); return originalOpen(...args); };
+    document.open = function (...args) { record('document.open'); return originalDocumentOpen(...args); };
+    document.write = function (...args) { record('document.write'); return originalDocumentWrite(...args); };
+    document.close = function (...args) { record('document.close'); return originalDocumentClose(...args); };
     addEventListener('beforeunload', () => record('beforeunload'));
     addEventListener('pagehide', event => record('pagehide:' + event.persisted));
     addEventListener('pageshow', event => record('pageshow:' + event.persisted));
@@ -458,10 +468,21 @@ try {
         rootChildren: Array.from(document.body?.children || []).map(node => ({ tag: node.tagName, id: node.id, className: String(node.className || '').slice(0, 200), text: (node.innerText || '').slice(0, 500) })),
         scriptCount: document.scripts.length, stylesheetCount: document.styleSheets.length,
         localStorage: safeStorage(() => localStorage), sessionStorage: safeStorage(() => sessionStorage),
-        lifecycleEvents: (() => { try { return JSON.parse(window.name || '[]'); } catch (error) { return { error: String(error) }; } })(),
+        lifecycleEvents: (() => { try { return JSON.parse(localStorage.getItem('__storyImageLifecycle_v2') || '[]'); } catch (error) { return { error: String(error) }; } })(),
         serviceWorker: { supported: 'serviceWorker' in navigator, controller: Boolean(navigator.serviceWorker?.controller) },
       };
     }).catch(diagnosticError => ({ captureError: String(diagnosticError) }));
+  }
+  if (page && !page.isClosed() && page.url() === 'about:blank' && context) {
+    const diagnosticPage = await context.newPage().catch(() => null);
+    if (diagnosticPage) {
+      await diagnosticPage.goto(baseURL, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      evidence.lifecycleFromOrigin = await diagnosticPage.evaluate(() => {
+        try { return JSON.parse(localStorage.getItem('__storyImageLifecycle_v2') || '[]'); }
+        catch (error) { return { error: String(error) }; }
+      }).catch(error => ({ error: String(error) }));
+      await diagnosticPage.close().catch(() => {});
+    }
   }
   await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2)).catch(() => {});
   if (page) await page.screenshot({ path: path.join(artifactDir, 'failure.png'), fullPage: true }).catch(() => {});
