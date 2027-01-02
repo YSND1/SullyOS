@@ -919,6 +919,50 @@ try {
   await capture(page, '12-reopened-compass-after-reload.png');
   recordStep('刷新后重新进入造梦罗盘，仍可搜索定位已返回分支');
 
+  // Deleting a nested branch removes its descendants only; the parent, siblings
+  // and other nested trees must remain. Deleting the root then removes its
+  // complete family, using the same real UI confirmation flow.
+  await page.getByPlaceholder('搜索世界、身份、状态标签…').fill('');
+  const deletableNestedRow = page.locator('[data-testid="branch-world-row"]')
+    .filter({ hasText: 'P3真实二级嵌套世界' });
+  await deletableNestedRow.waitFor({ state: 'visible', timeout: 12000 });
+  await clickVisible(
+    deletableNestedRow.getByRole('button', { name: /删除分支/ }),
+    '打开真实二级分支的子树删除确认',
+  );
+  const subtreeDialog = page.getByRole('dialog');
+  await subtreeDialog.getByRole('heading', { name: '删除这个分支及其后代？' }).waitFor({ state: 'visible' });
+  assert.match(await subtreeDialog.innerText(), /2 条剧情记录/);
+  await clickVisible(subtreeDialog.getByRole('button', { name: '删除分支及后代' }), '确认仅删除二级分支与三级后代');
+  await page.getByRole('button', { name: '删除剧情 P3隔离验收主线' }).waitFor({ state: 'visible', timeout: 12000 });
+  let afterSubtreeDelete = await readFixtureDatabase(page);
+  assert.equal(afterSubtreeDelete.length, 5, '删除二级分支子树后剧情记录数量不符合预期');
+  assert.deepEqual(
+    afterSubtreeDelete.map(entry => entry.id).sort(),
+    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested', 'p3-e2e-nested-third'].sort(),
+    '删除二级分支时误删了主线、上级或兄弟分支',
+  );
+  assert.equal(afterSubtreeDelete.find(entry => entry.id === branchEntry.id)?.parentId, 'p3-e2e-root');
+  assert.equal(afterSubtreeDelete.find(entry => entry.id === 'p3-e2e-nested-third')?.parentId, 'p3-e2e-nested');
+  evidence.database.afterNestedSubtreeDelete = afterSubtreeDelete;
+  await capture(page, '13-nested-subtree-deleted-siblings-preserved.png');
+  recordStep('真实 UI 删除二级分支时同步删除三级后代，并保留主线、上级、兄弟分支及其他嵌套树');
+
+  await clickVisible(page.getByRole('button', { name: '删除剧情 P3隔离验收主线' }), '打开主线及其全部分支树删除确认');
+  const rootDeleteDialog = page.getByRole('dialog');
+  await rootDeleteDialog.getByRole('heading', { name: '删除这条主线及全部分支？' }).waitFor({ state: 'visible' });
+  assert.match(await rootDeleteDialog.innerText(), /5 条剧情记录/);
+  await clickVisible(rootDeleteDialog.getByRole('button', { name: '删除主线及分支树' }), '确认删除完整主线家族');
+  await page.waitForFunction(async () => {
+    const { DB } = await import('/utils/db.ts');
+    return (await DB.getStoryTheaters()).length === 0;
+  }, null, { timeout: 15000 });
+  const afterFamilyDelete = await readFixtureDatabase(page);
+  assert.equal(afterFamilyDelete.length, 0, '删除主线后仍有同一家族分支残留');
+  evidence.database.afterMainlineFamilyDelete = afterFamilyDelete;
+  await capture(page, '14-mainline-family-deleted.png');
+  recordStep('真实 UI 删除主线时按后代优先顺序清理整棵分支树；同一家族不留孤儿记录');
+
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
   }
@@ -926,7 +970,7 @@ try {
   evidence.finishedAt = new Date().toISOString();
   evidence.result = 'passed';
   await writeFile(path.join(artifactDir, 'evidence.json'), JSON.stringify(evidence, null, 2));
-  console.log('[P3-E2E] PASS: Dream Compass navigation, branch creation, timeline, return, categories/tags, search, and IndexedDB persistence.');
+  console.log('[P3-E2E] PASS: Dream Compass navigation, nested branch lifecycle, classification/tags, structured carryover, persistence, subtree deletion and complete family deletion.');
 } catch (error) {
   evidence.finishedAt = new Date().toISOString();
   evidence.result = 'failed';

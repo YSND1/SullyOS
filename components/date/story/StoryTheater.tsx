@@ -28,6 +28,7 @@ import StoryVectorMemoryPanel from './StoryVectorMemoryPanel';
 import StoryArchivePanel from './StoryArchivePanel';
 import { StoryAppearanceButton, StoryTheaterThemeProvider } from './StoryTheaterTheme';
 import { deleteStoryTheaterData } from '../../../utils/storyTheaterDeletion';
+import { buildStoryTheaterDeletionOrder } from '../../../utils/storyTheaterDeletionPlan';
 import { forkStoryBranch, getStoryBranchFamily } from '../../../utils/storyTheaterBranches';
 import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
 import { trackEvent } from '../../../utils/analytics';
@@ -66,6 +67,17 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const importInput = useRef<HTMLInputElement>(null);
     const presets = useMemo(() => withBuiltInStoryPresets(customPresets), [customPresets]);
+    const deletionPlan = useMemo(() => {
+        if (!deletingEntry) return { entries: [] as StoryTheaterEntry[], error: '' };
+        try {
+            return { entries: buildStoryTheaterDeletionOrder(deletingEntry, entries), error: '' };
+        } catch (error) {
+            return {
+                entries: [] as StoryTheaterEntry[],
+                error: error instanceof Error ? error.message : String(error),
+            };
+        }
+    }, [deletingEntry, entries]);
 
     const reload = useCallback(async () => {
         const [storedEntries, storedPresets, storedMasks] = await Promise.all([DB.getStoryTheaters(), DB.getStoryTheaterPresets(), DB.getStoryTheaterMasks()]);
@@ -315,25 +327,46 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
 
     const confirmDeleteEntry = useCallback(async () => {
         if (!deletingEntry || deletingStory) return;
+        if (deletionPlan.error || deletionPlan.entries.length === 0) {
+            addToast(deletionPlan.error || '没有可删除的剧情记录', 'error');
+            return;
+        }
+        const orderedTargets = deletionPlan.entries;
+        let deletedCount = 0;
+        let remoteVectorDeleteFailures = 0;
         setDeletingStory(true);
         try {
-            const result = await deleteStoryTheaterData(deletingEntry, remoteVectorConfig);
-            setEntries(current => current.filter(item => item.id !== deletingEntry.id));
-            if (activeEntry?.id === deletingEntry.id) setActiveEntry(null);
+            for (const target of orderedTargets) {
+                const result = await deleteStoryTheaterData(target, remoteVectorConfig);
+                deletedCount += 1;
+                remoteVectorDeleteFailures += result.remoteVectorDeleteFailures;
+                setEntries(current => current.filter(item => item.id !== target.id));
+                setActiveEntry(current => current?.id === target.id ? null : current);
+            }
             setDeletingEntry(null);
             setView('list');
             addToast(
-                result.remoteVectorDeleteFailures > 0
-                    ? `剧情已删除；${result.remoteVectorDeleteFailures} 条远端向量暂未同步，请检查网络`
-                    : `整个剧情「${deletingEntry.title}」已删除`,
-                result.remoteVectorDeleteFailures > 0 ? 'info' : 'success',
+                remoteVectorDeleteFailures > 0
+                    ? `已删除 ${deletedCount} 条剧情记录；${remoteVectorDeleteFailures} 条远端向量暂未同步，请检查网络`
+                    : `已按后代优先顺序删除 ${deletedCount} 条剧情记录`,
+                remoteVectorDeleteFailures > 0 ? 'info' : 'success',
             );
         } catch (error: any) {
-            addToast(error?.message || '删除整个剧情失败', 'error');
+            const reason = error?.message || '未知错误';
+            if (deletedCount > 0) {
+                setDeletingEntry(null);
+                setView('list');
+                addToast(
+                    `已按后代优先顺序删除 ${deletedCount}/${orderedTargets.length} 条；其余剧情记录仍保留，可检查后重试。原因：${reason}`,
+                    'error',
+                );
+            } else {
+                addToast(reason || '删除剧情失败', 'error');
+            }
         } finally {
             setDeletingStory(false);
         }
-    }, [activeEntry?.id, addToast, deletingEntry, deletingStory, remoteVectorConfig]);
+    }, [addToast, deletingEntry, deletingStory, deletionPlan, remoteVectorConfig]);
 
     const selectMask = useCallback((selection: StoryTheaterMaskSelection) => {
         if (maskLocked) return;
@@ -578,12 +611,16 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         </main>
         {deletingEntry && <div className='fixed inset-0 z-[95] flex items-end justify-center overflow-y-auto overscroll-contain bg-slate-950/35' onClick={() => !deletingStory && setDeletingEntry(null)} role='presentation'>
             <div className='story-safe-sheet w-full sm:max-w-sm rounded-t-[28px] bg-stone-100 px-5 pt-5 shadow-2xl' onClick={event => event.stopPropagation()} role='dialog' aria-modal='true' aria-labelledby='delete-story-title'>
-                <div className='flex items-start gap-4'><div className='min-w-0 flex-1'><div className='text-[9px] uppercase tracking-[.2em] font-bold text-rose-500'>删除确认</div><h2 id='delete-story-title' className='mt-1 text-lg font-semibold'>删除整个剧情？</h2></div><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='w-9 h-9 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-slate-400 disabled:opacity-30' aria-label='关闭删除确认'><X size={16} /></button></div>
-                <p className='mt-4 text-[11px] leading-6 text-slate-600'>「{deletingEntry.title}」的楼层、事件盒、关系备注和本剧情专属记忆会一起删除。</p>
+                <div className='flex items-start gap-4'><div className='min-w-0 flex-1'><div className='text-[9px] uppercase tracking-[.2em] font-bold text-rose-500'>删除确认</div><h2 id='delete-story-title' className='mt-1 text-lg font-semibold'>{deletingEntry.branch ? '删除这个分支及其后代？' : '删除这条主线及全部分支？'}</h2></div><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='w-9 h-9 shrink-0 rounded-full bg-white border border-slate-200 grid place-items-center text-slate-400 disabled:opacity-30' aria-label='关闭删除确认'><X size={16} /></button></div>
+                <p className='mt-4 text-[11px] leading-6 text-slate-600'>「{deletingEntry.title}」的删除范围包含 <strong>{deletionPlan.entries.length}</strong> 条剧情记录。系统会先删除最深层的后代，再删除父级。</p>
+                {deletingEntry.branch
+                    ? <p className='mt-2 text-[10px] leading-5 text-slate-500'>只删除这个分支树；所属主线、上级分支和同级/兄弟分支都会保留。</p>
+                    : <p className='mt-2 text-[10px] leading-5 text-slate-500'>将删除这条主线下的全部分支和嵌套后代；其他主线及其分支不受影响。</p>}
+                {deletionPlan.error && <p role='alert' className='mt-2 text-[10px] leading-5 text-rose-700'>无法安全确定删除顺序：{deletionPlan.error}。没有任何记录会被删除。</p>}
                 {deletingEntry.writesToCharacterMemory && <p className='mt-2 text-[10px] leading-5 text-amber-700'>同步到角色聊天记录里的剧情陪伴记录也会删除；已经被记忆宫殿总结成长期记忆的内容不会受影响。</p>}
                 {deletingEntry.archives.some(archive => storyArchiveRecipientIds(archive).length > 0) && <p className='mt-2 text-[10px] leading-5 text-amber-700'>已通过事件盒手动转入记忆宫殿或神经链接的记忆会保留，可到对应角色的记忆页面管理。</p>}
-                <p className='mt-2 text-[10px] leading-5 text-slate-400'>其它剧情、普通聊天与角色原有向量记忆不会受影响。删除后无法恢复。</p>
-                <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={deletingStory} onClick={() => void confirmDeleteEntry()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40'>{deletingStory ? <SpinnerGap size={17} className='mx-auto animate-spin' /> : '删除整个剧情'}</button></div>
+                <p className='mt-2 text-[10px] leading-5 text-slate-400'>其它主线、普通聊天与角色原有向量记忆不会受影响。删除后无法恢复。</p>
+                <div className='mt-5 grid grid-cols-2 gap-3'><button disabled={deletingStory} onClick={() => setDeletingEntry(null)} className='h-12 rounded-2xl border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-30'>取消</button><button disabled={deletingStory || !!deletionPlan.error || deletionPlan.entries.length === 0} onClick={() => void confirmDeleteEntry()} className='h-12 rounded-2xl bg-rose-600 text-white text-xs font-bold disabled:opacity-40'>{deletingStory ? <SpinnerGap size={17} className='mx-auto animate-spin' /> : deletingEntry.branch ? '删除分支及后代' : '删除主线及分支树'}</button></div>
             </div>
         </div>}
     </div>;
