@@ -20,7 +20,11 @@ permissions:
 
 jobs:
   story-theater-image-browser:
-    name: Operate image upload and retry in isolated Chromium
+    name: Image acceptance (Service Worker ${{ matrix.service-workers }})
+    strategy:
+      fail-fast: false
+      matrix:
+        service-workers: [allow, block]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -72,7 +76,8 @@ jobs:
           BASE_URL: http://127.0.0.1:4173
           PLAYWRIGHT_PACKAGE_ROOT: ${{ runner.temp }}/story-image-playwright/node_modules/playwright
           STORY_IMAGE_TEST_COMMIT: ${{ github.sha }}
-          STORY_IMAGE_ARTIFACT_DIR: artifacts/story-image-browser
+          STORY_IMAGE_ARTIFACT_DIR: artifacts/story-image-browser-${{ matrix.service-workers }}
+          STORY_IMAGE_SERVICE_WORKERS: ${{ matrix.service-workers }}
         run: node scripts/story-theater-image-browser-acceptance.mjs
 
       - name: Stop preview
@@ -87,7 +92,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: story-theater-image-browser-${{ github.sha }}
-          path: artifacts/story-image-browser/
+          name: story-theater-image-browser-${{ matrix.service-workers }}-${{ github.sha }}
+          path: artifacts/story-image-browser-${{ matrix.service-workers }}/
           if-no-files-found: warn
           retention-days: 30
