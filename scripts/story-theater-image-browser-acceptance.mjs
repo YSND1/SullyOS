@@ -236,12 +236,20 @@ try {
   });
   // A mock-compatible API endpoint prevents any real provider call or credential use.
   await context.addInitScript(() => {
-    localStorage.setItem('os_api_config', JSON.stringify({
-      baseUrl: location.origin + '/mock/v1',
-      apiKey: 'isolated-browser-test-only',
-      model: 'story-image-browser-mock',
-      stream: false,
-    }));
+    // Playwright also runs init scripts in the page's initial opaque about:blank
+    // document. Accessing localStorage there throws SecurityError and pollutes
+    // page-error evidence before the app has even navigated to its real origin.
+    if (location.origin === 'null') return;
+    try {
+      localStorage.setItem('os_api_config', JSON.stringify({
+        baseUrl: location.origin + '/mock/v1',
+        apiKey: 'isolated-browser-test-only',
+        model: 'story-image-browser-mock',
+        stream: false,
+      }));
+    } catch (error) {
+      console.warn('[STORY-IMAGE-E2E] mock API config init skipped for opaque origin', String(error));
+    }
   });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   page = await context.newPage();
