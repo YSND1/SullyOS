@@ -102,4 +102,11 @@ describe('Story Theater branch-family deletion planning', () => {
         expect(plan[0]).toBe(currentSelection);
     });
 
+
+    it('rejects a selected branch whose parent points to itself', () => {
+        const selfParent = branch('self-parent', 'root', 'self-parent');
+        expect(() => buildStoryTheaterDeletionOrder(selfParent, [root('root'), selfParent]))
+            .toThrow('循环');
+    });
+
 });
