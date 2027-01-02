@@ -35,7 +35,7 @@ export function getStoryBranchDepth(
 
     while (current.branch) {
         if (current.branch.rootId !== expectedRootId) return 0;
-        const parentId = current.branch.parentId || current.branch.rootId;
+        const parentId: string = String(current.branch.parentId || current.branch.rootId);
         if (parentId === expectedRootId) return depth + 1;
         if (visited.has(parentId)) return 0;
         visited.add(parentId);
