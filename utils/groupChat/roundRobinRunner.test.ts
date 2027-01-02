@@ -59,6 +59,30 @@ describe('shared Round-Robin pipeline', () => {
         expect(applyCallback).toHaveBeenCalledWith(['planned'], { memberId: 'a' }, { secret: 'private-a' });
     });
 
+    it('notifies when every private draft is ready before orchestration and dispatch', async () => {
+        const events: string[] = [];
+        const onDraftsReady = vi.fn((drafts: string[]) => {
+            expect(drafts).toEqual(['draft-a', 'draft-b']);
+            events.push('drafts-ready');
+        });
+        const result = await runRoundRobinPipeline({
+            members: [{ id: 'a' }, { id: 'b' }],
+            getMemberId: member => member.id,
+            prepareMember: async member => ({ secret: `private-${member.id}` }),
+            requestDraft: async (_member, context) => `draft-${context.secret.slice(-1)}`,
+            onDraftsReady,
+            fallbackTimeline: drafts => drafts,
+            orchestrate: async drafts => {
+                events.push('orchestrate');
+                return { timeline: drafts, callbacks: [] };
+            },
+            dispatch: async () => { events.push('dispatch'); },
+        });
+        expect(onDraftsReady).toHaveBeenCalledTimes(1);
+        expect(result.timeline).toEqual(['draft-a', 'draft-b']);
+        expect(events).toEqual(['drafts-ready', 'orchestrate', 'dispatch']);
+    });
+
     it('uses the fallback timeline when orchestration fails', async () => {
         const onOrchestrationError = vi.fn((_error: unknown, _drafts: string[], fallbackTimeline: string[]) => ({ timeline: fallbackTimeline }));
         const result = await runRoundRobinPipeline({
