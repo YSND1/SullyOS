@@ -1833,16 +1833,35 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 ...knowledgeScopeMetadata,
                 ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
             };
+            let replyMessageId: number;
+            const previousReplyRevision = isReroll && rerollTarget
+                ? (Number.isSafeInteger(rerollTarget.metadata?.theaterRevision)
+                    ? Math.max(1, Number(rerollTarget.metadata?.theaterRevision)) : 1)
+                : undefined;
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata, promptEntry);
+                replyMessageId = rerollTarget.id;
             } else {
-                await saveCentralAndMirrors('assistant', content, replyMetadata);
+                replyMessageId = await saveCentralAndMirrors('assistant', content, replyMetadata);
             }
-            if (stateParsed.updates.add.length || stateParsed.updates.resolve.length) {
-                const nextStatuses = applyBranchStateUpdates(promptEntry.branchWorldStatusTags || [], stateParsed.updates, statusParticipants);
-                if (nextStatuses.length !== (promptEntry.branchWorldStatusTags || []).length
-                    || nextStatuses.some((tag, index) => tag.updatedAt !== promptEntry.branchWorldStatusTags?.[index]?.updatedAt)) {
+            // Branch state is derived from a specific assistant reply revision.
+            // A reroll first reverses only the previous revision's additions/resolutions,
+            // then applies the new revision; unrelated and user-authored tags survive.
+            if (promptEntry.branch?.world
+                && (stateParsed.updates.add.length || stateParsed.updates.resolve.length || isReroll)) {
+                const nextStatuses = applyBranchStateUpdates(
+                    promptEntry.branchWorldStatusTags || [],
+                    stateParsed.updates,
+                    statusParticipants,
+                    Date.now(),
+                    {
+                        messageId: replyMessageId,
+                        revision: previousReplyRevision === undefined ? 1 : previousReplyRevision + 1,
+                        ...(previousReplyRevision !== undefined ? { supersedesRevision: previousReplyRevision } : {}),
+                    },
+                );
+                if (JSON.stringify(nextStatuses) !== JSON.stringify(promptEntry.branchWorldStatusTags || [])) {
                     await onEntryChange({ ...promptEntry, branchWorldStatusTags: nextStatuses, updatedAt: Date.now() });
                 }
             }
