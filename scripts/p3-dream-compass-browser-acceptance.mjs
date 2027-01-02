@@ -247,6 +247,56 @@ async function openCompass(page) {
   });
 }
 
+async function readStoryTheaterPersistenceDiagnostics(page) {
+  return page.evaluate(async () => {
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const appEntries = await DB.getStoryTheaters();
+    const databases = await indexedDB.databases();
+    const stores = [];
+    for (const metadata of databases) {
+      if (!metadata.name) continue;
+      const request = indexedDB.open(metadata.name);
+      const db = await new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('IndexedDB diagnostic open failed'));
+        request.onblocked = () => reject(new Error('IndexedDB diagnostic open was blocked'));
+      });
+      const objectStoreNames = Array.from(db.objectStoreNames);
+      if (objectStoreNames.includes('story_theaters')) {
+        const transaction = db.transaction('story_theaters', 'readonly');
+        const read = transaction.objectStore('story_theaters').getAll();
+        const entries = await new Promise((resolve, reject) => {
+          read.onsuccess = () => resolve(read.result || []);
+          read.onerror = () => reject(read.error || new Error('IndexedDB diagnostic read failed'));
+        });
+        stores.push({
+          databaseName: metadata.name,
+          databaseVersion: db.version,
+          count: entries.length,
+          ids: entries.map(entry => entry.id).sort(),
+        });
+      }
+      db.close();
+    }
+    return {
+      appDatabaseIds: appEntries.map(entry => entry.id).sort(),
+      appDatabaseCount: appEntries.length,
+      stores,
+      pageStoryRows: Array.from(document.querySelectorAll('[data-testid="story-entry-row"]'))
+        .map(row => row.getAttribute('data-story-entry-id')).filter(Boolean).sort(),
+      visibleDialogs: Array.from(document.querySelectorAll('[role="dialog"]'))
+        .filter(dialog => dialog.getClientRects().length > 0)
+        .map(dialog => dialog.innerText.slice(0, 500)),
+      visibleAlerts: Array.from(document.querySelectorAll('[role="alert"]'))
+        .filter(alert => alert.getClientRects().length > 0)
+        .map(alert => alert.innerText.slice(0, 500)),
+      visibleToastText: (document.body?.innerText || '').split('\\n').filter(line =>
+        /删除|失败|保留|剧情记录/.test(line),
+      ).slice(-12),
+    };
+  });
+}
+
 async function readFixtureDatabase(page) {
   return page.evaluate(async () => {
     const databases = await indexedDB.databases();
@@ -934,9 +984,13 @@ try {
   await subtreeDialog.getByRole('heading', { name: '删除这个分支及其后代？' }).waitFor({ state: 'visible' });
   assert.match(await subtreeDialog.innerText(), /2 条剧情记录/);
   await clickVisible(subtreeDialog.getByRole('button', { name: '删除分支及后代' }), '确认仅删除二级分支与三级后代');
+  await subtreeDialog.waitFor({ state: 'hidden', timeout: 20000 });
   const rootStoryRow = page.locator('[data-testid="story-entry-row"][data-story-entry-id="p3-e2e-root"]');
   await rootStoryRow.waitFor({ state: 'visible', timeout: 12000 });
+  await page.waitForTimeout(500);
   let afterSubtreeDelete = await readFixtureDatabase(page);
+  const subtreeDeleteDiagnostics = await readStoryTheaterPersistenceDiagnostics(page);
+  recordStep('二级子树删除后的应用数据库、原生 IndexedDB 与页面状态诊断', subtreeDeleteDiagnostics);
   assert.equal(afterSubtreeDelete.length, 5, '删除二级分支子树后剧情记录数量不符合预期');
   assert.deepEqual(
     afterSubtreeDelete.map(entry => entry.id).sort(),
