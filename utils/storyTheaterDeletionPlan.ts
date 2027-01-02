@@ -1,10 +1,5 @@
 import type { StoryTheaterEntry } from '../types';
 
-/**
- * Build a safe child-first deletion order for one Story Theater branch subtree
- * or an entire mainline family. The caller must finish this validation before
- * deleting any source messages, memories, vectors, or story rows.
- */
 export function buildStoryTheaterDeletionOrder(
     selected: StoryTheaterEntry,
     entries: StoryTheaterEntry[],
@@ -35,6 +30,14 @@ export function buildStoryTheaterDeletionOrder(
 
     const familyBranches = entries.filter(entry => entry.branch?.rootId === rootId);
     const familyById = new Map(familyBranches.map(entry => [entry.id, entry]));
+    const childrenByParent = new Map<string, StoryTheaterEntry[]>();
+    for (const child of familyBranches) {
+        const parentId = child.branch?.parentId || child.branch?.rootId;
+        if (!parentId) continue;
+        const children = childrenByParent.get(parentId) || [];
+        children.push(child);
+        childrenByParent.set(parentId, children);
+    }
 
     let targets: StoryTheaterEntry[];
     if (!selected.branch) {
@@ -48,12 +51,9 @@ export function buildStoryTheaterDeletionOrder(
         const reached = new Set<string>([start.id]);
         const descendants: StoryTheaterEntry[] = [];
         const queue = [start.id];
-        while (queue.length > 0) {
-            const parentId = queue.shift()!;
-            for (const child of familyBranches) {
+        for (let index = 0; index < queue.length; index += 1) {
+            for (const child of childrenByParent.get(queue[index]) || []) {
                 if (reached.has(child.id)) continue;
-                const effectiveParentId = child.branch?.parentId || child.branch?.rootId;
-                if (effectiveParentId !== parentId) continue;
                 reached.add(child.id);
                 descendants.push(child);
                 queue.push(child.id);
@@ -67,27 +67,39 @@ export function buildStoryTheaterDeletionOrder(
         throw new Error('删除范围内存在重复剧情 ID，已拒绝删除');
     }
 
-    // Repeatedly remove leaves. This guarantees descendants are deleted before
-    // parents; a cycle yields no leaf and fails closed before destructive work.
-    const remaining = new Map(targets.map(entry => [entry.id, entry]));
-    const order: StoryTheaterEntry[] = [];
-    while (remaining.size > 0) {
-        const leaves = [...remaining.values()].filter(candidate =>
-            ![...remaining.values()].some(other =>
-                other.id !== candidate.id
-                && other.branch?.rootId === rootId
-                && (other.branch?.parentId || other.branch?.rootId) === candidate.id,
-            ),
-        ).sort((a, b) => a.id.localeCompare(b.id));
-
-        if (leaves.length === 0) {
-            throw new Error('分支父子关系存在循环，已拒绝执行删除');
-        }
-        for (const leaf of leaves) {
-            order.push(leaf);
-            remaining.delete(leaf.id);
-        }
+    // Kahn-style reverse traversal emits leaves first and releases each parent
+    // only after every selected child has been emitted.
+    const targetById = new Map(targets.map(entry => [entry.id, entry]));
+    const remainingChildren = new Map<string, number>();
+    const parentByChild = new Map<string, string>();
+    for (const entry of targets) remainingChildren.set(entry.id, 0);
+    for (const entry of targets) {
+        if (!entry.branch) continue;
+        const parentId = entry.branch.parentId || entry.branch.rootId;
+        if (!parentId || !targetIds.has(parentId)) continue;
+        remainingChildren.set(parentId, (remainingChildren.get(parentId) || 0) + 1);
+        parentByChild.set(entry.id, parentId);
     }
 
+    const queue = targets
+        .filter(entry => remainingChildren.get(entry.id) === 0)
+        .map(entry => entry.id)
+        .sort((a, b) => a.localeCompare(b));
+    const order: StoryTheaterEntry[] = [];
+    for (let index = 0; index < queue.length; index += 1) {
+        const id = queue[index];
+        const entry = targetById.get(id);
+        if (!entry) continue;
+        order.push(entry);
+        const parentId = parentByChild.get(id);
+        if (!parentId) continue;
+        const nextCount = (remainingChildren.get(parentId) || 0) - 1;
+        remainingChildren.set(parentId, nextCount);
+        if (nextCount === 0) queue.push(parentId);
+    }
+
+    if (order.length !== targets.length) {
+        throw new Error('分支父子关系存在循环，已拒绝执行删除');
+    }
     return order;
 }
