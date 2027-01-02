@@ -51,7 +51,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/story-image-playwright" --no-save playwright@1.66.1
           "$RUNNER_TEMP/story-image-playwright/node_modules/.bin/playwright" install --with-deps chromium
 
-      - name: Start the built SullyOS application
+      - name: Start isolated Vite application for browser acceptance
         shell: bash
         run: |
           pnpm dev --host 127.0.0.1 --port 4173 --strictPort > artifacts/story-image-browser/server.log 2>&1 &
