@@ -290,6 +290,22 @@ try {
     document.open = function (...args) { record('document.open'); return originalDocumentOpen(...args); };
     document.write = function (...args) { record('document.write'); return originalDocumentWrite(...args); };
     document.close = function (...args) { record('document.close'); return originalDocumentClose(...args); };
+    for (const method of ['assign', 'replace', 'reload']) {
+      const original = Location.prototype[method];
+      if (typeof original === 'function') {
+        try { Location.prototype[method] = function (...args) { record('location.' + method + ':' + String(args[0] || '').slice(0, 200)); return original.apply(this, args); }; } catch {}
+      }
+    }
+    const originalPushState = history.pushState.bind(history);
+    const originalReplaceState = history.replaceState.bind(history);
+    history.pushState = function (...args) { record('history.pushState:' + String(args[2] || '').slice(0, 200)); return originalPushState(...args); };
+    history.replaceState = function (...args) { record('history.replaceState:' + String(args[2] || '').slice(0, 200)); return originalReplaceState(...args); };
+    addEventListener('submit', event => record('form-submit:' + String(event.target?.action || '').slice(0, 200)), true);
+    new MutationObserver(records => {
+      for (const mutation of records) for (const node of mutation.addedNodes || []) {
+        if (node.nodeType === 1 && node.matches?.('meta[http-equiv="refresh" i]')) record('meta-refresh:' + node.content);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
     addEventListener('beforeunload', () => record('beforeunload'));
     addEventListener('pagehide', event => record('pagehide:' + event.persisted));
     addEventListener('pageshow', event => record('pageshow:' + event.persisted));
