@@ -1188,6 +1188,35 @@ try {
   assert.deepEqual(storyMemoryIsolationAudit.filteredRecentIds, [1], '旧世 Story 镜像仍留在未限定范围的最近历史');
   await capture(page, '15-story-memory-epistemic-context-isolation.png');
 
+  const branchStateRevisionAudit = await page.evaluate(async () => {
+    const { applyBranchStateUpdates } = await import(new URL('/utils/storyBranchWorld.ts', window.location.href).href);
+    const participants = [{ id: 'p3-state-actor', name: 'P3状态验收角色' }];
+    const original = applyBranchStateUpdates([], {
+      add: [{ participantId: 'p3-state-actor', label: '原回复状态' }], resolve: [],
+    }, participants, 10, { messageId: 100, revision: 1 });
+    const originalTag = original.find(tag => tag.label === '原回复状态');
+    const withReplacement = applyBranchStateUpdates(original, {
+      add: [{ participantId: 'p3-state-actor', label: '旧版新增状态' }],
+      resolve: [{ participantId: 'p3-state-actor', label: '原回复状态' }],
+    }, participants, 20, { messageId: 200, revision: 1 });
+    const afterReroll = applyBranchStateUpdates(withReplacement, { add: [], resolve: [] },
+      participants, 30, { messageId: 200, revision: 2, supersedesRevision: 1 });
+    return {
+      originalTagWasCreated: originalTag?.sourceMessageId === 100 && originalTag?.sourceRevision === 1,
+      priorResolutionWasReversed: afterReroll.find(tag => tag.label === '原回复状态')?.active === true,
+      supersededAdditionWasDisabled: afterReroll.find(tag => tag.label === '旧版新增状态')?.active === false,
+      supersededAdditionKeptProvenance: afterReroll.find(tag => tag.label === '旧版新增状态')?.sourceRevision === 1,
+    };
+  });
+  evidence.branchStateRevisionRollback = branchStateRevisionAudit;
+  recordStep('真实 Chromium 加载应用模块，核验重生成只撤销原回复 revision 的状态增删', branchStateRevisionAudit);
+  assert.deepEqual(branchStateRevisionAudit, {
+    originalTagWasCreated: true,
+    priorResolutionWasReversed: true,
+    supersededAdditionWasDisabled: true,
+    supersededAdditionKeptProvenance: true,
+  }, '分支状态未按原回复 revision 精确回滚');
+
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
   }

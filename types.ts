@@ -2695,6 +2695,12 @@ export interface StoryBranchStatusTag {
     label: string;
     detail?: string;
     source: 'user' | 'ai';
+    /** Immutable source reply identity for AI-derived branch state. */
+    sourceMessageId?: number;
+    sourceRevision?: number;
+    /** Reply revision that resolved this tag; enables precise reroll rollback. */
+    resolvedByMessageId?: number;
+    resolvedByRevision?: number;
     active: boolean;
     createdAt: number;
     updatedAt: number;

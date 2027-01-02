@@ -373,24 +373,64 @@ export function extractBranchStateUpdates(content: string): { content: string; u
     return { content: clean, updates };
 }
 
+export interface BranchStateRevisionContext {
+    messageId: number;
+    revision: number;
+    /** Previous revision of the same logical reply, when this is a reroll/edit. */
+    supersedesRevision?: number;
+}
+
 export function applyBranchStateUpdates(
     existing: StoryBranchStatusTag[] = [],
     updates: ParsedBranchStateUpdates,
     participants: { id: string; name: string }[],
     now = Date.now(),
+    revision?: BranchStateRevisionContext,
 ): StoryBranchStatusTag[] {
     const allowed = new Map(participants.map(person => [person.id, person.name]));
     const next = existing.map(item => ({ ...item }));
+
+    // Roll back only effects produced by the exact prior revision of this reply.
+    // User-authored tags and effects from other replies remain untouched.
+    if (revision && Number.isSafeInteger(revision.messageId) && revision.messageId > 0
+        && Number.isSafeInteger(revision.revision) && revision.revision > 0
+        && Number.isSafeInteger(revision.supersedesRevision) && (revision.supersedesRevision || 0) > 0) {
+        for (const item of next) {
+            if (item.source === 'ai'
+                && item.resolvedByMessageId === revision.messageId
+                && item.resolvedByRevision === revision.supersedesRevision) {
+                item.active = true;
+                item.updatedAt = now;
+                delete item.resolvedByMessageId;
+                delete item.resolvedByRevision;
+            }
+        }
+        for (const item of next) {
+            if (item.source === 'ai'
+                && item.sourceMessageId === revision.messageId
+                && item.sourceRevision === revision.supersedesRevision) {
+                item.active = false;
+                item.updatedAt = now;
+            }
+        }
+    }
+
     for (const update of updates.add) {
         const participantName = allowed.get(update.participantId);
         if (!participantName) continue;
         const current = next.find(item => item.active && item.participantId === update.participantId
             && item.label.toLocaleLowerCase() === update.label.toLocaleLowerCase());
         if (current) {
-            // Manual labels remain user-owned; the AI may update its supporting detail but not remove or rename them.
-            if (current.source === 'ai') {
+            // Manual labels remain user-owned. Do not let a later reply rewrite
+            // the detail or provenance of a state established by another reply.
+            if (current.source === 'ai'
+                && (!revision || current.sourceMessageId === revision.messageId)) {
                 current.detail = update.detail || current.detail;
                 current.updatedAt = now;
+                if (revision) {
+                    current.sourceMessageId = revision.messageId;
+                    current.sourceRevision = revision.revision;
+                }
             }
             continue;
         }
@@ -401,6 +441,7 @@ export function applyBranchStateUpdates(
             label: update.label,
             ...(update.detail ? { detail: update.detail } : {}),
             source: 'ai',
+            ...(revision ? { sourceMessageId: revision.messageId, sourceRevision: revision.revision } : {}),
             active: true,
             createdAt: now,
             updatedAt: now,
@@ -413,6 +454,10 @@ export function applyBranchStateUpdates(
         if (existingTag) {
             existingTag.active = false;
             existingTag.updatedAt = now;
+            if (revision) {
+                existingTag.resolvedByMessageId = revision.messageId;
+                existingTag.resolvedByRevision = revision.revision;
+            }
         }
     }
     return next.slice(-100);
