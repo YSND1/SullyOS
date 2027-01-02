@@ -274,6 +274,7 @@ async function readFixtureDatabase(page) {
         id: entry.id,
         title: entry.title,
         rootId: entry.branch?.rootId || null,
+        parentId: entry.branch?.parentId || null,
         branchName: entry.branch?.name || null,
         worldName: entry.branch?.world?.worldName || null,
         worldStatus: entry.branch?.world?.status || null,
@@ -624,6 +625,48 @@ try {
   assert.ok(!rootAfterOptOut?.carryoverRecords?.some(item => item.sourceBranchId === optOutBranch.id));
   evidence.database.afterOptOut = afterOptOut;
   recordStep('真实 UI 保持结构化带回关闭并返回；数据库没有为拒绝分支写入任何带回记录');
+
+  // Add a synthetic nested descendant to the isolated fixture and verify the
+  // real Compass index renders its parent depth instead of flattening the tree.
+  const nestedSeed = await page.evaluate(async (parentId) => {
+    const { DB } = await import(new URL('/utils/db.ts', window.location.href).href);
+    const records = await DB.getStoryTheaters();
+    const parent = records.find(entry => entry.id === parentId);
+    if (!parent?.branch?.world) throw new Error('无法为嵌套世界 UI fixture 找到父分支。');
+    const now = Date.now();
+    const nested = {
+      ...parent,
+      id: 'p3-e2e-nested',
+      createdAt: now,
+      updatedAt: now,
+      branch: {
+        ...parent.branch,
+        rootId: 'p3-e2e-root',
+        parentId: parent.id,
+        name: 'P3嵌套世界分支',
+        world: { ...parent.branch.world, worldName: 'P3嵌套世界', status: 'active' },
+      },
+    };
+    await DB.saveStoryTheater(nested);
+    return { id: nested.id, parentId: nested.branch.parentId, rootId: nested.branch.rootId };
+  }, branchEntry.id);
+  assert.equal(nestedSeed.parentId, branchEntry.id);
+  assert.equal(nestedSeed.rootId, 'p3-e2e-root');
+  await page.waitForTimeout(500);
+  const nestedRow = page.locator('[data-testid="branch-world-row"][data-branch-depth="2"]')
+    .filter({ hasText: 'P3嵌套世界' });
+  await nestedRow.waitFor({ state: 'visible', timeout: 12000 });
+  const nestedMargin = await nestedRow.evaluate(element => getComputedStyle(element).marginLeft);
+  assert.equal(nestedMargin, '28px', '二级嵌套世界应相对父级缩进两个层级');
+  const nestedSnapshot = await readFixtureDatabase(page);
+  assert.equal(nestedSnapshot.find(item => item.id === 'p3-e2e-nested')?.parentId, branchEntry.id);
+  evidence.database.afterNestedWorld = nestedSnapshot;
+  recordStep('真实 Dream Compass UI 将二级嵌套世界按父子关系缩进显示', {
+    nestedId: nestedSeed.id,
+    parentId: nestedSeed.parentId,
+    marginLeft: nestedMargin,
+  });
+  await capture(page, '11-nested-world-tree.png');
 
   // Verify persistence from a fresh tab in the same isolated browser context.
   // This avoids depending on the app's current in-app navigation state while
