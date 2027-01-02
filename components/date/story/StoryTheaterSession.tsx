@@ -16,7 +16,7 @@ import {
 } from '../../../utils/storyTheaterArchive';
 import { trackEvent } from '../../../utils/analytics';
 import { prepareStoryArchiveReview } from '../../../utils/storyArchiveReview';
-import { storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } from '../../../utils/storyChronology';
+import { currentStoryAnchor, storyTimelinePrompt, storyArchiveFloorTimes, storyArchiveTimeContext } from '../../../utils/storyChronology';
 import { storySummaryBoxes } from '../../../utils/storySummaryBoxes';
 import { MeetingGeneration } from '../../../utils/meetingGeneration';
 import { throwIfAborted } from '../../../utils/abortSignal';
@@ -27,6 +27,7 @@ import ChatImage from '../../chat/ChatImage';
 import AlbumPhotoPicker from '../../chat/AlbumPhotoPicker';
 import { useConfirmDialog } from '../../../hooks/useConfirmDialog';
 import type { CharacterProfile, Message, StoryBranchTriggerConfig, StoryBranchWorldConfig, StoryTheaterArchive, StoryTheaterEntry, StoryTheaterMask, StoryTheaterPreset } from '../../../types';
+import type { BranchCarryoverItem, CarryoverKind, CarryoverTiming } from '../../../utils/storyTheaterCarryover';
 import { DB } from '../../../utils/db';
 import { processImageToBlob } from '../../../utils/file';
 import { putImageBlobDeduped, resolveRefToDataUrl } from '../../../utils/blobRef';
@@ -131,7 +132,7 @@ interface Props {
     onEntryChange: (entry: StoryTheaterEntry) => Promise<void> | void;
     worldTriggerConfig?: StoryBranchTriggerConfig;
     onEnterBranch?: (entry: StoryTheaterEntry) => Promise<void> | void;
-    onReturnToMainline?: (entry: StoryTheaterEntry, summary: string) => Promise<void> | void;
+    onReturnToMainline?: (entry: StoryTheaterEntry, summary: string, carryoverItems?: BranchCarryoverItem[]) => Promise<void> | void;
 }
 
 const STORY_PAGE_SIZE = 10;
@@ -425,6 +426,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     const [creatingBranchWorld, setCreatingBranchWorld] = useState(false);
     const [showReturnReview, setShowReturnReview] = useState(false);
     const [returnSummaryDraft, setReturnSummaryDraft] = useState('');
+    const [structuredCarryoverEnabled, setStructuredCarryoverEnabled] = useState(false);
+    const [carryoverKind, setCarryoverKind] = useState<CarryoverKind>('experience');
+    const [carryoverHolderId, setCarryoverHolderId] = useState(entry.characterIds[0] || '');
+    const [carryoverTiming, setCarryoverTiming] = useState<CarryoverTiming>('on_return');
+    const [carryoverMessageIds, setCarryoverMessageIds] = useState<number[]>([]);
+    const carryoverSourceMessages = useMemo(
+        () => messages.filter(message => message.metadata?.source === 'story_theater' && !message.groupId && message.content.trim()).slice(-12),
+        [messages],
+    );
     const [returningToMainline, setReturningToMainline] = useState(false);
     const [sending, setSending] = useState(false);
     const [canStop, setCanStop] = useState(false);
@@ -1443,9 +1453,44 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
         if (!onReturnToMainline || !entry.branch?.world || returningToMainline) return;
         setReturningToMainline(true);
         try {
-            await onReturnToMainline(entry, entry.branch.world.exitCarryover === 'review' ? returnSummaryDraft.trim() : '');
+            const carryoverItems: BranchCarryoverItem[] = [];
+            if (structuredCarryoverEnabled) {
+                const selectedMessages = carryoverSourceMessages
+                    .filter(message => carryoverMessageIds.includes(message.id))
+                    .sort((a, b) => a.id - b.id);
+                const allowedHolderIds = entry.characterIds.filter(id => actors.some(actor => actor.id === id));
+                if (!returnSummaryDraft.trim()) throw new Error('请先填写这条结构化带回记录的内容。');
+                if (!allowedHolderIds.includes(carryoverHolderId)) throw new Error('请选择当前分支中实际参与的持有角色。');
+                if (!selectedMessages.length) throw new Error('请至少选择一条作为来源的剧情原文。');
+                const sourcePayload = selectedMessages.map(message => `${message.id}:${message.content}`).join('\\n');
+                const sourceDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sourcePayload));
+                const sourceRevision = Array.from(new Uint8Array(sourceDigest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+                const id = crypto.randomUUID();
+                carryoverItems.push({
+                    id,
+                    sourceBranchId: entry.id,
+                    sourceRootId: entry.branch.rootId,
+                    destinationBranchId: entry.branch.rootId,
+                    holderPersonId: carryoverHolderId,
+                    kind: carryoverKind,
+                    summary: returnSummaryDraft.trim().slice(0, 4000),
+                    sourceMessageIds: selectedMessages.map(message => message.id),
+                    sourceRevision,
+                    timing: carryoverTiming,
+                    decision: 'approved',
+                    approvedAt: Date.now(),
+                    idempotencyKey: `${entry.id}:carryover:${id}`,
+                });
+            }
+            await onReturnToMainline(
+                entry,
+                entry.branch.world.exitCarryover === 'review' ? returnSummaryDraft.trim() : '',
+                carryoverItems,
+            );
             setShowReturnReview(false);
             setReturnSummaryDraft('');
+            setStructuredCarryoverEnabled(false);
+            setCarryoverMessageIds([]);
         } catch (error) {
             addToast('返回主线失败：' + (error instanceof Error ? error.message : String(error)), 'error');
         } finally {
@@ -2025,6 +2070,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
     }).map(actor => actor.id);
     const selectedAffinityActor = actors.find(actor => actor.id === selectedAffinityActorId) || actors[0];
     const selectedAffinityDraft = selectedAffinityActor ? (affinityDrafts[selectedAffinityActor.id] || EMPTY_AFFINITY_DRAFT) : EMPTY_AFFINITY_DRAFT;
+    const latestStoryMessage = [...messages].reverse().find(message => message.metadata?.source === 'story_theater' && !message.groupId);
+    const realityRecordTime = latestStoryMessage && Number.isFinite(latestStoryMessage.timestamp)
+        ? new Date(latestStoryMessage.timestamp).toLocaleString()
+        : '暂无记录';
+    const storyTimeLabel = currentStoryAnchor(entry, messages) || '未标注';
+    const worldNameLabel = entry.branch?.world?.worldName || entry.branch?.name || '主线';
+    const worldStatusLabel = entry.branch?.world?.status === 'paused'
+        ? '已暂停'
+        : entry.branch?.world?.status === 'returned'
+            ? '已返回'
+            : entry.branch?.world?.status === 'active'
+                ? '进行中'
+                : entry.branch ? '分支' : '主线';
 
     return <div className='relative h-full w-full flex flex-col bg-stone-100 text-slate-800'>
         <header className='meeting-story-header story-safe-header shrink-0 bg-stone-100/95 backdrop-blur border-b border-slate-200 z-10'>
@@ -2036,7 +2094,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 {onOpenVectorMemory && <button onClick={onOpenVectorMemory} className='w-9 h-9 rounded-full grid place-items-center text-violet-600' title='本剧情向量记忆' aria-label='本剧情向量记忆'><Database size={18} /></button>}
                 <button disabled={exporting || messages.length === 0} onClick={() => void exportStory()} className='w-9 h-9 rounded-full grid place-items-center text-violet-600 disabled:opacity-30' title='导出全部剧情原文' aria-label='导出全部剧情原文'>{exporting ? <SpinnerGap size={18} className='animate-spin' /> : <DownloadSimple size={18} />}</button>
                 <StoryAppearanceButton />
-                {entry.branch?.world && onReturnToMainline && <button type='button' onClick={() => { setReturnSummaryDraft(''); setShowReturnReview(true); }} className='w-9 h-9 rounded-full grid place-items-center text-amber-700' title='结束分支并返回主线' aria-label='结束分支并返回主线'><Compass size={18} /></button>}
+                {entry.branch?.world && onReturnToMainline && <button type='button' onClick={() => { setReturnSummaryDraft(''); setStructuredCarryoverEnabled(false); setCarryoverMessageIds([]); setCarryoverHolderId(entry.characterIds[0] || actors[0]?.id || ''); setCarryoverKind('experience'); setCarryoverTiming('on_return'); setShowReturnReview(true); }} className='w-9 h-9 rounded-full grid place-items-center text-amber-700' title='结束分支并返回主线' aria-label='结束分支并返回主线'><Compass size={18} /></button>}
                 <button aria-label='剧情设置' disabled={sending || !!memoryStatus} onClick={() => { if (!sendLock.current && !archiveLock.current) onEdit(); }} className='w-9 h-9 rounded-full grid place-items-center'><GearSix size={19} /></button>
             </div>
             <details className='group'>
@@ -2062,6 +2120,14 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 {entry.pendingArchiveReview && <button type='button' disabled={sessionBusy} onClick={onOpenArchiveReview} className='min-h-11 shrink-0 text-xs font-semibold text-violet-700 disabled:opacity-40'>校对归档（{entry.pendingArchiveReview.items.length}）</button>}
             </nav>}
         </header>
+        <div data-testid='story-time-status' aria-label='当前世界线状态' className='shrink-0 border-b border-slate-200 bg-white/80 px-4 py-2 text-[10px] text-slate-600'>
+            <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+                <span className='font-semibold text-slate-700'>世界：{worldNameLabel}</span>
+                <span>状态：{worldStatusLabel}</span>
+                <span>现实记录时间：{realityRecordTime}</span>
+                <span>剧情时间：{storyTimeLabel}</span>
+            </div>
+        </div>
 
         <main className='meeting-reading-page story-page-scroll flex-1 overflow-y-auto px-5 py-7'>
             <div className='max-w-2xl mx-auto'>
@@ -2334,7 +2400,52 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, familyEntries = [], prese
                 <div className='text-[9px] font-bold uppercase tracking-[.2em] text-amber-700'>Return to mainline</div>
                 <h2 className='mt-1 text-lg font-serif font-semibold'>结束「{entry.branch.world.worldName || entry.branch.name}」并返回主线？</h2>
                 <p className='mt-2 text-[10px] leading-5 text-slate-500'>当前分支会被标记为已返回，原文和分支状态仍保留在世界索引中。主线不会自动继承分支身份。</p>
-                {entry.branch.world.exitCarryover === 'review' && <label className='mt-4 block text-[10px] font-bold text-slate-600'>确认带回主线的记忆、关系或后果<textarea value={returnSummaryDraft} onChange={event => setReturnSummaryDraft(event.target.value)} rows={4} placeholder='只填写你明确希望主线保留的部分；留空表示不带回任何变化。' className='mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5'/></label>}
+                {entry.branch.world.exitCarryover === 'review' && <>
+                    <label className='mt-4 block text-[10px] font-bold text-slate-600'>本次返回说明（启用结构化模式时，也作为该条目的摘要）
+                        <textarea value={returnSummaryDraft} onChange={event => setReturnSummaryDraft(event.target.value)} rows={3} placeholder='填写你明确希望主线保留的内容；留空表示不添加文字说明。' className='mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5'/>
+                    </label>
+                    <label className='mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[10px] font-semibold text-amber-950'>
+                        <input type='checkbox' checked={structuredCarryoverEnabled} disabled={!entry.characterIds.some(id => actors.some(actor => actor.id === id)) || carryoverSourceMessages.length === 0} onChange={event => setStructuredCarryoverEnabled(event.target.checked)} className='mt-0.5 accent-amber-700'/>
+                        <span><strong className='block'>启用逐条结构化记忆带回</strong><span className='mt-1 block font-normal leading-5 text-amber-900/80'>只有明确勾选、指定持有角色并选择来源原文的条目才会写入主线；未选择的分支内容不会自动继承。</span></span>
+                    </label>
+                    {structuredCarryoverEnabled && <div className='mt-3 space-y-3 rounded-xl border border-slate-200 bg-white p-3'>
+                        <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                            <label className='block text-[10px] font-semibold text-slate-600'>内容类别
+                                <select value={carryoverKind} onChange={event => setCarryoverKind(event.target.value as CarryoverKind)} className='mt-1 w-full rounded-lg border border-slate-200 bg-stone-50 px-2 py-2 text-xs'>
+                                    <option value='memory'>记忆</option>
+                                    <option value='experience'>经历</option>
+                                    <option value='ability'>能力</option>
+                                    <option value='emotion'>情绪状态</option>
+                                    <option value='relationship'>关系变化</option>
+                                </select>
+                            </label>
+                            <label className='block text-[10px] font-semibold text-slate-600'>由哪位角色持有
+                                <select value={carryoverHolderId} onChange={event => setCarryoverHolderId(event.target.value)} className='mt-1 w-full rounded-lg border border-slate-200 bg-stone-50 px-2 py-2 text-xs'>
+                                    {actors.filter(actor => entry.characterIds.includes(actor.id)).map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
+                                </select>
+                            </label>
+                            <label className='block text-[10px] font-semibold text-slate-600 sm:col-span-2'>带回时机
+                                <select value={carryoverTiming} onChange={event => setCarryoverTiming(event.target.value as CarryoverTiming)} className='mt-1 w-full rounded-lg border border-slate-200 bg-stone-50 px-2 py-2 text-xs'>
+                                    <option value='on_return'>返回时写入主线记录</option>
+                                    <option value='after_return_review'>返回后保留为待后续复核的记录（暂不注入角色记忆）</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div>
+                            <div className='text-[10px] font-semibold text-slate-700'>选择来源剧情原文（可多选）</div>
+                            <p className='mt-1 text-[9px] leading-4 text-slate-400'>系统会保存所选消息编号和内容指纹，便于追溯来源。请只选择确实属于该角色的经历。</p>
+                            <div className='mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-stone-50 p-2'>
+                                {carryoverSourceMessages.length === 0
+                                    ? <p className='py-3 text-center text-[10px] text-slate-400'>当前没有可选择的剧情原文。</p>
+                                    : carryoverSourceMessages.map(message => <label key={message.id} className='flex items-start gap-2 rounded-md px-2 py-2 hover:bg-white'>
+                                        <input type='checkbox' checked={carryoverMessageIds.includes(message.id)} onChange={event => setCarryoverMessageIds(current => event.target.checked ? Array.from(new Set([...current, message.id])) : current.filter(id => id !== message.id))} className='mt-0.5 accent-amber-700'/>
+                                        <span className='min-w-0 text-[9px] leading-4 text-slate-600'><strong className='mr-1'>{message.role === 'user' ? '你' : message.role === 'assistant' ? '角色/旁白' : '系统'}</strong>{message.content.slice(0, 180)}{message.content.length > 180 ? '…' : ''}</span>
+                                    </label>)}
+                            </div>
+                            <p className='mt-1 text-[9px] text-slate-400'>已选择 {carryoverMessageIds.filter(id => carryoverSourceMessages.some(message => message.id === id)).length} 条来源</p>
+                        </div>
+                    </div>}
+                </>}
                 <div className='mt-4 flex gap-2'><button type='button' disabled={returningToMainline} onClick={() => setShowReturnReview(false)} className='h-11 flex-1 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600'>继续留在世界中</button><button type='button' disabled={returningToMainline} onClick={() => void confirmReturnToMainline()} className='h-11 flex-1 rounded-xl bg-amber-600 text-xs font-bold text-white disabled:opacity-40'>{returningToMainline ? '正在返回…' : '结束并返回主线'}</button></div>
             </section>
         </div>}
