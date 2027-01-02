@@ -47,13 +47,19 @@ export function buildStoryTheaterDeletionOrder(
         }
         const reached = new Set<string>([start.id]);
         const descendants: StoryTheaterEntry[] = [];
+        const childrenByParent = new Map<string, StoryTheaterEntry[]>();
+        for (const child of familyBranches) {
+            const parentId = child.branch?.parentId || child.branch?.rootId;
+            if (!parentId) continue;
+            const siblings = childrenByParent.get(parentId) || [];
+            siblings.push(child);
+            childrenByParent.set(parentId, siblings);
+        }
         const queue = [start.id];
-        while (queue.length > 0) {
-            const parentId = queue.shift()!;
-            for (const child of familyBranches) {
+        for (let index = 0; index < queue.length; index += 1) {
+            const parentId = queue[index];
+            for (const child of childrenByParent.get(parentId) || []) {
                 if (reached.has(child.id)) continue;
-                const effectiveParentId = child.branch?.parentId || child.branch?.rootId;
-                if (effectiveParentId !== parentId) continue;
                 reached.add(child.id);
                 descendants.push(child);
                 queue.push(child.id);
