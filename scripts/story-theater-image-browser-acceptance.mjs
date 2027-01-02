@@ -145,7 +145,12 @@ try {
 
   const seeded = await seedFixture(page);
   evidence.database.seed = seeded;
-  record('确认隔离剧情库为空，使用启动时生成的角色创建单条验收剧情', seeded);
+  record('确认隔离剧情库为空，并在 IndexedDB 中创建专用验收角色和剧情', seeded);
+  // Refresh OSContext after seeding so the newly-created isolated character is
+  // loaded into React state before DateApp evaluates story participation.
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('body').waitFor({ state: 'visible', timeout: 30000 });
+  await page.waitForTimeout(1800);
   await enterDateStorySurface(page);
   await page.waitForTimeout(500);
   await capture(page, '02-story-session-before-upload.png');
