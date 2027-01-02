@@ -775,7 +775,17 @@ try {
   const afterReload = await readFixtureDatabase(page);
   const reloadedBranch = afterReload.find(entry => entry.isBranch);
   const reloadedRoot = afterReload.find(entry => entry.id === 'p3-e2e-root');
-  assert.equal(afterReload.length, 3, '刷新后数据库记录数量变化，疑似持久化污染');
+  assert.equal(afterReload.length, 4, '刷新后数据库记录数量变化，疑似持久化污染');
+  const reloadedIds = afterReload.map(entry => entry.id).sort();
+  assert.deepEqual(
+    reloadedIds,
+    ['p3-e2e-root', branchEntry.id, secondBranchEntry.id, 'p3-e2e-nested'].sort(),
+    '刷新后出现缺失或非预期的剧情记录',
+  );
+  const reloadedNestedBranch = afterReload.find(entry => entry.id === 'p3-e2e-nested');
+  assert.equal(reloadedNestedBranch?.parentId, branchEntry.id, '嵌套世界父级关系未跨页面持久化');
+  assert.equal(reloadedNestedBranch?.rootId, 'p3-e2e-root', '嵌套世界主线归属未跨页面持久化');
+  assert.equal(reloadedNestedBranch?.categoryId, expectedCategory.id, '嵌套世界分类未跨页面持久化');
   const reloadedApprovedBranch = afterReload.find(entry => entry.id === branchEntry.id);
   const reloadedOptOutBranch = afterReload.find(entry => entry.id === secondBranchEntry.id);
   assert.equal(reloadedApprovedBranch?.worldStatus, 'returned');

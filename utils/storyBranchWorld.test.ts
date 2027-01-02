@@ -255,4 +255,17 @@ describe('nested branch tree depth', () => {
         expect(getStoryBranchDepth(cycleA, entries, 'root')).toBe(0);
         expect(getStoryBranchDepth(cycleB, entries, 'root')).toBe(0);
     });
+
+    it('rejects a parent chain that crosses into another root world', () => {
+        const root = { id: 'root' } as import('../types').StoryTheaterEntry;
+        const foreignRoot = { id: 'foreign-root' } as import('../types').StoryTheaterEntry;
+        const foreignParent = {
+            id: 'foreign-parent',
+            branch: { rootId: 'foreign-root', parentId: 'foreign-root', name: 'foreign', forkFloor: 1 },
+        } as unknown as import('../types').StoryTheaterEntry;
+        const child = branch('cross-root-child', 'foreign-parent');
+        const entries = [root, foreignRoot, foreignParent, child];
+
+        expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
+    });
 });
