@@ -297,3 +297,52 @@ describe('nested branch tree depth', () => {
         expect(getStoryBranchDepth(child, entries, 'root')).toBe(0);
     });
 });
+
+
+describe('branch state update revision provenance', () => {
+    const participants = [{ id: 'char-1', name: '苏予' }];
+    const empty = { add: [], resolve: [] };
+
+    it('reverses only the rerolled reply revision and preserves unrelated and user-authored state', () => {
+        const manual: StoryBranchStatusTag = {
+            id: 'manual', participantId: 'char-1', participantName: '苏予',
+            label: '用户确认状态', source: 'user', active: true, createdAt: 1, updatedAt: 1,
+        };
+        const unrelated = applyBranchStateUpdates([], {
+            add: [{ participantId: 'char-1', label: '旧有状态' }], resolve: [],
+        }, participants, 10, { messageId: 20, revision: 1 });
+        const originalReply = applyBranchStateUpdates([manual, ...unrelated], {
+            add: [{ participantId: 'char-1', label: '本轮新增状态' }],
+            resolve: [{ participantId: 'char-1', label: '旧有状态' }],
+        }, participants, 30, { messageId: 30, revision: 1 });
+
+        const rerolled = applyBranchStateUpdates(originalReply, empty, participants, 40, {
+            messageId: 30, revision: 2, supersedesRevision: 1,
+        });
+
+        expect(rerolled.find(tag => tag.id === 'manual')).toMatchObject({ source: 'user', active: true });
+        expect(rerolled.find(tag => tag.label === '旧有状态')).toMatchObject({ sourceMessageId: 20, active: true });
+        expect(rerolled.find(tag => tag.label === '本轮新增状态')).toMatchObject({ sourceMessageId: 30, sourceRevision: 1, active: false });
+    });
+
+    it('attributes new state to the replacement revision and can later reverse its resolution', () => {
+        const first = applyBranchStateUpdates([], {
+            add: [{ participantId: 'char-1', label: '失忆' }], resolve: [],
+        }, participants, 100, { messageId: 50, revision: 1 });
+        const second = applyBranchStateUpdates(first, {
+            add: [], resolve: [{ participantId: 'char-1', label: '失忆' }],
+        }, participants, 200, { messageId: 51, revision: 1 });
+        const secondRerolled = applyBranchStateUpdates(second, empty, participants, 300, {
+            messageId: 51, revision: 2, supersedesRevision: 1,
+        });
+        expect(secondRerolled.find(tag => tag.label === '失忆')).toMatchObject({
+            sourceMessageId: 50, sourceRevision: 1, active: true,
+        });
+        const replacement = applyBranchStateUpdates(secondRerolled, {
+            add: [{ participantId: 'char-1', label: '失忆', detail: '新版本重新确立' }], resolve: [],
+        }, participants, 400, { messageId: 51, revision: 2 });
+        expect(replacement.find(tag => tag.label === '失忆')).toMatchObject({
+            sourceMessageId: 50, active: true,
+        });
+    });
+});

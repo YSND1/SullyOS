@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { StoryTheaterEntry } from '../types';
+import { buildStoryTheaterDeletionOrder } from './storyTheaterDeletionPlan';
+
+const root = (id: string): StoryTheaterEntry => ({ id } as StoryTheaterEntry);
+const branch = (id: string, rootId: string, parentId: string): StoryTheaterEntry => ({
+    id,
+    branch: { rootId, parentId, name: id, forkFloor: 1 },
+} as StoryTheaterEntry);
+
+describe('Story Theater branch-family deletion planning', () => {
+    it('deletes every descendant before its parent and the root last', () => {
+        const main = root('root');
+        const first = branch('first', 'root', 'root');
+        const sibling = branch('sibling', 'root', 'root');
+        const nested = branch('nested', 'root', 'first');
+        const third = branch('third', 'root', 'nested');
+        const fourth = branch('fourth', 'root', 'third');
+        const plan = buildStoryTheaterDeletionOrder(main, [main, first, sibling, nested, third, fourth]);
+        const ids = plan.map(entry => entry.id);
+        expect(ids.indexOf('fourth')).toBeLessThan(ids.indexOf('third'));
+        expect(ids.indexOf('third')).toBeLessThan(ids.indexOf('nested'));
+        expect(ids.indexOf('nested')).toBeLessThan(ids.indexOf('first'));
+        expect(ids.indexOf('first')).toBeLessThan(ids.indexOf('root'));
+        expect(ids.indexOf('sibling')).toBeLessThan(ids.indexOf('root'));
+        expect(ids.at(-1)).toBe('root');
+        expect(new Set(ids)).toEqual(new Set(['root', 'first', 'sibling', 'nested', 'third', 'fourth']));
+    });
+
+    it('deletes only a selected branch subtree, preserving its ancestor and sibling branches', () => {
+        const main = root('root');
+        const ancestor = branch('ancestor', 'root', 'root');
+        const selected = branch('selected', 'root', 'ancestor');
+        const child = branch('child', 'root', 'selected');
+        const grandchild = branch('grandchild', 'root', 'child');
+        const sibling = branch('sibling', 'root', 'ancestor');
+        const foreignRoot = root('foreign-root');
+        const foreign = branch('foreign-child', 'foreign-root', 'selected');
+        const plan = buildStoryTheaterDeletionOrder(
+            selected,
+            [main, ancestor, selected, child, grandchild, sibling, foreignRoot, foreign],
+        );
+        expect(plan.map(entry => entry.id)).toEqual(['grandchild', 'child', 'selected']);
+        expect(plan.map(entry => entry.id)).not.toContain('ancestor');
+        expect(plan.map(entry => entry.id)).not.toContain('sibling');
+        expect(plan.map(entry => entry.id)).not.toContain('foreign-child');
+    });
+
+    it('includes same-family descendants linked through the selected branch but not unrelated orphans', () => {
+        const selected = branch('selected', 'root', 'root');
+        const child = branch('child', 'root', 'selected');
+        const orphan = branch('orphan', 'root', 'missing-parent');
+        const foreign = branch('foreign', 'elsewhere', 'selected');
+        expect(buildStoryTheaterDeletionOrder(selected, [selected, child, orphan, foreign]).map(entry => entry.id))
+            .toEqual(['child', 'selected']);
+    });
+
+    it('fails closed on duplicate IDs and cyclic parent chains before returning any order', () => {
+        const main = root('root');
+        const first = branch('first', 'root', 'second');
+        const second = branch('second', 'root', 'first');
+        expect(() => buildStoryTheaterDeletionOrder(main, [main, first, second]))
+            .toThrow('循环');
+        expect(() => buildStoryTheaterDeletionOrder(main, [main, first, { ...first }]))
+            .toThrow('重复');
+    });
+
+    it('can plan a remaining root family after a prior leaf was already deleted', () => {
+        const main = root('root');
+        const parent = branch('parent', 'root', 'root');
+        const survivingChild = branch('surviving-child', 'root', 'parent');
+        expect(buildStoryTheaterDeletionOrder(main, [main, parent, survivingChild]).map(entry => entry.id))
+            .toEqual(['surviving-child', 'parent', 'root']);
+    });
+});

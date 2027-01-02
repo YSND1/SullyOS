@@ -5,6 +5,9 @@ on:
     branches:
       - review/memory-story-core
       - feat/p3-legacy-category-fail-closed
+      - feat/p3-nested-world-tree-depth
+      - test/p3-nested-world-ui-creation-acceptance-2027-01-02
+      - feat/p3-branch-family-deletion-2027-01-02
     paths:
       - '.github/workflows/p3-dream-compass-browser-acceptance.yml'
       - 'scripts/p3-dream-compass-browser-acceptance.mjs'
