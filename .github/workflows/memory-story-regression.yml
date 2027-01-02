@@ -74,3 +74,4 @@ jobs:
           utils/storyTheaterCarryover.test.ts
           utils/storyTheaterInstructionAudience.test.ts
           utils/storyTheaterSync.test.ts
+          utils/storyTheaterImagePersistence.test.ts
