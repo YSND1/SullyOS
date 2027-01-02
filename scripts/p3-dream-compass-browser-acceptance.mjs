@@ -1004,19 +1004,58 @@ try {
   recordStep('真实 UI 删除二级分支时同步删除三级后代，并保留主线、上级、兄弟分支及其他嵌套树');
 
   await clickVisible(rootStoryRow.getByRole('button', { name: /删除剧情/ }), '打开主线及其全部分支树删除确认');
-  const rootDeleteDialog = page.getByRole('dialog');
+  const rootDeleteDialog = page.locator('div[role="dialog"][aria-labelledby="delete-story-title"]');
   await rootDeleteDialog.getByRole('heading', { name: '删除这条主线及全部分支？' }).waitFor({ state: 'visible' });
   assert.match(await rootDeleteDialog.innerText(), /5 条剧情记录/);
   await clickVisible(rootDeleteDialog.getByRole('button', { name: '删除主线及分支树' }), '确认删除完整主线家族');
-  await page.waitForFunction(async () => {
-    const { DB } = await import('/utils/db.ts');
-    return (await DB.getStoryTheaters()).length === 0;
-  }, null, { timeout: 15000 });
+
+  // The confirmation surface stays open while deletion is processing. Do not
+  // treat a transient empty app-side read as completion: wait for the actual
+  // delete handler to close its confirmation surface, and safely preserve any
+  // separately linked Daily Archive snapshots if their choice prompt appears.
+  const linkedArchiveChoices = [];
+  const deleteDeadline = Date.now() + 60000;
+  while (Date.now() < deleteDeadline) {
+    const linkedArchiveDialog = page.locator('dialog[aria-label="同步删除日度记忆"]');
+    if (await linkedArchiveDialog.isVisible().catch(() => false)) {
+      const preserveSnapshot = linkedArchiveDialog.getByRole('button', {
+        name: '否，取消链接并保留原始快照',
+        exact: true,
+      });
+      await clickVisible(preserveSnapshot, '保留独立日度记忆快照并仅解除来源链接');
+      linkedArchiveChoices.push('keep_snapshot_unlink_source');
+      recordStep('主线家族删除期间保留独立日度记忆快照，仅解除过期剧情来源链接');
+      continue;
+    }
+    if (!(await rootDeleteDialog.isVisible().catch(() => false))) break;
+    await page.waitForTimeout(250);
+  }
+  await rootDeleteDialog.waitFor({ state: 'hidden', timeout: 10000 });
+  const rootDeleteDiagnostics = await readStoryTheaterPersistenceDiagnostics(page);
   const afterFamilyDelete = await readFixtureDatabase(page);
-  assert.equal(afterFamilyDelete.length, 0, '删除主线后仍有同一家族分支残留');
-  evidence.database.afterMainlineFamilyDelete = afterFamilyDelete;
+  evidence.database.afterMainlineFamilyDelete = {
+    rawEntries: afterFamilyDelete,
+    diagnostics: rootDeleteDiagnostics,
+    linkedArchiveChoices,
+  };
+  recordStep('主线整树删除结束后的应用数据库、原生 IndexedDB 与页面状态诊断', {
+    ...rootDeleteDiagnostics,
+    rawEntryIds: afterFamilyDelete.map(entry => entry.id).sort(),
+    linkedArchiveChoices,
+  });
   await capture(page, '14-mainline-family-deleted.png');
-  recordStep('真实 UI 删除主线时按后代优先顺序清理整棵分支树；同一家族不留孤儿记录');
+  assert.equal(rootDeleteDiagnostics.appDatabaseCount, 0, '删除主线结束后应用数据库仍有剧情记录');
+  assert.ok(
+    rootDeleteDiagnostics.stores.length > 0 && rootDeleteDiagnostics.stores.every(store => store.count === 0),
+    '删除主线结束后原生 IndexedDB 的 story_theaters 存储仍有记录',
+  );
+  assert.equal(rootDeleteDiagnostics.pageStoryRows.length, 0, '删除主线结束后页面仍渲染剧情行');
+  assert.equal(afterFamilyDelete.length, 0, '删除主线结束后原生 IndexedDB 仍有分支残留');
+  assert.ok(
+    rootDeleteDiagnostics.visibleToastText.some(text => /已按后代优先顺序删除 5 条剧情记录/.test(text)),
+    '主线整树删除没有显示完整成功结果',
+  );
+  recordStep('真实 UI 删除主线时，5 条剧情记录均从应用数据库和原生 IndexedDB 删除；关联日度记忆快照不被误删');
 
   if (evidence.pageErrors.length > 0) {
     throw new Error('浏览器出现未处理异常：\n' + evidence.pageErrors.join('\n'));
