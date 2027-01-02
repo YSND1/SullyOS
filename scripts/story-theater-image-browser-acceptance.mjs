@@ -43,7 +43,6 @@ async function waitForDateAppEntry(page) {
   // legal consent -> welcome -> unofficial-source notice -> app.
   // Re-check until the home tile is visible instead of checking each overlay once.
   const deadline = Date.now() + 30000;
-  let tappedSimulatorUnlock = false;
   while (Date.now() < deadline) {
     const sourceNotice = page.getByText('版本来源提醒', { exact: true });
     if (await sourceNotice.isVisible().catch(() => false)) {
@@ -59,9 +58,8 @@ async function waitForDateAppEntry(page) {
       // The simulator lock screen is drawn outside the app DOM. Its visible unlock
       // handle is centered at x=215,y=844 in the dedicated 430x932 mobile viewport.
       await page.waitForTimeout(700);
-      await page.mouse.click(215, 844);
-      tappedSimulatorUnlock = true;
-      record('通过触屏点击模拟器底部解锁手柄');
+      await page.touchscreen.tap(215, 844);
+      record('通过移动端原生触摸事件点击模拟器底部解锁手柄');
       await page.waitForTimeout(600);
       continue;
     }
